@@ -110,9 +110,15 @@ def describe(frame: Frame) -> str:
         return (f"PAD_STATE handle={handle} seq={sequence} board_us={timestamp} "
                 f"buttons=0x{buttons:08X} axes={axes} battery={battery_text}")
     if frame.kind == 0x04:
-        if not _need(p, 2, frame.kind):
-            return ""
-        return f"PAD_DOWN handle={p[0]} reason={p[1]}"
+        # handle, reason (0 normal, 1 link loss); firmware 0.2+ adds the HCI disconnect reason (0xFF unknown)
+        if len(p) not in (2, 3):
+            return f"PAD_DOWN malformed ({len(p)} bytes)"
+        hci = ""
+        if len(p) == 3:
+            names = {0x08: "connection timeout", 0x13: "controller ended it", 0x15: "controller low power / off",
+                     0x16: "the Pico ended it", 0x22: "response timeout", 0xFF: "unknown"}
+            hci = f" hci=0x{p[2]:02X} ({names.get(p[2], 'see the Bluetooth spec')})"
+        return f"PAD_DOWN handle={p[0]} reason={p[1]}{hci}"
     if frame.kind == 0x05:
         return "HEARTBEAT" if _need(p, 0, frame.kind) else ""
     if frame.kind == 0x06:
@@ -295,7 +301,7 @@ def run(ports: list[str], baud: int, show_states: bool, summary_interval: float,
                             print(f"[{module_label(port)}/{port}] -> RUMBLE handle={handle} (South pressed)", flush=True)
                         if not show_states and not (show_buttons and buttons != before):
                             line = ""
-                    elif frame.kind == 0x04 and len(frame.payload) == 2:
+                    elif frame.kind == 0x04 and len(frame.payload) in (2, 3):
                         handle = frame.payload[0]
                         key = (port, handle)
                         address = handles.pop(key, None)

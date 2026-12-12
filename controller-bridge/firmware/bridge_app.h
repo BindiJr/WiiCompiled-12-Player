@@ -8,7 +8,7 @@ struct uni_platform;
 
 #define BRIDGE_PROTOCOL_VERSION 1u
 #define BRIDGE_FW_MAJOR 0u
-#define BRIDGE_FW_MINOR 1u
+#define BRIDGE_FW_MINOR 2u
 #define BRIDGE_FW_PATCH 0u
 
 // Main-loop side (see main.c for the two contexts).

@@ -28,7 +28,7 @@ discards a frame with an invalid length or CRC before resynchronizing.
 | `0x01 HELLO` | module → PC | Protocol version `u8`, firmware version major/minor/patch `u8` each, module unique ID `u64`, max pads `u8`, local Bluetooth address `u8[6]` |
 | `0x02 PAD_UP` | module → PC | Handle `u8`, Bluetooth address `u8[6]` in Bluepad32 byte order, VID `u16`, PID `u16`, name length `u8`, UTF-8 name (0-31 bytes) |
 | `0x03 PAD_STATE` | module → PC | Handle `u8`, sequence `u16`, module timestamp in microseconds `u32`, buttons `u32`, four signed stick axes `s16` (left X/Y, right X/Y; see canonical ranges below), left and right triggers `u16` (0-1023), battery percent `u8` (`0xFF` unknown) |
-| `0x04 PAD_DOWN` | module → PC | Handle `u8`, reason `u8` (`0` normal, `1` link loss, `2` local capacity) |
+| `0x04 PAD_DOWN` | module → PC | Handle `u8`, reason `u8` (`0` normal, `1` link loss, `2` local capacity), then (firmware 0.2+) the Bluetooth HCI disconnect reason `u8` (`0x08` connection timeout, `0x13` / `0x15` the controller ended it or turned off, `0x16` the module ended it; `0xFF` unknown). Readers accept 2 or 3 bytes |
 | `0x05 HEARTBEAT` | module → PC | Empty; sent four times per second |
 | `0x06 LINK_STATS` | module → PC | Handle `u8`, reports in previous interval `u16`, largest report gap in ms `u16`, RSSI `s8` dBm (`127` unknown) |
 | `0x81 RUMBLE` | PC → module | Handle `u8`, weak `u8`, strong `u8`, duration ms `u16` |
@@ -128,7 +128,7 @@ is dropped whole, so the host sees a sequence gap, never a torn frame.
   away; on DTR the module sends `HELLO`, then a `PAD_UP` for every connected pad, then live traffic.
 - `HEARTBEAT` four times a second; `LINK_STATS` once a second per pad (reports and the largest gap between two
   reports in that second, measured on the module; RSSI not read yet, sent as 127).
-- `PAD_DOWN` reason is always 0 for now: Bluepad32's disconnect callback does not say why.
+- `PAD_DOWN` waits up to 1 s after Bluepad32's disconnect for BTstack's HCI disconnection event and carries its reason code; reason `1` (link loss) for a timeout.
 - Commands: `RUMBLE` (weak, strong, duration), `PLAYER` (1-4 one LED each, above that the number in binary),
   `PAIRING` (seconds; 0 stops scanning), `FORGET` (one Classic bond by address; `FF:FF:FF:FF:FF:FF` every bond).
 - Pairing is open from power-on in this stage (no host tool sends `PAIRING` yet). Stored bonds are kept across

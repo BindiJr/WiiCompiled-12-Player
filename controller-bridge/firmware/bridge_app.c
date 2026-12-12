@@ -65,6 +65,9 @@ static void put32(uint8_t* p, uint32_t v) { put16(p, (uint16_t)v); put16(p + 2, 
 // ---------------------------------------------------------------------------------------------------------------
 typedef struct pad {
     bool up;            // PAD_UP sent, PAD_DOWN not yet
+    bool down_pending;  // disconnected; PAD_DOWN waits for the HCI disconnect reason (at most 1 s)
+    uint16_t con_handle;
+    uint32_t down_ms;
     uint16_t sequence;  // of the next PAD_STATE
     uint16_t reports;   // PAD_STATE frames since the last LINK_STATS
     uint32_t last_us;   // time of the last report, 0 = none yet in this interval
@@ -101,6 +104,37 @@ static void send_pad_up(int handle, uni_hid_device_t* d) {
     p[11] = (uint8_t)name;
     memcpy(&p[12], d->name, name);
     send(BRIDGE_PAD_UP, p, (uint8_t)(12 + name));
+}
+
+// PAD_DOWN: handle, reason (0 normal, 1 link loss), HCI disconnect reason (0xFF unknown). Bluepad32 reports the
+// disconnect (from the L2CAP channels closing) before BTstack's HCI disconnection event, which carries the
+// reason, arrives; so the frame waits for that event, or 1 s.
+static void send_pad_down(int handle, uint8_t hci_reason) {
+    pad_t* pad = &g_pads[handle];
+    if (!pad->down_pending) {
+        return;
+    }
+    pad->down_pending = false;
+    // 0x08 connection timeout, 0x22 LMP / LL response timeout, 0x3E connection failed to be established
+    const uint8_t lost = hci_reason == 0x08 || hci_reason == 0x22 || hci_reason == 0x3E;
+    const uint8_t p[3] = {(uint8_t)handle, lost, hci_reason};
+    send(BRIDGE_PAD_DOWN, p, sizeof(p));
+}
+
+static btstack_packet_callback_registration_t g_hci_events;
+
+static void on_hci_event(uint8_t packet_type, uint16_t channel, uint8_t* packet, uint16_t size) {
+    (void)channel;
+    (void)size;
+    if (packet_type != HCI_EVENT_PACKET || hci_event_packet_get_type(packet) != HCI_EVENT_DISCONNECTION_COMPLETE) {
+        return;
+    }
+    const uint16_t con = hci_event_disconnection_complete_get_connection_handle(packet);
+    for (int i = 0; i < MAX_PADS; ++i) {
+        if (g_pads[i].down_pending && g_pads[i].con_handle == con) {
+            send_pad_down(i, hci_event_disconnection_complete_get_reason(packet));
+        }
+    }
 }
 
 static void update_led(void) {
@@ -280,7 +314,13 @@ static void on_tick(btstack_timer_source_t* ts) {
             pad->max_gap_us = 0;
         }
     }
-    if (g_pairing_until_ms != 0 && (int32_t)(to_ms_since_boot(get_absolute_time()) - g_pairing_until_ms) >= 0) {
+    const uint32_t now_ms = to_ms_since_boot(get_absolute_time());
+    for (int i = 0; i < MAX_PADS; ++i) {
+        if (g_pads[i].down_pending && now_ms - g_pads[i].down_ms >= 1000u) {
+            send_pad_down(i, 0xFF);
+        }
+    }
+    if (g_pairing_until_ms != 0 && (int32_t)(now_ms - g_pairing_until_ms) >= 0) {
         g_pairing_until_ms = 0;
         uni_bt_stop_scanning_unsafe();
     }
@@ -301,6 +341,8 @@ static void platform_on_init_complete(void) {
     // Stored keys are kept (the stock example deleted them at every start).
     uni_bt_start_scanning_and_autoconnect_unsafe();
     cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, 0);
+    g_hci_events.callback = on_hci_event;
+    hci_add_event_handler(&g_hci_events);
     send_hello();
     btstack_run_loop_set_timer_handler(&g_tick, on_tick);
     btstack_run_loop_set_timer(&g_tick, 250);
@@ -325,8 +367,9 @@ static void platform_on_device_disconnected(uni_hid_device_t* d) {
         return;
     }
     g_pads[handle].up = false;
-    const uint8_t p[2] = {(uint8_t)handle, 0}; // reason: Bluepad32 does not say why; 0 until it can be told apart
-    send(BRIDGE_PAD_DOWN, p, sizeof(p));
+    g_pads[handle].down_pending = true;
+    g_pads[handle].con_handle = d->conn.handle;
+    g_pads[handle].down_ms = to_ms_since_boot(get_absolute_time());
     update_led();
 }
 
@@ -335,6 +378,7 @@ static uni_error_t platform_on_device_ready(uni_hid_device_t* d) {
     if (handle < 0 || handle >= MAX_PADS) {
         return UNI_ERROR_NO_SLOTS;
     }
+    send_pad_down(handle, 0xFF); // a quick reconnect: the old PAD_DOWN goes first
     memset(&g_pads[handle], 0, sizeof(g_pads[handle]));
     g_pads[handle].up = true;
     send_pad_up(handle, d);
