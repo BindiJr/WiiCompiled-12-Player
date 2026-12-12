@@ -46,6 +46,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_DRIFT_SIDE_BY_SIDE", Tier::Kill},
     {"MKW_DUAL_DISPLAY", Tier::OptIn},
     {"MKW_TEST_SCREEN_CHOICE", Tier::Test},
+    {"MKW_TEST_DISPLAYS", Tier::Test},
     {"MKW_DUMP_FST", Tier::Diagnostic},
     {"MKW_EIGHT_VIEW", Tier::Test},
     {"MKW_EIGHT_VIEW_ALERTLOG", Tier::Diagnostic},

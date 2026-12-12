@@ -52,6 +52,9 @@ inline constexpr MenuBmgText kMenuBmgTexts[] = {
     {12052, 2503, "Press the A Button on the twelfth player's controller."},
     {12060, 2503, "Modern"},
     {12061, 2503, "Classic"},
+    {12070, 3506, "Screen 1"},
+    {12071, 3506, "Screen 2"},
+    {12072, 3506, "Screen Settings"},
 };
 
 // With MKW_MENU_LAYOUT_DATA on and the texts in the archives: the message id for this text (0: make it in code).

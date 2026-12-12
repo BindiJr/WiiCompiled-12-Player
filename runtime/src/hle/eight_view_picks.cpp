@@ -885,7 +885,9 @@ void EightViewPicksApplyDrift(CpuContext* ctx, uint32_t holder, uint32_t slot) {
 }
 
 // Menu::LoadNextPageById(page, id, button) (USA 0x8081F828).
+bool EightViewMenuScreenSettingsRoute(CpuContext* ctx); // eight_view_menu.cpp: Screen Settings (doc 92)
 extern "C" void Menu_LoadNextPageById_80837720(CpuContext* ctx) {
+    EightViewMenuScreenSettingsRoute(ctx);
     const uint32_t page = ctx->gpr[3];
     if (EightViewMenuHoldDriftNext(ctx, 0)) {
         return; // players 5-8 are still picking their drift on this page (eight_view_menu.cpp)
@@ -909,6 +911,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x80837720, Menu_LoadNextPageById_80837720, "Menu_Loa
 // Menu::ChangeSectionById(page, section, button) (USA 0x8081FF48): the drift select's way on when the
 // courses are random or in order. Players 1-4's: to players 5-8's character select instead.
 extern "C" void Menu_ChangeSectionById_80837e40(CpuContext* ctx) {
+    EightViewMenuScreenSettingsRoute(ctx);
     const uint32_t page = ctx->gpr[3];
     if (EightViewMenuHoldDriftNext(ctx, 1)) {
         return; // players 5-8 are still picking their drift on this page (eight_view_menu.cpp)
@@ -948,6 +951,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x80837B4C, Menu_LoadPrevPage_80837b4c, "Menu_LoadPre
 // multiplayer one.
 bool EightViewMenuHoldCharacterNext(CpuContext* ctx); // eight_view_menu.cpp
 extern "C" void Menu_LoadNextPageWithDelayById_8083761c(CpuContext* ctx) {
+    EightViewMenuScreenSettingsRoute(ctx);
     if (EightViewMenuHoldCharacterNext(ctx)) {
         return; // players 5-8 are still picking their characters
     }
