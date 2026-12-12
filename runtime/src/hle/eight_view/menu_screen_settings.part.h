@@ -276,10 +276,12 @@ void EightViewMenuScreenSettingsAfterOk(uint32_t confirm) {
     if (next == mkw::page::kMultiTeamSelect || next == 98 || next == 0) {
         return; // (98: back to the join screen for a player still missing)
     }
-    g_screens.after = next;
+    // -1: the page's own way on, VS / Battle (page 128), as every menu boot shows ("page 100: A", "page 128 up").
+    constexpr uint32_t kVsBattlePage = 128;
+    g_screens.after = next == 0xFFFFFFFFu ? kVsBattlePage : next;
     g_screens.mode = true;
     Memory::Write32(confirm + kConfirmNext, mkw::page::kMultiTeamSelect);
-    RT_LOGF("eight-view", "screen settings: Controller Registration goes on to Screen Settings, then page %u%c", next, 10);
+    RT_LOGF("eight-view", "screen settings: Controller Registration goes on to Screen Settings, then page %u%c", g_screens.after, 10);
 }
 
 // Menu::LoadNextPageById / WithDelayById / ChangeSectionById (eight_view_picks.cpp, first): a page loading the team

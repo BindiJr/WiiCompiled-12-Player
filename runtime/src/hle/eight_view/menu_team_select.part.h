@@ -227,7 +227,8 @@ void LayOutTeamPage(CpuContext* ctx, uint32_t page) {
     const float k = std::min(t.kartScale, pitch / kFourPlayerPitch);
     const uint32_t boxes = Memory::Read32(page + kTeamPageBoxes);
     const uint32_t models = Memory::Read32(page + kTeamPageModels);
-    const bool columns = g_layout.ready; // the character select's columns (Part 2)
+    // (Screen Settings: no drivers, so the drift page's two columns, not the character select's places or cards.)
+    const bool columns = g_layout.ready && !ScreensMode(); // the character select's columns (Part 2)
     for (uint32_t p = 0; p < players && p < kMaxLocals; ++p) {
         const Place& base = g_team.baseBox[p % kNativeLocals];
         if (!base.set) {
@@ -243,7 +244,7 @@ void LayOutTeamPage(CpuContext* ctx, uint32_t page) {
         // (PlaceCardCharacter), so it doesn't move coming here; the two team buttons beside it at the drift
         // buttons' size.
         EightViewCard card;
-        const bool onCard = EightViewCardsOn() && EightViewCardForPage(players, p, MenuLayerHalfWidth(), EightViewCardPage::Teams, card);
+        const bool onCard = !ScreensMode() && EightViewCardsOn() && EightViewCardForPage(players, p, MenuLayerHalfWidth(), EightViewCardPage::Teams, card);
         if (IsGuestPointer(box)) {
             if (onCard) {
                 SetPos(box, card.textX, card.cy, card.textScale * base.sx, card.textScale * base.sy);
