@@ -244,6 +244,19 @@ void LayOutTeamPage(CpuContext* ctx, uint32_t page) {
             const float x = -kHalfSpan + 2.0f * kHalfSpan * static_cast<float>(p % kCols) / static_cast<float>(kCols - 1);
             const float y = t.bandTop - rowPitch * (static_cast<float>(p / kCols) + 0.5f) + t.kartRowLift - 20.0f;
             SetPos(box, x, y, sk * base.sx, sk * base.sy);
+            if (p >= kNativeLocals && IsGuestPointer(boxes) && !TeamButtonsFromLayoutData()) {
+                // Players 5-N's two buttons where players 1-4's have them (built alike, they come out the other way
+                // round: below, "blue and red are swapped").
+                const uint32_t game = Memory::Read32(boxes + (p % kNativeLocals) * kKartBoxSize + 104);
+                const uint32_t ours = Memory::Read32(box + 104);
+                for (uint32_t sub = 0; sub < 2 && IsGuestPointer(game) && IsGuestPointer(ours); ++sub) {
+                    const uint32_t from = Memory::Read32(game + sub * 4), to = Memory::Read32(ours + sub * 4);
+                    if (IsGuestPointer(from) && IsGuestPointer(to)) {
+                        Memory::WriteFloat32(to + 4, Memory::ReadFloat32(from + 4));
+                        Memory::WriteFloat32(to + 8, Memory::ReadFloat32(from + 8));
+                    }
+                }
+            }
             PlaceChildren(box);
         }
         return;
