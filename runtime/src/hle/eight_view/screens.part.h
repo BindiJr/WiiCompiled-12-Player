@@ -606,6 +606,11 @@ void Activate() {
         AuroraSetDualCanvas(true); // from the next frame: double-wide render, halves on the two windows
         RT_LOGF("eight-view", "dual display: %u screens, %u-%u left, %u-%u right%c", state.screens, 1u,
                 state.screens / 2, state.screens / 2 + 1, state.screens, 10);
+        char cells[kMaxScreens * 4 + 1] = {}; // Screen Settings' choice: each screen's cell (0 to N/2 - 1 left)
+        for (uint32_t s = 0, at = 0; s < state.screens && s < kMaxScreens; ++s) {
+            at += static_cast<uint32_t>(std::snprintf(cells + at, sizeof(cells) - at, "%u ", DualDisplayCellOf(state.screens, s)));
+        }
+        RT_LOGF("eight-view", "dual display: screens 1-%u in cells %s%c", state.screens, cells, 10);
     }
     // The TV screens: with the six-screen switch, every screen past players 5-N's. Past 8 screens, every screen
     // past the 9-12 pick's players (10 players on 12 screens: 2, 11 players: 1).
