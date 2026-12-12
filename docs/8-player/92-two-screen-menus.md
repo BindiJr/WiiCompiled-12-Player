@@ -142,6 +142,17 @@ ids as `menu_texts.part.h` does and the game's font would draw them.
 
 ## 6. Open questions
 
+**Decided by the user (Dec 12):**
+
+- **When (1):** two screens are offered only when a second display is connected.
+- **Odd counts (3):** players split freely; no fixed 6 + 5. Screen Settings works like a team select: each screen
+  is a column and each player moves their box into one. A slide across one wide strip was considered and dropped:
+  columns carry over to more than two screens later.
+- **Shared pages (5):** everyone drives them (VS / Battle, rules, cups / courses), on one screen too, not only
+  player 1. This is its own change from the two-screen work.
+- **Changing screens (6):** only from Screen Settings, not between races.
+- Still open: 2, 4, 7, 8, 9, 10.
+
 1. **When to offer two screens.** Only with a second display connected, or always at 5+ players? Is 2 screens
    worth it at 5-6 players (2 x 2 per TV, 1-2 empty cells), or only from 7?
 2. **Own figures at 6 a TV.** Use the game's 1-4 player arrangement (figure above name tag, about 230 px) instead
