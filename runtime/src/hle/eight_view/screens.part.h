@@ -179,7 +179,9 @@ struct CellPos {
 };
 // Screen Settings (doc 92, menu_screen_settings.part.h): the display (0 left, 1 right) player p (0-11) chose, or -1
 // for a screen without a choice (no Screen Settings this race, a CPU's or a TV screen).
+} // namespace
 int32_t EightViewMenuScreenChoice(uint32_t player);
+namespace {
 // Dual display: which cell of the half-major order (0 to N/2 - 1 left, the rest right) screen `screen` (player
 // screen + 1's) takes. The screens with a choice go to their half in screen order; the others fill the cells left,
 // in order. With no choice at all it is the screen itself (doc 91's split).
