@@ -56,8 +56,19 @@ bool TestScreenChoice(std::array<int8_t, kMaxLocals>& out) {
 uint32_t PagePlayers() { return kNativeLocals + ExtraPlayers(); }
 // A display's cells in the dual-display race grid: 8 screens (4 a display) for 5-8 players, 12 (6) for 9-12.
 uint32_t DisplayCells() { return PagePlayers() > kEightLocals ? kMaxScreens / 2 : kBankedScreens / 2; }
-// The display a player starts on: their last choice, else doc 91's split (screens 1 to N/2 left).
+// The display a player starts on: MKW_TEST_SCREEN_CHOICE's (the stand-ins then pick it: a moved split, tested through the
+// page), their last choice, else doc 91's split (screens 1 to N/2 left).
 uint32_t StartDisplay(uint32_t player) {
+    static const std::array<int8_t, kMaxLocals> s_test = [] {
+        std::array<int8_t, kMaxLocals> t{};
+        if (!TestScreenChoice(t)) {
+            t.fill(-1);
+        }
+        return t;
+    }();
+    if (player < kMaxLocals && s_test[player] >= 0) {
+        return static_cast<uint32_t>(s_test[player]);
+    }
     if (g_screenSettings.chosen && player < kMaxLocals && g_screenSettings.display[player] >= 0) {
         return static_cast<uint32_t>(g_screenSettings.display[player]);
     }
