@@ -29,7 +29,7 @@ struct ScreensPage {
     bool mode = false;          // the team page is Screen Settings now
     uint32_t after = 0;         // the page Controller Registration was going to
     bool teamsSaved = false;    // players 1-4's team starts (SectionParams +372) saved while in screens mode
-    std::array<uint32_t, kNativeLocals> teams{};
+    std::array<uint32_t, kNativeLocals> teams{}, racerTeams{}; // SectionParams +372 and menu racers 1-4's team
     bool wordsChanged = false;  // the page shows Screen Settings' words and hidden drivers
     uint32_t title = 0;         // the page's title control and its own message (noted when built / shown)
     uint32_t titleMessage = 0;
@@ -153,25 +153,40 @@ uint32_t TeamCap() { return g_screens.mode ? DisplayCells() : kTeamMax; }
 
 // Before the page's OnActivate / OnResume (which start players 1-4 on SectionParams +372): their display in screens
 // mode (their team starts saved first), else their own team starts back.
+// (Both places the game may start them from: SectionParams +372 and the menu racers' team.)
+void PutTeamStarts(const std::array<uint32_t, kNativeLocals>& teams, const std::array<uint32_t, kNativeLocals>& racers) {
+    const mkw::SectionParams params = mkw::SectionParams::Get();
+    const mkw::RaceScenario menu = mkw::Racedata::Get().Menu();
+    for (uint32_t p = 0; p < kNativeLocals; ++p) {
+        if (params.Valid()) {
+            params.Team(p).Set(teams[p]);
+        }
+        if (menu.Valid()) {
+            menu.Player(p).Team().Set(racers[p]);
+        }
+    }
+}
 void ScreensBeforeActivate() {
     const mkw::SectionParams params = mkw::SectionParams::Get();
-    if (!params.Valid()) {
+    const mkw::RaceScenario menu = mkw::Racedata::Get().Menu();
+    if (!params.Valid() || !menu.Valid()) {
         return;
     }
     if (g_screens.mode) {
         if (!g_screens.teamsSaved) {
             for (uint32_t p = 0; p < kNativeLocals; ++p) {
                 g_screens.teams[p] = params.Team(p).Get();
+                g_screens.racerTeams[p] = menu.Player(p).Team().Get();
             }
             g_screens.teamsSaved = true;
         }
+        std::array<uint32_t, kNativeLocals> starts{};
         for (uint32_t p = 0; p < kNativeLocals; ++p) {
-            params.Team(p).Set(StartDisplay(p));
+            starts[p] = StartDisplay(p);
         }
+        PutTeamStarts(starts, starts);
     } else if (g_screens.teamsSaved) {
-        for (uint32_t p = 0; p < kNativeLocals; ++p) {
-            params.Team(p).Set(g_screens.teams[p]);
-        }
+        PutTeamStarts(g_screens.teams, g_screens.racerTeams);
         g_screens.teamsSaved = false;
     }
 }
@@ -262,11 +277,8 @@ void ScreensNextPage(CpuContext* ctx) {
 
 void ScreensForget() {
     // The section's pages go (SectionMgr::ExitSection); players 1-4's team starts back if Screen Settings had them.
-    const mkw::SectionParams params = mkw::SectionParams::Get();
-    if (g_screens.teamsSaved && params.Valid()) {
-        for (uint32_t p = 0; p < kNativeLocals; ++p) {
-            params.Team(p).Set(g_screens.teams[p]);
-        }
+    if (g_screens.teamsSaved) {
+        PutTeamStarts(g_screens.teams, g_screens.racerTeams);
     }
     g_screens = {};
 }
