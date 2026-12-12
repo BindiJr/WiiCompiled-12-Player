@@ -208,7 +208,13 @@ void ScreensAfterActivate(CpuContext* ctx, uint32_t page) {
     SetTitle(ctx, EightViewCustomMessage(g_screens.titleMessage != 0 ? g_screens.titleMessage : kTeamRedMessage, "Screen Settings"));
     SetDriversHidden(page, true);
     g_screens.wordsChanged = true;
-    RT_LOGF("eight-view", "screen settings: shown for players 1-%u, %u a screen at most%c", PagePlayers(), DisplayCells(), 10);
+    char starts[kMaxLocals * 2 + 1] = {};
+    for (uint32_t p = 0; p < PagePlayers() && p < kMaxLocals; ++p) {
+        starts[p * 2] = static_cast<char>('1' + StartDisplay(p));
+        starts[p * 2 + 1] = ' ';
+    }
+    RT_LOGF("eight-view", "screen settings: shown for players 1-%u, %u a screen at most; they start on %s%c", PagePlayers(),
+            DisplayCells(), starts, 10);
 }
 
 // Everyone has picked: the displays chosen. Players 1-4's are their menu racers' teams (the page writes them at the

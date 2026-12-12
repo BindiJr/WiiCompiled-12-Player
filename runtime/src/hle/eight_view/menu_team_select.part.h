@@ -227,6 +227,27 @@ void LayOutTeamPage(CpuContext* ctx, uint32_t page) {
     const float k = std::min(t.kartScale, pitch / kFourPlayerPitch);
     const uint32_t boxes = Memory::Read32(page + kTeamPageBoxes);
     const uint32_t models = Memory::Read32(page + kTeamPageModels);
+    if (ScreensMode()) {
+        // Screen Settings: no drivers, so the boxes alone in a grid of 4 columns in reading order (3 rows at 9-12
+        // players, 2 at 5-8), twice the team page's 12-player size: its words were about 13 px at 1080p.
+        constexpr uint32_t kCols = 4;
+        constexpr float kHalfSpan = 228.0f; // the columns' middles from -228 to +228 (the 16:9 layer is +-304)
+        const uint32_t screenRows = (players + kCols - 1) / kCols;
+        const float rowPitch = (t.bandTop - t.bandBottom) / static_cast<float>(screenRows);
+        const float sk = std::min(t.kartScale, rowPitch / kFourPlayerPitch);
+        for (uint32_t p = 0; p < players && p < kMaxLocals; ++p) {
+            const Place& base = g_team.baseBox[p % kNativeLocals];
+            const uint32_t box = p < kNativeLocals ? (IsGuestPointer(boxes) ? boxes + p * kKartBoxSize : 0) : g_team.player[p - kNativeLocals].box;
+            if (!base.set || !IsGuestPointer(box)) {
+                continue;
+            }
+            const float x = -kHalfSpan + 2.0f * kHalfSpan * static_cast<float>(p % kCols) / static_cast<float>(kCols - 1);
+            const float y = t.bandTop - rowPitch * (static_cast<float>(p / kCols) + 0.5f) + t.kartRowLift - 20.0f;
+            SetPos(box, x, y, sk * base.sx, sk * base.sy);
+            PlaceChildren(box);
+        }
+        return;
+    }
     // (Screen Settings: no drivers, so the drift page's two columns, not the character select's places or cards.)
     const bool columns = g_layout.ready && !ScreensMode(); // the character select's columns (Part 2)
     for (uint32_t p = 0; p < players && p < kMaxLocals; ++p) {
