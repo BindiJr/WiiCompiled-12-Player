@@ -95,18 +95,25 @@ bool ScreenSettingsWanted() {
     return DisplayCount() >= 2;
 }
 
+// The button's four text panes (common_w112_team_select_multi_4P.brlyt: the words, their shadow and the two glows
+// of the pick animations); only "text" left the team words showing faintly under ours.
 void SetButtonWords(CpuContext* ctx, uint32_t button, uint32_t message) {
-    const uint32_t s = TeamStrings(ctx);
-    if (!IsGuestPointer(button) || s == 0) {
+    if (!IsGuestPointer(button)) {
         return;
     }
+    static constexpr const char* kPanes[] = {"text", "text_shadow", "text_light_01", "text_light_02"};
     const CpuContext saved = *ctx;
-    ctx->gpr[3] = button;
-    ctx->gpr[4] = s + kTsText;
-    ctx->gpr[5] = message;
-    ctx->gpr[6] = 0;
-    MKW_GUEST_FUNC(8063DCBC)(ctx); // LayoutUIControl::SetTextBoxMessage
-    *ctx = saved;
+    const uint32_t name = (ctx->gpr[1] - 0x200u) & ~0xFu; // (scratch below the stack, as ModelNullPane)
+    for (const char* pane : kPanes) {
+        PutString(name, pane);
+        ctx->gpr[1] = name - 0x100u;
+        ctx->gpr[3] = button;
+        ctx->gpr[4] = name;
+        ctx->gpr[5] = message;
+        ctx->gpr[6] = 0;
+        MKW_GUEST_FUNC(8063DCBC)(ctx); // LayoutUIControl::SetTextBoxMessage
+        *ctx = saved;
+    }
 }
 // Every box's two buttons, players 1-4's (the page's) then 5-N's (ours).
 template <typename F> void ForEachTeamButton(uint32_t page, F f) {
