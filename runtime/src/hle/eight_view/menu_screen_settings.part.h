@@ -284,7 +284,7 @@ bool EightViewMenuScreenSettingsRoute(CpuContext* ctx) {
 // CtrlMenuPageTitleText::SetMessage(control, message, info): the team page's title control and message, noted while
 // the page is built or shown.
 extern "C" void CtrlMenuPageTitleText_SetMessage_807e987c(CpuContext* ctx) {
-    if (g_teamTitleWatch && ctx->gpr[4] < kExtraMessageBase) {
+    if (g_teamTitleWatch && ctx->gpr[4] < kCustomMessageBase) { // (the game's, not one of ours)
         g_screens.title = ctx->gpr[3];
         g_screens.titleMessage = ctx->gpr[4];
     }
