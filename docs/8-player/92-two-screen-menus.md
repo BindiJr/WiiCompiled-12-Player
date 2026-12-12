@@ -315,3 +315,26 @@ once (section 5).
 
 Not recommended: a separate UI layer drawn by the runtime (ImGui-style). It is fast to build but would never look
 like the game.
+
+### 7.8 Screen Settings (w/screen-settings-page, Dec 12)
+
+The first two-screen page, built on the team page (MultiTeamSelect, 131) in a "screens" mode, team-select style:
+each player's box has a Screen 1 and a Screen 2 button.
+
+- **When:** `MKW_DUAL_DISPLAY=1`, a 5-12 player game, and two displays (aurora's `AuroraDisplayCount`;
+  `MKW_TEST_DISPLAYS=2` fakes one). Controller Registration then goes on to Screen Settings, then to its own next page.
+  Otherwise the flow is unchanged (the switch-off checks M8, M12, TEAM12, MBCHARS, MBBATTLE12 pass, and TEAM12's menu
+  frames are pixel-identical to the previous build).
+- **Layout:** no drivers, the boxes in a 4-column grid (2 rows at 5-8 players, 3 at 9-12), the buttons' four text
+  panes saying Screen 1 / Screen 2, the title "Screen Settings" (BMG 12070-12072).
+- **Choice:** at most N/2 a screen (4 at 5-8, 6 at 9-12); an over-full screen sends its last players over. Kept for
+  the session; the first time, players 1 to N/2 start on Screen 1. `screens.part.h` places each screen in its
+  display's cells in screen order (`DualDisplayCellOf`); nobody choosing gives today's split. Logged as
+  "screen settings: players 1-N on screens ..." and "dual display: screens 1-N in cells ...".
+- **Team games:** players 1-4's team starts (SectionParams and menu racers) are saved and put back, and the page
+  turns back into the team page when anything else loads it (checked: dual on, TEAM12 passes, the team page after
+  Screen Settings has its words, drivers and teams).
+- **Test switch:** `MKW_TEST_SCREEN_CHOICE=211211221122` (one digit a player) starts the players there.
+
+Not yet: backing out of Screen Settings with B is unchecked; the buttons keep the red/blue flags; players 1-4 may
+hear their team voice on a pick.

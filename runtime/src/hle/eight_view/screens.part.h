@@ -177,12 +177,59 @@ bool GridUniform() { return RaceGrid().columnRows == nullptr; }
 struct CellPos {
     uint32_t col = 0, row = 0, rows = 1;
 };
+// Screen Settings (doc 92, menu_screen_settings.part.h): the display (0 left, 1 right) player p (0-11) chose, or -1
+// for a screen without a choice (no Screen Settings this race, a CPU's or a TV screen).
+} // namespace
+int32_t EightViewMenuScreenChoice(uint32_t player);
+namespace {
+// Dual display: which cell of the half-major order (0 to N/2 - 1 left, the rest right) screen `screen` (player
+// screen + 1's) takes. The screens with a choice go to their half in screen order; the others fill the cells left,
+// in order. With no choice at all it is the screen itself (doc 91's split).
+uint32_t DualDisplayCellOf(uint32_t screens, uint32_t screen) {
+    const uint32_t perHalf = screens / 2;
+    if (screen >= screens || screens > kMaxScreens) {
+        return screen;
+    }
+    std::array<int32_t, kMaxScreens> half{};
+    std::array<uint32_t, 2> count{};
+    for (uint32_t s = 0; s < screens; ++s) {
+        const int32_t c = EightViewMenuScreenChoice(s);
+        half[s] = c == 0 || c == 1 ? c : -1;
+        if (half[s] >= 0) {
+            ++count[static_cast<uint32_t>(half[s])];
+        }
+    }
+    if (count[0] + count[1] == 0 || count[0] > perHalf || count[1] > perHalf) {
+        return screen; // (Screen Settings never lets a half take more than its cells)
+    }
+    std::array<int32_t, kMaxScreens> cellOf{};
+    std::array<bool, kMaxScreens> used{};
+    std::array<uint32_t, 2> next{0, perHalf};
+    for (uint32_t s = 0; s < screens; ++s) {
+        if (half[s] >= 0) {
+            cellOf[s] = static_cast<int32_t>(next[static_cast<uint32_t>(half[s])]++);
+            used[static_cast<size_t>(cellOf[s])] = true;
+        }
+    }
+    uint32_t free = 0;
+    for (uint32_t s = 0; s < screens; ++s) {
+        if (half[s] < 0) {
+            while (used[free]) {
+                ++free;
+            }
+            used[free] = true;
+            cellOf[s] = static_cast<int32_t>(free);
+        }
+    }
+    return static_cast<uint32_t>(cellOf[screen]);
+}
 CellPos CellAt(const GridShape& g, uint32_t screen) {
     if (DualDisplay() && g.columns % 2 == 0 && g.screens % 2 == 0 && g_state.screens == g.screens) {
         // Dual display: half-major order. Screens 1 to N/2 fill the left half's columns row by row, the rest the
-        // right half's (columnRows grids here, 6x2, have equal columns).
+        // right half's (columnRows grids here, 6x2, have equal columns); Screen Settings can move players across.
         const uint32_t perHalf = g.screens / 2, halfCols = g.columns / 2;
-        const uint32_t half = screen / perHalf, i = screen % perHalf;
+        const uint32_t cell = DualDisplayCellOf(g.screens, screen);
+        const uint32_t half = cell / perHalf, i = cell % perHalf;
         return CellPos{half * halfCols + i % halfCols, i / halfCols, g.rows};
     }
     if (g.columnRows == nullptr) {
@@ -559,6 +606,11 @@ void Activate() {
         AuroraSetDualCanvas(true); // from the next frame: double-wide render, halves on the two windows
         RT_LOGF("eight-view", "dual display: %u screens, %u-%u left, %u-%u right%c", state.screens, 1u,
                 state.screens / 2, state.screens / 2 + 1, state.screens, 10);
+        char cells[kMaxScreens * 4 + 1] = {}; // Screen Settings' choice: each screen's cell (0 to N/2 - 1 left)
+        for (uint32_t s = 0, at = 0; s < state.screens && s < kMaxScreens; ++s) {
+            at += static_cast<uint32_t>(std::snprintf(cells + at, sizeof(cells) - at, "%u ", DualDisplayCellOf(state.screens, s)));
+        }
+        RT_LOGF("eight-view", "dual display: screens 1-%u in cells %s%c", state.screens, cells, 10);
     }
     // The TV screens: with the six-screen switch, every screen past players 5-N's. Past 8 screens, every screen
     // past the 9-12 pick's players (10 players on 12 screens: 2, 11 players: 1).

@@ -270,3 +270,4 @@ void PlaceGrid(uint32_t page) {
 #include "eight_view/menu_drift_select.part.h"
 #include "eight_view/menu_team_select.part.h"
 #include "eight_view/menu_course_select.part.h"
+#include "eight_view/menu_screen_settings.part.h"

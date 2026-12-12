@@ -56,6 +56,16 @@ struct TeamScreen {
 };
 TeamScreen g_team;
 
+// Screen Settings (menu_screen_settings.part.h) runs on this page: the same boxes, one button a display.
+bool ScreensMode();
+uint32_t TeamCap(); // a team's most players (kTeamMax), or a display's cells in screens mode
+void ScreensCommit(CpuContext* ctx);
+void ScreensBeforeActivate();
+void ScreensAfterActivate(CpuContext* ctx, uint32_t page);
+void ScreensForget();
+void ScreensNextPage(CpuContext* ctx);
+bool g_teamTitleWatch = false; // the team page is being built or shown: its title control is noted (ScreensTitle)
+
 bool SharedTeams() {
     static const bool s_on = EnvSwitches::Get("MKW_EIGHT_VIEW_SHARED_TEAMS") == nullptr ||
                              std::strcmp(EnvSwitches::Get("MKW_EIGHT_VIEW_SHARED_TEAMS"), "0") != 0;
@@ -217,7 +227,42 @@ void LayOutTeamPage(CpuContext* ctx, uint32_t page) {
     const float k = std::min(t.kartScale, pitch / kFourPlayerPitch);
     const uint32_t boxes = Memory::Read32(page + kTeamPageBoxes);
     const uint32_t models = Memory::Read32(page + kTeamPageModels);
-    const bool columns = g_layout.ready; // the character select's columns (Part 2)
+    if (ScreensMode()) {
+        // Screen Settings: no drivers, so the boxes alone in a grid of 4 columns in reading order (3 rows at 9-12
+        // players, 2 at 5-8), twice the team page's 12-player size: its words were about 13 px at 1080p.
+        constexpr uint32_t kCols = 4;
+        constexpr float kHalfSpan = 228.0f; // the columns' middles from -228 to +228 (the 16:9 layer is +-304)
+        const uint32_t screenRows = (players + kCols - 1) / kCols;
+        const float rowPitch = (t.bandTop - t.bandBottom) / static_cast<float>(screenRows);
+        const float sk = std::min(t.kartScale, rowPitch / kFourPlayerPitch);
+        for (uint32_t p = 0; p < players && p < kMaxLocals; ++p) {
+            const Place& base = g_team.baseBox[p % kNativeLocals];
+            const uint32_t box = p < kNativeLocals ? (IsGuestPointer(boxes) ? boxes + p * kKartBoxSize : 0) : g_team.player[p - kNativeLocals].box;
+            if (!base.set || !IsGuestPointer(box)) {
+                continue;
+            }
+            const float x = -kHalfSpan + 2.0f * kHalfSpan * static_cast<float>(p % kCols) / static_cast<float>(kCols - 1);
+            const float y = t.bandTop - rowPitch * (static_cast<float>(p / kCols) + 0.5f) + t.kartRowLift - 20.0f;
+            SetPos(box, x, y, sk * base.sx, sk * base.sy);
+            if (p >= kNativeLocals && IsGuestPointer(boxes) && !TeamButtonsFromLayoutData()) {
+                // Players 5-N's two buttons where players 1-4's have them (built alike, they come out the other way
+                // round: below, "blue and red are swapped").
+                const uint32_t game = Memory::Read32(boxes + (p % kNativeLocals) * kKartBoxSize + 104);
+                const uint32_t ours = Memory::Read32(box + 104);
+                for (uint32_t sub = 0; sub < 2 && IsGuestPointer(game) && IsGuestPointer(ours); ++sub) {
+                    const uint32_t from = Memory::Read32(game + sub * 4), to = Memory::Read32(ours + sub * 4);
+                    if (IsGuestPointer(from) && IsGuestPointer(to)) {
+                        Memory::WriteFloat32(to + 4, Memory::ReadFloat32(from + 4));
+                        Memory::WriteFloat32(to + 8, Memory::ReadFloat32(from + 8));
+                    }
+                }
+            }
+            PlaceChildren(box);
+        }
+        return;
+    }
+    // (Screen Settings: no drivers, so the drift page's two columns, not the character select's places or cards.)
+    const bool columns = g_layout.ready && !ScreensMode(); // the character select's columns (Part 2)
     for (uint32_t p = 0; p < players && p < kMaxLocals; ++p) {
         const Place& base = g_team.baseBox[p % kNativeLocals];
         if (!base.set) {
@@ -233,7 +278,7 @@ void LayOutTeamPage(CpuContext* ctx, uint32_t page) {
         // (PlaceCardCharacter), so it doesn't move coming here; the two team buttons beside it at the drift
         // buttons' size.
         EightViewCard card;
-        const bool onCard = EightViewCardsOn() && EightViewCardForPage(players, p, MenuLayerHalfWidth(), EightViewCardPage::Teams, card);
+        const bool onCard = !ScreensMode() && EightViewCardsOn() && EightViewCardForPage(players, p, MenuLayerHalfWidth(), EightViewCardPage::Teams, card);
         if (IsGuestPointer(box)) {
             if (onCard) {
                 SetPos(box, card.textX, card.cy, card.textScale * base.sx, card.textScale * base.sy);
@@ -320,6 +365,10 @@ uint32_t PlayersOnTeam(CpuContext* ctx, uint32_t team, int32_t except) {
 // Players 5-8's picked teams into menu racers 4-7, then the game's CPU balance over racers 8-11 (the
 // menu count raised to 4 + N for the call: AssignCPUTeams reads the 12 menu racers, no 4-entry array).
 void ApplyExtraTeams(CpuContext* ctx, uint32_t page) {
+    if (ScreensMode()) {
+        ScreensCommit(ctx); // Screen Settings: the displays chosen, no teams
+        return;
+    }
     const mkw::RaceScenario menu = mkw::Racedata::Get().Menu();
     const mkw::SectionParams params = mkw::SectionParams::Get();
     if (!menu.Valid() || !params.Valid()) {
@@ -487,7 +536,7 @@ void UpdateTeamPlayers(CpuContext* ctx) {
         // A full team (6 players) is greyed and skipped, as the game skips options that can't be had: the
         // cursor leaves it for the other team, and a move doesn't go onto it.
         for (uint32_t team = 0; team < 2; ++team) {
-            tp.full[team] = !tp.slot.picked && PlayersOnTeam(ctx, team, static_cast<int32_t>(i)) >= kTeamMax;
+            tp.full[team] = !tp.slot.picked && PlayersOnTeam(ctx, team, static_cast<int32_t>(i)) >= TeamCap();
         }
         if (!tp.slot.picked && tp.full[tp.hover] && !tp.full[tp.hover ^ 1u]) {
             tp.hover ^= 1u;
@@ -499,10 +548,16 @@ void UpdateTeamPlayers(CpuContext* ctx) {
             ExtraMoved(tp.slot, step);
         }
         const ExtraPress press = ExtraButtons(tp.slot, step, moved);
-        if (press.a && !tp.slot.picked && PlayersOnTeam(ctx, tp.hover, static_cast<int32_t>(i)) >= kTeamMax) {
+        if (press.a && !tp.slot.picked && PlayersOnTeam(ctx, tp.hover, static_cast<int32_t>(i)) >= TeamCap()) {
             ExtraSound(ctx, tp.button[tp.hover], kSoundCant, i); // full: pick the other team
-            RT_LOGF("eight-view", "menu: player %u can't join team %s: it has %u players%c", 5 + i, tp.hover == 0 ? "red" : "blue",
-                    kTeamMax, 10);
+            RT_LOGF("eight-view", "menu: player %u can't join %s %u: it has %u players%c", 5 + i, ScreensMode() ? "screen" : "team",
+                    tp.hover + (ScreensMode() ? 1u : 0u), TeamCap(), 10);
+        } else if (press.a && !tp.slot.picked && ScreensMode()) {
+            tp.slot.picked = true; // (no team, voice or pose: the drivers are hidden here)
+            PlayGroupAnim(ctx, tp.button[tp.hover], 2, 0);
+            PlayGroupAnim(ctx, tp.button[tp.hover], 3, 0);
+            ExtraSound(ctx, tp.button[tp.hover], Memory::Read32(tp.button[tp.hover] + 592), i);
+            RT_LOGF("eight-view", "screen settings: player %u picks screen %u%c", 5 + i, tp.hover + 1, 10);
         } else if (press.a && !tp.slot.picked) {
             tp.slot.picked = true;
             EightViewPickSet(ExtraPick::kTeam, i, tp.hover);
@@ -525,6 +580,9 @@ void UpdateTeamPlayers(CpuContext* ctx) {
                 }
             }
             RT_LOGF("eight-view", "menu: player %u picks team %s%c", 5 + i, tp.hover == 0 ? "red" : "blue", 10);
+        } else if (press.b && tp.slot.picked && ScreensMode()) {
+            tp.slot.picked = false;
+            ExtraSound(ctx, tp.button[tp.hover], 6, i);
         } else if (press.b && tp.slot.picked) {
             tp.slot.picked = false;
             EightViewPickUndo(ExtraPick::kTeam, i);
@@ -549,6 +607,7 @@ void EightViewMenuForgetSelectPages() {
     g_kart = {};
     g_drift = {};
     g_team = {};
+    ScreensForget();
 }
 
 // ---- The pick sound's note, by the order of picking ------------------------------------------------
@@ -669,6 +728,9 @@ bool EightViewMenuHoldTeamNext(CpuContext* ctx) {
     if (ExtraPlayers() == 0 || page != g_team.page || !IsPage(page, mkw::page::kMultiTeamSelect)) {
         return false;
     }
+    if (ScreensMode()) {
+        ScreensNextPage(ctx); // Screen Settings goes on where Controller Registration was going, not to Check Teams
+    }
     if (AllTeamsPicked()) {
         ApplyExtraTeams(ctx, page); // players 5-8 were done first: their teams in, then on at once
         return false;
@@ -683,7 +745,9 @@ extern "C" void MultiTeamSelect_OnInit_8084bb34(CpuContext* ctx) {
     const uint32_t page = ctx->gpr[3];
     g_team = {};
     g_team.building = SharedTeams() && InFiveToEightMenus() && !EightViewPicksRoundActive();
+    g_teamTitleWatch = true;
     MKW_GUEST_NEXT(8084BB34)(ctx);
+    g_teamTitleWatch = false;
     const bool build = g_team.building;
     g_team.building = false;
     if (build) {
@@ -696,6 +760,11 @@ REGISTER_NATIVE_WRAPPER_AS(0x8084BB34, MultiTeamSelect_OnInit_8084bb34, "MultiTe
 // Players 5-8 start the team page over, as the game does players 1-4 in OnActivate and OnResume.
 void RestartExtraTeamPicks(CpuContext* ctx, uint32_t page) {
     g_team.next = {};
+    ScreensAfterActivate(ctx, page); // Screen Settings: its own starts, words and hidden drivers; else the team page's back
+    if (ScreensMode()) {
+        LayOutTeamPage(ctx, page);
+        return;
+    }
     EightViewPicksNewPass(ExtraPick::kTeam); // everyone picks again, as players 1-4 do
     std::array<uint32_t, kExtraLocals> characters{};
     const bool haveCharacters = EightViewPicksAllDone(ExtraPick::kCharacter, &characters);
@@ -730,7 +799,12 @@ void RestartExtraTeamPicks(CpuContext* ctx, uint32_t page) {
 // Pages::MultiTeamSelect::OnActivate(page) (USA 0x80856C28).
 extern "C" void MultiTeamSelect_OnActivate_8084c444(CpuContext* ctx) {
     const uint32_t page = ctx->gpr[3];
+    if (page == g_team.page && page != 0) {
+        ScreensBeforeActivate(); // players 1-4's starting buttons for the mode the page is in
+    }
+    g_teamTitleWatch = page == g_team.page && page != 0;
     MKW_GUEST_NEXT(8084C444)(ctx);
+    g_teamTitleWatch = false;
     if (page != g_team.page || page == 0 || EightViewPicksRoundActive()) {
         return;
     }
@@ -744,6 +818,9 @@ REGISTER_NATIVE_WRAPPER_AS(0x8084C444, MultiTeamSelect_OnActivate_8084c444, "Mul
 // here too.
 extern "C" void MultiTeamSelect_OnResume_8084cd30(CpuContext* ctx) {
     const uint32_t page = ctx->gpr[3];
+    if (page == g_team.page && page != 0) {
+        ScreensBeforeActivate();
+    }
     MKW_GUEST_NEXT(8084CD30)(ctx);
     if (page != g_team.page || page == 0 || EightViewPicksRoundActive()) {
         return;

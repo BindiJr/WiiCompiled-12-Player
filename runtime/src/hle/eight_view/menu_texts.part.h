@@ -896,6 +896,7 @@ extern "C" void ConfirmPads_OnDeactivate_806051e4(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x806051E4, ConfirmPads_OnDeactivate_806051e4, "ConfirmPads_OnDeactivate_806051e4");
 
+void EightViewMenuScreenSettingsAfterOk(uint32_t confirm); // menu_screen_settings.part.h
 // Pages::ConfirmPads' OK button handler (USA 0x805E0980; names.tsv has OK and Reset swapped, checked
 // against the page's handler table: 0x805E0924 is Reset, which clears every pad and asks again). The
 // game goes straight to OK / Reset when players 1-4's controllers are still registered from before
@@ -909,7 +910,9 @@ extern "C" void ConfirmPads_OnOkButtonClick_80605260(CpuContext* ctx) {
         RT_LOGF("eight-view", "menu: OK waits for players 5-%u to press A%c", kNativeLocals + g_connect.extras, 10);
         return;
     }
+    const uint32_t confirm = ctx->gpr[3];
     MKW_GUEST_NEXT(80605260)(ctx);
+    EightViewMenuScreenSettingsAfterOk(confirm); // dual display: on to Screen Settings first (menu_screen_settings.part.h)
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80605260, ConfirmPads_OnOkButtonClick_80605260, "ConfirmPads_OnOkButtonClick_80605260");
 

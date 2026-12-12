@@ -1,0 +1,350 @@
+// Part of eight_view_menu.cpp: Screen Settings (docs/8-player/92-two-screen-menus.md, L6 step 1).
+// Included once from eight_view_menu.cpp, in order, so it is compiled in that file (one translation unit). Not a
+// standalone header: don't include it anywhere else.
+//
+// With dual display on (MKW_DUAL_DISPLAY=1) and a second display connected, a 5-12 player game gets Screen Settings
+// after Controller Registration (user, Dec 12: "a team select kind of thing"). It is the team page (MultiTeamSelect,
+// 131) in a screens mode: each player's box has one button a display, "Screen 1" (left) and "Screen 2" (right), the
+// drivers are hidden (nobody has a character yet), and a display takes no more players than its half of the race
+// grid has cells (4 at 5-8 players, 6 at 9-12), as a team takes no more than 6. Players 1-4 use the game's own
+// cursors, players 5-12 the team page's input (menu_team_select.part.h). Then the menus go on where Controller
+// Registration was going (VS / Battle). The race split follows the choice (screens.part.h DualDisplayCellOf); with
+// nobody choosing it is doc 91's split. The choice stays until Screen Settings is next confirmed: screens change
+// only there (user, Dec 12).
+//
+// How it stays out of team games: the mode is set only when Controller Registration's OK sends the menus here, and
+// cleared when any page loads the team page (the team flow arrives from the character select). Players 1-4's team
+// starts (SectionParams +372, which the page reads) are put back the next time the page shows as the team page,
+// and the page's words, title and drivers too. Players 5-12's team picks (the picks store) are never touched.
+namespace {
+
+constexpr uint32_t kMaxDisplays = 2; // tested with 2; one button a display
+struct ScreenSettings {
+    bool chosen = false;                      // a choice is in effect for the races
+    std::array<int8_t, kMaxLocals> display{}; // per player: 0 = Screen 1 (left), 1 = Screen 2 (right)
+};
+ScreenSettings g_screenSettings;
+
+struct ScreensPage {
+    bool mode = false;          // the team page is Screen Settings now
+    uint32_t after = 0;         // the page Controller Registration was going to
+    bool teamsSaved = false;    // players 1-4's team starts (SectionParams +372) saved while in screens mode
+    std::array<uint32_t, kNativeLocals> teams{}, racerTeams{}; // SectionParams +372 and menu racers 1-4's team
+    bool wordsChanged = false;  // the page shows Screen Settings' words and hidden drivers
+    uint32_t title = 0;         // the page's title control and its own message (noted when built / shown)
+    uint32_t titleMessage = 0;
+};
+ScreensPage g_screens;
+
+// MKW_TEST_SCREEN_CHOICE=1,1,2,2,... (test switch): player 1's display, player 2's, ... (1 or 2), as if chosen on
+// Screen Settings; for checking the race split without the page.
+bool TestScreenChoice(std::array<int8_t, kMaxLocals>& out) {
+    const char* v = EnvSwitches::Get("MKW_TEST_SCREEN_CHOICE");
+    if (v == nullptr || *v == 0) {
+        return false;
+    }
+    out.fill(-1);
+    uint32_t p = 0;
+    for (const char* c = v; *c != 0 && p < out.size(); ++c) {
+        if (*c >= '1' && *c < '1' + static_cast<char>(kMaxDisplays)) {
+            out[p++] = static_cast<int8_t>(*c - '1');
+        }
+    }
+    return p > 0;
+}
+
+uint32_t PagePlayers() { return kNativeLocals + ExtraPlayers(); }
+// A display's cells in the dual-display race grid: 8 screens (4 a display) for 5-8 players, 12 (6) for 9-12.
+uint32_t DisplayCells() { return PagePlayers() > kEightLocals ? kMaxScreens / 2 : kBankedScreens / 2; }
+// The display a player starts on: MKW_TEST_SCREEN_CHOICE's (the stand-ins then pick it: a moved split, tested through the
+// page), their last choice, else doc 91's split (screens 1 to N/2 left).
+uint32_t StartDisplay(uint32_t player) {
+    static const std::array<int8_t, kMaxLocals> s_test = [] {
+        std::array<int8_t, kMaxLocals> t{};
+        if (!TestScreenChoice(t)) {
+            t.fill(-1);
+        }
+        return t;
+    }();
+    if (player < kMaxLocals && s_test[player] >= 0) {
+        return static_cast<uint32_t>(s_test[player]);
+    }
+    if (g_screenSettings.chosen && player < kMaxLocals && g_screenSettings.display[player] >= 0) {
+        return static_cast<uint32_t>(g_screenSettings.display[player]);
+    }
+    return player < DisplayCells() ? 0u : 1u;
+}
+
+// Whether a 5-12 player game gets Screen Settings: dual display on and a second display (MKW_TEST_DISPLAYS=2 fakes
+// one for headless tests), and the team page built for players 5-N.
+extern "C" uint32_t AuroraDisplayCount(); // aurora GXAurora.h
+uint32_t DisplayCount() {
+    if (const char* v = EnvSwitches::Get("MKW_TEST_DISPLAYS"); v != nullptr && *v != 0) {
+        return static_cast<uint32_t>(std::strtoul(v, nullptr, 10));
+    }
+    return AuroraDisplayCount();
+}
+bool ScreenSettingsWanted() {
+    const char* dual = EnvSwitches::Get("MKW_DUAL_DISPLAY");
+    if (dual == nullptr || std::strcmp(dual, "1") != 0 || ExtraPlayers() == 0 || !SharedTeams()) {
+        return false;
+    }
+    if (!IsGuestPointer(g_team.page) || g_team.player[0].button[0] == 0) {
+        return false; // (the team page has no boxes for players 5-N)
+    }
+    return DisplayCount() >= 2;
+}
+
+// The button's four text panes (common_w112_team_select_multi_4P.brlyt: the words, their shadow and the two glows
+// of the pick animations); only "text" left the team words showing faintly under ours.
+void SetButtonWords(CpuContext* ctx, uint32_t button, uint32_t message) {
+    if (!IsGuestPointer(button)) {
+        return;
+    }
+    static constexpr const char* kPanes[] = {"text", "text_shadow", "text_light_01", "text_light_02"};
+    const CpuContext saved = *ctx;
+    const uint32_t name = (ctx->gpr[1] - 0x200u) & ~0xFu; // (scratch below the stack, as ModelNullPane)
+    for (const char* pane : kPanes) {
+        PutString(name, pane);
+        ctx->gpr[1] = name - 0x100u;
+        ctx->gpr[3] = button;
+        ctx->gpr[4] = name;
+        ctx->gpr[5] = message;
+        ctx->gpr[6] = 0;
+        MKW_GUEST_FUNC(8063DCBC)(ctx); // LayoutUIControl::SetTextBoxMessage
+        *ctx = saved;
+    }
+}
+// Every box's two buttons, players 1-4's (the page's) then 5-N's (ours).
+template <typename F> void ForEachTeamButton(uint32_t page, F f) {
+    const uint32_t boxes = Memory::Read32(page + kTeamPageBoxes);
+    for (uint32_t p = 0; p < kNativeLocals && IsGuestPointer(boxes); ++p) {
+        const uint32_t group = Memory::Read32(boxes + p * kKartBoxSize + 104);
+        for (uint32_t sub = 0; sub < 2 && IsGuestPointer(group); ++sub) {
+            f(Memory::Read32(group + sub * 4), sub);
+        }
+    }
+    for (uint32_t i = 0; i < ExtraPlayers(); ++i) {
+        for (uint32_t sub = 0; sub < 2; ++sub) {
+            f(g_team.player[i].button[sub], sub);
+        }
+    }
+}
+void SetDriversHidden(uint32_t page, bool hidden) {
+    const uint32_t models = Memory::Read32(page + kTeamPageModels);
+    for (uint32_t p = 0; p < kNativeLocals && IsGuestPointer(models); ++p) {
+        mkw::ui::UIControl(models + p * kDriverModelSize).Hidden().Set(hidden ? 1u : 0u);
+    }
+    for (uint32_t i = 0; i < ExtraPlayers(); ++i) {
+        if (IsGuestPointer(g_team.player[i].model)) {
+            mkw::ui::UIControl(g_team.player[i].model).Hidden().Set(hidden ? 1u : 0u);
+        }
+    }
+}
+void SetTitle(CpuContext* ctx, uint32_t message) {
+    if (!IsGuestPointer(g_screens.title) || message == 0) {
+        return;
+    }
+    const CpuContext saved = *ctx;
+    ctx->gpr[3] = g_screens.title;
+    ctx->gpr[4] = message;
+    ctx->gpr[5] = 0;
+    MKW_GUEST_FUNC(807E987C)(ctx); // CtrlMenuPageTitleText::SetMessage
+    *ctx = saved;
+}
+} // namespace
+
+namespace {
+bool ScreensMode() { return g_screens.mode; }
+uint32_t TeamCap() { return g_screens.mode ? DisplayCells() : kTeamMax; }
+
+// Before the page's OnActivate / OnResume (which start players 1-4 on SectionParams +372): their display in screens
+// mode (their team starts saved first), else their own team starts back.
+// (Both places the game may start them from: SectionParams +372 and the menu racers' team.)
+void PutTeamStarts(const std::array<uint32_t, kNativeLocals>& teams, const std::array<uint32_t, kNativeLocals>& racers) {
+    const mkw::SectionParams params = mkw::SectionParams::Get();
+    const mkw::RaceScenario menu = mkw::Racedata::Get().Menu();
+    for (uint32_t p = 0; p < kNativeLocals; ++p) {
+        if (params.Valid()) {
+            params.Team(p).Set(teams[p]);
+        }
+        if (menu.Valid()) {
+            menu.Player(p).Team().Set(racers[p]);
+        }
+    }
+}
+void ScreensBeforeActivate() {
+    const mkw::SectionParams params = mkw::SectionParams::Get();
+    const mkw::RaceScenario menu = mkw::Racedata::Get().Menu();
+    if (!params.Valid() || !menu.Valid()) {
+        return;
+    }
+    if (g_screens.mode) {
+        if (!g_screens.teamsSaved) {
+            for (uint32_t p = 0; p < kNativeLocals; ++p) {
+                g_screens.teams[p] = params.Team(p).Get();
+                g_screens.racerTeams[p] = menu.Player(p).Team().Get();
+            }
+            g_screens.teamsSaved = true;
+        }
+        std::array<uint32_t, kNativeLocals> starts{};
+        for (uint32_t p = 0; p < kNativeLocals; ++p) {
+            starts[p] = StartDisplay(p);
+        }
+        PutTeamStarts(starts, starts);
+    } else if (g_screens.teamsSaved) {
+        PutTeamStarts(g_screens.teams, g_screens.racerTeams);
+        g_screens.teamsSaved = false;
+    }
+}
+
+// After the page's OnActivate / OnResume: Screen Settings' starts for players 5-N, words and hidden drivers; or, as the
+// team page again, its own words and drivers back.
+void ScreensAfterActivate(CpuContext* ctx, uint32_t page) {
+    if (!g_screens.mode) {
+        if (g_screens.wordsChanged) {
+            ForEachTeamButton(page, [&](uint32_t button, uint32_t sub) {
+                SetButtonWords(ctx, button, sub == 0 ? kTeamBlueMessage : kTeamRedMessage);
+            });
+            SetTitle(ctx, g_screens.titleMessage);
+            SetDriversHidden(page, false);
+            g_screens.wordsChanged = false;
+        }
+        return;
+    }
+    for (uint32_t i = 0; i < ExtraPlayers(); ++i) {
+        TeamPlayer& tp = g_team.player[i];
+        tp.hover = StartDisplay(kNativeLocals + i);
+        tp.shown = -1;
+        ResetExtraSlot(tp.slot);
+        for (uint32_t sub = 0; sub < 2; ++sub) {
+            if (IsGuestPointer(tp.button[sub])) {
+                PlaySelectAnim(ctx, tp.button[sub], 0); // Free
+                Memory::Write8(tp.button[sub] + 128, 0);
+            }
+        }
+    }
+    const uint32_t words[kMaxDisplays] = {EightViewCustomMessage(kTeamRedMessage, "Screen 1"),
+                                          EightViewCustomMessage(kTeamRedMessage, "Screen 2")};
+    ForEachTeamButton(page, [&](uint32_t button, uint32_t sub) { SetButtonWords(ctx, button, words[sub]); });
+    SetTitle(ctx, EightViewCustomMessage(g_screens.titleMessage != 0 ? g_screens.titleMessage : kTeamRedMessage, "Screen Settings"));
+    SetDriversHidden(page, true);
+    g_screens.wordsChanged = true;
+    char starts[kMaxLocals * 2 + 1] = {};
+    for (uint32_t p = 0; p < PagePlayers() && p < kMaxLocals; ++p) {
+        starts[p * 2] = static_cast<char>('1' + StartDisplay(p));
+        starts[p * 2 + 1] = ' ';
+    }
+    RT_LOGF("eight-view", "screen settings: shown for players 1-%u, %u a screen at most; they start on %s%c", PagePlayers(),
+            DisplayCells(), starts, 10);
+}
+
+// Everyone has picked: the displays chosen. Players 1-4's are their menu racers' teams (the page writes them at the
+// pick: 0 the first button); players 5-N move off a display with more players than cells, the last of them first.
+void ScreensCommit(CpuContext* ctx) {
+    (void)ctx;
+    const mkw::RaceScenario menu = mkw::Racedata::Get().Menu();
+    std::array<int8_t, kMaxLocals> display{};
+    display.fill(-1);
+    for (uint32_t p = 0; p < kNativeLocals; ++p) {
+        display[p] = static_cast<int8_t>(menu.Valid() && menu.Player(p).Team().Get() == 1 ? 1 : 0);
+    }
+    for (uint32_t i = 0; i < ExtraPlayers() && kNativeLocals + i < kMaxLocals; ++i) {
+        display[kNativeLocals + i] = static_cast<int8_t>(g_team.player[i].hover & 1u);
+    }
+    for (uint32_t d = 0; d < kMaxDisplays; ++d) {
+        uint32_t on = 0;
+        for (uint32_t p = 0; p < PagePlayers(); ++p) {
+            on += display[p] == static_cast<int8_t>(d) ? 1u : 0u;
+        }
+        for (int32_t p = static_cast<int32_t>(PagePlayers()) - 1; p >= static_cast<int32_t>(kNativeLocals) && on > DisplayCells(); --p) {
+            if (display[static_cast<uint32_t>(p)] == static_cast<int8_t>(d)) {
+                display[static_cast<uint32_t>(p)] = static_cast<int8_t>(d ^ 1u);
+                --on;
+                RT_LOGF("eight-view", "screen settings: screen %u would have more than %u players; player %d moves%c", d + 1,
+                        DisplayCells(), p + 1, 10);
+            }
+        }
+    }
+    g_screenSettings.display = display;
+    g_screenSettings.chosen = true;
+    char text[kMaxLocals * 2 + 1] = {};
+    for (uint32_t p = 0; p < PagePlayers(); ++p) {
+        text[p * 2] = static_cast<char>('1' + display[p]);
+        text[p * 2 + 1] = ' ';
+    }
+    RT_LOGF("eight-view", "screen settings: players 1-%u on screens %s%c", PagePlayers(), text, 10);
+}
+
+void ScreensNextPage(CpuContext* ctx) {
+    if (g_screens.after != 0) {
+        ctx->gpr[4] = g_screens.after;
+    }
+}
+
+void ScreensForget() {
+    // The section's pages go (SectionMgr::ExitSection); players 1-4's team starts back if Screen Settings had them.
+    if (g_screens.teamsSaved) {
+        PutTeamStarts(g_screens.teams, g_screens.racerTeams);
+    }
+    g_screens = {};
+}
+} // namespace
+
+// Controller Registration's OK (menu_texts.part.h, after the game's): the page it goes on to becomes Screen Settings.
+void EightViewMenuScreenSettingsAfterOk(uint32_t confirm) {
+    constexpr uint32_t kConfirmNext = 3264; // Pages::ConfirmPads: the page it goes on to (menu_texts.part.h)
+    if (!IsGuestPointer(confirm) || !ScreenSettingsWanted()) {
+        return;
+    }
+    const uint32_t next = Memory::Read32(confirm + kConfirmNext);
+    if (next == mkw::page::kMultiTeamSelect || next == 98 || next == 0) {
+        return; // (98: back to the join screen for a player still missing)
+    }
+    // -1: the page's own way on, VS / Battle (page 128), as every menu boot shows ("page 100: A", "page 128 up").
+    constexpr uint32_t kVsBattlePage = 128;
+    g_screens.after = next == 0xFFFFFFFFu ? kVsBattlePage : next;
+    g_screens.mode = true;
+    Memory::Write32(confirm + kConfirmNext, mkw::page::kMultiTeamSelect);
+    RT_LOGF("eight-view", "screen settings: Controller Registration goes on to Screen Settings, then page %u%c", g_screens.after, 10);
+}
+
+// Menu::LoadNextPageById / WithDelayById / ChangeSectionById (eight_view_picks.cpp, first): a page loading the team
+// page is the team flow (the character select's way on), so the page is the team page again.
+bool EightViewMenuScreenSettingsRoute(CpuContext* ctx) {
+    if (ctx->gpr[4] == mkw::page::kMultiTeamSelect && g_screens.mode && ctx->gpr[3] != g_team.page) {
+        g_screens.mode = false;
+        RT_LOGF("eight-view", "screen settings: the team page is the team page again%c", 10);
+    }
+    return false;
+}
+
+// CtrlMenuPageTitleText::SetMessage(control, message, info): the team page's title control and message, noted while
+// the page is built or shown.
+extern "C" void CtrlMenuPageTitleText_SetMessage_807e987c(CpuContext* ctx) {
+    if (g_teamTitleWatch && ctx->gpr[4] < kCustomMessageBase) { // (the game's, not one of ours)
+        g_screens.title = ctx->gpr[3];
+        g_screens.titleMessage = ctx->gpr[4];
+    }
+    MKW_GUEST_NEXT(807E987C)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x807E987C, CtrlMenuPageTitleText_SetMessage_807e987c, "CtrlMenuPageTitleText_SetMessage_807e987c");
+
+// screens.part.h: the display player p (0-11) chose, or -1.
+int32_t EightViewMenuScreenChoice(uint32_t player) {
+    static const bool s_test = [] {
+        std::array<int8_t, kMaxLocals> t{};
+        if (!TestScreenChoice(t)) {
+            return false;
+        }
+        g_screenSettings.display = t;
+        g_screenSettings.chosen = true;
+        RT_LOGF("eight-view", "screen settings: test choice from MKW_TEST_SCREEN_CHOICE%c", 10);
+        return true;
+    }();
+    (void)s_test;
+    if (!g_screenSettings.chosen || player >= kMaxLocals) {
+        return -1;
+    }
+    return g_screenSettings.display[player];
+}
