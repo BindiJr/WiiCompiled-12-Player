@@ -190,6 +190,17 @@ $cases = @(
     @{ Name = 'TEAM9'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '9' }
        Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 9; Timeout = 400
        Expect = @('\[menu-boot\] page 114: A \(Team Race\)', 'menu: team confirmation rows lit for players 1-9') }
+    # M16: players 5-12 pick their teams (MKW_TEST_TEAM_PICKS, from player 5: blue blue red blue red red blue red; 1 is
+    # blue) and the race's own copy keeps them. Players 1-4 start red blue red blue, so each team has 6 and the cap of 6
+    # a team moves nobody (Dec 13: '11011011' put 8 on blue and the cap moved players 11-12 to red, as designed).
+    @{ Name = 'TEAMPICK12'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '12'; MKW_TEST_TEAM_PICKS = '11010010' }
+       Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
+       Expect = @('menu: player 5 picks team blue', 'menu: player 11 picks team blue', 'menu: player 12 picks team red',
+                  'race teams \(racers 1-12, the race''s copy\): \d \d \d \d 1 1 0 1 0 0 1 0 ') }
+    @{ Name = 'BATTLEPICK12'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'cpu=none,mode=battle'; MKW_TEST_MENU_PLAYERS = '12'; MKW_TEST_TEAM_PICKS = '11010010' }
+       Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
+       Expect = @('menu: player 5 picks team blue', 'menu: player 11 picks team blue',
+                  'race teams \(racers 1-12, the race''s copy\): \d \d \d \d 1 1 0 1 0 0 1 0 ') }
     @{ Name = 'TEAM12'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '12' }
        Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
        Expect = @('\[menu-boot\] page 114: A \(Team Race\)', 'menu: solo testing: player 12 joins',
