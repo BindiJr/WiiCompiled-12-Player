@@ -371,9 +371,9 @@ menus: preview on one display"**, saved as `[eight_player] two_screen_preview` (
   Settings at frames 840-960, the log says "Controller Registration goes on to Screen Settings", and the race turns
   the dual canvas on with screens 1-6 left and 7-12 right and no mirror window. With it off, M8 and M12 pass.
 
-### 7.10 Stage 2 mockups: per-TV pick pages (w/two-screen-picks, Dec 13)
+### 7.10 Stage 2: per-TV pick pages (w/two-screen-picks, Dec 13)
 
-Mockups only; code waits for the user's OK. The pictures stay outside the repo (D4), in
+Mockups first (the user's decisions below), then built. The pictures stay outside the repo (D4), in
 `D:\mariokart_8_player\two-screen-work\stage2\out\`: `overview.png` (all 12 at a glance), `sheet-6+6.png`,
 `sheet-5+6.png`, `sheet-3+2.png`, and one double-wide picture per page and split (`s66-*`, `s56-*`, `s32-*`, 3856x1080,
 Screen 1 left, Screen 2 right). Script: `stage2\tools\picks2.py` (uses the stage 1 `compose.py`). Every half starts
@@ -411,3 +411,29 @@ The questions as they were put:
 2. At 2-4 a TV: the game's own look (bigger figures, shown), or the 6-player grid on both TVs so cards match? The
    game's 2-player Vehicles page shows kart stats instead of the row; the proposal is the 3-4 player layout for 2 too.
 3. Strip text at 64 px slots is about 14 px caps on Vehicles/Drift (below the 28 px rule; §6 question 8 still open).
+
+Built (w/two-screen-picks; aurora on w/two-screen-preview, Dec 13):
+
+- **When:** Characters, Team Settings, Vehicles and Drift with players 5-12 in, cards on, and two screens (a second
+  display, or the F10 preview). Screen Settings and the shared pages (Check Teams, Courses, VS/Battle) stay single.
+  Kill switch `MKW_TWO_SCREEN_PICKS=0`.
+- **Canvas in halves:** aurora `AuroraSetCanvasHalves(on)` turns the double-wide canvas on while
+  `AuroraGetSurfaceSize` keeps reporting the single width, so the game lays out an ordinary 16:9 page. A new GX
+  command, `GXSetDrawHalf(h)` (`GX_AURORA_DRAW_HALF`, in the GX stream so the GX worker keeps it in order), maps the
+  game's viewport, scissor and copy sources into half h of the render target (`lib/gx/draw_half.hpp`). With no half
+  set nothing changes.
+- **Two passes:** a hook on `ScnMgr::DrawMain` (PAL 0x80564D60, USA 0x805609E0) runs it twice, Screen 1's half then
+  Screen 2's; its last two calls (`DoneDraw` 0x80562520, `SwitchScnRoot` 0x805635E4, PAL) only after the second. Off
+  these pages the hook calls the game's once, untouched.
+- **Whose controls:** each page's layout notes each player's tag or box and figure (`TvOwn`); the control draw
+  (`wipe.part.h`) skips a control in the other TV's pass. Title, background, roster and Back bar draw in both.
+- **Cards:** each TV's page is exactly the game's page for that many players (`EightViewCardForPage` with the TV's
+  count; 6 a TV is the 6-player page). The user, Dec 13, after seeing the 0.89x squeeze put the names over the
+  roster: "perfectly match the 6 player regular counterpart", the only additions the bottom strip and maybe a screen
+  marker. So no squeeze yet; decision 1 comes back only with the strip. Still different: the roster's OK marks show
+  all 12 players on both TVs (they are panes inside each roster button, not per-player controls).
+- **Not built yet:** the strip of the other TV's players (decision 3); the TV number after the title; the 2-4 player
+  look at a TV (decision 2) is untested.
+- **Fixed on the way:** Screen Settings before the first team page saved the menu racers 1-4's teams as 0 0 0 0 and
+  put them back, so players 1-4 started on one team and the game refused ("All players are on the same team", a loop
+  with test pads). Alike starts now get the game's red/blue/red/blue.

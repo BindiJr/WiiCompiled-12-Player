@@ -200,6 +200,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_TWELVE_TEN", Tier::Test},
     {"MKW_TWELVE_VIEW", Tier::Test},
     {"MKW_TWO_PLAYER_VERTICAL", Tier::OptIn},
+    {"MKW_TWO_SCREEN_PICKS", Tier::Kill},
     {"MKW_UNLOCK_ALL", Tier::Setting},
     {"MKW_VEHICLE_GRID", Tier::OptIn},
     {"MKW_VIEW_CHECK", Tier::Diagnostic},

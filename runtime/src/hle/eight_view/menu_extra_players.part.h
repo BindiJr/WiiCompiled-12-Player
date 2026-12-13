@@ -365,8 +365,6 @@ extern "C" void AuroraSetCanvasHalves(bool on);       // aurora GXAurora.h (draw
 extern "C" void GXSetDrawHalf(int32_t half);          // aurora GXAurora.h
 bool InFiveToEightMenus();                            // menu_character_select.part.h
 namespace {
-constexpr float kTvHalfWidth = 304.0f; // a TV's page: the 16:9 frame
-constexpr float kTvSqueeze = 0.89f;    // the card band, for the strip under it (doc 92 section 7.10)
 
 bool TwoScreenPicks() {
     static const bool s_off = [] {
@@ -405,36 +403,15 @@ bool TvSlotOf(uint32_t players, uint32_t p, TvSlot& out) {
     return true;
 }
 
-// The middle of TV `tv`'s half on the menu layer (0 when the canvas isn't double-wide).
-float TvMiddle(uint32_t tv) {
-    const float out = std::max(0.0f, MenuLayerHalfWidth() - kTvHalfWidth);
-    return tv == 0 ? -out : out;
-}
-
 // Player p's card on a pick page (EightViewCardForPage): on their own TV's page with two screens, else the shared page.
 bool PickCardFor(uint32_t players, uint32_t p, EightViewCardPage page, EightViewCard& out) {
     TvSlot slot;
     if (!TwoScreenPicks() || !TvSlotOf(players, p, slot)) {
         return EightViewCardForPage(players, p, MenuLayerHalfWidth(), page, out);
     }
-    if (!EightViewCardForPage(slot.count, slot.index, kTvHalfWidth, page, out)) {
-        return false;
-    }
-    // Squeezed about the band's top in the TV's middle, then moved onto the TV's half.
-    const float top = EightViewLayoutTuningNow().cardBandTop, k = kTvSqueeze, dx = TvMiddle(slot.tv);
-    out.cy = top - (top - out.cy) * k;
-    out.h *= k;
-    out.innerW *= k;
-    out.innerH *= k;
-    out.pictureW *= k;
-    out.textW *= k;
-    out.areaW *= k;
-    out.pictureX = out.pictureX * k + dx;
-    out.textX = out.textX * k + dx;
-    out.areaX = out.areaX * k + dx;
-    out.figureScale *= k;
-    out.textScale *= k;
-    return true;
+    // Each TV's page exactly as the game's page for that many players (user, Dec 13: "perfectly match the 6 player
+    // regular counterpart"); no squeeze until the strip needs the room.
+    return EightViewCardForPage(slot.count, slot.index, MenuLayerHalfWidth(), page, out);
 }
 
 // The double-wide canvas on the per-TV pages only: each pick page's update marks the frame (TwoScreenPickFrame), and
@@ -518,6 +495,8 @@ extern "C" void ScnMgr_DrawMain_80564d60(CpuContext* ctx) {
         MKW_GUEST_NEXT(80564D60)(ctx);
         return;
     }
+    const auto start = std::chrono::steady_clock::now();
+    double firstMs = 0.0;
     const CpuContext saved = *ctx;
     for (int32_t tv = 0; tv < 2; ++tv) {
         *ctx = saved;
@@ -525,10 +504,24 @@ extern "C" void ScnMgr_DrawMain_80564d60(CpuContext* ctx) {
         g_tvFirstPass = tv == 0;
         GxWorker::Run([tv] { GXSetDrawHalf(tv); });
         MKW_GUEST_NEXT(80564D60)(ctx);
+        if (tv == 0) {
+            firstMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        }
     }
     GxWorker::Run([] { GXSetDrawHalf(-1); });
     g_drawTv = -1;
     g_tvFirstPass = false;
+    // The draw walk's cost on these pages (doc 92 7.10): both passes, and the first alone, averaged over 300 frames.
+    static double s_both = 0.0, s_first = 0.0;
+    static uint32_t s_frames = 0;
+    s_both += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    s_first += firstMs;
+    if (++s_frames == 300) {
+        RT_LOGF("eight-view", "two screens: DrawMain twice %.3f ms a frame (first pass %.3f ms), game thread, 300 frames%c",
+                s_both / s_frames, s_first / s_frames, 10);
+        s_both = s_first = 0.0;
+        s_frames = 0;
+    }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80564D60, ScnMgr_DrawMain_80564d60, "ScnMgr_DrawMain_80564d60");
 
