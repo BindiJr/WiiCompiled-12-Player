@@ -144,6 +144,38 @@ cost less. Ideas, smallest first (each check-mode and SimDiff clean, timed on Ma
 Caveats: a dev build (no thin LTO), one window, and the PC not fully quiet (a browser at ~40% of one CPU). The
 shares are proportions, not timings.
 
+### Idea 1 tried: per-row change counters (`w/worker-dirty-rows`, not merged)
+
+`HleGxState::vtxRowGeneration`: a change counter per vertex format row and one for the descriptor, moved by every
+change to that row (by all rows when the writer can't say which). `HashScanLayoutState` compares a part only when
+its row moved; `ApplyAuroraVtxAttrFmt` skips a row whose live and applied counters both still match;
+`RestoreGxVertexState` moves only rows whose bytes change. Commits eafeb9a (code and a GX test) and 31e6c99 (a PGO
+profile trained on it).
+
+Exact: GX tests 238/238 (with the new one), platform tests 41/41; M8, B8, M12 pass with `MKW_GX_LAYOUT_HASH=check`
+(0 stale parts in 5 million hashes) and `MKW_GX_VTX_SHADOW=check` (0 mismatches); Visual-Check against MergePlay
+identical on every step; SimDiff race and balloon battle identical to main on every common tick.
+
+Timing on Mark, alone, doc 97's method, base main e1619b3 with its shipped profile (two runs of the same code:
+with its own trained profile and with main's shipped one):
+
+| ms per frame | 8 screens | 12 screens |
+|---|---|---|
+| GX worker busy, main → new (own profile / shipped profile) | 4.35 → 4.06 / 4.39 → 4.52 | 6.92 → **6.22** / 6.90 → **6.38** |
+| Game busy, main (second copy) → new, own profile | 5.68 (5.70) → 5.79 | 8.67 (8.65) → 8.77 |
+| Game busy, main (second copy) → new, shipped profile | 5.71 (5.70) → 5.77 | 8.66 (8.62) → 8.76 |
+| End-of-frame wait (`EndFrameSync`), main → new, own profile | 0.49 → 0.56 | 0.63 → 0.51 |
+
+The worker does its work 0.5 to 0.7 ms faster at 12 screens, as the profile predicted, but **the game thread gets
+0.10 ms slower** with either profile, so the frame is no faster and the change fails the merge bar. The worker's
+CPU time does not fall (7.04 to 7.05 ms at 12 screens) while its busy time does: the time it saves goes into
+waiting for work. A worker that runs out of work spins for 50 µs (`kIdleSpin`), then sleeps on a condition
+variable, and the game thread then takes a lock and notifies it on its next submission (`gx_worker.cpp`,
+`g_consumerWaiting`). A faster worker goes idle more often, so the likely cost is those wake-ups and the spin
+polling the ring's head on the game thread's cache line. Not measured yet: the next step is counting wake-ups per
+frame on main and on this branch, then trying a worker that waits differently (e.g. a longer spin before sleeping,
+or sleeping only at frame end). Only after that does a faster worker turn into a faster frame.
+
 ## Not tested
 
 - Linux (#474) and macOS (#471's test targets) builds.
