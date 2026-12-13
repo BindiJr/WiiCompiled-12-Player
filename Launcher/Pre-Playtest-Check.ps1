@@ -158,7 +158,7 @@ $cases = @(
        Expect = @('coin manager: per-screen 2D coin stacks for 4 screens', 'battle end: racer \d+ placed beside')
        Forbid = @('coin stacks: .*made(?s:.*)coin stacks: .*made') }
     # Coin Runners with 12 players at 12 screens: screens 5-12 each get a coin stack (it stopped at 8).
-    # M17 (doc 24): 12-player team Coin Runners for 90 s on Block Plaza (grey floor, so a red team marker stands out).
+    # M17 (doc 24): 12-player team Coin Runners for 90 s on arena 0x20 (Delfino Pier); add MKW_EXP_GIVE=6 for Bob-ombs.
     @{ Name = 'C12LONG'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '90'; $e }) + $pads + $battle + @{ MKW_TEST_MENU_PLAYERS = '12' }
        Args = $raceArgs + '--race-battle=coin' + '--race=0x20'; Screens = 12; Timeout = 400
        Expect = @('coin stacks: 8 made for screens 5-12') }
