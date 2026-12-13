@@ -38,6 +38,9 @@ struct ScreensPage {
     uint32_t backTo = 0;        // the page B went back to (RegisteredPads)
     uint32_t okTicks = 0;       // test: after B, OK on ConfirmPads again
     uint32_t backTicks = 0;
+    bool raceFlagsSeen = false; // the menu scenario's ModeFlags while Courses / Start Race was up (ScreensNoteRaceFlags)
+    uint32_t raceFlags = 0;
+    std::array<uint32_t, mkw::kRacerCount> raceTeams{}; // and the menu racers' teams then
 };
 ScreensPage g_screens;
 
@@ -330,6 +333,24 @@ void ScreensCommit(CpuContext* ctx) {
     RT_LOGF("eight-view", "screen settings: players 1-%u on screens %s%c", PagePlayers(), text, 10);
 }
 
+// Once a menu frame (menu_extra_players.part.h): with Screen Settings in the flow, the menu scenario's ModeFlags while
+// the course select (111) or Start Race (75) is the top page, for ScreensForget.
+void ScreensNoteRaceFlags() {
+    if (g_screens.after == 0) {
+        return;
+    }
+    const uint32_t top = mkw::SectionMgr::Get().Section().TopPage();
+    const uint32_t id = IsGuestPointer(top) ? Memory::Read32(top + 4) : 0;
+    const mkw::RaceScenario menu = mkw::Racedata::Get().Menu();
+    if ((id == 111 || id == 75) && menu.Valid()) {
+        g_screens.raceFlags = menu.Settings().ModeFlags().Get();
+        for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+            g_screens.raceTeams[r] = menu.Player(r).Team().Get();
+        }
+        g_screens.raceFlagsSeen = true;
+    }
+}
+
 void ScreensNextPage(CpuContext* ctx) {
     if (g_screens.after != 0) {
         ctx->gpr[4] = g_screens.after;
@@ -340,6 +361,20 @@ void ScreensForget() {
     // The section's pages go (SectionMgr::ExitSection); players 1-4's team starts back if Screen Settings had them.
     if (g_screens.teamsSaved) {
         PutTeamStarts(g_screens.teams, g_screens.racerTeams);
+    }
+    // The race's teams. With Screen Settings in the flow, Start Race's OK brings VS / Battle (page 128) up once more
+    // before the section ends (without it, the model page 127), and that page clears the menu scenario's teams bit and
+    // the racers' teams: the race came out with no teams (racers all team 2, doc 92 7.10). Racedata::InitRace copies
+    // the menu scenario after this, so both as they were on Courses / Start Race go back.
+    constexpr uint32_t kTeams = mkw::Settings::kModeFlagTeams;
+    const mkw::RaceScenario menu = mkw::Racedata::Get().Menu();
+    if (g_screens.raceFlagsSeen && (g_screens.raceFlags & kTeams) != 0 && menu.Valid() &&
+        (menu.Settings().ModeFlags().Get() & kTeams) == 0) {
+        menu.Settings().ModeFlags().Set(menu.Settings().ModeFlags().Get() | kTeams);
+        for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+            menu.Player(r).Team().Set(g_screens.raceTeams[r]);
+        }
+        RT_LOGF("eight-view", "screen settings: the race's teams back (VS / Battle cleared them after Start Race)%c", 10);
     }
     g_screens = {};
 }
@@ -457,6 +492,9 @@ REGISTER_NATIVE_WRAPPER_AS(0x8084CC24, MultiTeamSelect_OnBackPress_8084cc24, "Mu
 // CtrlMenuPageTitleText::SetMessage(control, message, info): the team page's title control and message, noted while
 // the page is built or shown.
 extern "C" void CtrlMenuPageTitleText_SetMessage_807e987c(CpuContext* ctx) {
+    if (ctx->gpr[4] < kCustomMessageBase) {
+        EightViewNoteTitle(ctx->gpr[3], ctx->gpr[4]); // (any page's: menu_extra_players.part.h, the per-TV titles)
+    }
     if (g_teamTitleWatch && ctx->gpr[4] < kCustomMessageBase) { // (the game's, not one of ours)
         g_screens.title = ctx->gpr[3];
         g_screens.titleMessage = ctx->gpr[4];

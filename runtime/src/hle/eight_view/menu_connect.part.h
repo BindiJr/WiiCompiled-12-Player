@@ -147,6 +147,3 @@ void PointSlot4AtGridFor(int32_t player) { PointSlot4AtGrid(static_cast<uint32_t
 
 // LayoutUIControl::Draw(control, pass) (wipe.part.h's hook, before the game's): EightViewMenuBeforeControlDraw is in
 // menu_extra_players.part.h (the per-TV pick pages: a player's controls only in their own TV's pass).
-void EightViewMenuAfterControlDraw(uint32_t control) {
-    (void)control;
-}

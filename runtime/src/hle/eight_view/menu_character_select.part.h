@@ -392,8 +392,8 @@ void ApplyEightLayout(CpuContext* ctx, uint32_t page) {
                 continue;
             }
             const uint32_t tag = TagControl(page, p);
-            TvOwn(tag, players, p); // (two screens: drawn on p's own TV only)
-            TvOwn(ModelControl(page, p), players, p);
+            TvOwn(tag, players, p, 0); // (two screens: drawn on p's own TV, and in the other TV's strip)
+            TvOwn(ModelControl(page, p), players, p, 1);
             if (IsGuestPointer(tag)) {
                 const float f = card.textScale; // (one text size on the three pages: EightViewCardForPage)
                 SetPos(tag, card.textX, card.cy, left.sx * f, left.sy * f);
@@ -862,6 +862,155 @@ void GradientCorner(CpuContext* ctx, uint32_t button, uint32_t corner, bool on, 
     ctx->ctr = setVtx;
     InvokeIndirectCpu(setVtx, ctx);
     *ctx = saved;
+}
+
+// Two screens (doc 92 7.10): in each TV's draw pass (ScnMgr::DrawMain twice, menu_extra_players.part.h), a roster
+// button held only by the other TV's players drawn as a free one: its frame in a free button's colours, its glow at
+// the game's rest look (as UntintButton), its "OK" hidden; all put back after the pass. So each TV's roster shows only
+// its own players, as the game's page for that many players does.
+struct RosterSaved {
+    uint32_t button = 0, frameMat = 0, glowMat = 0, glowPane = 0, ok = 0;
+    std::array<uint8_t, 16> frame{}, glow{}, glowVtx{};
+    uint8_t okFlags = 0;
+};
+std::array<RosterSaved, 16> g_rosterSaved{};
+uint32_t g_rosterSavedCount = 0;
+constexpr uint32_t kPictureVtxColours = 0xD8; // nw4r::lyt::Picture: ut::Color[4] after the Pane (0xD8 bytes)
+
+uint32_t ButtonPane(CpuContext* ctx, uint32_t button, const char* text) {
+    const CpuContext saved = *ctx;
+    const uint32_t name = (ctx->gpr[1] - 0x200u) & ~0xFu;
+    PutGuestString(name, text);
+    ctx->gpr[1] = name - 0x100u;
+    ctx->gpr[3] = button + 168;
+    ctx->gpr[4] = name;
+    MKW_GUEST_FUNC(805E8368)(ctx); // MainLayout::GetPaneByName
+    const uint32_t pane = ctx->gpr[3];
+    *ctx = saved;
+    return IsGuestPointer(pane) ? pane : 0;
+}
+uint32_t PaneMaterial(CpuContext* ctx, uint32_t pane) {
+    if (!IsGuestPointer(pane)) {
+        return 0;
+    }
+    const uint32_t getMaterial = Memory::Read32(Memory::Read32(pane) + 104);
+    if (!IsGuestPointer(getMaterial)) {
+        return 0;
+    }
+    const CpuContext saved = *ctx;
+    ctx->gpr[3] = pane;
+    ctx->gpr[12] = getMaterial;
+    ctx->ctr = getMaterial;
+    InvokeIndirectCpu(getMaterial, ctx);
+    const uint32_t material = ctx->gpr[3];
+    *ctx = saved;
+    return IsGuestPointer(material) ? material : 0;
+}
+void CopyGuest(uint32_t to, uint32_t from, uint32_t n) {
+    for (uint32_t k = 0; k < n; ++k) {
+        Memory::Write8(to + k, Memory::Read8(from + k));
+    }
+}
+
+// The TV (0, 1) of each roster button's holders: bit tv set when a player of that TV is on it.
+std::array<uint8_t, 64> RosterHolders() {
+    std::array<uint8_t, 64> on{};
+    const uint32_t n = GridCount(), page = g_chars.page;
+    const uint32_t players = kNativeLocals + ExtraPlayers();
+    const auto mark = [&](int32_t index, uint32_t p) {
+        TvSlot slot;
+        if (index >= 0 && static_cast<uint32_t>(index) < n && TvSlotOf(players, p, slot)) {
+            on[static_cast<uint32_t>(index)] |= static_cast<uint8_t>(1u << slot.tv);
+        }
+    };
+    const uint32_t cmm = page + 1072;
+    const uint32_t native = std::min<uint32_t>(Memory::Read32(page + 2308), kNativeLocals);
+    for (uint32_t p = 0; p < native; ++p) {
+        const uint32_t manipulator = Memory::Read32(cmm + 84 + p * 92);
+        for (uint32_t k = 0; k < n; ++k) {
+            if (manipulator == GridButton(static_cast<int32_t>(k)) + kButtonManipulator) {
+                mark(static_cast<int32_t>(k), p);
+            }
+        }
+    }
+    for (uint32_t i = 0; i < g_chars.cursor.size() && kNativeLocals + i < players; ++i) {
+        if (!g_chars.cursor[i].stacked) {
+            mark(g_chars.cursor[i].button, kNativeLocals + i);
+        }
+    }
+    return on;
+}
+
+void RosterPassEnd(CpuContext* ctx) {
+    (void)ctx;
+    for (uint32_t k = 0; k < g_rosterSavedCount; ++k) {
+        const RosterSaved& s = g_rosterSaved[k];
+        for (uint32_t b = 0; b < 16; ++b) {
+            if (s.frameMat != 0) Memory::Write8(s.frameMat + 0x10 + b, s.frame[b]);
+            if (s.glowMat != 0) Memory::Write8(s.glowMat + 16 + b, s.glow[b]);
+            if (s.glowPane != 0) Memory::Write8(s.glowPane + kPictureVtxColours + b, s.glowVtx[b]);
+        }
+        if (s.ok != 0) {
+            Memory::Write8(s.ok + 0xBB, s.okFlags);
+        }
+    }
+    g_rosterSavedCount = 0;
+}
+
+void RosterPassBegin(CpuContext* ctx, uint32_t tv) {
+    g_rosterSavedCount = 0;
+    if (!IsGuestPointer(g_chars.page) || !IsGuestPointer(g_chars.grid) || GridCount() == 0) {
+        return;
+    }
+    const std::array<uint8_t, 64> on = RosterHolders();
+    const uint32_t n = GridCount();
+    uint32_t freeFrame = 0; // a button nobody is on: its frame's colours are the rest look
+    for (uint32_t k = 0; k < n && freeFrame == 0; ++k) {
+        if (on[k] == 0 && Selectable(static_cast<int32_t>(k))) {
+            freeFrame = PaneMaterial(ctx, Memory::Read32(GridButton(static_cast<int32_t>(k)) + kButtonFramePane));
+        }
+    }
+    const uint8_t mine = static_cast<uint8_t>(1u << tv);
+    for (uint32_t k = 0; k < n && g_rosterSavedCount < g_rosterSaved.size(); ++k) {
+        if (on[k] == 0 || (on[k] & mine) != 0) {
+            continue;
+        }
+        const uint32_t button = GridButton(static_cast<int32_t>(k));
+        RosterSaved& s = g_rosterSaved[g_rosterSavedCount++];
+        s = RosterSaved{};
+        s.button = button;
+        s.frameMat = PaneMaterial(ctx, Memory::Read32(button + kButtonFramePane));
+        s.glowPane = Memory::Read32(button + 604);
+        s.glowMat = PaneMaterial(ctx, s.glowPane);
+        if (!IsGuestPointer(s.glowPane)) {
+            s.glowPane = 0;
+        }
+        s.ok = ButtonPane(ctx, button, "ok_null");
+        for (uint32_t b = 0; b < 16; ++b) {
+            if (s.frameMat != 0) s.frame[b] = Memory::Read8(s.frameMat + 0x10 + b);
+            if (s.glowMat != 0) s.glow[b] = Memory::Read8(s.glowMat + 16 + b);
+            if (s.glowPane != 0) s.glowVtx[b] = Memory::Read8(s.glowPane + kPictureVtxColours + b);
+        }
+        if (s.frameMat != 0 && freeFrame != 0) {
+            CopyGuest(s.frameMat + 0x10, freeFrame + 0x10, 16);
+        }
+        if (s.glowMat != 0) { // ButtonDriver::ResetButtonColours: material white, corners (20,20,20,255)
+            for (uint32_t r = 0; r < 2; ++r) {
+                for (uint32_t c = 0; c < 4; ++c) {
+                    Memory::Write16(s.glowMat + 16 + r * 8 + c * 2, 255);
+                }
+            }
+        }
+        if (s.glowPane != 0) {
+            for (uint32_t c = 0; c < 4; ++c) {
+                Memory::Write32(s.glowPane + kPictureVtxColours + c * 4, 0x141414FFu);
+            }
+        }
+        if (s.ok != 0) {
+            s.okFlags = Memory::Read8(s.ok + 0xBB);
+            Memory::Write8(s.ok + 0xBB, static_cast<uint8_t>(s.okFlags & ~1u));
+        }
+    }
 }
 
 void TintButton(CpuContext* ctx, int32_t index, uint32_t slot, uint8_t alpha, bool entering) {
@@ -1341,7 +1490,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x8083DA78, CharacterSelect_OnActivate_8083da78, "Cha
 extern "C" void CharacterSelect_AfterControlUpdate_8083ddbc(CpuContext* ctx) {
     const uint32_t page = ctx->gpr[3];
     MKW_GUEST_NEXT(8083DDBC)(ctx);
-    TwoScreenPickFrame(); // (menu_extra_players.part.h)
+    TwoScreenPickFrame(page, 0); // (menu_extra_players.part.h)
     KeepExtrasHiddenInRound();
     ApplyEightLayout(ctx, page);
     ScaleRoster(page);
