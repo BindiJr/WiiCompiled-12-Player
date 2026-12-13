@@ -35,7 +35,6 @@ struct ScreensPage {
     uint32_t titleMessage = 0;
     bool testBack = false;      // MKW_TEST_SCREEN_CHOICE has a 'b': player 1 backs out once, after the page shows
     bool backDone = false;
-    bool backing = false;       // player 1's B on Screen Settings, while the game's OnBackPress runs
     uint32_t backTicks = 0;
 };
 ScreensPage g_screens;
@@ -371,39 +370,24 @@ bool EightViewMenuScreenSettingsRoute(CpuContext* ctx) {
     return false;
 }
 
-// Pages::Menu::LoadPrevPageById(page, id, ...) and LoadPrevPageWithDelayById (USA 0x8081FA3C, 0x8081F938): the team
-// page's B goes back to VS / Battle (128) by id. From Screen Settings it goes back to Controller Registration's OK /
-// Change (ConfirmPads, 100), where the players came from (the page's own back field, +0x678, holds 100 there).
-void ScreensBackTarget(CpuContext* ctx) {
-    if (g_screens.backing && ctx->gpr[4] == 128u) {
-        ctx->gpr[4] = mkw::page::kConfirmPads;
-        RT_LOGF("eight-view", "screen settings: B goes back to Controller Registration%c", 10);
-    }
-}
-extern "C" void Menu_LoadPrevPageById_80837934(CpuContext* ctx) {
-    ScreensBackTarget(ctx);
-    MKW_GUEST_NEXT(80837934)(ctx);
-}
-REGISTER_NATIVE_WRAPPER_AS(0x80837934, Menu_LoadPrevPageById_80837934, "Menu_LoadPrevPageById_80837934");
-extern "C" void Menu_LoadPrevPageWithDelayById_80837830(CpuContext* ctx) {
-    ScreensBackTarget(ctx);
-    MKW_GUEST_NEXT(80837830)(ctx);
-}
-REGISTER_NATIVE_WRAPPER_AS(0x80837830, Menu_LoadPrevPageWithDelayById_80837830, "Menu_LoadPrevPageWithDelayById_80837830");
-
 // Pages::MultiTeamSelect::OnBackPress(page, player) (USA 0x80857408): player 1's B on Screen Settings leaves it for
-// Controller Registration (the route above), out of screens mode; the players' team starts come back on the team
+// Controller Registration (ConfirmPads' OK / Change), out of screens mode; the players' team starts come back on the team
 // page's next showing. Other players' B (their pick undone) and the team page's are the game's.
 extern "C" void MultiTeamSelect_OnBackPress_8084cc24(CpuContext* ctx) {
     if (!g_screens.mode || ctx->gpr[3] != g_team.page || ctx->gpr[4] != 0) {
         MKW_GUEST_NEXT(8084CC24)(ctx);
         return;
     }
-    g_screens.backing = true;
-    MKW_GUEST_NEXT(8084CC24)(ctx);
-    g_screens.backing = false;
+    // (The game's own back from the team page goes on to VS / Battle, 128, the page after; not through
+    // LoadPrevPage(WithDelay)ById by that id, nor from a page field: +0x678, the page it came from, holds 100.)
     g_screens.mode = false;
-    RT_LOGF("eight-view", "screen settings: player 1 backs out; the team page is the team page again%c", 10);
+    const CpuContext saved = *ctx;
+    ctx->gpr[4] = mkw::page::kConfirmPads;
+    ctx->fpr[1].d = 0.0; // delay
+    MKW_GUEST_FUNC(80837830)(ctx); // Pages::Menu::LoadPrevPageWithDelayById(page, id, delay) (USA 0x8081F938)
+    *ctx = saved;
+    RT_LOGF("eight-view", "screen settings: player 1 backs out to Controller Registration; the team page is the team page "
+                          "again%c", 10);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8084CC24, MultiTeamSelect_OnBackPress_8084cc24, "MultiTeamSelect_OnBackPress_8084cc24");
 
