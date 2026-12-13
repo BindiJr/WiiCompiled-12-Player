@@ -389,7 +389,7 @@ What each TV shows on Characters, Team Settings, Vehicles and Drift:
   slots 290 x 64 px, the TV glyph at the left; Characters/Team Settings use the Check Teams name plates, Vehicles/Drift
   each player's own row from the 12-player page with the gaps closed. Players still choosing are dimmed.
 - To fit the strip under a 5-6 player page, the card band (y 95-905) is squeezed to y 95-812 (0.89x: rows about
-  223 px apart, card text about 25 px caps instead of 28). At 2-4 a TV no squeeze is needed.
+  223 px apart, card text about 25 px caps instead of 28). The 3+2 pictures use the same squeeze.
 - Same card size on both TVs whenever both have 5-6 players (6+6, 5+6, 5+5, 6+5).
 
 Shown splits: 6+6 (12 players; Screen 2 reuses Screen 1's frame, so its cards carry players 1-6's colours and
