@@ -364,21 +364,32 @@ void EightViewMenuScreenSettingsAfterOk(uint32_t confirm) {
 // Menu::LoadNextPageById / WithDelayById / ChangeSectionById (eight_view_picks.cpp, first): a page loading the team
 // page is the team flow (the character select's way on), so the page is the team page again.
 bool EightViewMenuScreenSettingsRoute(CpuContext* ctx) {
-    if (g_screens.backing) {
-        // B on Screen Settings: back to Controller Registration's OK / Change (ConfirmPads), where the players came
-        // from; the game's own back from the team page goes on to VS / Battle, the page after.
-        RT_LOGF("eight-view", "screen settings: B: the game loads page %u; Controller Registration instead%c", ctx->gpr[4], 10);
-        if (ctx->gpr[4] == g_screens.after || ctx->gpr[4] == 128u) { // (VS / Battle)
-            ctx->gpr[4] = mkw::page::kConfirmPads;
-        }
-        return false;
-    }
     if (ctx->gpr[4] == mkw::page::kMultiTeamSelect && g_screens.mode && ctx->gpr[3] != g_team.page) {
         g_screens.mode = false;
         RT_LOGF("eight-view", "screen settings: the team page is the team page again%c", 10);
     }
     return false;
 }
+
+// Pages::Menu::LoadPrevPageById(page, id, ...) and LoadPrevPageWithDelayById (USA 0x8081FA3C, 0x8081F938): the team
+// page's B goes back to VS / Battle (128) by id. From Screen Settings it goes back to Controller Registration's OK /
+// Change (ConfirmPads, 100), where the players came from (the page's own back field, +0x678, holds 100 there).
+void ScreensBackTarget(CpuContext* ctx) {
+    if (g_screens.backing && ctx->gpr[4] == 128u) {
+        ctx->gpr[4] = mkw::page::kConfirmPads;
+        RT_LOGF("eight-view", "screen settings: B goes back to Controller Registration%c", 10);
+    }
+}
+extern "C" void Menu_LoadPrevPageById_80837934(CpuContext* ctx) {
+    ScreensBackTarget(ctx);
+    MKW_GUEST_NEXT(80837934)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80837934, Menu_LoadPrevPageById_80837934, "Menu_LoadPrevPageById_80837934");
+extern "C" void Menu_LoadPrevPageWithDelayById_80837830(CpuContext* ctx) {
+    ScreensBackTarget(ctx);
+    MKW_GUEST_NEXT(80837830)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80837830, Menu_LoadPrevPageWithDelayById_80837830, "Menu_LoadPrevPageWithDelayById_80837830");
 
 // Pages::MultiTeamSelect::OnBackPress(page, player) (USA 0x80857408): player 1's B on Screen Settings leaves it for
 // Controller Registration (the route above), out of screens mode; the players' team starts come back on the team
