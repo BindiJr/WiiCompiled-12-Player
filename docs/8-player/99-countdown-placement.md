@@ -1,4 +1,4 @@
-﻿# 99. Where the race-start countdown sits at every screen count (B16)
+# 99. Where the race-start countdown sits at every screen count (B16)
 
 Part of the [8-player research notes](README.md). Dec 13, 2026, branch `w/countdown-position`. The user asked whether
 the 3-2-1-GO numbers sit in different places at different split-screen sizes.
@@ -47,13 +47,55 @@ countdown, as intended.
 **Size on one display follows one rule:** from 3 players up the number is the 4-player number scaled with the
 cell's width (8.3 to 8.5% of it at every count). The game's own 1- and 2-player numbers are 5.9% of the width.
 
-**Size on two displays does not follow it (left for the user).** A cell of the 8-player two-display layout is
-exactly a 4-player quadrant (446 x 228), yet its number is 19 px tall against 37 px in a 4-player race; at 12
-players the cell equals a 6-player cell and the number is 12 px against 25. The cause is the cell scale
-(`CellScale`, `screens.part.h`): the cell's width over the quadrant's width, both measured on the double-wide
-canvas, where a quadrant is twice as wide as a display's. The same factor sizes other HUD parts there, so
-changing it is a look decision for the two-display layouts as a whole, not a countdown fix. Not changed.
+**Size on two displays did not follow it; fixed in the section below.** A cell of the 8-player two-display layout
+is exactly a 4-player quadrant (446 x 228), yet its number was 19 px tall against 37 px in a 4-player race; at 12
+players the cell equals a 6-player cell and the number was 12 px against 25.
 
+## Two displays: the HUD of one display (Dec 13, 2026, `w/dual-display-hud-size`)
+
+The user's pick from the pictures above: "Match one display". On two displays each display shows half the grid's
+columns, a layout that exists on one display too: 8 screens are 2x2 a display (the game's 4-player screen), 12 are
+3x2 (the six-screen grid). The HUD was sized by the double-wide grid's row instead:
+
+| HUD part | 8 on two displays, before | 4 players | 12 on two displays, before | Six-screen |
+|---|---|---|---|---|
+| Cell scale (countdown, FINISH!, margins) | 0.5 | 1 | 0.33 | 0.67 |
+| Place, lap, item (`element`) | 0.72 | 1.0 | 0.80 | 0.80 |
+| Minimap (`map`) | 0.55 | 1.0 | 0.55 | 0.40 |
+| Battle timer and score (`topCentre`) | 0.55 | 1.0 | 0.55 | 0.60 |
+| Name balloons | 0.70 | 0.70 (measured) | 0.70 | 0.75 |
+| "1/3" without the word LAP (`compact`) | yes | no | yes | no |
+
+**Fix:** `HudGrid()` next to `RaceGrid()` (`screens.part.h`) gives the HUD's values: the race grid's row on one
+display, and on two displays the row of the layout one display shows (the 4-player values for 2x2, the 3x2 row
+for 3x2; F10's element tuning follows that row). `HudCellScale()` and `HudColumnSide()` are the cell scale and the
+outer side within one display. `hud.part.h`, `hud_layout.part.h`, `coin_stacks.part.h` and `name_balloons.part.h`
+read these. Grids, cells, cameras, dividers, the wipe and the sound panning still read `RaceGrid()`.
+
+Measured in player 1's cell, same race, same step (px, width x height):
+
+| | Countdown | Place ("12th") | Lap |
+|---|---|---|---|
+| 6 players, one display | 19 x 25 | 61 x 38 | 79 x 18 |
+| 12 players, two displays | 19 x 25 | 61 x 38 | 79 x 18 |
+| 4 players, one display | 28 x 37 | 76 x 43 | 99 wide |
+| 8 players, two displays | 28 x 37 | 77 x 47 | 98 wide |
+
+12 on two displays is the six-screen HUD exactly. 8 on two displays has the 4-player sizes, arranged as the 5-12
+player layouts arrange them (the HUD solver, doc 73): the place above "LAP 1/3", where the game's own 4-player
+screen has the lap above the place. Its place measures 1 px wider and 3 to 4 px taller than the 4-player one (two
+steps measured); not explained, and small enough that it was left.
+
+Sheets (the conductor's session notes, folder `countdown-position`): `dual-hud-cells.png` (player 1's cell: one
+display, two displays now, two displays before, at the countdown and racing, with the sizes) and
+`dual-hud-frames.png` (whole two-display frames at 8 and 12 with the one-display frame under each).
+
+Checks: 1 to 12 players on one display and 2 players side by side are byte-identical to main (13 layouts, 5 frames
+each). `Pre-Playtest-Check -Only M8,M12,B8,M2` passes, and `-Only M8,M12,B8 -Switch MKW_DUAL_DISPLAY=1` passes
+(the first two-display cases the check set has run).
+
+Not tested: battle and coin HUD on two displays by picture (B8 passes; the timer, score and coin stacks take the
+same values), FINISH!, F10's two-screen preview by picture (same code path), two real monitors.
 ## Where the number is placed (code)
 
 - **The game:** the countdown and FINISH! are two `count_<n>.brctr` controls per player in the race HUD page

@@ -182,7 +182,9 @@ HudShape HudGrid() {
     }
     h.columns = g.columns / 2;
     if (g.rows == 2 && h.columns == 2) {
-        h = HudShape{2, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, false, nullptr}; // the 4-player screen: the game's own sizes
+        // The 4-player screen: the game's own sizes. Name balloons 0.70: measured against a 4-player race's (Dec 13,
+        // 2026 captures: names 0.68 to 0.70 as wide as at pane scale 1).
+        h = HudShape{2, 1.0f, 1.0f, 1.0f, 0.70f, 0.0f, false, nullptr};
     } else if (g.rows == 2 && h.columns == 3) {
         const GridShape& six = kGrids[0];
         h = HudShape{3, six.element, six.map, six.topCentre, six.balloon, six.mapY, six.compact, &six};
