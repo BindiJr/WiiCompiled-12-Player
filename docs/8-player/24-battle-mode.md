@@ -464,6 +464,15 @@ local).
 6. **3×2 / TV:** check arena `CAME` shots; battle TV director.
 7. Polish: result music for 8, AI per-team count, item-frame colours.
 
+## M18: "Check Teams" lists only players 1-4 (checked Dec 13, 2026: works on main)
+
+Fixed by `7a13616` (Dec 11, players 5-12 with CPU: None get their own racer entries when the teams are applied) and
+the row lighting in `CtrlMenuTeamConfirmTeam::InitSelf` (menu count 4 + N while the rows are made). On main e9ca891,
+team VS at 12 players: Check Teams shows all 12, each row in its team's colour (pictures: the conductor's notes
+folder, `m18-check-teams-12.png`, frames 2020-2028). New case TEAM9 (9 players, CPUs for racers 10-12) checks the
+log line "rows lit for players 1-9". TEAM9, TEAM12, M12, M8 pass on Mark. If it shows again, an F12 picture and which
+mode (team VS or battle) and player count.
+
 ## M17: a team marker with no item (parked Dec 11, 2026; looked at again Dec 13: likely a team-coloured Bob-omb blast, not verified)
 
 User report, 12-player Coin Runners, Dec 11, 2026: a red team marker (the translucent dome the game draws around a
