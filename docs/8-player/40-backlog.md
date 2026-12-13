@@ -14,7 +14,7 @@ The conductor keeps this current; the user reorders. Within the 2-3 code-worker 
 | 5 | **E2-E4** (set format, presets, organiser panel) once the org has picked its points table and rules; Mii names in the results export | org input |
 | 6 | ~~12 players: M16~~ works (Dec 13, 8b180ac); M16-M18 closed except M17's picture | done |
 | 7 | **G13** "Texture detail: Original / Sharp" setting | the user's answer on the texture sheet |
-| 8 | Module split (doc 79 group C), fork README, then mod support (doc 51) | after U2 |
+| 8 | Module split (doc 79 group C): **C3 done Dec 13** (6654a25, ev_util + one unity group per eight_view file, timing +0.02 = noise); next C4. Then fork README, then mod support (doc 51) | in progress |
 
 **Performance lane** (its own track): small exact wins under the 0.05 ms rule; nightly PGO (Dec 12 05:15); Q5 named addresses between other work. **PGO retrains come out slower** than the shipped profile (Dec 12: +0.26 ms; Dec 13: +0.46 ms, gx-end 0.25 -> 1.5 ms): find why before relying on a retrain (quiet PC, training races, the nightly retrain's known issue).
 
