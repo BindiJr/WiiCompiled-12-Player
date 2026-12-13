@@ -35,6 +35,7 @@ struct ScreensPage {
     uint32_t titleMessage = 0;
     bool testBack = false;      // MKW_TEST_SCREEN_CHOICE has a 'b': player 1 backs out once, after the page shows
     bool backDone = false;
+    bool backing = false;       // player 1's B on Screen Settings, while the game's OnBackPress runs
     uint32_t backTicks = 0;
 };
 ScreensPage g_screens;
@@ -324,6 +325,9 @@ void ScreensForget() {
 // From the team page's update, in screens mode: MKW_TEST_SCREEN_CHOICE's 'b' (test): player 1's B, once, two seconds
 // after the page shows: MultiTeamSelect::OnBackPress(page, player 0) (USA 0x80857408), the handler B reaches (the
 // stand-ins can't press for player 1).
+} // namespace
+extern "C" void MultiTeamSelect_OnBackPress_8084cc24(CpuContext* ctx);
+namespace {
 void ScreensTestBack(CpuContext* ctx, uint32_t page) {
     if (!g_screens.mode || !g_screens.testBack || g_screens.backDone || ++g_screens.backTicks < 120) {
         return;
@@ -333,7 +337,7 @@ void ScreensTestBack(CpuContext* ctx, uint32_t page) {
     const CpuContext saved = *ctx;
     ctx->gpr[3] = page;
     ctx->gpr[4] = 0;
-    MKW_GUEST_FUNC(8084CC24)(ctx);
+    MultiTeamSelect_OnBackPress_8084cc24(ctx);
     *ctx = saved;
 }
 
@@ -360,12 +364,37 @@ void EightViewMenuScreenSettingsAfterOk(uint32_t confirm) {
 // Menu::LoadNextPageById / WithDelayById / ChangeSectionById (eight_view_picks.cpp, first): a page loading the team
 // page is the team flow (the character select's way on), so the page is the team page again.
 bool EightViewMenuScreenSettingsRoute(CpuContext* ctx) {
+    if (g_screens.backing) {
+        // B on Screen Settings: back to Controller Registration's OK / Change (ConfirmPads), where the players came
+        // from; the game's own back from the team page goes on to VS / Battle, the page after.
+        RT_LOGF("eight-view", "screen settings: B: the game loads page %u; Controller Registration instead%c", ctx->gpr[4], 10);
+        if (ctx->gpr[4] == g_screens.after || ctx->gpr[4] == 128u) { // (VS / Battle)
+            ctx->gpr[4] = mkw::page::kConfirmPads;
+        }
+        return false;
+    }
     if (ctx->gpr[4] == mkw::page::kMultiTeamSelect && g_screens.mode && ctx->gpr[3] != g_team.page) {
         g_screens.mode = false;
         RT_LOGF("eight-view", "screen settings: the team page is the team page again%c", 10);
     }
     return false;
 }
+
+// Pages::MultiTeamSelect::OnBackPress(page, player) (USA 0x80857408): player 1's B on Screen Settings leaves it for
+// Controller Registration (the route above), out of screens mode; the players' team starts come back on the team
+// page's next showing. Other players' B (their pick undone) and the team page's are the game's.
+extern "C" void MultiTeamSelect_OnBackPress_8084cc24(CpuContext* ctx) {
+    if (!g_screens.mode || ctx->gpr[3] != g_team.page || ctx->gpr[4] != 0) {
+        MKW_GUEST_NEXT(8084CC24)(ctx);
+        return;
+    }
+    g_screens.backing = true;
+    MKW_GUEST_NEXT(8084CC24)(ctx);
+    g_screens.backing = false;
+    g_screens.mode = false;
+    RT_LOGF("eight-view", "screen settings: player 1 backs out; the team page is the team page again%c", 10);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x8084CC24, MultiTeamSelect_OnBackPress_8084cc24, "MultiTeamSelect_OnBackPress_8084cc24");
 
 // CtrlMenuPageTitleText::SetMessage(control, message, info): the team page's title control and message, noted while
 // the page is built or shown.
