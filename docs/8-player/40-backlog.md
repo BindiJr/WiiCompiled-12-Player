@@ -11,7 +11,7 @@ The conductor keeps this current; the user reorders. Within the 2-3 code-worker 
 |---|---|---|
 | 1 | ~~U2~~ merged Dec 12 (9f54eae; 8 screens 8.75 -> 7.88 ms, 12 screens 13.7 -> 12.1 ms). PGO retrain on it: new profile 0.26 ms slower, shipped profile kept. #459's three safety rules merged Dec 13 (bc01faa; +0.03 ms with the current profile, rules never fire in a race) | done |
 | 2 | ~~D1~~ draw replay default on Dec 12 (abeb02e; 8.24 -> 7.59 ms, `MKW_DRAW_REPLAY=0` kill switch); a bare exe now equals the played build (P14 done) | done |
-| 3 | ~~U3~~ upstream round merged Dec 13 (7782b5b, doc [98](98-upstream-dec13.md)): #468, #471, #473 + f130b0a, #474, #475; own PGO profile. Game thread -0.87 ms at 8 screens, -1.19 ms at 12 (0.85 ms with the end-of-frame GX wait). Follow-ups: the int-to-float stall (`w/i2f-stall`), the GX worker now on the critical path (doc 98) | done |
+| 3 | ~~U3~~ upstream round merged Dec 13 (7782b5b, doc [98](98-upstream-dec13.md)): #468, #471, #473 + f130b0a, #474, #475; own PGO profile. Game thread -0.87 ms at 8 screens, -1.19 ms at 12 (0.85 ms with the end-of-frame GX wait). Int-to-float stall fixed (4095e88, own PGO profile): a stack lfd after a half-word store reads two words; -0.06 ms at 8 screens, -0.12 ms at 12, bit-exact. Follow-up: the GX worker now on the critical path (doc 98) | done |
 | 5 | **E2-E4** (set format, presets, organiser panel) once the org has picked its points table and rules; Mii names in the results export | org input |
 | 6 | ~~12 players: M16~~ works (Dec 13, 8b180ac); M16-M18 closed except M17's picture | done |
 | 7 | **G13** "Texture detail: Original / Sharp" setting | the user's answer on the texture sheet |
