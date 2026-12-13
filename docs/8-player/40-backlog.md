@@ -11,6 +11,7 @@ The conductor keeps this current; the user reorders. Within the 2-3 code-worker 
 |---|---|---|
 | 1 | ~~U2~~ merged Dec 12 (9f54eae; 8 screens 8.75 -> 7.88 ms, 12 screens 13.7 -> 12.1 ms). PGO retrain on it: new profile 0.26 ms slower, shipped profile kept. #459's three safety rules merged Dec 13 (bc01faa; +0.03 ms with the current profile, rules never fire in a race) | done |
 | 2 | ~~D1~~ draw replay default on Dec 12 (abeb02e; 8.24 -> 7.59 ms, `MKW_DRAW_REPLAY=0` kill switch); a bare exe now equals the played build (P14 done) | done |
+| 3 | **U3** upstream round (Dec 13): #468, #471, #473 + f130b0a (paired register fix), #474, #475 (crash summary); skip the 0.9.9 version bump. Own PGO retrain; timing 8/12 on Mark | in progress (12-player worker, `w/upstream-dec13`) |
 | 5 | **E2-E4** (set format, presets, organiser panel) once the org has picked its points table and rules; Mii names in the results export | org input |
 | 6 | ~~12 players: M16~~ works (Dec 13, 8b180ac); M16-M18 closed except M17's picture | done |
 | 7 | **G13** "Texture detail: Original / Sharp" setting | the user's answer on the texture sheet |
