@@ -396,7 +396,16 @@ Shown splits: 6+6 (12 players; Screen 2 reuses Screen 1's frame, so its cards ca
 picks), 5+6 (11), and 3+2 (5, the smallest split that matters: with 4 or fewer players there's no reason for two
 screens).
 
-Questions for the user:
+Decisions (user, Dec 13):
+
+1. Keep the 0.89x squeeze, with the strip along the bottom as mocked up.
+2. At 2-4 players a TV, the game's own bigger look, the 3-4 player layout (for 2 players too, not the 2-player stats
+   page).
+3. Vehicles strip: each slot is just the player's rendered kart, in their colour, no text ("214 px is fine"). Drift
+   strip: the kart too, with at most a colour or icon cue for Modern/Classic, no words. Characters and Team Settings
+   keep the strip as mocked up.
+
+The questions as they were put:
 
 1. Squeeze the 5-6 player page 0.89x for the strip (shown), or keep full size and put the strip somewhere else?
 2. At 2-4 a TV: the game's own look (bigger figures, shown), or the 6-player grid on both TVs so cards match? The
