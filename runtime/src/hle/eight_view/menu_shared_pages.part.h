@@ -77,9 +77,6 @@ void EightViewSharedPagesRead(PADStatus* statuses) {
             one.stickX = s.stickX;
             one.stickY = s.stickY;
         }
-        if (one.err != PAD_ERR_NONE) {
-            continue; // (player 1's controller is gone: the game shows its reconnect screen; nothing to drive)
-        }
         const uint32_t page = Memory::Read32(EightViewPads::TopPage() + 4);
         if (keys != 0 && page != g_sharedLoggedPage) {
             g_sharedLoggedPage = page;
