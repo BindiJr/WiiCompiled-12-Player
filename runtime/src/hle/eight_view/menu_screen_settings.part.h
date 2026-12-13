@@ -325,9 +325,9 @@ void ScreensForget() {
 }
 // From RegisteredPads' update (menu_texts.part.h): after the test B, OK on ConfirmPads again once it has been up a
 // second: Screen Settings should come back (the log's "shown for players" a second time). Only player 1's A presses
-// it and port 1's walk has ended, so as its OK button: Page::EndState(0, no delay) (as TestJumpFromConfirmPads), then
-// what the OK hook does after the game's (EightViewMenuScreenSettingsAfterOk).
-void ScreensTestOkAfterBack() {
+// it and port 1's walk has ended, so the OK handler (through its hook) with the first OK's button and player. (Ending
+// the page as TestJumpFromConfirmPads does left the controller grid drawn over Screen Settings: the handler does more.)
+void ScreensTestOkAfterBack(CpuContext* ctx) {
     if (!g_screens.testBack || !g_screens.backDone || g_screens.mode) {
         return;
     }
@@ -336,13 +336,15 @@ void ScreensTestOkAfterBack() {
         g_screens.okTicks = 0;
         return;
     }
-    if (++g_screens.okTicks == 60 && Memory::Read8(confirm + kPageEndRequested) == 0) {
+    if (++g_screens.okTicks == 60 && Memory::Read8(confirm + kPageEndRequested) == 0 && IsGuestPointer(g_confirmOkButton)) {
         RT_LOGF("eight-view", "screen settings: test: OK on Controller Registration again (next page field %d)%c",
                 static_cast<int32_t>(Memory::Read32(confirm + 3264)), 10);
-        Memory::Write32(confirm + kPageNextState, 0);
-        Memory::WriteFloat32(confirm + kPageEndDelay, 0.0f);
-        Memory::Write8(confirm + kPageEndRequested, 1);
-        EightViewMenuScreenSettingsAfterOk(confirm);
+        const CpuContext saved = *ctx;
+        ctx->gpr[3] = confirm;
+        ctx->gpr[4] = g_confirmOkButton;
+        ctx->gpr[5] = g_confirmOkPlayer;
+        ConfirmPads_OnOkButtonClick_80605260(ctx);
+        *ctx = saved;
     }
 }
 } // namespace
