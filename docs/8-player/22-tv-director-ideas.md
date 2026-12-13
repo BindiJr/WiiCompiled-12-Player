@@ -587,3 +587,36 @@ views. Added to `mkw/guest_types.h`, each with its evidence, and checked in `gue
 - **Culling:** `ClipInfo::PositionPointer`.
 - **Cameras:** `RaceCamera::Racer` and `RaceCameraMgr`.
 - **OS and random:** `os::Thread` (stack and list links), and `Random` (state and seed).
+
+## B4: a purple box on the TV screen (Dec 13, 2026; not reproduced, please playtest)
+
+The backlog has one line: "a random purple box appears on the TV screen". Purple (150, 70, 255) is player 5's HUD colour
+(`kExtraHudColours`, doc 11).
+
+**Tried.** Two full races on Luigi Circuit with a TV screen, captured every 300 frames (26 frames each):
+- **8 screens:** 7 players and the TV screen (MKW_TEST_MENU_PLAYERS=7).
+- **12 screens:** 11 players and the TV screen (MKW_TEST_MENU_PLAYERS=11).
+
+The pictures are in `D:\mariokart_8_player\two-screen-caps\b4` (one sheet per race of the TV cell). The only
+purple-looking box is an item box the automatic camera passed close to (12 screens, frame 7500): a rotating, see-through
+cube with a "?". The standings tower and the end-of-race points rows had the right colours in every frame.
+
+**Checked in the code, all correct:**
+- **Name balloons:** they take a slot colour from `ExtraPlayerScreen`, which returns -1 for a TV screen's racer. So a
+  CPU on the TV keeps the plain balloon, and only player 5's own balloon is purple.
+- **Minimap cones:** the same lookup and the same rule.
+- **Tower and caption rows:** players 5-12 are retinted per row (`g_spectatorRows`). If that retint were missed, the
+  row would show players 1-4's colour for screen % 4, not purple.
+- **`GetHudSlotIdColor`:** slots 4-11 are coloured only while 8-view is on with more than 4 screens.
+
+**Suspects, most likely first:**
+1. **An item box seen up close** on the TV shot, which looks like a purple and pink cube. The automatic camera often
+   frames them low and near.
+2. **Player 5's own name balloon** (purple by design) when the TV follows a kart near player 5. It is a correct
+   purple box.
+3. **A HUD control built for slot 4 and left visible.** Only players' screens have a HUD; the TV screen has none
+   (`ShowSpectatorFinish` skips it). A control with owner 4 drawn on the TV cell's layer would be purple. Not seen in
+   the captures.
+
+**For the playtest.** A screenshot of the box, or answers to these: is it a rotating cube or a flat box, does it have
+text or a face in it, and does it follow a kart?
