@@ -208,6 +208,36 @@ void NewFrameForSolver();                                           // hud_layou
 
 // Rect (layout units, y up) and the cells: screens.part.h.
 
+// Two displays with 2x2 screens each (8 screens, 4 of them the game's own): every display is the game's 4-player
+// screen, so its HUD keeps the game's 4-player arrangement as well as its sizes (user, Dec 13, 2026: "Match 4p
+// layout too"; doc 99): each control stays where the game put it in its quadrant, moved to its cell. The game lays
+// the quadrants out on a canvas one display wide at the middle of the double-wide one (GameQuadrant).
+bool FourPlayerHud() { return HudGrid().row == nullptr && g_state.nativeScreens == kNativeLocals; }
+Rect GameQuadrant(uint32_t q, float halfW, float halfH) {
+    const float w = halfW * 0.5f;
+    return Rect{(q & 1u) ? 0.0f : -w, (q < 2) ? halfH : 0.0f, w, halfH};
+}
+// The place, lap, item window and battle points also take the HUD size setting, about the corner of the cell they are
+// nearest to, as ScaleHud14 does at 1-4 players.
+void PlaceAsFourPlayers(uint32_t pane, const std::string& name, const Rect& quad, const Rect& cell) {
+    float x = cell.x + (Pane(pane).TransX().Get() - quad.x);
+    float y = cell.top - (quad.top - Pane(pane).TransY().Get());
+    const bool sized = name.rfind("CtrlRaceRankNum", 0) == 0 || name.rfind("CtrlRaceLap", 0) == 0 ||
+                       name.rfind("CtrlRaceItemWindow", 0) == 0 || name.rfind("CtrlRacePoint", 0) == 0 ||
+                       name.rfind("BattleAddPoint", 0) == 0;
+    const float f = sized ? HudSizeFactor() : 1.0f;
+    if (f != 1.0f) {
+        const float ax = x < cell.x + cell.w / 2.0f ? cell.x : cell.x + cell.w;
+        const float ay = cell.top - y < cell.h / 2.0f ? cell.top : cell.top - cell.h;
+        x = ax + (x - ax) * f;
+        y = ay + (y - ay) * f;
+        Pane(pane).ScaleX().Set(Pane(pane).ScaleX().Get() * f);
+        Pane(pane).ScaleY().Set(Pane(pane).ScaleY().Get() * f);
+    }
+    Pane(pane).TransX().Set(x);
+    Pane(pane).TransY().Set(y);
+}
+
 // Moves one control from its quadrant into a cell, uniformly scaled by k.
 void PlaceInCell(uint32_t pane, const Rect& quad, const Rect& cell, float k) {
     const float x = Pane(pane).TransX().Get();
@@ -733,6 +763,11 @@ void DrawSharedHud(CpuContext* ctx) {
             const Rect q = quadrant(QuadrantOf(owner));
             const Rect cl = cell(owner);
             const float fromX = Pane(pane).TransX().Get(), fromY = Pane(pane).TransY().Get();
+            if (FourPlayerHud()) {
+                PlaceAsFourPlayers(pane, c.name, GameQuadrant(QuadrantOf(owner), halfW, halfH), cl);
+                CentreCountInCell(pane, c.name, cl, fromX, fromY);
+                continue; // the game's own arrangement: no outer-edge placement, compact lap or solver
+            }
             PlaceInCell(pane, q, cl, HudCellScale());
             CentreCountInCell(pane, c.name, cl, fromX, fromY);
             PlaceOuterEdge(pane, c.name, cl, owner);

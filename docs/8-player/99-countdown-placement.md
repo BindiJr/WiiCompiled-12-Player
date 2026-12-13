@@ -81,11 +81,14 @@ Measured in player 1's cell, same race, same step (px, width x height):
 | 4 players, one display | 28 x 37 | 76 x 43 | 99 wide |
 | 8 players, two displays | 28 x 37 | 77 x 47 | 98 wide |
 
-12 on two displays is the six-screen HUD exactly. 8 on two displays has the 4-player sizes, arranged as the 5-12
-player layouts arrange them (the HUD solver, doc 73): the place above "LAP 1/3", where the game's own 4-player
-screen has the lap above the place. Its place measures 1 px wider and 3 to 4 px taller than the 4-player one (two
-steps measured); not explained, and small enough that it was left.
-
+12 on two displays is the six-screen HUD exactly. 8 on two displays is the game's 4-player HUD exactly, arrangement
+included (user, Dec 13, 2026, on the first sheet, where the solver had put the place above the lap: "Match 4p
+layout too"): with four of the game's own screens (`FourPlayerHud`, `hud.part.h`) each control stays where the game
+put it in its quadrant and is moved to its cell (`PlaceAsFourPlayers`); the outer-edge placement, the compact lap
+and the HUD solver are skipped. The HUD size setting scales the place, lap, item window and battle points about
+their cell corner, as at 1-4 players. Battle's coin stacks move the same way (`coin_stacks.part.h`). Screens 5-8
+use the layout of screens 1-4 in the same position on their display. With fewer than four of the game's own
+screens the solver keeps placing them, at the 4-player sizes.
 Sheets (the conductor's session notes, folder `countdown-position`): `dual-hud-cells.png` (player 1's cell: one
 display, two displays now, two displays before, at the countdown and racing, with the sizes) and
 `dual-hud-frames.png` (whole two-display frames at 8 and 12 with the one-display frame under each).
