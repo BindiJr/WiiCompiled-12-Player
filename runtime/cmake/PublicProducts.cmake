@@ -55,9 +55,19 @@ endif()
 # passes our own trained profile to every compile, and both would give each translated TU two -fprofile-instr-use
 # (ccache refuses that). U2 notes (upstream-dec10b.md); P13 retrains ours.
 
+set(MKW_TRANSLATED_VECTOR_OPTIONS -fno-slp-vectorize)
+if(MKW_PLATFORM_WINDOWS AND MKW_HOST_IS_X86_64 AND MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    include(CheckCXXCompilerFlag)
+    check_cxx_compiler_flag("-mllvm -enable-ipra" MKW_SUPPORTS_TRANSLATED_IPRA)
+    if(MKW_SUPPORTS_TRANSLATED_IPRA)
+        # Pack adjacent register copies and keep live values across local helper calls.
+        set(MKW_TRANSLATED_VECTOR_OPTIONS -fslp-vectorize "SHELL:-mllvm -enable-ipra")
+    endif()
+endif()
+
 function(mkw_apply_translated_compile_options target)
     target_compile_options(${target} PRIVATE
-        -O2 ${MKW_TRANSLATED_PPC_FP_OPTIONS} -fno-slp-vectorize -mllvm -hot-cold-split=true -w -pipe
+        -O2 ${MKW_TRANSLATED_PPC_FP_OPTIONS} ${MKW_TRANSLATED_VECTOR_OPTIONS} -mllvm -hot-cold-split=true -w -pipe
         ${MKW_TRANSLATED_PGO_OPTIONS})
     # state-free bodies are System V on Windows, and Windows writes exception frames below RSP
     if(MKW_PLATFORM_WINDOWS)
@@ -221,6 +231,10 @@ function(mkw_configure_product target)
         target_sources(${target} PRIVATE "${_dumper}")
         set_source_files_properties("${_dumper}" PROPERTIES SKIP_PRECOMPILE_HEADERS ON SKIP_UNITY_BUILD_INCLUSION ON)
         target_link_options(${target} PRIVATE -fprofile-generate)
+    elseif(MKW_TRANSLATED_PGO_ORDER)
+        target_link_options(${target} PRIVATE
+            "LINKER:--Xlink=/ignore:4037" "LINKER:--Xlink=/order:@${MKW_TRANSLATED_PGO_ORDER}")
+        set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${MKW_TRANSLATED_PGO_ORDER}")
     endif()
     # Startup CPU check. Must stay a separate object library so it keeps the
     # plain baseline ISA while everything around it is built for x86-64-v3.

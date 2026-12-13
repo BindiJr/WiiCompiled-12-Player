@@ -2,6 +2,7 @@
 
 // Instrumented ISA memory seam: no guest VM reservation or GPU is needed.
 #include "big_endian.h"
+#include "guest_abi/flat_write_policy.h"
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -35,7 +36,8 @@ template <typename T> void Write(uint32_t addr, T value) {
 }
 
 namespace GuestFlat {
-inline bool RequiresCheckedAccess() noexcept { return true; }
+inline bool checked = true;
+inline bool RequiresCheckedAccess() noexcept { return checked; }
 }
 #define MKW_FLAT_GUEST_BASE (PsqTestMemory::bytes.data())
 
@@ -53,6 +55,14 @@ public:
 
 namespace MemoryInline {
 inline bool FlatWriteNeedsPolicy(uint32_t) { return true; }
+template <int32_t D> inline uint8_t* FlatDispHost(uint32_t base) {
+    return PsqTestMemory::Pointer(base + static_cast<uint32_t>(D));
+}
+template <int32_t D> inline uint8_t* ResolvePsqPairHostD(uint32_t address) {
+    const uint32_t base = address - static_cast<uint32_t>(D);
+    if (GuestFlat::RequiresCheckedAccess() || PsqPairWindowNeedsPolicy<D>(base)) return nullptr;
+    return FlatDispHost<D>(base);
+}
 inline bool TryGetPointerFast(uint32_t a, size_t, uint8_t*& host) {
     host = PsqTestMemory::directStack ? PsqTestMemory::Pointer(a) : nullptr;
     return host != nullptr;

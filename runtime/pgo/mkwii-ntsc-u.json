@@ -1,8 +1,8 @@
 ﻿{
     "SchemaVersion":  1,
     "Project":  "mkwii-ntsc-u",
-    "TrainedUtc":  "2026-12-13T08:40:08.7188579Z",
-    "SourceCommit":  "e1f824a",
+    "TrainedUtc":  "2026-12-13T16:52:55.8821295Z",
+    "SourceCommit":  "45958c7",
     "Compiler":  "clang version 22.1.8 (https://github.com/llvm/llvm-project.git ca7933e47d3a3451d81e72ac174dcb5aa28b59d1)",
     "Scenarios":  [
                       "8p-60",
@@ -17,6 +17,6 @@
                      "MKW_DRAW_REPLAY=1",
                      "MKW_GX_DL_DIGEST=generation"
                  ],
-    "Sha256":  "5e6a771ece8b4897bd1b244da0a7a8b56a6e024cb813a8149cf15e88c4d404bc",
-    "GzipSha256":  "7f942f47ba462cad0b37f779dee070814ee34929dd073b8f6ed38719e864e789"
+    "Sha256":  "15bfd190a285e6d22588b3b55ab4a8e1cc10ad5d8aa8fc6cc4b9074844a85950",
+    "GzipSha256":  "f39b7f2c648a3da0abe9967f551e8e1dda9d522d5dd4549004505b78e58638f0"
 }

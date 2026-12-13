@@ -1,0 +1,122 @@
+# 98. Upstream round U3 (Dec 13, 2026)
+
+**Branch:** `w/upstream-dec13`, from main `9508290`. Aurora unchanged (upstream aurora had nothing new).
+**Upstream:** patchzyy/Wiicompiled `origin/main` at `f130b0a`.
+
+## What was taken
+
+Each PR's merge commit was brought in as one commit (its diff against upstream's previous main), in this order:
+
+| Upstream | What | Commit here | Conflicts |
+|---|---|---|---|
+| #468 speed-up-guest-code (a238394) | scalar store guards; float, quantized and CR codegen | f26024f | GX worker (kept ours, below) |
+| #471 pulsar-hook-mapping (cef1179) | map Pulsar hooks by region; standalone mod translation; macOS test targets | 7b19c19 | none |
+| #473 race-cpu-optimization (6777873) | translator float/codegen, memory access, stack registers, guarded returns, indirect dispatch sites | ce71414 | indirect call sites, GX runtime, cmake (below) |
+| f130b0a | fix paired register reads (the fix for #473) | a372276 | version line (kept ours) |
+| #474 flatpak-sysroot-tracking (cdc4b6c) | Linux launcher: track the sysroot | 558319f | none |
+| #475 crash-upload (22f7f03) | crash_summary.json on fatal errors | bf5da13 | main.cpp (combined, below) |
+| 5f2897e "update to 0.9.9" | version bump only | not taken | our versions are `-12p.N`; it has no other lines |
+
+Follow-ups on the branch: 18780ea (our call-site cache removed, below), f3c7f1d (a wrapper call #473's new test
+flagged), eda02e4 (GX_HLE_FIFO_WriteCommand for #473's translator), 85ab840 (GX tests follow our GX design), 72b0f9c (PGO
+profile trained on U3), 45958c7 (`Launcher/Time-Builds.ps1`).
+
+## The calls (upstream first)
+
+- **Indirect call sites: upstream's taken.** #473's `IndirectDispatchSite` (a per-site static in every `bctrl`/`bctr`)
+  does what our `IndirectCallSiteCache` did (U2, doc 50's "Translator: next win"). Upstream first: ours is removed
+  from the emitter and from `dispatch.h` (its helpers called a function #473 removed). `--no-indirect-call-cache`
+  still emits plain calls, now against upstream's sites, for comparison builds. Timed as part of the whole round.
+- **GX worker, FIFO and vertex-state copy: ours kept.** #468 moved the gather-pipe staging into the worker ring
+  and #473 added worker flags and a fused display-list FIFO write, all built around upstream's own vertex-shadow
+  tracker (the #459 design). U2 decided to keep our vertex shadow (doc 75), and our FIFO write is an inline header
+  fast path (`gx_worker.h` `FifoAppend`) that the upstream change never reaches; our GX recording tapes hook the
+  same places. So `gx_worker.h/.cpp`, `gx_stubs.cpp`, `gx_fifo.cpp`, `gx_vtx_shadow.h` and their tests stay ours.
+  `GX_HLE_FIFO_WriteCommand`, which #473's translator now emits, writes the same three entries through our path.
+  `gx_transform.cpp` takes upstream's matrix loads (`GxStream::ReadBEF32Array`) with our tape notes kept;
+  `gx_vertex.cpp` is upstream's. Not separately timed; if the round is slower, this is the first A/B to run.
+- **Compile options: both.** Upstream's slp-vectorize / IPRA options (`MKW_TRANSLATED_VECTOR_OPTIONS`) with our
+  PGO options; upstream's `TranslatedPgo.cmake` still not included (U2's reason: two `-fprofile-instr-use`).
+- **Crash dialog: both.** crash_summary.json is written as upstream does. A launcher that sets the no-popup
+  variable gets upstream's behaviour; ours doesn't set it, so our fatal dialog with the GitHub report stays.
+- **#473's wrapper test** found `SetTitle` (team page) calling `MKW_GUEST_FUNC` on an address it also wraps; it now
+  calls `MKW_GUEST_NEXT` (the wrapper ignores our messages, so nothing changes).
+
+## Checks
+
+- Translator tests 1,399 pass (after f3c7f1d); the hook fingerprint table passes.
+- Platform tests 41/41; GX tests 237/237.
+- Game checks (dev build, this PC): M8, M12, B8, TEAM12, SHARED7, MBBATTLE12 pass.
+- **Bit-exact:** Test-SimDiff on main (MergePlay, the same code as `9508290`) and on U3, for an 8-screen race,
+  a balloon battle and 12 screens. Base against U3, every racer's state is identical on every common tick of all
+  nine runs (on, on2, off of each; about 38,000 ticks). The only differences are the non-race generator 80864D50's
+  draws shifting by a tick, which differ between a build's own runs too (as in U2).
+- **Check mode** (`MKW_GX_VTX_SHADOW=check`): M8 1,000,000 queries and M12 400,000, 0 mismatches; B8 passes.
+
+## Timing
+
+Mark, alone, `Launcher/Time-Builds.ps1` (Bench-Race, headless boot races at native 60, 80 s runs, 3 runs per build,
+alternating, a second copy of the base build): base = main `9508290` release with its shipped profile (exe
+`61E8FD9BFC8D`), U3 = `72b0f9c` release with the profile trained on it (exe `6123AA139A4F`). No run was disturbed.
+Game busy is the median frame of each 4 s window, averaged over the run; three runs in order.
+
+| ms per frame | 8 screens | 12 screens |
+|---|---|---|
+| Game busy, base | 6.62 / 6.53 / 6.47 (6.53) | 9.78 / 9.80 / 9.80 (9.80) |
+| Game busy, base second copy | 6.61 / 6.54 / 6.54 (6.54) | 9.81 / 9.84 / 9.76 (9.81) |
+| Game busy, U3 | 5.61 / 5.66 / 5.66 (**5.66**) | 8.67 / 8.61 / 8.60 (**8.61**) |
+| Change | **-0.87** (noise 0.01) | **-1.19** (noise 0.01) |
+| Idle, base / U3 | 9.67 / 10.38 | 6.47 / 7.28 |
+| GX worker, base / U3 | 4.15 / 4.28 | 6.45 / 6.83 |
+| End-of-frame GX wait, base / U3 | 0.29 / 0.42 | 0.19 / 0.53 |
+
+The game thread is 0.9 to 1.2 ms faster a frame and idle grows by 0.7 to 0.8 ms. The GX worker does a little more
+(+0.13 ms at 8 screens, +0.38 at 12), and with a faster game thread the end-of-frame wait for it grows. The GX
+side is where U3 kept ours; trying upstream's ring FIFO (#468/#473) against ours is the next A/B if the GX worker
+becomes the limit.
+
+## Profile after U3 (12 screens, Mark)
+
+`Launcher/Profile-Race.ps1` (the sampler, doc 17), main and U3 alternating, two pairs of 80 s runs (sampling adds
+about 0.2 ms a frame). Game thread, ms per frame, average of the two pairs:
+
+| Game thread | main | U3 | change |
+|---|---|---|---|
+| Drawing (`GameScene::draw`) | 7.2 | 6.4 | -0.8 |
+| Game logic (`GameScene::calc`) | 2.0 | 1.7 | -0.3 |
+| Music sequencer (`SeqPlayer::Update`) | 0.63 | 1.12 | **+0.49** |
+| Voice updates (`AxManager::AxCallbackFunc`) | 0.32 | 0.18 | -0.14 |
+
+Drawing is still most of the frame; the largest single item is our `DrawResMdlDirectly` hook (about 1.2 ms of
+its own time), then `ScnRoot::CalcView` and display-list calls.
+
+**One regression inside the win: the music sequencer.** `nw4r::snd::detail::SeqTrack::UpdateChannelParam`
+(8009B530) takes over twice the time in U3 (0.21 to 0.50 ms a frame of its own time, both pairs agree). Its
+code grew from about 2,400 to 4,100 instructions (#473's guarded memory access and float widening, mostly cold
+paths). The hottest spot is the PowerPC int-to-float idiom (`stw` the integer next to `0x43300000`, `lfd` the
+double, `fsub`): U3 does it through the guest stack in memory, a 4-byte store followed by an 8-byte load of the
+same slot, which the CPU cannot forward (a store-forwarding stall each time). The translated C++ does the same
+in main (the i2f-stall worker found 3,656 such sites); U3's surrounding code makes the stall show. A fix belongs in the translator (keep that stack slot in registers, or recognise the
+idiom and convert directly); upstream's code, so the first step is to check whether upstream has it and, if not,
+to offer it to them. About 0.5 ms a frame at 12 screens.
+
+**The GX worker: the same work, now on the critical path.** The timing table shows the worker 0.38 ms busier at
+12 screens, though U3 kept our worker. The sampler says it does no more work: per 1,000 ms, its FIFO parser
+`HleFifoWriteGeneral` takes 196 (main) and 198 (U3), its idle spin in `WorkerMain` drops from 95 to 53, and its
+CPU time falls (7.56 to 7.00 ms a frame). "gx worker busy" is wall time while records are queued, so it grows when
+the worker's batches overlap a faster game thread. What does cost: the game thread now finishes submitting
+before the worker has caught up, and waits for it at the end of the frame (`EndFrameSync`, 0.19 to 0.53 ms at
+12 screens, 0.29 to 0.42 at 8). Game busy leaves that wait out, so with it U3's gain is 0.85 ms at 12 screens
+(9.99 to 9.14) and 0.74 at 8, not 1.19 and 0.87.
+
+So the worker is the next limit: every further game-thread win turns into end-of-frame wait unless the worker
+gets faster too. Half its time (about 3.3 ms a frame at 12 screens) is the FIFO byte parser
+`HleFifoWriteGeneral`; then texture loads (`LoadTexObjImpl`, 0.3 ms) and by-reference bursts (0.2 ms). On the
+Aurora FIFO thread behind it, `fifo::process` and `handle_draw_run` lead (2.4 and 1.4 ms) with XXH3 hashing at
+about 0.6 ms. To see inside the parser, use doc 50's sample-address dump (`MKW_PERF_SAMPLE_RIPFILE`, a patch in
+the shared notes) with a line-table build.
+
+## Not tested
+
+- Linux (#474) and macOS (#471's test targets) builds.
+- The crash dialog with upstream's launcher (ours doesn't set the variable).

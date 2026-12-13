@@ -15,8 +15,10 @@ uint32_t CanonicalVtxAttr(uint32_t attr) {
     return attr == GX_VA_NBT ? GX_VA_NRM : attr;
 }
 
-// Array bases as last set through GXSetArray on the game thread.
-std::array<std::array<uint32_t, 2>, 26> g_apiVtxArrays{};
+// Keep the game thread's GXSetArray mirror off the worker's vertex-state cache lines.
+struct alignas(64) ApiVtxArrays {
+    decltype(HleGxState::vtxArray) byAttr{};
+} g_apiVtxArrays;
 
 // There is deliberately no indexed-aurora path here. The immediate begin path
 // streams vertex data incrementally, and aurora's indexed-array upload must
@@ -33,9 +35,9 @@ void ApplyAuroraVtxStateForBegin(GXVtxFmt fmt) {
 }
 
 bool ApiVtxArray(uint32_t attr, uint32_t& base, uint32_t& stride) {
-    if (attr >= 26) return false;
-    base = g_apiVtxArrays[attr][0];
-    stride = g_apiVtxArrays[attr][1];
+    if (attr >= std::size(g_apiVtxArrays.byAttr)) return false;
+    base = g_apiVtxArrays.byAttr[attr].base;
+    stride = g_apiVtxArrays.byAttr[attr].stride;
     return base != 0 && stride != 0;
 }
 
@@ -237,7 +239,7 @@ extern "C" void GX__SetArray_8016e32c(uint32_t a, uint32_t ba, uint32_t str) {
     GxRecord::TapeNative tapeNote(GxRecord::kNativeSetArray, a, ba, str);
     if (!GxWorker::OnWorker()) {
         const uint32_t attr = CanonicalVtxAttr(a);
-        if (attr < 26) g_apiVtxArrays[attr] = {ba, str};
+        if (attr < std::size(g_apiVtxArrays.byAttr)) g_apiVtxArrays.byAttr[attr] = {ba, str};
     }
     GX_DEFER_CALL(GX__SetArray_8016e32c, a, ba, str);
     const uint32_t attr = CanonicalVtxAttr(a);

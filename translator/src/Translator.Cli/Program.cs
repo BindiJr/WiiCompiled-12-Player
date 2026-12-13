@@ -322,7 +322,8 @@ int RunCheckBaseModAwareness()
 // The runtime registers natives by PAL address; translated code needs the project region's.
 RuntimeNativeIndex ResolveRegionalNativeIndex(string nativeSourceDirectory, string? indexPath)
 {
-    var index = RuntimeNativeIndexBuilder.Resolve(nativeSourceDirectory, indexPath, Console.Error);
+    var index = RuntimeNativeIndexBuilder.Resolve(nativeSourceDirectory, indexPath, Console.Error)
+        .WithKnownPureTypedCalls(nativeSourceDirectory);
     var region = GuestRegions.FromGameId(RequireProject().Identity.GameId);
     var tablePath = GuestAddressTable.DefaultPath(nativeSourceDirectory);
     // A runtime without a table can only be built for PAL.
@@ -1228,21 +1229,28 @@ int RunTranslateRecursive(string? firstCommandArgument)
             // union is order sensitive, so that stays sequential in ascending
             // address order below.
             var livenessByIndex = new GuestStateLivenessResult[emissionAddresses.Length];
+            var callContractsByIndex = new GuestAbiContract[emissionAddresses.Length];
             IndexedParallel.For(emissionAddresses.Length, parallelOptions, i =>
             {
                 var address = emissionAddresses[i];
                 var contract = guestAbiContracts[address];
+                var function = canonicalGuestFunctions[address];
+                callContractsByIndex[i] = residentTranslationExclusions.Contains(address) ||
+                                          nativeGuestEffects.Contracts.ContainsKey(address)
+                    ? contract
+                    : CxxLinearCodeGenerator.WithLeafCallFacts(function, contract);
                 // Start from the public CpuContext wrapper, not the ABI return masks alone: masks-only
                 // let compact descendant variants drop live volatile GPR/FPR/CR/LR effects (e.g. f2-f4
                 // through 0x8022F80C -> 0x80085040) that aren't source-language return values.
                 var exitLive = GuestStateLivenessAnalyzer.MaterializedContextExit(contract);
                 livenessByIndex[i] = GuestStateLivenessAnalyzer.Analyze(
-                    canonicalGuestFunctions[address], guestAbiContracts, exitLive);
+                    function, guestAbiContracts, exitLive);
             });
             for (var i = 0; i < emissionAddresses.Length; i++)
             {
                 var address = emissionAddresses[i];
                 var liveness = livenessByIndex[i];
+                guestAbiContracts[address] = callContractsByIndex[i];
                 stateLivenessByFunction[address] = liveness;
                 foreach (var call in liveness.DirectCalls)
                 {
@@ -1277,10 +1285,10 @@ int RunTranslateRecursive(string? firstCommandArgument)
                 .SelectMany(static contract => contract.DirectCallTargets)
                 .Where(localGuestAbiContracts.ContainsKey)
                 .ToHashSet();
-            GuestAbiContract PlannedStateFreeContract(uint address)
+            GuestAbiContract PlannedStateFreeContract(uint address, GuestStateMask? selectedOutputs = null)
             {
                 var publicContract = guestAbiContracts[address];
-                var demandedOutputs = demandedStateFreeOutputs.GetValueOrDefault(address);
+                var demandedOutputs = selectedOutputs ?? demandedStateFreeOutputs.GetValueOrDefault(address);
                 var demandedGprOutputs = publicContract.GprPossibleWriteMask & demandedOutputs.Gpr;
                 return publicContract with
                 {
@@ -1394,7 +1402,8 @@ int RunTranslateRecursive(string? firstCommandArgument)
                         GqrConstantsRequireRuntimeGuard: useGuardedConstants && selectedGqrConstants.Count != 0,
                         GqrInvariants: gqrInvariants,
                         GuestAbiContracts: guestAbiContracts,
-                        EmitStateFreeLeafVariant: stateFreeAbiFunctions.Contains(address),
+                        EmitStateFreeLeafVariant: stateFreeAbiFunctions.Contains(address) ||
+                                                  stateFreeEntryVariantsByTarget.ContainsKey(address),
                         StateFreeAbiContracts: stateFreeAbiContracts,
                         StateFreeCallSymbols: stateFreeCallSymbols,
                         StateFreeCallSiteVariants: stateFreeCallSiteVariantsByCaller.GetValueOrDefault(address),
@@ -1520,9 +1529,18 @@ int RunTranslateRecursive(string? firstCommandArgument)
             var stateFreeLivenessContracts = new Dictionary<uint, GuestAbiContract>(guestAbiContracts);
             foreach (var (address, contract) in stateFreeAbiContracts)
                 stateFreeLivenessContracts[address] = contract;
+            // These leaves get only exact call-site variants. No general symbol is published.
+            var specializedLeaves = directlyCalledGuestFunctions.Where(address =>
+                    !stateFreeAbiFunctions.Contains(address) && !modOverridableCallTargets.Contains(address) &&
+                    !residentTranslationExclusions.Contains(address) && !nativeGuestEffects.Contracts.ContainsKey(address) &&
+                    irInstructionCounts[address] <= 96 &&
+                    CxxLinearCodeGenerator.CanSpecializeLeafAtCallSites(
+                        canonicalGuestFunctions[address], guestAbiContracts[address]))
+                .ToHashSet();
             var callsByTarget = stateLivenessByFunction
                 .SelectMany(pair => pair.Value.DirectCalls.Select(call => (Caller: pair.Key, Call: call)))
-                .Where(item => stateFreeAbiFunctions.Contains(item.Call.Target))
+                .Where(item => stateFreeAbiFunctions.Contains(item.Call.Target) ||
+                               specializedLeaves.Contains(item.Call.Target))
                 .GroupBy(static item => item.Call.Target)
                 .OrderBy(static group => group.Key);
             var mutableCallSiteVariants = new Dictionary<
@@ -1540,13 +1558,18 @@ int RunTranslateRecursive(string? firstCommandArgument)
                     .ToArray();
                 var variantIndex = 0;
                 var targetFunction = canonicalGuestFunctions[target];
+                var publicContract = guestAbiContracts[target];
+                var specializedOnly = specializedLeaves.Contains(target);
+                var symbol = stateFreeCallSymbols.GetValueOrDefault(target) ??
+                             CxxSymbolStem(baseWork[target].Name) + "_statefree";
                 foreach (var outputGroup in rankedOutputs)
                 {
                     var output = outputGroup.Key;
-                    var entryLive = GuestStateLivenessAnalyzer.Analyze(
+                    var entryLive = specializedOnly ? default : GuestStateLivenessAnalyzer.Analyze(
                         targetFunction, stateFreeLivenessContracts, output).BlockLiveIn[targetFunction.EntryLabel];
-                    var publicContract = guestAbiContracts[target];
-                    var specializedContract = publicContract with
+                    var specializedContract = specializedOnly
+                        ? PlannedStateFreeContract(target, output with { Gpr = output.Gpr & ~publicContract.RestoredGprMask })
+                        : publicContract with
                     {
                         GprReadBeforeWriteMask = entryLive.Gpr,
                         FprReadBeforeWriteMask = entryLive.Fpr,
@@ -1577,11 +1600,11 @@ int RunTranslateRecursive(string? firstCommandArgument)
                     };
                     if (!CxxLinearCodeGenerator.StateFreeFitsRegisterBudget(specializedContract) ||
                         irInstructionCounts[target] > 96 ||
-                        specializedContract == stateFreeAbiContracts[target])
+                        specializedContract == stateFreeAbiContracts.GetValueOrDefault(target))
                         continue;
                     var variant = new GuestStateFreeCallVariant(
                         target,
-                        $"{stateFreeCallSymbols[target]}_v{variantIndex++}",
+                        $"{symbol}_v{variantIndex++}",
                         specializedContract);
                     variantsByOutput[output] = variant;
                     ++compactVariantCount;
@@ -2071,13 +2094,8 @@ int RunTranslateModCore(string? outputDirectoryOverride)
     var sourceKamekCodeSha1 = SHA1.HashData(selected.CodeBlob);
     if (string.Equals(profile?.Name, "retro-rewind", StringComparison.OrdinalIgnoreCase))
     {
-        var corrected = pul.IsCombined && !string.Equals(region, "P", StringComparison.OrdinalIgnoreCase)
-            ? RetroRewindRegionPatches.CorrectUnportedUsHooks(selected, pul.SelectRegion("P"), project?.Identity.GameId, image.Value)
-            : selected;
-        if (!ReferenceEquals(corrected, selected))
-            Console.WriteLine("[translator] Moved Retro Rewind's unported PAL vtable hooks to their NTSC-U slots.");
-        var esrb = RetroRewindRegionPatches.ApplyUsEsrbSkip(corrected, project?.Identity.GameId, image.Value);
-        if (!ReferenceEquals(esrb, corrected))
+        var esrb = RetroRewindRegionPatches.ApplyUsEsrbSkip(selected, project?.Identity.GameId, image.Value);
+        if (!ReferenceEquals(esrb, selected))
             Console.WriteLine("[translator] Applied Retro Rewind's NTSC-U ESRB skip statically at 0x80604094.");
         selected = esrb;
     }
@@ -2127,7 +2145,8 @@ int RunTranslateModCore(string? outputDirectoryOverride)
         Console.WriteLine($"[translator] Retro WFC shared payload validated: {retroWfcLoweringPlan.StaticBytePatches.Count:N0} static byte patch(es), {retroWfcLoweringPlan.ExecutableHooks.Count:N0} executable hook(s), {retroWfcLoweringPlan.StaticPointers.Count:N0} static pointer(s).");
     }
 
-    var patchPlan = KamekPatchPlanner.Build(selected, baseManifest, moduleGuestBase);
+    var relFileSize = project is null ? 0u : relFile.Value?.FileSize ?? 0u;
+    var patchPlan = KamekPatchPlanner.Build(selected, baseManifest, moduleGuestBase, relFileSize);
     var continuationPlan = ContinuationPlanner.Build(selected, baseManifest, moduleGuestBase);
 
     if (patchPlan.Unsupported.Any())

@@ -54,14 +54,14 @@ public sealed class IndirectCallCacheCodeGenTests
     {
         var code = Emit(TwoCallsAndATailJump(), cache: true);
 
-        Assert.Equal(3, Count(code, "static IndirectCallSiteCache indirect_site;"));
-        Assert.Equal(2, Count(code, "InvokeIndirectCpuCached(r12, ctx, indirect_site);"));
-        Assert.Equal(1, Count(code, "InvokeIndirectJumpCached(r3, ctx, indirect_site);"));
+        Assert.Equal(3, Count(code, "static IndirectDispatchSite indirect_site;"));
+        Assert.Equal(2, Count(code, "InvokeIndirectCpu(r12, ctx, &indirect_site);"));
+        Assert.Equal(1, Count(code, "InvokeIndirectJump(r3, ctx, &indirect_site);"));
         Assert.DoesNotContain("InvokeIndirectCpu(r12, ctx);", code, StringComparison.Ordinal);
         Assert.DoesNotContain("InvokeIndirectJump(r3, ctx);", code, StringComparison.Ordinal);
         // The site keeps its flush before and reload after.
         var flush = code.IndexOf("ctx->gpr[3] = r3;", StringComparison.Ordinal);
-        var call = code.IndexOf("InvokeIndirectCpuCached(r12, ctx, indirect_site);", StringComparison.Ordinal);
+        var call = code.IndexOf("InvokeIndirectCpu(r12, ctx, &indirect_site);", StringComparison.Ordinal);
         var reload = code.IndexOf("r3 = ctx->gpr[3];", call, StringComparison.Ordinal);
         Assert.True(flush > 0 && call > flush && reload > call);
     }
@@ -71,7 +71,7 @@ public sealed class IndirectCallCacheCodeGenTests
     {
         var code = Emit(TwoCallsAndATailJump(), cache: false);
 
-        Assert.DoesNotContain("IndirectCallSiteCache", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("IndirectDispatchSite", code, StringComparison.Ordinal);
         Assert.Equal(2, Count(code, "InvokeIndirectCpu(r12, ctx);"));
         Assert.Equal(1, Count(code, "InvokeIndirectJump(r3, ctx);"));
     }
@@ -82,9 +82,9 @@ public sealed class IndirectCallCacheCodeGenTests
         var on = Emit(TwoCallsAndATailJump(), cache: true);
         var off = Emit(TwoCallsAndATailJump(), cache: false);
         var normalized = on
-            .Replace("static IndirectCallSiteCache indirect_site;", string.Empty, StringComparison.Ordinal)
-            .Replace("InvokeIndirectCpuCached(r12, ctx, indirect_site);", "InvokeIndirectCpu(r12, ctx);", StringComparison.Ordinal)
-            .Replace("InvokeIndirectJumpCached(r3, ctx, indirect_site);", "InvokeIndirectJump(r3, ctx);", StringComparison.Ordinal);
+            .Replace("static IndirectDispatchSite indirect_site;", string.Empty, StringComparison.Ordinal)
+            .Replace("InvokeIndirectCpu(r12, ctx, &indirect_site);", "InvokeIndirectCpu(r12, ctx);", StringComparison.Ordinal)
+            .Replace("InvokeIndirectJump(r3, ctx, &indirect_site);", "InvokeIndirectJump(r3, ctx);", StringComparison.Ordinal);
         static string Squash(string s) => string.Join("\n", Array.FindAll(
             Array.ConvertAll(s.Split('\n'), l => l.Trim()), l => l.Length > 0 && l != "{" && l != "}"));
         Assert.Equal(Squash(off), Squash(normalized));
