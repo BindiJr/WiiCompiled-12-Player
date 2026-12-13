@@ -219,8 +219,39 @@ bool EightViewSpectatorsFinished() {
 // (race scenario player +0x10 type 0). For a spectated racer the type reads local for the call,
 // as for the name balloons; its colour comes from its screen (GetHudSlotIdColor, slots 4-7).
 extern "C" void CtrlRace2DMapCharacter_CalculatePosition_807eb3cc(CpuContext* ctx) {
-    const uint32_t racer = Memory::Read8(ctx->gpr[3] + 0x1B4);
+    const uint32_t ctrl = ctx->gpr[3];
+    const uint32_t racer = Memory::Read8(ctrl + 0x1B4);
     const uint32_t scenario = RaceScenario();
+    // Two displays: first once as a racer that is not local, to note that look for the other display's map
+    // (hud.part.h, g_mapIconPlain). The function only reads the racer and writes the icon's panes, so running it
+    // twice changes nothing else; the call below then leaves the icon as before.
+    const EightViewScreenInfo* onScreen = scenario != 0 && g_hudPage != 0 && MapHighlightPerDisplay() ? RaceTableLive().OfRacer(racer) : nullptr;
+    if (onScreen != nullptr && (onScreen->flags & kEvPlayerColour) != 0) {
+        const CpuContext saved = *ctx;
+        {
+            const mkw::ScopedGuestWrite<uint32_t> notLocal(mkw::RaceScenario(scenario).Player(racer).PlayerType(),
+                                                           mkw::ScenarioPlayer::kTypeCpu);
+            MKW_GUEST_NEXT(807EB3CC)(ctx);
+        }
+        *ctx = saved;
+        MapIconPlain* m = nullptr;
+        for (MapIconPlain& have : g_mapIconPlain) {
+            if (have.ctrl == ctrl) {
+                m = &have;
+            }
+        }
+        if (m == nullptr && g_mapIconPlain.size() < kMaxScreens) {
+            m = &g_mapIconPlain.emplace_back();
+            m->ctrl = ctrl;
+        }
+        if (m != nullptr) {
+            m->screen = onScreen->screen;
+            for (uint32_t k = 0; k < m->pane.size(); ++k) {
+                m->pane[k] = Memory::Read32(ctrl + kMapIconPanes + k * 4);
+                m->plain[k] = IsGuestPointer(m->pane[k]) ? ReadMapIconLook(m->pane[k]) : MapIconLook{};
+            }
+        }
+    }
     if (scenario == 0 || ExtraPlayerScreen(RaceTableLive(), racer) < 0) {
         MKW_GUEST_NEXT(807EB3CC)(ctx);
         return;

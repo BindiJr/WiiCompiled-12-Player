@@ -100,6 +100,40 @@ each). `Pre-Playtest-Check -Only M8,M12,B8,M2` passes, and `-Only M8,M12,B8,C8 -
 Not tested: battle and coin HUD on two displays by picture (B8 and C8 pass; no capture), the HUD size setting
 other than 100% at 8 on two displays, players moved across displays in Screen Settings (a control keeps the side
 its layout was built for), FINISH!, F10's two-screen preview by picture (same code path), two real monitors.
+
+## Two displays: each map highlights its own players (Dec 13, 2026, `w/two-display-map-highlight`)
+
+The user: "only your screen's player characters are highlighted on the map instead of all player characters".
+On two displays the minimap is drawn once per display, and until now both maps gave every player the game's
+local-player look. Now each display's map gives it only to the players whose screens are on that display; the
+other display's players look as the game draws any other racer.
+
+**What the game's look is.** `CtrlRace2DMapCharacter::CalculatePosition` (USA 0x807E1B20) sets four panes of the
+icon control (+0x1B8: the icon, two overlays, the cone) each frame from the racer's player type. A local player
+gets the cone in its HUD colour, a bigger icon and full opacity; any other racer gets no cone, the smaller icon
+and the lower opacity. In a team battle the team ring stays on both. Only those panes' alpha, visibility and
+scale differ; the function reads the racer and writes the panes, nothing else.
+
+**How it is done.** The hook on that function (`name_balloons.part.h`) first runs it once with the racer's type
+set to CPU and notes the four panes' alpha, flags and scale (`g_mapIconPlain`, `hud.part.h`), then runs it as
+before, so the icon ends the frame exactly as it did. `DrawSharedHud`'s per-display draw puts the noted look on
+the icons of the other display's players, draws, and puts the local look back. Which display a player is on is
+read from the screen's cell (`DisplayOfScreen`, `screens.part.h`), so players moved in Screen Settings follow
+their display. No new art and no new numbers: both looks are the game's own. On one display none of it runs.
+
+Not changed: the draw order. The game puts local players' icons above the others, and that order is shared by
+both maps, so the other display's (now small) icons can still sit on top of this display's players.
+
+Pictures: `Launcher\Capture-Countdown.ps1 -Only p8dual,b8dual,p12dual -Steps 1300,1700` (`b8` and `b8dual` are
+new layouts: Balloon Battle at 8).
+
+Checks: 1 to 12 players, 2 side by side and Balloon Battle at 8 on one display are byte-identical to main (14
+layouts, 4 frames each). `Pre-Playtest-Check -Only M8,M12,B8,B12` passes, and passes again with
+`-Switch MKW_DUAL_DISPLAY=1` (logs show the switch on). Exe 0AEE4DFB33F2.
+
+Not tested: players moved across displays in Screen Settings, F10's two-screen preview by picture (same code
+path), coin battle, two real monitors.
+
 ## Where the number is placed (code)
 
 - **The game:** the countdown and FINISH! are two `count_<n>.brctr` controls per player in the race HUD page
