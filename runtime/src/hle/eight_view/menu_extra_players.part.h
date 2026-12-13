@@ -364,6 +364,7 @@ extern "C" bool EightPlayerSettingTwoScreenPreview(); // settings_page_players.c
 extern "C" void AuroraSetCanvasHalves(bool on);       // aurora GXAurora.h (draw_half.hpp)
 extern "C" void GXSetDrawHalf(int32_t half);          // aurora GXAurora.h
 bool InFiveToEightMenus();                            // menu_character_select.part.h
+namespace { void ScreensNoteRaceFlags(); } // menu_screen_settings.part.h
 namespace {
 
 bool TwoScreenPicks() {
@@ -430,6 +431,7 @@ void TwoScreenPickFrame() {
 }
 void TwoScreenCanvasUpdate() {
     ++g_tvFrame;
+    ScreensNoteRaceFlags();
     const bool want = g_tvPickFrames > 0;
     if (g_tvPickFrames > 0) {
         --g_tvPickFrames;
