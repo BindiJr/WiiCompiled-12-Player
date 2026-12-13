@@ -9,14 +9,14 @@ The conductor keeps this current; the user reorders. Within the 2-3 code-worker 
 
 | # | Task | Needs |
 |---|---|---|
-| 1 | ~~U2~~ merged Dec 12 (9f54eae; 8 screens 8.75 -> 7.88 ms, 12 screens 13.7 -> 12.1 ms). PGO retrain on it: new profile 0.26 ms slower, shipped profile kept. Left: #459's three safety rules (doc 75) | done |
+| 1 | ~~U2~~ merged Dec 12 (9f54eae; 8 screens 8.75 -> 7.88 ms, 12 screens 13.7 -> 12.1 ms). PGO retrain on it: new profile 0.26 ms slower, shipped profile kept. Left: #459's three safety rules (doc 75) - **held Dec 13** on `w/vtx-459-rules` (bb38154; checks pass, rules never fire, +0.08 ms under the shipped profile, equal under a retrained one); re-time after a good retrain | done |
 | 2 | ~~D1~~ draw replay default on Dec 12 (abeb02e; 8.24 -> 7.59 ms, `MKW_DRAW_REPLAY=0` kill switch); a bare exe now equals the played build (P14 done) | done |
 | 5 | **E2-E4** (set format, presets, organiser panel) once the org has picked its points table and rules; Mii names in the results export | org input |
 | 6 | ~~12 players: M16~~ works (Dec 13, 8b180ac); M16-M18 closed except M17's picture | done |
 | 7 | **G13** "Texture detail: Original / Sharp" setting | the user's answer on the texture sheet |
 | 8 | Module split (doc 79 group C), fork README, then mod support (doc 51) | after U2 |
 
-**Performance lane** (its own track): small exact wins under the 0.05 ms rule; nightly PGO (Dec 12 05:15); Q5 named addresses between other work.
+**Performance lane** (its own track): small exact wins under the 0.05 ms rule; nightly PGO (Dec 12 05:15); Q5 named addresses between other work. **PGO retrains come out slower** than the shipped profile (Dec 12: +0.26 ms; Dec 13: +0.46 ms, gx-end 0.25 -> 1.5 ms): find why before relying on a retrain (quiet PC, training races, the nightly retrain's known issue).
 
 ## Open items
 
