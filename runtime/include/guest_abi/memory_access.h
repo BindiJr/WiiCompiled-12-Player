@@ -838,6 +838,26 @@ MKW_MEMORY_FORCE_INLINE double FlatReadFloat64(uint32_t address) {
     return value;
 }
 
+// The same eight bytes as FlatLoad<uint64_t>, read as two big-endian words. The translator picks this for an lfd
+// of a stack slot that just took a 4-byte store (PowerPC's int-to-float idiom: stw the integer next to
+// 0x43300000, lfd, fsub): a host CPU cannot forward a 4-byte store into an 8-byte load, but it forwards a
+// same-width word load, and the host compiler can fold that word to the stored register.
+MKW_MEMORY_FORCE_INLINE uint64_t FlatLoadSplit64Host(const uint8_t* host) {
+    uint32_t high = 0;
+    uint32_t low = 0;
+    std::memcpy(&high, host, sizeof(high));
+    std::memcpy(&low, host + 4, sizeof(low));
+    return (static_cast<uint64_t>(MaybeByteSwap(high)) << 32) | MaybeByteSwap(low);
+}
+
+MKW_MEMORY_FORCE_INLINE double FlatReadFloat64Split(uint32_t address) {
+    const uint64_t bits = GuestFlat::RequiresCheckedAccess()
+        ? Memory::Read64(address) : FlatLoadSplit64Host(MKW_FLAT_GUEST_BASE + address);
+    double value = 0.0;
+    std::memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
 MKW_MEMORY_FORCE_INLINE void FlatWrite8(uint32_t address, uint8_t value) {
     if (GuestFlat::RequiresCheckedAccess()) { Memory::Write8(address, value); return; }
     if (FlatWriteNeedsPolicy(address)) [[unlikely]] { ColdWrite<Write8Slow>(address, value); return; }
@@ -1142,6 +1162,14 @@ template <int32_t D> MKW_MEMORY_FORCE_INLINE double FlatReadFloat32D(uint32_t ba
 template <int32_t D> MKW_MEMORY_FORCE_INLINE double FlatReadFloat64D(uint32_t base) {
     const uint64_t bits = GuestFlat::RequiresCheckedAccess()
         ? Memory::Read64(FlatDispAddress<D>(base)) : FlatLoadD<uint64_t, D>(base);
+    double value = 0.0;
+    std::memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+// See FlatReadFloat64Split: the same eight bytes, as two words.
+template <int32_t D> MKW_MEMORY_FORCE_INLINE double FlatReadFloat64SplitD(uint32_t base) {
+    const uint64_t bits = GuestFlat::RequiresCheckedAccess()
+        ? Memory::Read64(FlatDispAddress<D>(base)) : FlatLoadSplit64Host(FlatDispHost<D>(base));
     double value = 0.0;
     std::memcpy(&value, &bits, sizeof(value));
     return value;

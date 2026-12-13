@@ -427,6 +427,7 @@ public sealed partial class CxxLinearCodeGenerator
                 : null;
             _exitRestoredGprMask = exitRestoredGprMask;
             var previousFlatReadStoreProofs = _flatReadStoreProofs;
+            var previousSplitStackFloatLoads = _splitStackFloatLoads;
             _activeResidency = residency;
             _emittedDirectCallTargets = emittedDirectCallTargets;
             _emittedLocalLabelAddresses = emittedLocalLabelAddresses;
@@ -530,6 +531,8 @@ public sealed partial class CxxLinearCodeGenerator
                     _flatReadStoreProofs = resumeLabelPairedStates is null
                         ? FlatReadStoreProofs.Build(block.Instructions, nonTerminatorCount, blockSuppressed, types, knownConstants, stackFacts)
                         : null;
+                    // Exact on any entry, resumed or not: it only changes how the same bytes are read.
+                    _splitStackFloatLoads = BuildSplitStackFloatLoads(block.Instructions, nonTerminatorCount, blockSuppressed, stackFacts);
 
                     var stackFallbackEnd = -1;
                     for (var i = 0; i < nonTerminatorCount; i++)
@@ -747,6 +750,7 @@ public sealed partial class CxxLinearCodeGenerator
                 _exitRestoredGprMask = previousExitRestoredGprMask;
                 _nativeFprs = previousNativeFprs;
                 _flatReadStoreProofs = previousFlatReadStoreProofs;
+                _splitStackFloatLoads = previousSplitStackFloatLoads;
             }
         }
 
