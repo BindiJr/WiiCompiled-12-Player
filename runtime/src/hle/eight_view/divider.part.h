@@ -402,6 +402,9 @@ bool DrawTwoVerticalDivider(CpuContext* ctx) {
     return true;
 }
 
+// Dual display (doc 91): a page of the shared layer other than the HUD and the dividers' (results, team points, pause)
+// is being drawn: its controls are drawn once per display (wipe.part.h, DrawResultRowPerDisplay).
+bool g_perDisplayPage = false;
 extern "C" void Page_Draw_8060235c(CpuContext* ctx) {
     // L3: the 2-player race side by side (hud.part.h LayoutTwoVertical, the divider above).
     if (g_hudPage == 0 && g_inRaceScene && !g_state.active && TwoPlayerVertical()) {
@@ -440,6 +443,7 @@ extern "C" void Page_Draw_8060235c(CpuContext* ctx) {
         const uint32_t page = ctx->gpr[3];
         const uint32_t pass = ctx->gpr[4];
         FindDivider(page);
+        const mkw::ScopedValue<bool> perDisplay(g_perDisplayPage, DualDisplay() && page != g_dividerPage);
         // A grid with columns of different row counts draws every line itself (DrawGridDividers): the game's own
         // "+" is drawn with both lines 0 wide.
         if (page == g_dividerPage && !GridUniform() && IsGuestPointer(g_dividerCtrl)) {
