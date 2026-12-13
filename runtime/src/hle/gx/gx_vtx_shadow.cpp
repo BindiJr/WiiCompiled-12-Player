@@ -120,7 +120,9 @@ void Follow(F&& apply) {
 // Same sizing as CalcDLVertexSize (gx_dl.cpp), on the copy. False when an attribute has a type
 // outside GX_NONE..GX_INDEX16: the worker's parser skips such an attribute without finishing the
 // vertex, so its primitive outlives any size the copy could compute (audit C2).
-bool VertexSize(uint32_t vf, uint64_t& size) {
+// `fallbackComps`: 0 for display lists (CalcDLVertexSize), 1 for gather-pipe primitives, as the
+// worker's FIFO parser sizes them (GetDirectAttrByteSizeForFifo; from upstream #459's FifoVertexBytes).
+bool VertexSize(uint32_t vf, uint64_t& size, uint32_t fallbackComps = 0) {
     size = 0;
     for (uint32_t attr = 0; attr < kAttrs; ++attr) {
         const GXAttrType type = g_shadow.desc[attr];
@@ -134,7 +136,7 @@ bool VertexSize(uint32_t vf, uint64_t& size) {
             size += ((attr == GX_VA_NRM) ? NormalIndexCount(f) : 1u) * 2u;
         } else if (type == GX_DIRECT) {
             size += DirectAttrByteSize(static_cast<GXAttr>(attr), f, /*matrixAttrIsOneByte=*/true,
-                                       /*fallbackComps=*/0u);
+                                       fallbackComps);
         } else {
             return false;
         }
@@ -145,7 +147,7 @@ bool VertexSize(uint32_t vf, uint64_t& size) {
 // The open primitive's payload: `count` vertices of format `vf`, or a drop when the copy can't size it.
 void StartPrimitive(uint32_t vf, uint32_t count) {
     uint64_t size = 0;
-    if (!VertexSize(vf, size)) {
+    if (!VertexSize(vf, size, /*fallbackComps=*/1u)) {
         Drop(kDropBadFormat);
         return;
     }
@@ -304,6 +306,14 @@ bool WholeCommandsEnabled() {
     return enabled;
 }
 
+// An XF load longer than the worker's FIFO parser buffer (4096 bytes, less up to three bytes of the
+// write that ends it) overflows the buffer when it arrives split, and the parser then frames the
+// rest differently (upstream #459). Dropped whether split or not: the game sends none this long.
+bool XfLoadTooLong(uint32_t count) {
+    static_assert(sizeof(HleGxState::fifoBytes) == 4096, "XfLoadTooLong assumes the FIFO parser's buffer size");
+    return 5u + 4u * (uint64_t{count} + 1u) > 4096u - 3u;
+}
+
 // Feeds gather-pipe bytes recorded for the worker through the same command framing the worker
 // uses (WalkDisplayList's lengths): vertex data and XF payloads are skipped, CP vertex register
 // loads are applied to the copy, BP/XF/indexed loads don't touch it. Anything else drops it.
@@ -350,6 +360,10 @@ void FeedFifo(const uint8_t* p, uint32_t n) {
             } else if (op0 == GxCmd::GX_LOAD_XF_REG_CMD) {
                 if (n >= 5) {
                     const uint32_t count = (uint32_t{p[1]} << 8) | p[2];
+                    if (XfLoadTooLong(count)) {
+                        Drop(kDropOther);
+                        return;
+                    }
                     g_inPrimitive = true;
                     g_primitiveBytesLeft = (uint64_t{count} + 1u) * 4u;
                     p += 5;
@@ -399,6 +413,10 @@ void FeedFifo(const uint8_t* p, uint32_t n) {
             GxCpDecode::DecodeVtxCpRegWrite(g_shadow.desc, g_shadow.fmt, cmd[1], value);
         } else if (opcode == GxCmd::GX_LOAD_XF_REG_CMD && c != GxCmd::GX_LOAD_BP_REG_CMD) {
             const uint32_t count = (uint32_t{cmd[1]} << 8) | cmd[2];
+            if (XfLoadTooLong(count)) {
+                Drop(kDropOther);
+                return;
+            }
             g_inPrimitive = true;
             g_primitiveBytesLeft = (uint64_t{count} + 1u) * 4u;
         } else if (opcode == GxCmd::GX_CMD_CALL_DL_CMD) {
@@ -479,7 +497,11 @@ bool CanFollowDisplayList() {
 }
 
 void ApplyDisplayListCpWrite(uint8_t reg, uint32_t value) {
-    GxCpDecode::DecodeVtxCpRegWrite(g_shadow.desc, g_shadow.fmt, reg, value);
+    // The open primitive's payload was sized with the layout at its start; a list that changes the
+    // layout inside it leaves the rest framed differently on the worker (upstream #459).
+    if (GxCpDecode::DecodeVtxCpRegWrite(g_shadow.desc, g_shadow.fmt, reg, value) && g_inPrimitive) {
+        Drop(kDropDlWalkFailed);
+    }
 }
 
 uint32_t DisplayListVertexSize(uint32_t vf) {
