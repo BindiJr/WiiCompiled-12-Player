@@ -342,3 +342,31 @@ voice is silent on a screen pick (hook on USA 0x80863FB8), and player 1's B goes
 `MKW_TEST_SCREEN_CHOICE=...b` presses it. Back (w/screen-settings-back, Dec 13): B loads the controller grid's page, RegisteredPads (97), whose OnActivate
 puts OK / Revise on it (ConfirmPads or RegisterPad alone came back with an empty grid), with the back sound (6); OK
 then goes on to Screen Settings again (checked: the test presses OK through the game's handler after the B).
+
+### 7.9 Preview on one display (w/two-screen-preview, Dec 13)
+
+The user, Dec 13: an F10 setting to see the two-screen menus without a second display. **F10 > Players > "Two-screen
+menus: preview on one display"**, saved as `[eight_player] two_screen_preview` (off by default).
+
+- **On:** a 5-12 player game takes the two-display path as if a second display were connected: Controller
+  Registration goes on to Screen Settings, and the race uses the dual-display grids (6x2 at 9-12, 4x2 at 5-8), one
+  minimap per display, and Screen Settings' choice of who sits on which display. The menu reads the setting live;
+  the race takes it at Activate and keeps it to the end (as `RaceSetting`), so it applies from the next race.
+- **Off:** nothing changes. One display keeps today's flow; `MKW_DUAL_DISPLAY=1` with two displays behaves as
+  before and wins over the setting (the F10 row shows "Overridden this run by MKW_DUAL_DISPLAY=1").
+- **The race on one monitor: both displays side by side, letterboxed.** The race renders the same double-wide frame
+  as with two displays, and the window shows it whole: two window-shaped halves side by side, a 32:9 band across a
+  16:9 window with black above and below. No mirror window opens.
+  - *Why:* it is the only picture that shows what Screen Settings decides (who is on the left display and who on
+    the right), and every cell keeps the shape it has on a real display (12 players: 3x2 a half, the same cell shape
+    as a 16:9 TV's 3x2), so the HUD, minimaps and cameras look exactly as they will on two TVs, just smaller. The
+    other choices were worse: the left half only (half the players can't see themselves), or the double-wide frame
+    squeezed into 16:9 (every cell half as wide as it should be).
+  - *How:* aurora (`w/two-screen-preview`): `mirror.cpp` `is_split_source` splits only when `MKW_DUAL_DISPLAY` asked
+    for the mirror, and `window.cpp` `get_present_aspect_ratio` doubles the picture's aspect while the dual canvas is
+    on without it. Both are untouched with two displays. The runtime turns the dual canvas off at every Deactivate
+    (it was only when dual display was on), so turning the setting off during a race can't leave the menus double-wide.
+- **Checks (local, Dec 13):** with the setting on and one display (no `MKW_TEST_DISPLAYS`), a headless 12-player Team
+  VS boot (`Capture-MenuPages.ps1 -Only 12t -ConfigText "[eight_player]`ntwo_screen_preview = true"`) shows Screen
+  Settings at frames 840-960, the log says "Controller Registration goes on to Screen Settings", and the race turns
+  the dual canvas on with screens 1-6 left and 7-12 right and no mirror window. With it off, M8 and M12 pass.

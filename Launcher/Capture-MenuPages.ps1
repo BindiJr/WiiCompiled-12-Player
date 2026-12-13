@@ -20,7 +20,8 @@ param(
     [int]$Last = 3000,                                 # the menus end at about frame 1800 (4 players) to 2600 (12)
     [int]$Every = 20,
     [int]$RunTimeout = 420,
-    [string[]]$Switch = @()                            # extra switches for every case, NAME=VALUE
+    [string[]]$Switch = @(),                           # extra switches for every case, NAME=VALUE
+    [string]$ConfigText = ''                           # appended to each copy's Config.toml, e.g. "[eight_player]`ntwo_screen_preview = true"
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Test-Slot.ps1')
@@ -45,6 +46,7 @@ foreach ($name in $cases.Keys) {
         $dir = New-TestCopy -ExeDir $ExeDir -Name "menupages-$name"
         $cfg = Join-Path $dir 'UserData\Config.toml'
         Add-Content -LiteralPath $cfg -Value "`n[video]`nwindow_width = $Width`nwindow_height = $Height`ndisplay_mode = `"windowed`"`n" -Encoding UTF8
+        if ($ConfigText) { Add-Content -LiteralPath $cfg -Value "`n$ConfigText`n" -Encoding UTF8 }
         $vars = @{}; foreach ($k in $cases[$name].Keys) { $vars[$k] = [string]$cases[$name][$k] }
         $vars['MKW_CAPTURE_DIR'] = $caps
         $vars['MKW_TEST_RESOLUTION'] = "$Scale"

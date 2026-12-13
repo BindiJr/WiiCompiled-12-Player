@@ -75,6 +75,7 @@ struct RuntimeUserConfig {
     std::optional<bool> eightPlayerSpectatorScreens; // spectator_screens: 2-4 player races get 8 screens
     std::optional<bool> eightPlayerSpectatorPads;    // spectator_pads: pads 5-8 drive those racers
     std::optional<bool> eightPlayerSixScreen;        // six_screen: 5-6 players in a 3x2 grid
+    std::optional<bool> eightPlayerTwoScreenPreview; // two_screen_preview: the two-display flow on one display
     std::optional<bool> eightPlayerBattle;           // battle: Balloon Battle and Coin Runners for 5-8
     std::optional<bool> eightPlayerSoloTesting;      // solo_testing: CPUs play players 2-8 (one person tests)
     std::optional<uint32_t> eightPlayerSoloPlayer;   // solo_player: with solo testing, race as player 1-12
@@ -630,6 +631,7 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     config.eightPlayerSpectatorScreens = FindConfigValue<bool>(document, "eight_player", "spectator_screens");
     config.eightPlayerSpectatorPads = FindConfigValue<bool>(document, "eight_player", "spectator_pads");
     config.eightPlayerSixScreen = FindConfigValue<bool>(document, "eight_player", "six_screen");
+    config.eightPlayerTwoScreenPreview = FindConfigValue<bool>(document, "eight_player", "two_screen_preview");
     config.eightPlayerBattle = FindConfigValue<bool>(document, "eight_player", "battle");
     config.eightPlayerSoloTesting = FindConfigValue<bool>(document, "eight_player", "solo_testing");
     if (auto value = FindConfigUint(document, "eight_player", "solo_player"); value && *value >= 1u && *value <= 12u) {
@@ -987,6 +989,11 @@ inline bool SetEightPlayerSpectatorPads(bool value) {
 inline bool SetEightPlayerSixScreen(bool value) {
     Mutable().eightPlayerSixScreen = value;
     return WriteSetting("eight_player", "six_screen", value ? "true" : "false");
+}
+
+inline bool SetEightPlayerTwoScreenPreview(bool value) {
+    Mutable().eightPlayerTwoScreenPreview = value;
+    return WriteSetting("eight_player", "two_screen_preview", value ? "true" : "false");
 }
 
 inline bool SetEightPlayerBattle(bool value) {
@@ -1534,6 +1541,10 @@ inline bool EightPlayerSpectatorPads(bool fallback = false) {
 }
 inline bool EightPlayerSixScreen(bool fallback = true) {
     return Get().eightPlayerSixScreen.value_or(fallback);
+}
+// Off by default (doc 92 section "Preview on one display").
+inline bool EightPlayerTwoScreenPreview(bool fallback = false) {
+    return Get().eightPlayerTwoScreenPreview.value_or(fallback);
 }
 inline bool EightPlayerBattle(bool fallback = true) {
     return Get().eightPlayerBattle.value_or(fallback);
