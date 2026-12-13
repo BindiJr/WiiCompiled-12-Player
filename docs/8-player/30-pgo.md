@@ -53,7 +53,7 @@ The Dec 12 nightly retrain measured +0.26 ms per frame against the shipped profi
 | Shipped profile, second copy | 6.90 | 6.86 | 6.90 |
 | Retrained profile | 6.55 | 6.49 | 6.45 |
 
-The retrained profile is 0.41 ms per frame faster (the two copies of the shipped build differ by 0.04). The executable is also smaller, 79.1 MB against 82.5 MB. So a retrain is worth about 0.4 ms now; the Dec 9 profile has gone stale over four days of changes (the translated functions it knows fell from all of them to about half: 29,254 of 58,976).
+The retrained profile is 0.41 ms per frame faster (the two copies of the shipped build differ by 0.04). The executable is also smaller, 79.1 MB against 82.5 MB. So a retrain is worth about 0.4 ms now; the Dec 9 profile has gone stale over four days of changes (it holds 29,254 translated functions, the new one 58,976; why the count doubled was not looked into).
 
 ## What the profile contains
 
