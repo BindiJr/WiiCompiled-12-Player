@@ -100,6 +100,22 @@ in main (the i2f-stall worker found 3,656 such sites); U3's surrounding code mak
 idiom and convert directly); upstream's code, so the first step is to check whether upstream has it and, if not,
 to offer it to them. About 0.5 ms a frame at 12 screens.
 
+**The GX worker: the same work, now on the critical path.** The timing table shows the worker 0.38 ms busier at
+12 screens, though U3 kept our worker. The sampler says it does no more work: per 1,000 ms, its FIFO parser
+`HleFifoWriteGeneral` takes 196 (main) and 198 (U3), its idle spin in `WorkerMain` drops from 95 to 53, and its
+CPU time falls (7.56 to 7.00 ms a frame). "gx worker busy" is wall time while records are queued, so it grows when
+the worker's batches overlap a faster game thread. What does cost: the game thread now finishes submitting
+before the worker has caught up, and waits for it at the end of the frame (`EndFrameSync`, 0.19 to 0.53 ms at
+12 screens, 0.29 to 0.42 at 8). Game busy leaves that wait out, so with it U3's gain is 0.85 ms at 12 screens
+(9.99 to 9.14) and 0.74 at 8, not 1.19 and 0.87.
+
+So the worker is the next limit: every further game-thread win turns into end-of-frame wait unless the worker
+gets faster too. Half its time (about 3.3 ms a frame at 12 screens) is the FIFO byte parser
+`HleFifoWriteGeneral`; then texture loads (`LoadTexObjImpl`, 0.3 ms) and by-reference bursts (0.2 ms). On the
+Aurora FIFO thread behind it, `fifo::process` and `handle_draw_run` lead (2.4 and 1.4 ms) with XXH3 hashing at
+about 0.6 ms. To see inside the parser, use doc 50's sample-address dump (`MKW_PERF_SAMPLE_RIPFILE`, a patch in
+the shared notes) with a line-table build.
+
 ## Not tested
 
 - Linux (#474) and macOS (#471's test targets) builds.
