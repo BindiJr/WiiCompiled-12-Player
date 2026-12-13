@@ -485,6 +485,7 @@ void UpdateBankModels(CpuContext* ctx, uint32_t mgr);
 extern "C" void MenuModelMgr_Update_8059e4a8(CpuContext* ctx) {
     const uint32_t mgr = ctx->gpr[3];
     MKW_GUEST_NEXT(8059E4A8)(ctx);
+    TwoScreenCanvasUpdate(); // (menu_extra_players.part.h: the per-TV pick pages' canvas)
     for (uint32_t b = 0; b < kExtraBanks; ++b) {
         const BankScope bank(b);
         UpdateBankModels(ctx, mgr);

@@ -1,7 +1,7 @@
 # 92. Menus for two TVs: design study and mockups
 
-Status: **design, not built** (Dec 12, 2026). Pictures: `92-two-screen-menus/` (start with `a0-flow.jpg`; the
-base game's own pages are on `base-pages.jpg`). The race split itself is doc 91
+Status: **design, not built** (Dec 12, 2026). Pictures (outside the repo, D4): `D:\mariokart_8_player\two-screen-work\stage1-pictures\` (start with
+`a0-flow.jpg`; the base game's own pages are on `base-pages.jpg`); stage 2's are in `...\two-screen-work\stage2\out\` (§7.10). The race split itself is doc 91
 (`MKW_DUAL_DISPLAY`, branch `w/dual-display`); this doc is about the menus around it.
 
 The goal (user, Dec 12): with two TVs, the whole game flow should work and feel like the base game, "constructed how
@@ -370,3 +370,72 @@ menus: preview on one display"**, saved as `[eight_player] two_screen_preview` (
   VS boot (`Capture-MenuPages.ps1 -Only 12t -ConfigText "[eight_player]`ntwo_screen_preview = true"`) shows Screen
   Settings at frames 840-960, the log says "Controller Registration goes on to Screen Settings", and the race turns
   the dual canvas on with screens 1-6 left and 7-12 right and no mirror window. With it off, M8 and M12 pass.
+
+### 7.10 Stage 2: per-TV pick pages (w/two-screen-picks, Dec 13)
+
+Mockups first (the user's decisions below), then built. The pictures stay outside the repo (D4), in
+`D:\mariokart_8_player\two-screen-work\stage2\out\`: `overview.png` (all 12 at a glance), `sheet-6+6.png`,
+`sheet-5+6.png`, `sheet-3+2.png`, and one double-wide picture per page and split (`s66-*`, `s56-*`, `s32-*`, 3856x1080,
+Screen 1 left, Screen 2 right). Script: `stage2\tools\picks2.py` (uses the stage 1 `compose.py`). Every half starts
+from a frame the game draws today (MergePlay, `Capture-MenuPages.ps1`, scale 3 resized to 1080p): p6/p5/p12 are 6-, 5-
+and 12-player Team VS games, p3/p2 the game's own 3- and 2-player pages.
+
+What each TV shows on Characters, Team Settings, Vehicles and Drift:
+
+- **Its own players only**, laid out as the game's page for that many players: 5 or 6 a TV is today's 5-6 player
+  page (3 rows a side), 2-4 a TV is the game's 2-4 player look (2 rows, figures about 2x bigger).
+- **The TV number** (the stage 1 TV glyph) after the page title.
+- **A strip of the other TV's players** (§6: everyone can see what the other TV hovers and picks) at y 826-890:
+  slots 290 x 64 px, the TV glyph at the left; Characters/Team Settings use the Check Teams name plates, Vehicles/Drift
+  each player's own row from the 12-player page with the gaps closed. Players still choosing are dimmed.
+- To fit the strip under a 5-6 player page, the card band (y 95-905) is squeezed to y 95-812 (0.89x: rows about
+  223 px apart, card text about 25 px caps instead of 28). The 3+2 pictures use the same squeeze.
+- Same card size on both TVs whenever both have 5-6 players (6+6, 5+6, 5+5, 6+5).
+
+Shown splits: 6+6 (12 players; Screen 2 reuses Screen 1's frame, so its cards carry players 1-6's colours and
+picks), 5+6 (11), and 3+2 (5, the smallest split that matters: with 4 or fewer players there's no reason for two
+screens).
+
+Decisions (user, Dec 13):
+
+1. Keep the 0.89x squeeze, with the strip along the bottom as mocked up.
+2. At 2-4 players a TV, the game's own bigger look, the 3-4 player layout (for 2 players too, not the 2-player stats
+   page).
+3. Vehicles strip: each slot is just the player's rendered kart, in their colour, no text ("214 px is fine"). Drift
+   strip: the kart too, with at most a colour or icon cue for Modern/Classic, no words. Characters and Team Settings
+   keep the strip as mocked up.
+
+The questions as they were put:
+
+1. Squeeze the 5-6 player page 0.89x for the strip (shown), or keep full size and put the strip somewhere else?
+2. At 2-4 a TV: the game's own look (bigger figures, shown), or the 6-player grid on both TVs so cards match? The
+   game's 2-player Vehicles page shows kart stats instead of the row; the proposal is the 3-4 player layout for 2 too.
+3. Strip text at 64 px slots is about 14 px caps on Vehicles/Drift (below the 28 px rule; §6 question 8 still open).
+
+Built (w/two-screen-picks; aurora on w/two-screen-preview, Dec 13):
+
+- **When:** Characters, Team Settings, Vehicles and Drift with players 5-12 in, cards on, and two screens (a second
+  display, or the F10 preview). Screen Settings and the shared pages (Check Teams, Courses, VS/Battle) stay single.
+  Kill switch `MKW_TWO_SCREEN_PICKS=0`.
+- **Canvas in halves:** aurora `AuroraSetCanvasHalves(on)` turns the double-wide canvas on while
+  `AuroraGetSurfaceSize` keeps reporting the single width, so the game lays out an ordinary 16:9 page. A new GX
+  command, `GXSetDrawHalf(h)` (`GX_AURORA_DRAW_HALF`, in the GX stream so the GX worker keeps it in order), maps the
+  game's viewport, scissor and copy sources into half h of the render target (`lib/gx/draw_half.hpp`). With no half
+  set nothing changes.
+- **Two passes:** a hook on `ScnMgr::DrawMain` (PAL 0x80564D60, USA 0x805609E0) runs it twice, Screen 1's half then
+  Screen 2's; its last two calls (`DoneDraw` 0x80562520, `SwitchScnRoot` 0x805635E4, PAL) only after the second. Off
+  these pages the hook calls the game's once, untouched.
+- **Cost:** the two passes take 3.2-3.8 ms a frame on the game thread (the first alone 1.7-2.0 ms), from the
+  `DrawMain twice` log line, 12-player preview, this PC, Dec 13; menus only.
+- **Whose controls:** each page's layout notes each player's tag or box and figure (`TvOwn`); the control draw
+  (`wipe.part.h`) skips a control in the other TV's pass. Title, background, roster and Back bar draw in both.
+- **Cards:** each TV's page is exactly the game's page for that many players (`EightViewCardForPage` with the TV's
+  count; 6 a TV is the 6-player page). The user, Dec 13, after seeing the 0.89x squeeze put the names over the
+  roster: "perfectly match the 6 player regular counterpart", the only additions the bottom strip and maybe a screen
+  marker. So no squeeze yet; decision 1 comes back only with the strip. Still different: the roster's OK marks show
+  all 12 players on both TVs (they are panes inside each roster button, not per-player controls).
+- **Not built yet:** the strip of the other TV's players (decision 3); the TV number after the title; the 2-4 player
+  look at a TV (decision 2) is untested.
+- **Fixed on the way:** Screen Settings before the first team page saved the menu racers 1-4's teams as 0 0 0 0 and
+  put them back, so players 1-4 started on one team and the game refused ("All players are on the same team", a loop
+  with test pads). Alike starts now get the game's red/blue/red/blue.

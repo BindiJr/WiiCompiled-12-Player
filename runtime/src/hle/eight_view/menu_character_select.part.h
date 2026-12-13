@@ -388,10 +388,12 @@ void ApplyEightLayout(CpuContext* ctx, uint32_t page) {
         // The cards (EightViewCardForPage): the character standing in the picture box, the name tag beside it.
         for (uint32_t p = 0; p < players && p < kMaxLocals; ++p) {
             EightViewCard card;
-            if (!EightViewCardForPage(players, p, MenuLayerHalfWidth(), EightViewCardPage::Characters, card)) {
+            if (!PickCardFor(players, p, EightViewCardPage::Characters, card)) {
                 continue;
             }
             const uint32_t tag = TagControl(page, p);
+            TvOwn(tag, players, p); // (two screens: drawn on p's own TV only)
+            TvOwn(ModelControl(page, p), players, p);
             if (IsGuestPointer(tag)) {
                 const float f = card.textScale; // (one text size on the three pages: EightViewCardForPage)
                 SetPos(tag, card.textX, card.cy, left.sx * f, left.sy * f);
@@ -1339,6 +1341,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x8083DA78, CharacterSelect_OnActivate_8083da78, "Cha
 extern "C" void CharacterSelect_AfterControlUpdate_8083ddbc(CpuContext* ctx) {
     const uint32_t page = ctx->gpr[3];
     MKW_GUEST_NEXT(8083DDBC)(ctx);
+    TwoScreenPickFrame(); // (menu_extra_players.part.h)
     KeepExtrasHiddenInRound();
     ApplyEightLayout(ctx, page);
     ScaleRoster(page);
