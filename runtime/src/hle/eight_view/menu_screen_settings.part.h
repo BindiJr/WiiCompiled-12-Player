@@ -48,8 +48,8 @@ bool TestScreenChoice(std::array<int8_t, kMaxLocals>& out) {
     }
     out.fill(-1);
     uint32_t p = 0;
-    for (const char* c = v; *c != 0 && p < out.size(); ++c) {
-        if (*c >= '1' && *c < '1' + static_cast<char>(kMaxDisplays)) {
+    for (const char* c = v; *c != 0; ++c) {
+        if (*c >= '1' && *c < '1' + static_cast<char>(kMaxDisplays) && p < out.size()) {
             out[p++] = static_cast<int8_t>(*c - '1');
         } else if (*c == 'b') {
             g_screens.testBack = true;
