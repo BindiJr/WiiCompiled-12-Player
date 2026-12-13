@@ -68,7 +68,7 @@ The mockups use Check Teams plates.
 3. **How many screens?** (new, shared; `a1-how-many-screens.jpg`): the game's own two-picture-button page (VS /
    Battle), with "Two Screens" over a picture of the split race and "One Screen" over the 12-screen grid. It comes
    right after the controllers are confirmed, because the next page sorts those same controllers. Only shown at 5+
-   players and when a second display is there (or the switch is on); otherwise skipped.
+   players and when a second display is there (or the switch is on); otherwise skipped. **Built Dec 13 (§7.12).**
 4. **Screen Settings** (new, shared; `b2-screen-settings-12.jpg`, `b1-screen-settings-8.jpg`): every player's
    Controller Registration box, the one they just saw, in one of two panels, "Screen 1" and "Screen 2". Each panel
    is laid out like that TV's race grid (3 x 2 at 9-12 players, 2 x 2 at 5-8; doc 91), so a player sees where their
@@ -487,3 +487,50 @@ Built (w/two-screen-picks; aurora on w/two-screen-preview, Dec 13):
   both displays.
 - **Not checked:** the awards scene after a cup (after the race scene, so already one picture on both displays);
   battle and Coin Runners results; the pause menu on two displays (drawn per display now).
+
+### 7.12 How many screens? (w/how-many-screens, Dec 13)
+
+The user, Dec 13, on `a0-flow` and `a1-how-many-screens`: "Build it as drawn". This makes choosing in the menus the
+normal way to get two TVs.
+
+- **The page:** the game's VS / Battle page (Pages::MultiPlayer, 128), the page Controller Registration goes on to,
+  in a "screens" mode (`menu_screen_count.part.h`).
+  - The title reads "Multiplayer (NP)" and the two picture buttons read "Two Screens" and "One Screen". Each word is
+    a custom message in the style of the button's own (3002).
+  - The bottom band says what each button does: "Players split across two TVs, 6 on each." (5 and 4 at 9 players)
+    and "All N players on this TV."
+- **When it shows:** a 5-12 player game whose team page has boxes for players 5-N, when a second display is connected
+  (`AuroraDisplayCount` >= 2) or F10's preview is on. Otherwise Controller Registration goes on to VS / Battle as
+  before.
+- **Two Screens:** goes on to Screen Settings (the page loads the team page in screens mode, `ScreensEnter`), then
+  VS / Battle and the two-display race.
+- **One Screen:** loads the same page again, now as VS / Battle with the game's own words (3002 / 3003), title and
+  cursor on VS. The race is today's one picture.
+- **B:** the page's own: back to Controller Registration (RegisteredPads, 97). OK there asks again.
+- **Remembered:** the choice holds for the session (it outlives the section) and puts the cursor on that button the
+  next time the page shows.
+- **The race:** `DualDisplay()` (`screens.part.h`) follows the choice: Two Screens gives two displays, One Screen
+  gives one, even with the preview on. With no choice (2-4 players, or neither a second display nor the preview), it
+  follows the preview setting as before.
+  - With a second display really connected, the runtime asks aurora for the second window
+    (`AuroraSetDualDisplayRequested`, aurora `w/how-many-screens`). The mirror window opens at the next event poll,
+    once, as `MKW_DUAL_DISPLAY=1` does at start-up, and the double-wide race splits across the two windows.
+  - On one display (the preview) aurora is not asked: the race shows both halves letterboxed in the one window, as
+    in 7.9.
+- **The switch and the F10 row:**
+  - `MKW_DUAL_DISPLAY=1` is a test override that means "always two screens": the page is skipped and Controller
+    Registration goes straight to Screen Settings, as before.
+  - F10 > Players > "Two-screen menus: preview on one display" now means "ask How many screens? even with one
+    display". Its help text says so. With a second display the page is asked without it.
+- **Pictures:** the page's own menu movie, already behind each button, is shown at full strength across the button
+  (the game fades it toward the flag). It is cut into the race's grid by dark lines:
+  - Two Screens: two grids with a gap between the TVs, 3 x 2 a TV at 9-12 players and 2 x 2 at 5-8.
+  - One Screen: one grid, 4 x 3 or 4 x 2.
+
+  The lines are the button's own thin shadow and highlight pictures, moved, sized and coloured for the draw and put
+  back after it (`EightViewMenuDrawCountButton`, from `wipe.part.h`'s MainLayout::Draw hook), so they sit under the
+  words. There is no new image data.
+- **Test switch:** `MKW_TEST_SCREEN_COUNT=2` (Two Screens) or `=1` (One Screen). The page's cursor goes to the other
+  button at 1.5 s and back at 3 s, then A at 4 s. The menu boot's own A waits for it.
+- **Hooks:** Pages::MultiPlayer OnActivate, OnExternalButtonSelect, OnButtonClick and AfterControlUpdate (USA
+  0x8082DD9C, 0x8082E0E8, 0x8082DEC8, 0x8082DEC4).

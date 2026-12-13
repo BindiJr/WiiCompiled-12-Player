@@ -421,6 +421,7 @@ bool DrawResultRowPerDisplay(CpuContext* ctx) {
 }
 
 void EightViewMenuBeforeLayoutDraw(uint32_t control); // eight_view_menu.cpp
+bool EightViewMenuDrawCountButton(CpuContext* ctx, uint32_t control); // eight_view_menu.cpp: How many screens?'s pictures
 // MainLayout::Draw(mainLayout), called by LayoutUIControl::Draw with the control's MainLayout.
 // The menus' top and bottom banners (MenuMulti bg/obi_top, obi_bottom; B27, doc 74 section 5): a menu layout's projection
 // is 304 units either side of the centre at 16:9 (the layout's own 608) and wider on a wider window (608 at 32:9), but
@@ -525,6 +526,9 @@ extern "C" void MainLayout_Draw_805e9268(CpuContext* ctx) {
         }
     }
     if (DrawResultRowPerDisplay(ctx)) {
+        return;
+    }
+    if (EightViewMenuDrawCountButton(ctx, ctx->gpr[3] - kMainLayoutInCtrl)) {
         return;
     }
     if (!g_state.active || g_state.screens <= kNativeLocals || g_state.nativeScreens < 3 || g_wipeControls.empty()) {

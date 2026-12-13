@@ -62,13 +62,14 @@ void DrawPlayersSettings() {
     row("Battle with 5-8 players", RuntimeConfigFile::EightPlayerBattle(), &RuntimeConfigFile::SetEightPlayerBattle,
         "Balloon Battle and Coin Runners on the 8-player screens. Off: the game's 4-screen battle.",
         "MKW_EIGHT_VIEW_BATTLE");
-    // Doc 92: the two-display flow (Screen Settings, then each display's half of the race) on this one display,
-    // to try the menus without a second display. MKW_DUAL_DISPLAY=1 (two real displays) wins over it.
+    // Doc 92: the two-display flow ("How many screens?", Screen Settings, then each display's half of the race) on
+    // this one display, to try the menus without a second display. With a second display connected the page is
+    // asked anyway. MKW_DUAL_DISPLAY=1 (test switch: always two displays, no page) wins over it.
     row("Two-screen menus: preview on one display", RuntimeConfigFile::EightPlayerTwoScreenPreview(),
         &RuntimeConfigFile::SetEightPlayerTwoScreenPreview,
-        "A 5-12 player game goes through the menus as if a second display were connected (Screen Settings after "
-        "Controller Registration), and the race shows both displays' halves side by side in this window. "
-        "Applies from the next game.",
+        "A 5-12 player game asks \"How many screens?\" after Controller Registration as if a second display were "
+        "connected. Two Screens then shows both displays' halves side by side in this window. With a second "
+        "display connected the page is asked without this. Applies from the next game.",
         "MKW_DUAL_DISPLAY");
     ImGui::Separator();
     // (2-4 player races always use the game's own split screen since Dec 6, 2026: the old "Spectator

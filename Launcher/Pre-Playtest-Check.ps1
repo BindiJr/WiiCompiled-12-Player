@@ -212,6 +212,16 @@ $cases = @(
        Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
        Expect = @('menu: shared page 128: player 3 drives the cursor', 'menu: shared page 110: player 3 drives the cursor',
                   'menu: shared page 111: player 3 drives the cursor', 'menu-boot\] course picked') }
+    # Doc 92 7.12, "How many screens?" with a second display (MKW_TEST_DISPLAYS=2 fakes one): Two Screens goes on to
+    # Screen Settings and races on the double-wide canvas; One Screen brings VS / Battle back and races on one display.
+    @{ Name = 'SCREENS2'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '12'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_SCREEN_COUNT = '2' }
+       Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
+       Expect = @('screen count: How many screens\? shown', 'screen count: test: A on Two Screens', 'screen settings: players 1-12 on screens',
+                  'Dual display canvas on') }
+    @{ Name = 'SCREENS1'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_TEST_MENU_PLAYERS = '8'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_SCREEN_COUNT = '1' }
+       Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 8; Timeout = 400
+       Expect = @('screen count: test: A on One Screen', 'screen count: One Screen; the page is VS / Battle again', 'menu-boot\] course picked')
+       Forbid = @('Dual display canvas on', 'screen settings: shown') }
     @{ Name = 'TEAM12'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '12' }
        Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
        Expect = @('\[menu-boot\] page 114: A \(Team Race\)', 'menu: solo testing: player 12 joins',

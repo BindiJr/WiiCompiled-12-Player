@@ -114,6 +114,11 @@ float SurfaceAspectNow() {
 // with MKW_DUAL_DISPLAY unset, opens no mirror window and shows the double-wide race frame whole, letterboxed
 // (mirror.cpp is_split_source, window.cpp get_present_aspect_ratio). Kept for a race once it has started.
 extern "C" bool EightPlayerSettingTwoScreenPreview(); // settings_page_players.cpp
+} // namespace
+int32_t EightViewTwoScreensChosen(); // eight_view_menu.cpp (menu_screen_count.part.h): 1 two, 0 one, -1 not asked
+namespace {
+extern "C" void AuroraSetDualDisplayRequested(bool on); // aurora GXAurora.h: the second display's window
+extern "C" uint32_t AuroraDisplayCount();                // aurora GXAurora.h
 bool DualDisplay() {
     static const bool env = [] {
         const char* v = EnvSwitches::Get("MKW_DUAL_DISPLAY");
@@ -122,9 +127,18 @@ bool DualDisplay() {
     if (env) {
         return true;
     }
+    // "How many screens?" (doc 92 7.12): Two Screens or One Screen for the session; the preview setting when the page
+    // never asked (fewer than 5 players, or no second display and no preview). Kept for a race once it has started.
     static bool s_kept = false;
     if (!g_state.active) {
-        s_kept = EightPlayerSettingTwoScreenPreview(); // (as RaceSetting; no settings read during a race)
+        const int32_t two = EightViewTwoScreensChosen();
+        const bool kept = two > 0 || (two < 0 && EightPlayerSettingTwoScreenPreview()); // (no settings read in a race)
+        if (kept != s_kept) {
+            // Two real displays: the second display's window (aurora mirror.cpp) shows the right half. The preview on
+            // one display shows both halves in this window instead.
+            AuroraSetDualDisplayRequested(kept && AuroraDisplayCount() >= 2);
+        }
+        s_kept = kept;
     }
     return s_kept;
 }
