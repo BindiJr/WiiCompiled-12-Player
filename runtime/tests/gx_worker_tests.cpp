@@ -308,7 +308,7 @@ TEST_F(GxWorkerTest, FifoWrapPublishesOnlyCompleteRecords) {
     Sync();
 
     // Leave one byte before the flush threshold, then cross it with a tagged word.
-    std::vector<uint8_t> burst(kFifoFlushBytes - 6, 0xCD);
+    std::vector<uint8_t> burst(detail::kFifoFlushBytes - 6, 0xCD);
     FifoBurst(burst.data(), static_cast<uint32_t>(burst.size()));
     Publish();
     ASSERT_TRUE(WaitUntil([] { return g_tail.load() == g_write; }));
