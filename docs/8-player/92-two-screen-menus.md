@@ -1,7 +1,7 @@
 # 92. Menus for two TVs: design study and mockups
 
-Status: **design, not built** (Dec 12, 2026). Pictures: `92-two-screen-menus/` (start with `a0-flow.jpg`; the
-base game's own pages are on `base-pages.jpg`). The race split itself is doc 91
+Status: **design, not built** (Dec 12, 2026). Pictures (outside the repo, D4): `D:\mariokart_8_player\two-screen-work\stage1-pictures\` (start with
+`a0-flow.jpg`; the base game's own pages are on `base-pages.jpg`); stage 2's are in `...\two-screen-work\stage2\out\` (§7.10). The race split itself is doc 91
 (`MKW_DUAL_DISPLAY`, branch `w/dual-display`); this doc is about the menus around it.
 
 The goal (user, Dec 12): with two TVs, the whole game flow should work and feel like the base game, "constructed how
