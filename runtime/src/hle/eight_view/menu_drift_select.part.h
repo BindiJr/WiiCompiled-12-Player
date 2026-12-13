@@ -32,6 +32,8 @@ struct DriftScreen {
     uint32_t strings = 0;
     std::array<DriftPlayer, kExtraLocals> player{};
     std::array<Place, kNativeLocals> baseBox{};
+    std::array<Place, kNativeLocals> baseModel{};              // their pictures' controls (TvNativeSlot)
+    std::array<std::array<Place, 2>, kNativeLocals> baseButton{}; // their Modern / Classic buttons' own places
     HeldNext next; // the page's way on (LoadNextPageById or ChangeSectionById), held while 5-8 pick
 };
 
@@ -148,6 +150,15 @@ void BuildDriftControls(CpuContext* ctx, uint32_t page) {
     const uint32_t boxes = Memory::Read32(page + kDriftPageBoxes);
     for (uint32_t p = 0; p < kNativeLocals && IsGuestPointer(boxes); ++p) {
         g_drift.baseBox[p] = ReadPlace(boxes + p * kKartBoxSize);
+        const uint32_t driftModels = Memory::Read32(page + kDriftPageModels);
+        g_drift.baseModel[p] = IsGuestPointer(driftModels) ? ReadPlace(driftModels + p * kNoteModelSize) : Place{};
+        const uint32_t buttons = Memory::Read32(boxes + p * kKartBoxSize + 104);
+        for (uint32_t i = 0; i < 2 && IsGuestPointer(buttons); ++i) {
+            const uint32_t button = Memory::Read32(buttons + i * 4);
+            if (IsGuestPointer(button)) {
+                g_drift.baseButton[p][i] = {Memory::ReadFloat32(button + 4), Memory::ReadFloat32(button + 8), 1, 1, true};
+            }
+        }
         RT_LOGF("eight-view", "menu: drift box %u at %.1f,%.1f x%.2f%c", p + 1, g_drift.baseBox[p].x, g_drift.baseBox[p].y,
                 g_drift.baseBox[p].sx, 10);
     }
@@ -229,6 +240,42 @@ void LayOutDriftPageCards(CpuContext* ctx, uint32_t page) {
     const uint32_t models = Memory::Read32(page + kDriftPageModels);
     for (uint32_t p = 0; p < players && p < kMaxLocals; ++p) {
         const Place& base = g_drift.baseBox[p % kNativeLocals];
+        uint32_t ni = 0;
+        bool middle = false;
+        if (TvNativeSlot(players, p, ni, middle)) {
+            // The TV's player ni+1 where the game's player ni+1 is (TvNativeSlot): the box, its two buttons back at
+            // the game's own places (the cards put them side by side), the picture at the game's size.
+            const Place& b0 = g_drift.baseBox[ni];
+            const float dy = TvNativeDy(b0.y, g_drift.baseBox[ni + 2 < kNativeLocals ? ni + 2 : ni].y, middle);
+            const uint32_t box = p < kNativeLocals ? (IsGuestPointer(boxes) ? boxes + p * kKartBoxSize : 0) : g_drift.player[p - kNativeLocals].box;
+            if (IsGuestPointer(box) && b0.set) {
+                SetPos(box, b0.x, b0.y + dy, b0.sx, b0.sy);
+                const uint32_t buttons = Memory::Read32(box + 104);
+                for (uint32_t i = 0; i < 2 && IsGuestPointer(buttons); ++i) {
+                    const uint32_t button = Memory::Read32(buttons + i * 4);
+                    const Place& bb = g_drift.baseButton[ni][i];
+                    if (IsGuestPointer(button) && bb.set) {
+                        Memory::WriteFloat32(button + 4, bb.x);
+                        Memory::WriteFloat32(button + 8, bb.y);
+                    }
+                }
+                PlaceChildren(box);
+                TvOwn(box, players, p, 0);
+            }
+            const uint32_t model = p < kNativeLocals ? (IsGuestPointer(models) ? models + p * kNoteModelSize : 0) : g_drift.player[p - kNativeLocals].model;
+            const uint32_t native = IsGuestPointer(models) ? models + ni * kNoteModelSize : 0;
+            if (g_driftCards.pane[p] == 0 && IsGuestPointer(model)) {
+                g_driftCards.pane[p] = ModelNullPane(ctx, model);
+            }
+            if (g_driftCards.pane[ni] == 0 && IsGuestPointer(native)) {
+                g_driftCards.pane[ni] = ModelNullPane(ctx, native);
+            }
+            float sx = 0, sy = 0;
+            if (PlaceNativePicture(model, g_driftCards.pane[p], g_driftCards.pane[ni], g_drift.baseModel[ni], dy, sx, sy)) {
+                TvOwn(model, players, p, 1);
+            }
+            continue;
+        }
         EightViewCard c;
         if (!base.set || !PickCardFor(players, p, EightViewCardPage::Drift, c)) {
             continue;
@@ -236,8 +283,8 @@ void LayOutDriftPageCards(CpuContext* ctx, uint32_t page) {
         const uint32_t box = p < kNativeLocals ? (IsGuestPointer(boxes) ? boxes + p * kKartBoxSize : 0) : g_drift.player[p - kNativeLocals].box;
         const uint32_t model = p < kNativeLocals ? (IsGuestPointer(models) ? models + p * kNoteModelSize : 0) : g_drift.player[p - kNativeLocals].model;
         const float k = c.figureScale * kDriftKartToVehicle; // (the vehicle select's kart, drawn 77/83 as big here)
-        TvOwn(box, players, p, 0, c.textX, c.cy, c.textW, c.h * 0.5f); // (two screens: drawn on p's own TV, and in the strip)
-        TvOwn(model, players, p, 1, c.pictureX, c.cy, c.innerW, c.innerH);
+        TvOwn(box, players, p, 0); // (two screens: drawn on p's own TV only)
+        TvOwn(model, players, p, 1);
         if (IsGuestPointer(box)) {
             if (DriftCardsStacked()) {
                 const float f = std::min(c.areaW / kButtonsW, c.innerH / kButtonsH);

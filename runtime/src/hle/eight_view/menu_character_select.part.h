@@ -221,6 +221,7 @@ struct Place {
 struct EightLayout {
     uint32_t page = 0;
     std::array<Place, kNativeLocals> baseTag{}; // players 1-4's name tags as built
+    std::array<Place, kNativeLocals> baseModel{}; // and their model controls (at 0,0: the game puts model_null at the spot)
     std::array<uint32_t, kMaxLocals> modelPane{}; // each model control's model_null pane
     bool ready = false;
 };
@@ -280,6 +281,7 @@ void SnapshotBaseLayout(uint32_t page) {
     g_layout.page = page;
     for (uint32_t p = 0; p < kNativeLocals; ++p) {
         g_layout.baseTag[p] = ReadPlace(TagControl(page, p));
+        g_layout.baseModel[p] = ReadPlace(ModelControl(page, p));
     }
     g_layout.ready = g_layout.baseTag[0].set && g_layout.baseTag[1].set;
 }
@@ -376,6 +378,27 @@ void PlaceCardCharacter(CpuContext* ctx, uint32_t model, uint32_t& pane, const E
     *ctx = saved;
 }
 
+// A picture (model control) where native player i's shows on the game's own page (TvNativeSlot): native player i's
+// spot is its control's place as built plus its model_null pane's place (where the game put it); `model` goes there by
+// its own pane, at the game's size. dy: TvNativeDy.
+bool PlaceNativePicture(uint32_t model, uint32_t ownPane, uint32_t nativePane, const Place& base, float dy, float& spotX,
+                        float& spotY) {
+    if (!IsGuestPointer(model) || ownPane == 0 || nativePane == 0 || !base.set) {
+        return false;
+    }
+    spotX = base.x + base.sx * Memory::ReadFloat32(nativePane + 44);
+    spotY = base.y + base.sy * Memory::ReadFloat32(nativePane + 48) + dy;
+    SetPos(model, spotX - base.sx * Memory::ReadFloat32(ownPane + 44), spotY - base.sy * Memory::ReadFloat32(ownPane + 48),
+           base.sx, base.sy);
+    return true;
+}
+void CalculateControlPosition(CpuContext* ctx, uint32_t control) {
+    const CpuContext saved = *ctx;
+    ctx->gpr[3] = control;
+    MKW_GUEST_FUNC(8063D550)(ctx); // UIControl::CalculatePosition (as PlaceCardCharacter)
+    *ctx = saved;
+}
+
 void ApplyEightLayout(CpuContext* ctx, uint32_t page) {
     if (!g_layout.ready || page != g_layout.page || !InFiveToEightMenus()) {
         return;
@@ -387,13 +410,37 @@ void ApplyEightLayout(CpuContext* ctx, uint32_t page) {
     if (EightViewCardsOn()) {
         // The cards (EightViewCardForPage): the character standing in the picture box, the name tag beside it.
         for (uint32_t p = 0; p < players && p < kMaxLocals; ++p) {
+            uint32_t ni = 0;
+            bool middle = false;
+            if (TvNativeSlot(players, p, ni, middle)) {
+                // The TV's player ni+1 where the game's player ni+1 is (TvNativeSlot).
+                const Place& t0 = g_layout.baseTag[ni];
+                const float dy = TvNativeDy(t0.y, g_layout.baseTag[ni + 2 < kNativeLocals ? ni + 2 : ni].y, middle);
+                const uint32_t tag = TagControl(page, p), model = ModelControl(page, p);
+                if (IsGuestPointer(tag) && t0.set) {
+                    SetPos(tag, t0.x, t0.y + dy, t0.sx, t0.sy);
+                }
+                TvOwn(tag, players, p, 0);
+                if (g_layout.modelPane[p] == 0) {
+                    g_layout.modelPane[p] = ModelNullPane(ctx, model);
+                }
+                if (g_layout.modelPane[ni] == 0) {
+                    g_layout.modelPane[ni] = ModelNullPane(ctx, ModelControl(page, ni));
+                }
+                float sx = 0, sy = 0;
+                if (PlaceNativePicture(model, g_layout.modelPane[p], g_layout.modelPane[ni], g_layout.baseModel[ni], dy, sx, sy)) {
+                    CalculateControlPosition(ctx, model);
+                    TvOwn(model, players, p, 1);
+                }
+                continue;
+            }
             EightViewCard card;
             if (!PickCardFor(players, p, EightViewCardPage::Characters, card)) {
                 continue;
             }
             const uint32_t tag = TagControl(page, p);
-            TvOwn(tag, players, p, 0, card.textX, card.cy, card.textW, card.h * 0.5f); // (two screens: drawn on p's own
-            TvOwn(ModelControl(page, p), players, p, 1, card.pictureX, card.cy, card.innerW, card.innerH); // TV, and in the other TV's strip)
+            TvOwn(tag, players, p, 0); // (two screens: drawn on p's own TV only)
+            TvOwn(ModelControl(page, p), players, p, 1);
             if (IsGuestPointer(tag)) {
                 const float f = card.textScale; // (one text size on the three pages: EightViewCardForPage)
                 SetPos(tag, card.textX, card.cy, left.sx * f, left.sy * f);

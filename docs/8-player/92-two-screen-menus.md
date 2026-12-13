@@ -385,11 +385,7 @@ What each TV shows on Characters, Team Settings, Vehicles and Drift:
 - **Its own players only**, laid out as the game's page for that many players: 5 or 6 a TV is today's 5-6 player
   page (3 rows a side), 2-4 a TV is the game's 2-4 player look (2 rows, figures about 2x bigger).
 - **The TV number** (the stage 1 TV glyph) after the page title.
-- **A strip of the other TV's players** (§6: everyone can see what the other TV hovers and picks) at y 826-890:
-  slots 290 x 64 px, the TV glyph at the left; Characters/Team Settings use the Check Teams name plates, Vehicles/Drift
-  each player's own row from the 12-player page with the gaps closed. Players still choosing are dimmed.
-- To fit the strip under a 5-6 player page, the card band (y 95-905) is squeezed to y 95-812 (0.89x: rows about
-  223 px apart, card text about 25 px caps instead of 28). The 3+2 pictures use the same squeeze.
+- ~~A strip of the other TV's players~~ (built in rounds 2-3, taken out in round 4: see §7.10).
 - Same card size on both TVs whenever both have 5-6 players (6+6, 5+6, 5+5, 6+5).
 
 Shown splits: 6+6 (12 players; Screen 2 reuses Screen 1's frame, so its cards carry players 1-6's colours and
@@ -432,7 +428,7 @@ Built (w/two-screen-picks; aurora on w/two-screen-preview, Dec 13):
 - **Cards:** each TV's page is exactly the game's page for that many players (`EightViewCardForPage` with the TV's
   count; 6 a TV is the 6-player page). The user, Dec 13, after seeing the 0.89x squeeze put the names over the
   roster: "perfectly match the 6 player regular counterpart", the only additions the bottom strip and maybe a screen
-  marker. So no squeeze yet; decision 1 comes back only with the strip.
+  marker. So no squeeze (and since round 4, no strip). 2-4 a TV: the game's own places (below).
 - **Roster marks per TV (round 2):** the OK marks and tints are panes inside each roster button, so in a TV's pass
   each button only the other TV's players are on is drawn as a free one: every pane's colours, shown flag and alpha
   copied from a button nobody is on, put back after the pass (`RosterPassBegin` / `RosterPassEnd`): frame, glow and
@@ -444,22 +440,26 @@ Built (w/two-screen-picks; aurora on w/two-screen-preview, Dec 13):
 - **Race teams (round 2):** with Screen Settings in the flow, Start Race brought the VS / Battle page back, which
   cleared the menu's teams flag and the racers' teams, so the race had none ("race teams ? ? ? ?"). The flags and
   teams seen on the team pages are put back at the section's exit if they were cleared (`ScreensNoteRaceFlags`).
-- **The strip (decision 3, rounds 2-3; on, `MKW_TWO_SCREEN_STRIP=0` turns it off):** in a TV's pass the other TV's players'
-  controls also draw (name tags on Characters, karts alone on Vehicles and Drift), each remapped by aurora
-  (`GXSetDrawRemap`: the viewport and scissor of what is drawn next, as fractions of the viewport set when it starts,
-  the 2D layer's 608 x 456 in a 640 x 528 framebuffer) from the box its page put it in (`TvOwn`'s x, y: the card's
-  text or picture area) into its slot. Names: one centred row of 290 px slots, middle y 857 of 1080, at 0.8 the
-  cards' size (user, Dec 13: "fine to have the names center above like before"). Karts: 200 px slots tucked right of
-  where the white Back bar rises, x 620-1890, middle y 925 (user: "slightly further down"; then "looks perfect"), about the cards' size (user, Dec 13: "nestled to the right
-  of the back white bar rise"). Team Settings has none (user: the shrunk Red / Blue boxes "look like shit").
-  Round 2 read the controls' own places and fractions of the framebuffer and missed; round 3 takes the card's boxes
-  and the viewport's frame. On by default since the user saw it (Dec 13, capture t15: "looks perfect").
-- **Wanted next (user, Dec 13):** the strip's karts in profile, facing right. The karts are pictures: the game renders
-  each player's model once a frame into a texture (`RendererMenu::DrawModels`) that both TVs show, so a profile needs a
-  second render of those players' models with the camera turned, into textures of their own.
-- **Not built yet:** the karts in profile (above); a colour or icon cue for Modern / Classic in the Drift strip; the 2-4 player look at a TV
-  (decision 2) is untested. Team Settings in the Screen Settings flow lays boxes out by player number, not by TV
-  (Screen 1's page shows boxes in odd places).
+- **No strip (round 4):** rounds 2-3 drew the other TV's players shrunk into a strip along the bottom (names on
+  Characters, karts on Vehicles and Drift), remapped by aurora's `GXSetDrawRemap`. Taken out in round 4 (user, Dec 13:
+  "too finicky", "would rather just multiscreen stuff work"): each TV shows only its own players. `GXSetDrawRemap`
+  stays in aurora, unused. `MKW_TWO_SCREEN_STRIP` is gone.
+- **2-4 players a TV (round 4):** the game's own page, not cards (user, Dec 13: "once you say 2 players on that
+  screen ... match the base game 2 player ..., same for 3 players matching the 3 or 4 player interface"). The cards
+  are made for 5-12; at one or two rows their pictures came out tiny. The game builds only its 4-player page here,
+  so the TV's player n (1-4) takes the game's places and sizes of player n: name tag or box (its children back at
+  their own places), and the picture at the spot where the game puts player n's (`TvNativeSlot`,
+  `PlaceNativePicture`). 2 players take the top row moved down to the middle of the two rows. Capture s5p (3+2).
+- **Other splits (round 4, preview captures):** 6+6, 5+6 (s11), 4+4 (s8) and 3+2 (s5p) go through every pick
+  page. 2+2 has no split: with 4 players nobody is an extra player, so the menus stay on one screen.
+- **Not fixed (round 4):**
+  - In the preview, Screen 2's pick pages start about 5% late (a black band 140 px wide at the start of the right
+    half of the 5350 px frame) and lose as much off the right edge, so a right-hand picture is cut. The race's halves
+    don't have it. The half and scissor mapping in aurora `gx.cpp` checked out; cause not found.
+  - At 6+6 after Screen Settings, Team Settings shows no drivers on either TV, in the preview and with per-TV pages
+    off (r4a). The drivers are not hidden and are placed (debug log). 5+6 and plain 12-player (no Screen Settings)
+    show them.
+  - A thin outline in the player's colour on the other TV's roster buttons (above).
 - **Fixed on the way:** Screen Settings before the first team page saved the menu racers 1-4's teams as 0 0 0 0 and
   put them back, so players 1-4 started on one team and the game refused ("All players are on the same team", a loop
   with test pads). Alike starts now get the game's red/blue/red/blue.

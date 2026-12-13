@@ -35,6 +35,7 @@ struct KartScreen {
     uint32_t strings = 0; // a guest block with the layout names
     std::array<KartPlayer, kExtraLocals> player{};
     std::array<Place, kNativeLocals> baseBox{}; // players 1-4's boxes as built
+    std::array<Place, kNativeLocals> baseModel{}; // and their pictures' controls (TvNativeSlot)
     HeldNext next; // the page's way on, held while players 5-8 pick
 };
 KartScreen g_kart;
@@ -185,6 +186,8 @@ void BuildKartControls(CpuContext* ctx, uint32_t page) {
     for (uint32_t p = 0; p < kNativeLocals; ++p) {
         const uint32_t box = page + kKartPageBoxes + p * kKartBoxSize;
         g_kart.baseBox[p] = ReadPlace(box);
+        const uint32_t kartModels = Memory::Read32(page + kKartPageModels);
+        g_kart.baseModel[p] = IsGuestPointer(kartModels) ? ReadPlace(kartModels + p * kVehicleModelSize) : Place{};
         const uint32_t updown = page + 3472 + p * kUpDownSize, text = page + 9392 + p * kTextValueSize;
         RT_LOGF("eight-view", "menu: vehicle box %u at %.1f,%.1f x%.2f; up-down %.1f,%.1f x%.2f; name %.1f,%.1f x%.2f%c", p + 1,
                 g_kart.baseBox[p].x, g_kart.baseBox[p].y, g_kart.baseBox[p].sx, ReadPlace(updown).x, ReadPlace(updown).y,
@@ -544,13 +547,40 @@ void LayOutKartPageCards(CpuContext* ctx, uint32_t page) {
     const uint32_t models = Memory::Read32(page + kKartPageModels);
     for (uint32_t p = 0; p < players && p < kMaxLocals; ++p) {
         const Place& base = g_kart.baseBox[p % kNativeLocals];
+        uint32_t ni = 0;
+        bool middle = false;
+        if (TvNativeSlot(players, p, ni, middle)) {
+            // The TV's player ni+1 where the game's player ni+1 is (TvNativeSlot): the box and its children (their
+            // own places: the cards' moves were to the drawn places only), the picture at the game's size.
+            const Place& b0 = g_kart.baseBox[ni];
+            const float dy = TvNativeDy(b0.y, g_kart.baseBox[ni + 2 < kNativeLocals ? ni + 2 : ni].y, middle);
+            const uint32_t box = p < kNativeLocals ? page + kKartPageBoxes + p * kKartBoxSize : g_kart.player[p - kNativeLocals].box;
+            if (IsGuestPointer(box) && b0.set) {
+                SetPos(box, b0.x, b0.y + dy, b0.sx, b0.sy);
+                PlaceChildren(box);
+                TvOwn(box, players, p, 0);
+            }
+            const uint32_t model = p < kNativeLocals ? (IsGuestPointer(models) ? models + p * kVehicleModelSize : 0) : g_kart.player[p - kNativeLocals].model;
+            const uint32_t native = IsGuestPointer(models) ? models + ni * kVehicleModelSize : 0;
+            if (g_kartCards.pane[p] == 0 && IsGuestPointer(model)) {
+                g_kartCards.pane[p] = ModelNullPane(ctx, model);
+            }
+            if (g_kartCards.pane[ni] == 0 && IsGuestPointer(native)) {
+                g_kartCards.pane[ni] = ModelNullPane(ctx, native);
+            }
+            float sx = 0, sy = 0;
+            if (PlaceNativePicture(model, g_kartCards.pane[p], g_kartCards.pane[ni], g_kart.baseModel[ni], dy, sx, sy)) {
+                TvOwn(model, players, p, 1);
+            }
+            continue;
+        }
         EightViewCard c;
         if (!base.set || !PickCardFor(players, p, EightViewCardPage::Vehicles, c)) {
             continue;
         }
         const float kartScale = c.figureScale;
         const uint32_t box = p < kNativeLocals ? page + kKartPageBoxes + p * kKartBoxSize : g_kart.player[p - kNativeLocals].box;
-        TvOwn(box, players, p, 0, c.textX, c.cy, c.textW, c.h * 0.5f); // (two screens: drawn on p's own TV, and in the other TV's strip)
+        TvOwn(box, players, p, 0); // (two screens: drawn on p's own TV only)
         if (IsGuestPointer(box)) {
             // The name and the arrows either side of it all as tall as the card's box (user, Dec 11, 2026: big and
             // easy to read on a TV): name scale f, arrows fa = f * name height / arrow height; fitted to the area.
@@ -591,7 +621,7 @@ void LayOutKartPageCards(CpuContext* ctx, uint32_t page) {
             }
         }
         const uint32_t model = p < kNativeLocals ? (IsGuestPointer(models) ? models + p * kVehicleModelSize : 0) : g_kart.player[p - kNativeLocals].model;
-        TvOwn(model, players, p, 1, c.pictureX, c.cy, c.innerW, c.innerH);
+        TvOwn(model, players, p, 1);
         // (A player 5-12 without kart models shows their driver standing: a little smaller.)
         const float k = kartScale;
         const float km = p < kNativeLocals || ExtraKartShown(p - kNativeLocals) ? k : k * 0.75f;
