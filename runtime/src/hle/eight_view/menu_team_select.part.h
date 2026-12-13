@@ -759,7 +759,6 @@ extern "C" void MultiTeamSelect_OnInit_8084bb34(CpuContext* ctx) {
 REGISTER_NATIVE_WRAPPER_AS(0x8084BB34, MultiTeamSelect_OnInit_8084bb34, "MultiTeamSelect_OnInit_8084bb34");
 
 // Players 5-8 start the team page over, as the game does players 1-4 in OnActivate and OnResume.
-void ScreensTestBack(CpuContext* ctx, uint32_t page);
 void RestartExtraTeamPicks(CpuContext* ctx, uint32_t page) {
     g_team.next = {};
     ScreensAfterActivate(ctx, page); // Screen Settings: its own starts, words and hidden drivers; else the team page's back
