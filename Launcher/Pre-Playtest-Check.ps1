@@ -202,11 +202,16 @@ $cases = @(
        Expect = @('menu: player 5 picks team blue', 'menu: player 11 picks team blue',
                   'race teams \(racers 1-12, the race''s copy\): \d \d \d \d 1 1 0 1 0 0 1 0 ') }
     # L7: player 7 drives the shared pages: the menu boot's presses on VS / Battle, Solo / Team, Cups and Courses come
-    # from player 7's controller (MKW_TEST_SHARED_PLAYER), not port 1, and the race starts.
+    # from player 7's controller (MKW_TEST_SHARED_PLAYER), not port 1; the cursor reads player 7's holder; the race starts.
     @{ Name = 'SHARED7'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_TEST_MENU_PLAYERS = '12'; MKW_TEST_SHARED_PLAYER = '7' }
        Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
-       Expect = @('menu: shared page 128: player 7''s press', 'menu: shared page 114: player 7''s press',
-                  'menu: shared page 110: player 7''s press', 'menu: shared page 111: player 7''s press', 'menu-boot\] course picked') }
+       Expect = @('menu: shared page 128: player 7 drives the cursor', 'menu: shared page 114: player 7 drives the cursor',
+                  'menu: shared page 110: player 7 drives the cursor', 'menu: shared page 111: player 7 drives the cursor', 'menu-boot\] course picked') }
+    # L7, the same for player 3 (the game's own port 3 holder).
+    @{ Name = 'SHARED3'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_TEST_MENU_PLAYERS = '12'; MKW_TEST_SHARED_PLAYER = '3' }
+       Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
+       Expect = @('menu: shared page 128: player 3 drives the cursor', 'menu: shared page 110: player 3 drives the cursor',
+                  'menu: shared page 111: player 3 drives the cursor', 'menu-boot\] course picked') }
     @{ Name = 'TEAM12'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '12' }
        Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
        Expect = @('\[menu-boot\] page 114: A \(Team Race\)', 'menu: solo testing: player 12 joins',

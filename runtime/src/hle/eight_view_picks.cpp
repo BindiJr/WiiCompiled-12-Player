@@ -240,12 +240,9 @@ uint32_t SystemHeapAlloc(CpuContext* ctx, uint32_t size) {
 }
 std::array<uint32_t, kExtraLocals> g_madeController{}, g_madeHolder{};
 
-// Round slot `i` (bank 1's player i+1) gets extra player `extra`'s (pad 5+extra) controller.
-bool MakeMenuController(CpuContext* ctx, uint32_t i, uint32_t extra) {
+// Extra player `extra`'s (pad 5+extra) menu controller and holder, made once on the system heap.
+bool MakeExtraMenuController(CpuContext* ctx, uint32_t extra) {
     if (g_madeController[extra] != 0) {
-        g_round.controller[i] = g_madeController[extra];
-        g_round.holder[i] = g_madeHolder[extra];
-        g_round.padErr[i] = 0;
         return true;
     }
     const CpuContext saved = *ctx;
@@ -283,10 +280,18 @@ bool MakeMenuController(CpuContext* ctx, uint32_t i, uint32_t extra) {
     Memory::Write32(controller + kGcnChannel, kNativeLocals + extra);
     restoreHeap();
     *ctx = saved;
-    g_round.controller[i] = controller;
-    g_round.holder[i] = holder;
     g_madeController[extra] = controller;
     g_madeHolder[extra] = holder;
+    return true;
+}
+
+// Round slot `i` (bank 1's player i+1) gets extra player `extra`'s (pad 5+extra) controller.
+bool MakeMenuController(CpuContext* ctx, uint32_t i, uint32_t extra) {
+    if (!MakeExtraMenuController(ctx, extra)) {
+        return false;
+    }
+    g_round.controller[i] = g_madeController[extra];
+    g_round.holder[i] = g_madeHolder[extra];
     g_round.padErr[i] = 0; // until its first update: no reconnect screen before the pad is read
     return true;
 }
@@ -583,6 +588,17 @@ void AbortRound(CpuContext* ctx, const char* why) {
     RT_LOGF("eight-view", "picks: players %u-%u's round left (%s); bank 0 back%c", from, to, why, 10);
 }
 } // namespace
+
+// Extra player `extra`'s menu controller and holder (made on first use), for the shared pages
+// (menu_shared_pages.part.h): false when they can't be made.
+bool EightViewMenuExtraController(CpuContext* ctx, uint32_t extra, uint32_t* controller, uint32_t* holder) {
+    if (extra >= kExtraLocals || !MakeExtraMenuController(ctx, extra)) {
+        return false;
+    }
+    *controller = g_madeController[extra];
+    *holder = g_madeHolder[extra];
+    return true;
+}
 
 // ---- The picks store (eight_view_picks.h) ------------------------------------------------------
 int32_t EightViewPickLast(ExtraPick what, uint32_t i) {
