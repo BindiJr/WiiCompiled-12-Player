@@ -1,4 +1,7 @@
 #include "settings_overlay.h"
+#include "settings_overlay_internal.h"
+#include "unopened_controllers.h"
+#include "pad_quirks.h"
 #include "hle/input/pad_hle.h"
 #include "env_switches.h"
 #include "gx_worker.h"
@@ -76,14 +79,11 @@ void PipelinePopInLogTick() noexcept; // hle/pipeline_popin_log.cpp (audit T4)
 
 const char* SplitScreenFrameRateLabel(); // split_screen_experiment.cpp
 
-// Controller connection health (input/pad_health.cpp).
-std::vector<std::string> PAD_HLE_HealthLines();
-
 void GxApplyNightRacerLighting(uint32_t preset); // gx_bloom.cpp: night racer lighting (the F10 video menu applies a change)
 void GxApplyBloomRacerMask(bool enabled);        // gx_bloom.cpp: the glow leaves racers out (F10 > Picture > Advanced)
 
 namespace settings_overlay {
-namespace {
+namespace detail {
 
 const char* GraphicsApiDisplayName() {
     switch (aurora_get_backend()) {
@@ -160,10 +160,6 @@ int g_msaaChoice = [] {
     default: return 0;
     }
 }();
-// Live changes (MSAA samples, per-pixel lighting 0/1) the menu asks for; ApplyLiveVideoChanges applies
-// them between two frames. 0 / -1 = none.
-std::atomic<uint32_t> g_liveMsaaRequest{0};
-std::atomic<int> g_livePerPixelLightingRequest{-1};
 bool g_forceAnisotropy = RuntimeConfigFile::ForceAnisotropy();
 // Per-pixel lighting (doc 55): applied before the first pipeline is built; a change takes effect at the next start.
 const bool g_perPixelLightingAtStart = [] {
@@ -266,7 +262,6 @@ struct ResolutionItem {
     float scale;
 };
 
-using Clock = std::chrono::steady_clock;
 
 constexpr auto kCursorAutoHideDelay = std::chrono::seconds(5);
 Clock::time_point g_lastMouseActivity{Clock::now()};
@@ -286,7 +281,6 @@ bool g_bootShaderNotice = false;
 bool g_startupAudioHeld = false;
 Clock::time_point g_bootShaderWaitStart{};
 constexpr uint32_t kBootShaderNoticeThreshold = 100;
-constexpr auto kBootShaderWaitLimit = std::chrono::minutes(3);
 
 constexpr std::array<ResolutionItem, 8> kResolutions = {{
     {"Auto", 0.0f}, {"1x (Wii)", 1.0f}, {"1.5x", 1.5f}, {"2x", 2.0f},
@@ -542,15 +536,17 @@ void ApplyLabelMatchedRaceDefaults(uint32_t port, uint32_t controllerIndex) {
 // Only a port whose pad still has a default zone (aurora's 8000, an earlier test build's 3900, or one
 // of these) gets its type's value, so a zone the user saved in the pad's .controller file stays.
 // Triggers are not touched: trigger_feel.cpp relies on the click point.
-constexpr uint16_t kWideStickDeadZone = 5900;        // ~18%: Xbox, GameCube, Joy-Cons, unknown
-constexpr uint16_t kPreciseStickDeadZone = 2000;     // ~6%: Switch Pro, 8BitDo in Switch mode
-constexpr uint16_t kPlayStationStickDeadZone = 2600; // ~8%: DualShock 4 / DualSense
+// The zones and the devices with a zone of their own are in pad_quirks.h (doc 79 C4).
+using pad_quirks::kWideStickDeadZone;
+using pad_quirks::kPreciseStickDeadZone;
+using pad_quirks::kPlayStationStickDeadZone;
+using pad_quirks::IsDefaultStickDeadZone;
 
 uint16_t TypeStickDeadZone(SDL_Gamepad* gamepad) {
     const uint16_t vendor = aurora_GetGamepadVendor(gamepad);
     const uint16_t product = aurora_GetGamepadProduct(gamepad);
-    if (vendor == 0x057e && (product == 0x0337 || product == 0x2073)) {
-        return kWideStickDeadZone; // GameCube adapter / NSO GameCube pad (reports as a Switch Pro)
+    if (const uint16_t zone = pad_quirks::DeviceStickZone(vendor, product); zone != 0) {
+        return zone; // GameCube adapter / NSO GameCube pad (reports as a Switch Pro)
     }
     switch (aurora_GetGamepadType(gamepad)) {
     case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO: return kPreciseStickDeadZone; // incl. 8BitDo in Switch mode
@@ -559,11 +555,6 @@ uint16_t TypeStickDeadZone(SDL_Gamepad* gamepad) {
     case SDL_GAMEPAD_TYPE_PS5: return kPlayStationStickDeadZone;
     default: return kWideStickDeadZone; // Xbox, Joy-Cons (drift-prone), unknown
     }
-}
-
-bool IsDefaultStickDeadZone(uint16_t zone) {
-    return zone == 8000 || zone == 3900 || zone == kWideStickDeadZone || zone == kPreciseStickDeadZone ||
-           zone == kPlayStationStickDeadZone;
 }
 
 void ApplyTypeDeadZones(uint32_t port, uint32_t controllerIndex) {
@@ -645,9 +636,6 @@ int g_wiiIrSensitivity = RuntimeConfigFile::WiiIrSensitivity(3);
 
 constexpr float kControllerMenuWidth = 460.0f;
 
-void PushMenuTextWrap() {
-    ImGui::PushTextWrapPos(0.0f);
-}
 
 std::string WiiRemoteLabel(const Wiimote::SlotInfo& info) {
     std::string label = info.model;
@@ -1116,108 +1104,10 @@ bool g_directInputEnabled = RuntimeConfigFile::DirectInputEnabled();
 const bool g_directInputAtLaunch = g_directInputEnabled;
 bool g_directInputSaveFailed = false;
 
-struct UnopenedController {
-    uint16_t vendor = 0;
-    uint16_t product = 0;
-    std::string name;
-};
 std::vector<UnopenedController> g_unopenedControllers;
 Clock::time_point g_unopenedCheckedAt{};
 constexpr auto kUnopenedCheckInterval = std::chrono::seconds(3);
 
-#if defined(_WIN32)
-// The device's product string, or "" (hid.dll is loaded on first use; the runtime doesn't link it).
-std::string HidProductName(HANDLE device) {
-    using GetProductString = BOOLEAN(__stdcall*)(HANDLE, PVOID, ULONG);
-    static const GetProductString getProduct = [] {
-        HMODULE hid = LoadLibraryW(L"hid.dll");
-        return hid != nullptr ? reinterpret_cast<GetProductString>(GetProcAddress(hid, "HidD_GetProductString"))
-                              : nullptr;
-    }();
-    UINT length = 0;
-    if (getProduct == nullptr || GetRawInputDeviceInfoW(device, RIDI_DEVICENAME, nullptr, &length) != 0 || length == 0) {
-        return {};
-    }
-    std::wstring path(length, L'\0');
-    if (GetRawInputDeviceInfoW(device, RIDI_DEVICENAME, path.data(), &length) == static_cast<UINT>(-1)) {
-        return {};
-    }
-    const HANDLE file = CreateFileW(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (file == INVALID_HANDLE_VALUE) {
-        return {};
-    }
-    wchar_t text[128]{};
-    const bool ok = getProduct(file, text, sizeof(text)) != 0;
-    CloseHandle(file);
-    if (!ok || text[0] == 0) {
-        return {};
-    }
-    char utf8[256]{};
-    WideCharToMultiByte(CP_UTF8, 0, text, -1, utf8, sizeof(utf8) - 1, nullptr, nullptr);
-    return utf8;
-}
-#endif
-
-// HID gamepads and joysticks Windows lists that SDL has no joystick for.
-std::vector<UnopenedController> FindUnopenedControllers() {
-    std::vector<UnopenedController> found;
-#if defined(_WIN32)
-    UINT count = 0;
-    if (GetRawInputDeviceList(nullptr, &count, sizeof(RAWINPUTDEVICELIST)) != 0 || count == 0) {
-        return found;
-    }
-    std::vector<RAWINPUTDEVICELIST> devices(count);
-    count = GetRawInputDeviceList(devices.data(), &count, sizeof(RAWINPUTDEVICELIST));
-    if (count == static_cast<UINT>(-1)) {
-        return found;
-    }
-    std::vector<std::pair<uint16_t, uint16_t>> opened;
-    int joysticks = 0;
-    if (SDL_JoystickID* ids = SDL_GetJoysticks(&joysticks)) {
-        for (int i = 0; i < joysticks; ++i) {
-            opened.emplace_back(SDL_GetJoystickVendorForID(ids[i]), SDL_GetJoystickProductForID(ids[i]));
-        }
-        SDL_free(ids);
-    }
-    for (UINT i = 0; i < count; ++i) {
-        if (devices[i].dwType != RIM_TYPEHID) {
-            continue;
-        }
-        RID_DEVICE_INFO info{};
-        info.cbSize = sizeof(info);
-        UINT size = sizeof(info);
-        if (GetRawInputDeviceInfoW(devices[i].hDevice, RIDI_DEVICEINFO, &info, &size) == static_cast<UINT>(-1)) {
-            continue;
-        }
-        // Generic desktop page: 0x04 joystick, 0x05 gamepad.
-        if (info.hid.usUsagePage != 0x01 || (info.hid.usUsage != 0x04 && info.hid.usUsage != 0x05)) {
-            continue;
-        }
-        const auto vendor = static_cast<uint16_t>(info.hid.dwVendorId);
-        const auto product = static_cast<uint16_t>(info.hid.dwProductId);
-        // Devices SDL leaves alone on purpose: Valve's (Steam Input's own), and Wii Remotes,
-        // which belong to the game's Bluetooth stack.
-        if (vendor == 0x28DE || (vendor == 0x057E && (product == 0x0306 || product == 0x0330))) {
-            continue;
-        }
-        const auto same = [&](const auto& v) { return v.first == vendor && v.second == product; };
-        if (std::any_of(opened.begin(), opened.end(), same) ||
-            std::any_of(found.begin(), found.end(), [&](const UnopenedController& c) {
-                return c.vendor == vendor && c.product == product;
-            })) {
-            continue;
-        }
-        UnopenedController controller{vendor, product, HidProductName(devices[i].hDevice)};
-        if (controller.name.empty()) {
-            char id[32];
-            std::snprintf(id, sizeof(id), "controller %04X:%04X", vendor, product);
-            controller.name = id;
-        }
-        found.push_back(std::move(controller));
-    }
-#endif
-    return found;
-}
 
 void UpdateUnopenedControllers() {
     const auto now = Clock::now();
@@ -1724,226 +1614,10 @@ void DrawAudioSettings() {
 }
 
 
-// Hint lines under a control: greyed, wrapped at the menu's width.
-void Hint(const char* text) {
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 400.0f);
-    ImGui::TextDisabled("%s", text);
-    ImGui::PopTextWrapPos();
-}
 
-// A checkbox that does nothing while another option is off (or on): greyed, with the reason.
-bool DependentCheckbox(const char* label, bool* value, bool available, const char* reason) {
-    ImGui::BeginDisabled(!available);
-    const bool changed = ImGui::Checkbox(label, value);
-    ImGui::EndDisabled();
-    if (!available) {
-        ImGui::SameLine();
-        ImGui::TextDisabled("(%s)", reason);
-    }
-    return changed;
-}
 
-// The F10 bar's "Players" menu (doc 77): the multi-player screens' saved settings (Config.toml [eight_player], and
-// unlock_all). They apply from the next race. An MKW_EIGHT_VIEW* environment variable, when set, wins over them.
-void DrawPlayersSettings() {
-    const auto row = [](const char* label, bool value, bool (*save)(bool), const char* help, const char* env) {
-        bool on = value;
-        if (ImGui::Checkbox(label, &on)) {
-            save(on);
-        }
-        Hint(help);
-        const char* set = EnvSwitches::Get(env);
-        if (set != nullptr && *set != 0) {
-            ImGui::TextDisabled("Overridden this run by %s=%s.", env, set);
-        }
-    };
-    {
-        // Race HUD size (doc 40 H1): one factor on the item, lap and place sizes at every player count; applies at once.
-        static const uint32_t kSizes[] = {85, 100, 120, 140};
-        const char* sizeEnv = EnvSwitches::Get("MKW_HUD_SIZE");
-        const bool sizeLocked = sizeEnv != nullptr && *sizeEnv != 0;
-        const uint32_t size = RuntimeConfigFile::EightPlayerHudSize();
-        char sizeLabel[16];
-        std::snprintf(sizeLabel, sizeof(sizeLabel), "%u%%", size);
-        ImGui::BeginDisabled(sizeLocked);
-        ImGui::SetNextItemWidth(140.0f);
-        if (ImGui::BeginCombo("Race HUD size", sizeLabel)) {
-            for (const uint32_t s : kSizes) {
-                char label[16];
-                std::snprintf(label, sizeof(label), "%u%%", s);
-                if (ImGui::Selectable(label, s == size)) {
-                    RuntimeConfigFile::SetEightPlayerHudSize(s);
-                }
-            }
-            ImGui::EndCombo();
-        }
-        ImGui::EndDisabled();
-        Hint("The item box, lap and place, at any player count. With 6-12 screens, a size that doesn't fit is "
-             "shrunk to fit.");
-        if (sizeLocked) {
-            ImGui::TextDisabled("Set for this run by MKW_HUD_SIZE=%s (not saved).", sizeEnv);
-        }
-    }
-    ImGui::Separator();
-    row("5-6 players on six screens", RuntimeConfigFile::EightPlayerSixScreen(),
-        &RuntimeConfigFile::SetEightPlayerSixScreen,
-        "5 or 6 players race on a 3x2 grid; with 5, the spare screen is a TV view. Off: the 8-screen grid with "
-        "chase cameras on the spare screens.",
-        "MKW_EIGHT_VIEW_SIX");
-    row("Battle with 5-8 players", RuntimeConfigFile::EightPlayerBattle(), &RuntimeConfigFile::SetEightPlayerBattle,
-        "Balloon Battle and Coin Runners on the 8-player screens. Off: the game's 4-screen battle.",
-        "MKW_EIGHT_VIEW_BATTLE");
-    ImGui::Separator();
-    // (2-4 player races always use the game's own split screen since Dec 6, 2026: the old "Spectator
-    // screens in 2-4 player races" and "Pads 5-8 drive the spectator screens' racers" rows are gone.
-    // MKW_EIGHT_VIEW / MKW_EIGHT_VIEW_PADS remain as test switches for the headless checks.)
-    row("Unlock everything", RuntimeConfigFile::UnlockAll(), &RuntimeConfigFile::SetUnlockAll,
-        "Every cup, course, character and vehicle can be picked. Your save isn't changed: turn this off and "
-        "only what you've earned is unlocked again.",
-        "MKW_UNLOCK_ALL");
-}
 
-// The Testing menu (doc 77): developer and test tools, shown with `[video] debug_options = true`, and while solo
-// testing is on (so it can be turned off; the banner at the top left points here).
-bool TestingMenuShown() {
-    return g_debugOptions || PAD_HLE_SoloTesting() || PAD_HLE_SoloTestingSetting() || g_debugOverlay;
-}
 
-void DrawTestingSettings() {
-    {
-        // Solo testing and its player: the boxes show what is in effect. While MKW_SOLO_TESTING or
-        // MKW_SOLO_PLAYER sets it for this run they are locked, so a run's override is never saved to
-        // Config.toml (conductor, Dec 5, 2026). Unchecking turns solo off at once on the menus (the pads read
-        // the setting live); a race keeps the player it started with.
-        const char* soloEnv = EnvSwitches::Get("MKW_SOLO_TESTING");
-        const bool soloLocked = soloEnv != nullptr && *soloEnv != 0;
-        bool solo = PAD_HLE_SoloTestingSetting();
-        ImGui::BeginDisabled(soloLocked || PAD_HLE_TestPadsActive());
-        if (ImGui::Checkbox("Solo testing: the CPU plays the other players", &solo)) {
-            RuntimeConfigFile::SetEightPlayerSoloTesting(solo);
-        }
-        ImGui::EndDisabled();
-        Hint("For testing the multi-player menus and races alone: the other players join on their own, pick "
-             "as soon as player 1 has picked on a page, and the CPU drives them in races (they stay players). "
-             "Turning it on or off applies at once on the menus; a race under way keeps going as it started.");
-        if (solo != PAD_HLE_SoloTesting()) {
-            ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.25f, 1.0f), "The race under way keeps solo testing %s until it ends.",
-                               solo ? "off" : "on");
-        }
-        if (soloLocked) {
-            ImGui::TextDisabled("Set for this run by MKW_SOLO_TESTING=%s (not saved).", soloEnv);
-        } else if (PAD_HLE_TestPadsActive()) {
-            ImGui::TextDisabled("Off this run: MKW_TEST_PADS scripts every pad.");
-        }
-
-        // Which player the solo tester races as (with solo testing on): any of 1-12 (2-4 in a 2-4 player
-        // game, 5-8 in a 5-8 player game, 5-12 in a 9-12 player game).
-        ImGui::Indent();
-        const char* playerEnv = EnvSwitches::Get("MKW_SOLO_PLAYER");
-        const bool playerLocked = playerEnv != nullptr && *playerEnv != 0;
-        ImGui::BeginDisabled(!solo || playerLocked);
-        static const uint32_t kPlayers[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
-        const uint32_t saved = RuntimeConfigFile::EightPlayerSoloPlayer();
-        const uint32_t current = playerLocked ? static_cast<uint32_t>(std::atoi(playerEnv)) : saved;
-        char preview[16];
-        std::snprintf(preview, sizeof(preview), "Player %u", current >= 1 && current <= 12 ? current : 1u);
-        ImGui::SetNextItemWidth(140.0f);
-        if (ImGui::BeginCombo("Drive as player", preview)) {
-            for (const uint32_t p : kPlayers) {
-                char label[16];
-                std::snprintf(label, sizeof(label), "Player %u", p);
-                if (ImGui::Selectable(label, p == current)) {
-                    RuntimeConfigFile::SetEightPlayerSoloPlayer(p);
-                }
-            }
-            ImGui::EndCombo();
-        }
-        ImGui::EndDisabled();
-        if (!solo) {
-            ImGui::SameLine();
-            ImGui::TextDisabled("(needs Solo testing on)");
-        }
-        Hint("Your controller drives this player's kart in races, and the CPU drives every other player, player 1 "
-             "too. Pick one the race has (2-4 in a 2-4 player game, 5-8 in a 5-8 player game, 5-12 in a 9-12 "
-             "player game); otherwise you drive player 1. The menus stay on your controller. Applies from the next "
-             "race.");
-        if (playerLocked) {
-            ImGui::TextDisabled("Set for this run by MKW_SOLO_PLAYER=%s (not saved).", playerEnv);
-        }
-        ImGui::Unindent();
-    }
-    ImGui::Separator();
-    // Debug: the HUD solver's margin, gap and lap size and each grid's element size, live (doc 40 T7).
-    if (ImGui::TreeNode("HUD tuning (not saved)")) {
-        EightViewHudTuning* t = EightViewHudTune();
-        ImGui::SetNextItemWidth(220.0f);
-        ImGui::SliderFloat("Margin (share of cell height)", &t->marginShare, 0.0f, 0.2f, "%.3f");
-        ImGui::SetNextItemWidth(220.0f);
-        ImGui::SliderFloat("Least margin (units)", &t->marginMin, 0.0f, 30.0f, "%.1f");
-        ImGui::SetNextItemWidth(220.0f);
-        ImGui::SliderFloat("Gap (share of cell height)", &t->gapShare, 0.0f, 0.1f, "%.3f");
-        ImGui::SetNextItemWidth(220.0f);
-        ImGui::SliderFloat("Lap size (of the place)", &t->lapRel, 0.5f, 1.2f, "%.2f");
-        for (uint32_t i = 0; i < EightViewHudTuning::kGrids; ++i) {
-            char label[48];
-            std::snprintf(label, sizeof(label), "Element, %u-screen grid##%u", t->gridScreens[i], i);
-            ImGui::SetNextItemWidth(220.0f);
-            ImGui::SliderFloat(label, &t->element[i], 0.3f, 1.2f, "%.2f");
-        }
-        if (ImGui::Button("Copy values")) {
-            std::string text;
-            char line[96];
-            std::snprintf(line, sizeof(line), "margin share %.3f, least margin %.1f, gap share %.3f, lap %.2f\n",
-                          t->marginShare, t->marginMin, t->gapShare, t->lapRel);
-            text += line;
-            for (uint32_t i = 0; i < EightViewHudTuning::kGrids; ++i) {
-                std::snprintf(line, sizeof(line), "element %u screens: %.2f\n", t->gridScreens[i], t->element[i]);
-                text += line;
-            }
-            ImGui::SetClipboardText(text.c_str());
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Reset")) {
-            EightViewHudTuneReset();
-        }
-        ImGui::TreePop();
-    }
-    // Controller connection health (input/pad_health.cpp, doc 40 C1): per pad, its report rate, longest gap,
-    // lag spikes and drops over the last 10 s, while measuring.
-    bool measuring = PAD_HLE_HealthMeasuring();
-    if (ImGui::Checkbox("Measure each controller's connection", &measuring)) {
-        PAD_HLE_SetHealthMeasuring(measuring);
-    }
-    if (measuring) {
-        ImGui::Indent();
-        const std::vector<std::string> lines = PAD_HLE_HealthLines();
-        if (lines.empty()) {
-            ImGui::TextDisabled("First numbers after 10 seconds.");
-        }
-        for (const std::string& line : lines) {
-            ImGui::TextUnformatted(line.c_str());
-        }
-        ImGui::Unindent();
-    }
-    if (g_debugOptions) {
-        ImGui::Separator();
-        if (ImGui::Checkbox("Advanced debug overlay", &g_debugOverlay)) {
-            PerfStats::SetOverlayEnabled(g_debugOverlay);
-            RuntimeConfigFile::SetDebugOverlay(g_debugOverlay);
-        }
-        Hint("Frame time graphs for game frames and for every presented frame (interpolated included), "
-             "interpolation health and renderer stats. Forces Show FPS on.");
-#if defined(_WIN32)
-        // The display vblank grid comes from DWM; elsewhere the option would do nothing (U2, upstream #465).
-        if (ImGui::Checkbox("Pace presents on display vblanks", &g_vblankPacedPresents)) {
-            aurora_set_vblank_paced_presents(g_vblankPacedPresents);
-            RuntimeConfigFile::SetVblankPacedPresents(g_vblankPacedPresents);
-        }
-        Hint("With VSync and frame interpolation on Windows, times each present against the display's "
-             "refresh instead of the game's frame grid: short system stalls drop fewer frames.");
-#endif
-    }
-}
 
 // Glow (doc 77): one choice over the bloom keys. The separate keys stay under "Advanced picture"; a mix that
 // matches no preset shows as Custom.
@@ -3131,7 +2805,7 @@ bool ValveControllerConnected() {
     SDL_JoystickID* ids = SDL_GetJoysticks(&count);
     bool found = false;
     for (int i = 0; ids != nullptr && i < count && !found; ++i) {
-        found = SDL_GetJoystickVendorForID(ids[i]) == 0x28DE && SDL_GetJoystickProductForID(ids[i]) != 0x11FF;
+        found = pad_quirks::ValveDesktopLayout(SDL_GetJoystickVendorForID(ids[i]), SDL_GetJoystickProductForID(ids[i]));
     }
     SDL_free(ids);
     return found;
@@ -3190,7 +2864,8 @@ void ApplyInputBlockState() {
     PADBlockInput(blocked);
     InputBindings::SetInputBlocked(blocked);
 }
-} // namespace
+} // namespace detail
+using namespace detail;
 
 void InitializeRuntimeSettings() noexcept {
     if (const char* text = EnvSwitches::Get("MKW_FRAME_INTERPOLATION")) {
@@ -3304,167 +2979,7 @@ void ReleaseControllers() noexcept {
     if (queued) SDL_Delay(120);
 }
 
-// The 8-player TV screen's broadcast graphics (docs/8-player/22-tv-director-ideas.md, idea 5): a
-// timing tower down the left of the TV cell, a LIVE bug and a lower third for each new shot. The
-// data comes from eight_view_mode.cpp (EightViewGetTvBoard); this only draws.
-static ImU32 TvPlayerColour(uint8_t player, float alpha = 1.0f) {
-    // Colour A of players 1-8 (docs/8-player/11-player-colours.md).
-    static constexpr uint8_t kRgb[8][3] = {{255, 255, 0}, {0, 111, 255}, {255, 0, 0},    {0, 186, 0},
-                                           {150, 70, 255}, {150, 90, 40}, {0, 190, 160}, {190, 195, 205}};
-    if (player < 1 || player > 8) {
-        return IM_COL32(110, 110, 120, static_cast<int>(alpha * 255));
-    }
-    const uint8_t* c = kRgb[player - 1];
-    return IM_COL32(c[0], c[1], c[2], static_cast<int>(alpha * 255));
-}
 
-static void DrawTvBoard() {
-    EightViewTvBoard board;
-    if (StartupScreenVisible() || !EightViewGetTvBoard(board)) {
-        return;
-    }
-    // Where the game picture sits in the window (dynamic_aspect.cpp's viewport policies).
-    const ImGuiIO& io = ImGui::GetIO();
-    float px = 0.0f, py = 0.0f, pw = io.DisplaySize.x, ph = io.DisplaySize.y;
-    if (g_forceAspect && pw > 0.0f && ph > 0.0f) {
-        const float aspect = MkwWidescreenInUse() ? 16.0f / 9.0f : 4.0f / 3.0f;
-        if (pw / ph > aspect) {
-            px = (pw - ph * aspect) * 0.5f;
-            pw = ph * aspect;
-        } else {
-            py = (ph - pw / aspect) * 0.5f;
-            ph = pw / aspect;
-        }
-    }
-    const ImVec2 cellMin(px + board.cellX * pw, py + board.cellY * ph);
-    const ImVec2 cellMax(cellMin.x + board.cellW * pw, cellMin.y + board.cellH * ph);
-    const float cellW = cellMax.x - cellMin.x, cellH = cellMax.y - cellMin.y;
-    if (cellW < 40.0f || cellH < 40.0f) {
-        return;
-    }
-    ImDrawList* dl = ImGui::GetBackgroundDrawList();
-    ImFont* font = ImGui::GetFont();
-    dl->PushClipRect(cellMin, cellMax, true);
-
-    const float margin = std::max(4.0f, cellH * 0.03f);
-    const float rowH = std::max(9.0f, std::min(cellH * 0.86f / 13.0f, cellH * 0.058f));
-    const float fontSize = rowH * 0.74f;
-    const auto text = [&](float x, float y, ImU32 colour, const char* s, float size) {
-        dl->AddText(font, size, ImVec2(x, y), colour, s);
-    };
-    const auto textWidth = [&](const char* s, float size) {
-        return font->CalcTextSizeA(size, FLT_MAX, 0.0f, s).x;
-    };
-    // Wide enough for "12 | P8 BDS  +99.9" without the interval touching the name.
-    // The player tag column is as wide as the widest tag shown ("P8", or "P12" once players 10-12 race).
-    bool twoDigitTags = false;
-    for (uint32_t i = 0; i < board.rows && i < 12; ++i) {
-        twoDigitTags = twoDigitTags || board.row[i].player >= 10;
-    }
-    const float tagW = textWidth(twoDigitTags ? "P12" : "P8", fontSize);
-    const float towerW = std::max(rowH * 1.25f + rowH * 0.45f + tagW + rowH * 0.3f +
-                                      textWidth("WWW", fontSize) + rowH * 0.6f + textWidth("LEADER", fontSize * 0.88f) +
-                                      rowH * 0.3f,
-                                  cellW * 0.27f);
-
-    // The tower, unless the game's own result rows show the standings (eight_view_mode.cpp BuildTower).
-    if (!board.nativeTower) {
-        // Tower header: lap counter.
-        float x = cellMin.x + margin, y = cellMin.y + margin;
-        char header[32];
-        if (board.stage >= 4) {
-            std::snprintf(header, sizeof(header), "FINISH");
-        } else if (board.stage < 2) {
-            std::snprintf(header, sizeof(header), "GRID");
-        } else if (board.laps != 0 && board.lap >= board.laps) {
-            std::snprintf(header, sizeof(header), "FINAL LAP");
-        } else if (board.laps != 0) {
-            std::snprintf(header, sizeof(header), "LAP %u/%u", board.lap, board.laps);
-        } else {
-            std::snprintf(header, sizeof(header), "LAP %u", board.lap);
-        }
-        dl->AddRectFilled(ImVec2(x, y), ImVec2(x + towerW, y + rowH * 1.15f), IM_COL32(200, 16, 30, 235), rowH * 0.15f,
-                          ImDrawFlags_RoundCornersTop);
-        text(x + rowH * 0.35f, y + rowH * 0.2f, IM_COL32_WHITE, header, fontSize);
-        y += rowH * 1.15f;
-
-        // One row per racer: position, colour stripe, name, interval to the kart ahead.
-        for (uint32_t i = 0; i < board.rows && i < 12; ++i) {
-            const EightViewTvBoardRow& row = board.row[i];
-            const ImVec2 a(x, y), b(x + towerW, y + rowH);
-            const ImU32 bg = row.onTv ? IM_COL32(245, 245, 248, 235)
-                                      : (i % 2 == 0 ? IM_COL32(14, 16, 24, 200) : IM_COL32(26, 28, 38, 200));
-            const ImU32 fg = row.onTv ? IM_COL32(15, 15, 20, 255) : IM_COL32(240, 240, 245, 255);
-            const ImU32 dim = row.onTv ? IM_COL32(70, 70, 80, 255) : IM_COL32(150, 150, 165, 255);
-            dl->AddRectFilled(a, b, bg);
-            char buf[16];
-            std::snprintf(buf, sizeof(buf), "%u", row.position);
-            const float posW = rowH * 1.25f;
-            text(a.x + (posW - textWidth(buf, fontSize)) * 0.5f, a.y + rowH * 0.13f, fg, buf, fontSize);
-            dl->AddRectFilled(ImVec2(a.x + posW, a.y + rowH * 0.12f), ImVec2(a.x + posW + rowH * 0.2f, b.y - rowH * 0.12f),
-                              TvPlayerColour(row.player));
-            float nx = a.x + posW + rowH * 0.45f;
-            if (row.player != 0) {
-                std::snprintf(buf, sizeof(buf), "P%u", row.player);
-                text(nx, a.y + rowH * 0.13f, fg, buf, fontSize);
-                nx += tagW + rowH * 0.3f;
-                text(nx, a.y + rowH * 0.13f, dim, row.character, fontSize);
-            } else {
-                text(nx, a.y + rowH * 0.13f, dim, row.character, fontSize);
-            }
-            if (row.finished && board.stage >= 2) {
-                std::snprintf(buf, sizeof(buf), "FIN");
-            } else if (i == 0) {
-                std::snprintf(buf, sizeof(buf), "%s", board.stage >= 2 ? "LEADER" : "");
-            } else if (row.lapsBehind > 0) {
-                std::snprintf(buf, sizeof(buf), "+%u LAP%s", row.lapsBehind, row.lapsBehind > 1 ? "S" : "");
-            } else if (row.interval >= 0.0f && board.stage >= 2) {
-                std::snprintf(buf, sizeof(buf), "+%.1f", row.interval);
-            } else {
-                buf[0] = '\0';
-            }
-            const float small = fontSize * 0.88f;
-            text(b.x - rowH * 0.3f - textWidth(buf, small), a.y + rowH * 0.18f, dim, buf, small);
-            y += rowH;
-        }
-
-    }
-
-    // LIVE bug, top right (unless the game's own CtrlRaceLive is shown).
-    if (!board.nativeLive) {
-        const float size = fontSize * 0.9f;
-        const float w = textWidth("LIVE", size) + rowH * 1.1f;
-        const ImVec2 a(cellMax.x - margin - w, cellMin.y + margin), b(cellMax.x - margin, cellMin.y + margin + rowH);
-        dl->AddRectFilled(a, b, IM_COL32(14, 16, 24, 190), rowH * 0.15f);
-        dl->AddCircleFilled(ImVec2(a.x + rowH * 0.45f, a.y + rowH * 0.5f), rowH * 0.2f, IM_COL32(230, 30, 40, 255));
-        text(a.x + rowH * 0.8f, a.y + rowH * 0.15f, IM_COL32_WHITE, "LIVE", size);
-    }
-
-    // Lower third: slides in at each new shot, stays ~4.5 s, slides out.
-    constexpr float kIn = 14.0f, kHold = 270.0f, kOut = 14.0f;
-    const float t = static_cast<float>(board.captionSteps);
-    if (!board.nativeCaption && board.title[0] != '\0' && t < kIn + kHold + kOut) {
-        float show = 1.0f;
-        if (t < kIn) {
-            show = t / kIn;
-        } else if (t > kIn + kHold) {
-            show = 1.0f - (t - kIn - kHold) / kOut;
-        }
-        show = 1.0f - (1.0f - show) * (1.0f - show) * (1.0f - show); // ease out
-        const float titleSize = fontSize * 1.3f, subSize = fontSize * 0.95f;
-        const float w = std::min(cellW - 2.0f * margin,
-                                 std::max(textWidth(board.title, titleSize), textWidth(board.subtitle, subSize)) +
-                                     rowH * 1.6f);
-        const float h = titleSize + subSize + rowH * 0.7f;
-        const float left = cellMin.x + margin - (1.0f - show) * (w + margin);
-        const float top = cellMax.y - margin - h;
-        dl->AddRectFilled(ImVec2(left, top), ImVec2(left + w, top + h), IM_COL32(14, 16, 24, 215), rowH * 0.12f);
-        dl->AddRectFilled(ImVec2(left, top), ImVec2(left + rowH * 0.28f, top + h), TvPlayerColour(board.captionPlayer));
-        text(left + rowH * 0.7f, top + rowH * 0.25f, IM_COL32_WHITE, board.title, titleSize);
-        text(left + rowH * 0.7f, top + rowH * 0.35f + titleSize, IM_COL32(185, 188, 200, 255), board.subtitle, subSize);
-    }
-    dl->PopClipRect();
-}
 
 void Draw() noexcept {
     // ImGui is only touched on this thread; the render worker replays a frozen copy.
@@ -3501,77 +3016,6 @@ void Draw() noexcept {
     DrawStartupScreen();
 }
 
-// Live video settings (doc 55): MSAA and per-pixel lighting apply during play. The menu only records
-// the request; it is applied here, on the game thread between two presented frames, and the game
-// waits behind the "Preparing shaders" box until every pipeline it has used is built for the new
-// setting, so no model blinks out or draws with an old pipeline afterwards. The frames drawn meanwhile
-// carry only the box. MKW_SHADER_WARMUP_WAIT=0 applies the change without waiting (as at start-up).
-void ApplyLiveVideoChanges() noexcept {
-    const uint32_t msaa = g_liveMsaaRequest.exchange(0, std::memory_order_acq_rel);
-    const int ppl = g_livePerPixelLightingRequest.exchange(-1, std::memory_order_acq_rel);
-    if (msaa == 0 && ppl < 0) {
-        return;
-    }
-    if (msaa != 0) {
-        aurora_set_msaa(msaa);
-    }
-    if (ppl >= 0) {
-        aurora_set_per_pixel_lighting(ppl != 0);
-    }
-    RT_LOG(RT_TAG_RUNTIME) << "live video change:" << (msaa != 0 ? " msaa " + std::to_string(msaa) + "x" : "")
-                           << (ppl >= 0 ? (ppl != 0 ? " per-pixel lighting on" : " per-pixel lighting off") : "")
-                           << std::endl;
-    if (const char* v = EnvSwitches::Get("MKW_SHADER_WARMUP_WAIT"); v != nullptr && v[0] == '0') {
-        return;
-    }
-    const auto start = Clock::now();
-    const bool audioWasHeld = g_startupAudioHeld;
-    if (!audioWasHeld) {
-        AudioBackend::Instance().SetStartupHold(true);
-    }
-    // These frames have no game frame to pace against.
-    aurora_set_present_schedule(0, 0);
-    uint32_t total = 0;
-    uint32_t frames = 0;
-    // The change and the warm-up it queues take effect at the next frame's begin, so the count is
-    // only trusted from the third frame on.
-    while (true) {
-        const uint32_t left = aurora_get_queued_pipeline_count();
-        total = std::max(total, left);
-        if (frames >= 3 && left == 0) {
-            break;
-        }
-        if (Clock::now() - start > kBootShaderWaitLimit) {
-            RT_LOG(RT_TAG_RUNTIME) << "live video change: warm-up wait gave up with " << left << " left" << std::endl;
-            break;
-        }
-        UpdateAuroraAndProcessEvents();
-        if (BeginAuroraFrame()) {
-            const ImGuiViewport* viewport = ImGui::GetMainViewport();
-            ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-            ImGui::SetNextWindowSize(ImVec2(420.f, 0.f), ImGuiCond_Always);
-            ImGui::Begin("##live_shader_warmup", nullptr,
-                         ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                             ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoInputs);
-            ImGui::TextUnformatted("Preparing shaders");
-            const uint32_t done = total - std::min(total, left);
-            char label[64];
-            std::snprintf(label, sizeof(label), "%u / %u", done, total);
-            ImGui::ProgressBar(total != 0 ? static_cast<float>(done) / static_cast<float>(total) : 0.f,
-                               ImVec2(-1.f, 0.f), label);
-            ImGui::End();
-            EndAuroraFrame();
-            ++frames;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(16));
-    }
-    if (!audioWasHeld) {
-        AudioBackend::Instance().SetStartupHold(false);
-    }
-    const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
-    RT_LOG(RT_TAG_RUNTIME) << "live video change: " << total << " pipelines waited for, " << seconds << " s, "
-                           << frames << " frames" << std::endl;
-}
 
 bool StartupScreenVisible() noexcept {
     return !g_strapInputAccepted.load(std::memory_order_acquire) ||
@@ -3587,60 +3031,6 @@ void NotifyStrapInputAccepted() noexcept {
     }
 }
 
-// MKW_TEST_LIVE_VIDEO=<frame>:<change>,... (testing): makes the menu's live changes at those presented
-// frames: msaa1/msaa2/msaa4/msaa8, ppl0/ppl1, ws0/ws1 (4:3 / 16:9). It also turns "Skip draws while
-// shaders compile" on, as players have it, and logs the skipped-draw count at each change, so a check
-// can see that no draw was dropped after the wait.
-void RunLiveVideoTestSchedule() noexcept {
-    struct Change {
-        uint64_t frame;
-        std::string what;
-    };
-    static const std::vector<Change> s_changes = [] {
-        std::vector<Change> changes;
-        const char* text = EnvSwitches::Get("MKW_TEST_LIVE_VIDEO");
-        for (const char* p = text; p != nullptr && *p != 0;) {
-            char* end = nullptr;
-            const unsigned long long frame = std::strtoull(p, &end, 10);
-            if (end == p || *end != ':') {
-                ++p;
-                continue;
-            }
-            const char* what = end + 1;
-            const char* stop = what;
-            while (*stop != 0 && *stop != ',') {
-                ++stop;
-            }
-            changes.push_back({frame, std::string(what, stop)});
-            p = stop;
-        }
-        if (!changes.empty()) {
-            aurora_set_skip_unready_pipelines(true);
-        }
-        return changes;
-    }();
-    for (const auto& change : s_changes) {
-        if (change.frame != g_presentedFrame) {
-            continue;
-        }
-        RT_LOG(RT_TAG_RUNTIME) << "live video test: frame " << g_presentedFrame << " " << change.what
-                               << ", skipped draws so far " << aurora_get_skipped_draw_count() << std::endl;
-        if (change.what.rfind("msaa", 0) == 0) {
-            g_liveMsaaRequest.store(static_cast<uint32_t>(std::strtoul(change.what.c_str() + 4, nullptr, 10)),
-                                    std::memory_order_release);
-        } else if (change.what == "ppl0" || change.what == "ppl1") {
-            g_livePerPixelLightingRequest.store(change.what[3] == '1' ? 1 : 0, std::memory_order_release);
-        } else if (change.what == "ws0" || change.what == "ws1") {
-            SetMkwWidescreen(change.what[2] == '1');
-        }
-    }
-    static uint64_t s_lastReport = 0;
-    if (!s_changes.empty() && g_presentedFrame >= s_lastReport + 60) {
-        s_lastReport = g_presentedFrame;
-        RT_LOG(RT_TAG_RUNTIME) << "live video test: frame " << g_presentedFrame << ", skipped draws so far "
-                               << aurora_get_skipped_draw_count() << std::endl;
-    }
-}
 
 void AdvancePresentedFrame() noexcept {
     ++g_presentedFrame;
