@@ -26,10 +26,10 @@ The conductor keeps this current; the user reorders. Within the 2-3 code-worker 
 | B1 | TV screen for the 3-player race's 4th screen | TV director | Changes the Dec 5 decision "screen 4 of a 3-player race follows the base game: free camera, no HUD" (doc 38, X8). The race table already marks it `kNativeCpu`; the TV kind/flags would be the switch. |
 | B2 | Join sound: the ascending notes sound bad with 8 players | Menus / audio | `MenuNotePattern` in `eight_view_menu.cpp`, `MKW_EIGHT_VIEW_NOTES` switch for trying patterns by ear. |
 | B3 | TV screen UI too loud | TV director / tower | `tv_tower.part.h`, `tv_tower_rows.part.h`, `tv_director.part.h`. |
-| B4 | A random purple box appears on the TV screen | TV screen | Find what it is (a players 5-8 colour, purple = slot 4's HUD colour, suggests a HUD element or a result row tinted for the wrong slot). |
+| B4 | A random purple box appears on the TV screen | TV screen | Dec 13: not reproduced in 8- and 12-screen TV captures; TV colour code checked (doc 22, last section). Suspects: an item box close to the TV camera, player 5's purple name balloon. Needs a screenshot or: cube or flat box, text/face in it, does it follow a kart? |
 | B5 | Connect-screen icon consistency | Menus | `menu_connect.part.h` (controller icon, message 9502). |
 | B6 | Colour the Wii Remote in that icon | Menus | Same place; follow the box colour like the rest of the icon. |
-| B7 | F10 option: vertical 2-player split | Rendering / layout | A screen-layout option for 2-player races; keep the game's layout as default. |
+| B7 | ~~F10 option: vertical 2-player split~~ | Rendering / layout | Built as L3, `MKW_TWO_PLAYER_VERTICAL=1` (doc 83). |
 | B8 | Controller schemes (decided Dec 6, doc 42 section 0): | Controls / menus | Bindings for Manual-Modern; code for Simple's trick timing and auto-gas. Implementation after the base-game layout fix lands. |
 | B9 | A second copy of a players 5-8 driver drawn on another screen's kart | Rendering / culling | ... x world (given this screen's view when it matches another screen's). Headless check: `Launcher/Test-StaleView.ps1` (rings5: wraps with the old rings; fixed: 9-view rings, no wraps, and the `MKW_TEST_STALE_VIEW=8:3` fault caught). |
 | B10 | GameCube pads through Mayflash adapters, checked for 8 players | Controls | User, Dec 6, 2026: "a task for another day". Needs the user's adapters for hands-on testing. |
