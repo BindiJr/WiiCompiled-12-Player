@@ -648,11 +648,15 @@ void ConnectPageCaptures() {
 }
 } // namespace
 
+namespace {
+void ScreensTestOkAfterBack(CpuContext* ctx);
+} // namespace
 extern "C" void RegisteredPads_AfterControlUpdate_80603258(CpuContext* ctx) {
     const uint32_t page = ctx->gpr[3];
     MKW_GUEST_NEXT(80603258)(ctx);
     ConnectPageCaptures();
     TestJumpFromConfirmPads(ctx);
+    ScreensTestOkAfterBack(ctx); // menu_screen_settings.part.h (test)
     ConfirmPadsBackToJoin();
     if (page != g_connect.page || g_connect.portPlayers == 0) {
         return;
@@ -897,6 +901,9 @@ extern "C" void ConfirmPads_OnDeactivate_806051e4(CpuContext* ctx) {
 REGISTER_NATIVE_WRAPPER_AS(0x806051E4, ConfirmPads_OnDeactivate_806051e4, "ConfirmPads_OnDeactivate_806051e4");
 
 void EightViewMenuScreenSettingsAfterOk(uint32_t confirm); // menu_screen_settings.part.h
+namespace {
+uint32_t g_confirmOkButton = 0, g_confirmOkPlayer = 0; // the last OK's button and player (Screen Settings' test OK)
+} // namespace
 // Pages::ConfirmPads' OK button handler (USA 0x805E0980; names.tsv has OK and Reset swapped, checked
 // against the page's handler table: 0x805E0924 is Reset, which clears every pad and asks again). The
 // game goes straight to OK / Reset when players 1-4's controllers are still registered from before
@@ -911,6 +918,8 @@ extern "C" void ConfirmPads_OnOkButtonClick_80605260(CpuContext* ctx) {
         return;
     }
     const uint32_t confirm = ctx->gpr[3];
+    g_confirmOkButton = ctx->gpr[4];
+    g_confirmOkPlayer = ctx->gpr[5];
     MKW_GUEST_NEXT(80605260)(ctx);
     EightViewMenuScreenSettingsAfterOk(confirm); // dual display: on to Screen Settings first (menu_screen_settings.part.h)
 }
