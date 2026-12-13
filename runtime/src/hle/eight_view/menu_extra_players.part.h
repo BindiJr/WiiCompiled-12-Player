@@ -365,6 +365,7 @@ extern "C" void AuroraSetCanvasHalves(bool on);       // aurora GXAurora.h (draw
 extern "C" void GXSetDrawHalf(int32_t half);          // aurora GXAurora.h
 bool InFiveToEightMenus();                            // menu_character_select.part.h
 namespace { void ScreensNoteRaceFlags(); } // menu_screen_settings.part.h
+namespace { void RosterPassBegin(CpuContext* ctx, uint32_t tv); void RosterPassEnd(CpuContext* ctx); } // menu_character_select.part.h
 namespace {
 
 bool TwoScreenPicks() {
@@ -505,7 +506,10 @@ extern "C" void ScnMgr_DrawMain_80564d60(CpuContext* ctx) {
         g_drawTv = tv;
         g_tvFirstPass = tv == 0;
         GxWorker::Run([tv] { GXSetDrawHalf(tv); });
+        RosterPassBegin(ctx, static_cast<uint32_t>(tv)); // (only TV tv's players on the roster, then back)
         MKW_GUEST_NEXT(80564D60)(ctx);
+        *ctx = saved;
+        RosterPassEnd(ctx);
         if (tv == 0) {
             firstMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         }
