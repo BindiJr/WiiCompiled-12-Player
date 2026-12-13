@@ -205,9 +205,7 @@ uint32_t StorePlayers() {
     return players > kNativeLocals && players <= kMaxLocals ? players - kNativeLocals : 0;
 }
 
-bool IsGuestPointer(uint32_t p) {
-    return mkw::IsGuestPointer(p); // MEM1, MEM2 (mkw/guest_types.h)
-}
+using mkw::IsGuestPointer; // MEM1, MEM2 (mkw/guest_types.h)
 
 uint32_t SectionMgr() { return mkw::SectionMgr::Get().Address(); }
 

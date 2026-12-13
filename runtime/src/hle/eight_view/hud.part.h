@@ -170,17 +170,8 @@ bool IsPerPlayerFormat(const std::string& fmt) {
     return IsSlotFormat(fmt) && (fmt.rfind("CtrlRace", 0) == 0 || fmt.rfind("BattleAddPoint", 0) == 0);
 }
 
-std::string ReadGuestString(uint32_t address, uint32_t max = 48) {
-    std::string out;
-    for (uint32_t i = 0; i < max; ++i) {
-        const char c = static_cast<char>(Memory::Read8(address + i));
-        if (c == '\0') {
-            break;
-        }
-        out.push_back(c);
-    }
-    return out;
-}
+using ev::ReadGuestString;
+using ev::FindChildPane;
 
 template <typename Fn>
 void WithHudLocalsRaised(bool build, Fn&& fn) {
@@ -373,31 +364,6 @@ void ScaleAboutOrigin(uint32_t pane, float k) {
     }
 }
 
-// A direct child of a pane by name (Pane: child list, name); 0 if none.
-uint32_t FindChildPane(uint32_t pane, const char* name) {
-    const uint32_t count = Pane(pane).ChildCount().Get();
-    const uint32_t head = Pane(pane).ChildListHead();
-    uint32_t node = Memory::Read32(head); // ut::LinkList node: +0 next
-    for (uint32_t i = 0; i < count && i < 64 && node != head && node >= 0x80000000u; ++i) {
-        const uint32_t child = node - Pane::kLinkOffset;
-        bool match = true;
-        for (uint32_t k = 0;; ++k) {
-            const char want = name[k];
-            if (static_cast<char>(Memory::Read8(Pane(child).NameAddress() + k)) != want) {
-                match = false;
-                break;
-            }
-            if (want == '\0') {
-                break;
-            }
-        }
-        if (match) {
-            return child;
-        }
-        node = Memory::Read32(node);
-    }
-    return 0;
-}
 
 // The battle timer (CtrlRaceTime) and team score (total_point): one each for the whole screen, at its
 // top centre. At their 4-player size they ran across the top row's cells and over the item windows
