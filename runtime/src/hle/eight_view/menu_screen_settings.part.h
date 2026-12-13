@@ -323,12 +323,10 @@ void ScreensForget() {
     }
     g_screens = {};
 }
-// From the team page's update, in screens mode: MKW_TEST_SCREEN_CHOICE's 'b' (test): player 1's B, once, two seconds
-// after the page shows: MultiTeamSelect::OnBackPress(page, player 0) (USA 0x80857408), the handler B reaches (the
-// stand-ins can't press for player 1).
 // From RegisteredPads' update (menu_texts.part.h): after the test B, OK on ConfirmPads again once it has been up a
-// second, by player 2's stand-in pad (port 1's walk has ended), every 3 s while it stays: Screen Settings should come
-// back (the log's "shown for players" a second time).
+// second: Screen Settings should come back (the log's "shown for players" a second time). Only player 1's A presses
+// it and port 1's walk has ended, so as its OK button: Page::EndState(0, no delay) (as TestJumpFromConfirmPads), then
+// what the OK hook does after the game's (EightViewMenuScreenSettingsAfterOk).
 void ScreensTestOkAfterBack() {
     if (!g_screens.testBack || !g_screens.backDone || g_screens.mode) {
         return;
@@ -338,14 +336,21 @@ void ScreensTestOkAfterBack() {
         g_screens.okTicks = 0;
         return;
     }
-    if (++g_screens.okTicks % 180 == 60) {
-        PAD_HLE_SoloPress(1, PAD_BUTTON_A, 6);
-        RT_LOGF("eight-view", "screen settings: test: OK on Controller Registration again (player 2's A)%c", 10);
+    if (++g_screens.okTicks == 60 && Memory::Read8(confirm + kPageEndRequested) == 0) {
+        RT_LOGF("eight-view", "screen settings: test: OK on Controller Registration again (next page field %d)%c",
+                static_cast<int32_t>(Memory::Read32(confirm + 3264)), 10);
+        Memory::Write32(confirm + kPageNextState, 0);
+        Memory::WriteFloat32(confirm + kPageEndDelay, 0.0f);
+        Memory::Write8(confirm + kPageEndRequested, 1);
+        EightViewMenuScreenSettingsAfterOk(confirm);
     }
 }
 } // namespace
 extern "C" void MultiTeamSelect_OnBackPress_8084cc24(CpuContext* ctx);
 namespace {
+// From the team page's update, in screens mode: MKW_TEST_SCREEN_CHOICE's 'b' (test): player 1's B, once, two seconds
+// after the page shows: MultiTeamSelect::OnBackPress(page, player 0) (USA 0x80857408), the handler B reaches (the
+// stand-ins can't press for player 1).
 void ScreensTestBack(CpuContext* ctx, uint32_t page) {
     if (!g_screens.mode || !g_screens.testBack || g_screens.backDone || ++g_screens.backTicks < 120) {
         return;
@@ -368,6 +373,13 @@ void EightViewMenuScreenSettingsAfterOk(uint32_t confirm) {
         return;
     }
     const uint32_t next = Memory::Read32(confirm + kConfirmNext);
+    if (next == mkw::page::kMultiTeamSelect && !g_screens.mode && g_screens.after != 0) {
+        // OK again after backing out of Screen Settings: the field still holds the team page we wrote; back on.
+        g_screens.mode = true;
+        RT_LOGF("eight-view", "screen settings: Controller Registration goes on to Screen Settings again, then page %u%c",
+                g_screens.after, 10);
+        return;
+    }
     if (next == mkw::page::kMultiTeamSelect || next == 98 || next == 0) {
         return; // (98: back to the join screen for a player still missing)
     }
