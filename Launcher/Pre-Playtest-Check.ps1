@@ -186,6 +186,10 @@ $cases = @(
     # SOLO12 in team VS, on the menu boot (MKW_MENU_RULES mode=teams: Team Race on the Solo / Team Race page; the team
     # page confirmed with A): all 12 pick on the shared pages, then the team page. Its timed script put the DOWN on
     # Battle on a slow boot.
+    # M18: a 9-player team race (players 5-9 on the shared pages, CPUs for racers 10-12): Check Teams lists all nine.
+    @{ Name = 'TEAM9'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '9' }
+       Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 9; Timeout = 400
+       Expect = @('\[menu-boot\] page 114: A \(Team Race\)', 'menu: team confirmation rows lit for players 1-9') }
     @{ Name = 'TEAM12'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '12' }
        Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
        Expect = @('\[menu-boot\] page 114: A \(Team Race\)', 'menu: solo testing: player 12 joins',
