@@ -279,7 +279,7 @@ void LayOutTeamPage(CpuContext* ctx, uint32_t page) {
         // (PlaceCardCharacter), so it doesn't move coming here; the two team buttons beside it at the drift
         // buttons' size.
         EightViewCard card;
-        const bool onCard = !ScreensMode() && EightViewCardsOn() && EightViewCardForPage(players, p, MenuLayerHalfWidth(), EightViewCardPage::Teams, card);
+        const bool onCard = !ScreensMode() && EightViewCardsOn() && PickCardFor(players, p, EightViewCardPage::Teams, card);
         if (IsGuestPointer(box)) {
             if (onCard) {
                 SetPos(box, card.textX, card.cy, card.textScale * base.sx, card.textScale * base.sy);
@@ -840,6 +840,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x8084CD30, MultiTeamSelect_OnResume_8084cd30, "Multi
 extern "C" void MultiTeamSelect_AfterControlUpdate_8084c714(CpuContext* ctx) {
     const uint32_t page = ctx->gpr[3];
     MKW_GUEST_NEXT(8084C714)(ctx);
+    TwoScreenPickFrame();
     if (page == g_team.page && page != 0 && !EightViewPicksRoundActive()) {
         LayOutTeamPage(ctx, page);
         UpdateTeamPlayers(ctx);

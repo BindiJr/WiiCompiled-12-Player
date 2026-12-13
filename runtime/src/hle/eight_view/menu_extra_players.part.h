@@ -351,3 +351,111 @@ bool IsPage(uint32_t page, uint32_t id) {
     return IsGuestPointer(page) && Memory::Read32(page + 4) == id;
 }
 } // namespace
+
+// ---- Two screens: per-TV pick pages (docs/8-player/92-two-screen-menus.md section 7.10, stage 2) -----------------
+// With two screens (MKW_DUAL_DISPLAY=1, or F10's one-display preview) and Screen Settings chosen, the character,
+// team, vehicle and drift pages keep aurora's double-wide canvas on: the left half is Screen 1's TV, the right half
+// Screen 2's. Each player's card goes on their own TV, laid out as that TV's own page: the card grid for the TV's
+// players (5-6: three rows a side; 2-4: two), in a 16:9 frame centred on the half, squeezed 0.89x about the band's
+// top so the other TV's strip fits under it (user, Dec 13). Shared pages (Check Teams, Courses) keep one picture,
+// shown on both TVs. MKW_TWO_SCREEN_PICKS=0 (test switch) keeps the pick pages mirrored as before.
+int32_t EightViewMenuScreenChoice(uint32_t player); // menu_screen_settings.part.h
+extern "C" bool EightPlayerSettingTwoScreenPreview(); // settings_page_players.cpp
+extern "C" void AuroraSetDualCanvas(bool on);         // aurora GXAurora.h
+bool InFiveToEightMenus();                            // menu_character_select.part.h
+namespace {
+constexpr float kTvHalfWidth = 304.0f; // a TV's page: the 16:9 frame
+constexpr float kTvSqueeze = 0.89f;    // the card band, for the strip under it (doc 92 section 7.10)
+bool ScreensMode();                    // menu_screen_settings.part.h
+
+bool TwoScreenPicks() {
+    static const bool s_off = [] {
+        const char* v = EnvSwitches::Get("MKW_TWO_SCREEN_PICKS");
+        return v != nullptr && std::strcmp(v, "0") == 0;
+    }();
+    if (s_off || !EightViewCardsOn() || ExtraPlayers() == 0 || ScreensMode() || !InFiveToEightMenus()) {
+        return false;
+    }
+    const char* dual = EnvSwitches::Get("MKW_DUAL_DISPLAY");
+    if ((dual == nullptr || std::strcmp(dual, "1") != 0) && !EightPlayerSettingTwoScreenPreview()) {
+        return false;
+    }
+    return EightViewMenuScreenChoice(0) >= 0;
+}
+
+// Player p's TV (0 left, 1 right), their place among that TV's players (by player number) and how many it has.
+struct TvSlot {
+    uint32_t tv = 0, index = 0, count = 0;
+};
+bool TvSlotOf(uint32_t players, uint32_t p, TvSlot& out) {
+    if (p >= players || players > kMaxLocals) {
+        return false;
+    }
+    const int32_t mine = EightViewMenuScreenChoice(p);
+    if (mine != 0 && mine != 1) {
+        return false;
+    }
+    out = TvSlot{static_cast<uint32_t>(mine), 0, 0};
+    for (uint32_t q = 0; q < players; ++q) {
+        if (EightViewMenuScreenChoice(q) == mine) {
+            out.index += q < p ? 1 : 0;
+            ++out.count;
+        }
+    }
+    return true;
+}
+
+// The middle of TV `tv`'s half on the menu layer (0 when the canvas isn't double-wide).
+float TvMiddle(uint32_t tv) {
+    const float out = std::max(0.0f, MenuLayerHalfWidth() - kTvHalfWidth);
+    return tv == 0 ? -out : out;
+}
+
+// Player p's card on a pick page (EightViewCardForPage): on their own TV's page with two screens, else the shared page.
+bool PickCardFor(uint32_t players, uint32_t p, EightViewCardPage page, EightViewCard& out) {
+    TvSlot slot;
+    if (!TwoScreenPicks() || !TvSlotOf(players, p, slot)) {
+        return EightViewCardForPage(players, p, MenuLayerHalfWidth(), page, out);
+    }
+    if (!EightViewCardForPage(slot.count, slot.index, kTvHalfWidth, page, out)) {
+        return false;
+    }
+    // Squeezed about the band's top in the TV's middle, then moved onto the TV's half.
+    const float top = EightViewLayoutTuningNow().cardBandTop, k = kTvSqueeze, dx = TvMiddle(slot.tv);
+    out.cy = top - (top - out.cy) * k;
+    out.h *= k;
+    out.innerW *= k;
+    out.innerH *= k;
+    out.pictureW *= k;
+    out.textW *= k;
+    out.areaW *= k;
+    out.pictureX = out.pictureX * k + dx;
+    out.textX = out.textX * k + dx;
+    out.areaX = out.areaX * k + dx;
+    out.figureScale *= k;
+    out.textScale *= k;
+    return true;
+}
+
+// The double-wide canvas on the per-TV pages only: each pick page's update marks the frame (TwoScreenPickFrame), and
+// the menu's model update (once a frame, menu_models.part.h) turns the canvas on or off when that changes. Only ever
+// turned off here once turned on here (the race turns it on for itself at its start, screens.part.h).
+uint32_t g_tvPickFrames = 0; // updates left in which a per-TV page was seen
+bool g_tvCanvasOn = false;
+void TwoScreenPickFrame() {
+    if (TwoScreenPicks()) {
+        g_tvPickFrames = 2;
+    }
+}
+void TwoScreenCanvasUpdate() {
+    const bool want = g_tvPickFrames > 0;
+    if (g_tvPickFrames > 0) {
+        --g_tvPickFrames;
+    }
+    if (want != g_tvCanvasOn) {
+        g_tvCanvasOn = want;
+        AuroraSetDualCanvas(want);
+        RT_LOGF("eight-view", "two screens: pick pages per TV %s%c", want ? "on (double-wide canvas)" : "off", 10);
+    }
+}
+} // namespace

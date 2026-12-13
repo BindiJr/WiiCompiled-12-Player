@@ -230,7 +230,7 @@ void LayOutDriftPageCards(CpuContext* ctx, uint32_t page) {
     for (uint32_t p = 0; p < players && p < kMaxLocals; ++p) {
         const Place& base = g_drift.baseBox[p % kNativeLocals];
         EightViewCard c;
-        if (!base.set || !EightViewCardForPage(players, p, MenuLayerHalfWidth(), EightViewCardPage::Drift, c)) {
+        if (!base.set || !PickCardFor(players, p, EightViewCardPage::Drift, c)) {
             continue;
         }
         const uint32_t box = p < kNativeLocals ? (IsGuestPointer(boxes) ? boxes + p * kKartBoxSize : 0) : g_drift.player[p - kNativeLocals].box;
@@ -605,6 +605,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x8084B280, MultiDriftSelect_OnActivate_8084b280, "Mu
 extern "C" void MultiDriftSelect_AfterControlUpdate_8084b388(CpuContext* ctx) {
     const uint32_t page = ctx->gpr[3];
     MKW_GUEST_NEXT(8084B388)(ctx);
+    TwoScreenPickFrame();
     KeepExtrasHiddenInRound();
     if (page == g_drift.page && page != 0) {
         CaptureDriftPage(false);

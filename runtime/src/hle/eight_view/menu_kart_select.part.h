@@ -545,7 +545,7 @@ void LayOutKartPageCards(CpuContext* ctx, uint32_t page) {
     for (uint32_t p = 0; p < players && p < kMaxLocals; ++p) {
         const Place& base = g_kart.baseBox[p % kNativeLocals];
         EightViewCard c;
-        if (!base.set || !EightViewCardForPage(players, p, MenuLayerHalfWidth(), EightViewCardPage::Vehicles, c)) {
+        if (!base.set || !PickCardFor(players, p, EightViewCardPage::Vehicles, c)) {
             continue;
         }
         const float kartScale = c.figureScale;
@@ -880,6 +880,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x80849C24, MultiKartSelect_OnActivate_80849c24, "Mul
 extern "C" void MultiKartSelect_AfterControlUpdate_80849d80(CpuContext* ctx) {
     const uint32_t page = ctx->gpr[3];
     MKW_GUEST_NEXT(80849D80)(ctx);
+    TwoScreenPickFrame();
     KeepExtrasHiddenInRound();
     if (page == g_kart.page && page != 0 && !EightViewPicksRoundActive()) {
         LayOutKartPage(ctx, page);
