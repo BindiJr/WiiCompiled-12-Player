@@ -464,7 +464,7 @@ local).
 6. **3×2 / TV:** check arena `CAME` shots; battle TV director.
 7. Polish: result music for 8, AI per-team count, item-frame colours.
 
-## M17: a team marker with no item (parked Dec 11, 2026, not reproduced)
+## M17: a team marker with no item (parked Dec 11, 2026; looked at again Dec 13: likely a team-coloured Bob-omb blast, not verified)
 
 User report, 12-player Coin Runners, Dec 11, 2026: a red team marker (the translucent dome the game draws around a
 team's item) hanging in the air in front of player 1's kart with nothing inside it. Screenshots in the conductor's
@@ -485,3 +485,19 @@ What is known:
 Next, if it is picked up again: a run on a course that isn't orange (Funky Stadium), with Bob-ombs forced as the
 item, a frame saved every few steps after each `ObjBomb::OnKill`; or more F12 screenshots from play, with a note
 whether a Bob-omb had just gone off and whether the marker stays put or moves.
+
+
+Second look, Dec 13, 2026 (two 90 s runs on Mark, case `C12LONG`, a frame every 20-40 steps; not reproduced):
+- Funky Stadium, ordinary items: 123 frames, nothing like the report (the floor is too colourful for a colour search).
+- Delfino Pier with Bob-ombs handed to everyone every 5 s (`MKW_EXP_GIVE=6`): 290 frames. In team battle **a Bob-omb's
+  blast is a ball in the team's colour** (red or blue; frame 4080, screens 1, 10 and 12), and an item thrown through
+  the air carries a full ring in its team's colour (frames 4040-4080, screen 5: a red ring round an airborne banana).
+  Both are the game's own drawing, on every screen, with 12 screens as with 4.
+- The report's picture is a soft, filled red-orange ball in the air, seconds after a `ObjBomb::OnKill`: it looks like
+  a red team blast seen from a distance (or its last frames), not a marker without an item. **Likely not a bug**;
+  not proven, since no run caught that exact sight.
+- Pictures: the conductor's notes folder, `m17\m17b-4080.png` (blasts in team colours), `m17\m17b-s5.png` (the
+  ring round a thrown banana).
+
+To settle it in play: F12 when the ball shows, and whether a Bob-omb went off there (a blast grows and fades in about
+a second; a stuck marker would stay).
