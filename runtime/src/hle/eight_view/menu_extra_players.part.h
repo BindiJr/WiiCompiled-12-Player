@@ -366,7 +366,6 @@ extern "C" void GXSetDrawHalf(int32_t half);          // aurora GXAurora.h
 extern "C" void GXSetDrawRemap(float scale, float ox, float oy); // aurora GXAurora.h
 bool InFiveToEightMenus();                            // menu_character_select.part.h
 namespace { void ScreensNoteRaceFlags(); } // menu_screen_settings.part.h
-namespace { uint32_t ModelNullPane(CpuContext* ctx, uint32_t control); void PlaceChildren(uint32_t control, uint32_t depth); } // character / kart select
 namespace { void RosterPassBegin(CpuContext* ctx, uint32_t tv); void RosterPassEnd(CpuContext* ctx); } // menu_character_select.part.h
 namespace {
 
@@ -456,17 +455,23 @@ struct TvOwned {
     uint32_t control = 0;
     uint8_t tv = 0, role = 0, index = 0, count = 0; // their TV, role, and their place among that TV's players
     uint32_t frame = 0;
+    float x = 0, y = 0, w = 0, h = 0; // where its page puts it (menu layer units, y up): the box the strip shrinks
     bool strip = false;              // drawn in this pass's strip, remapped (StripPassBegin)
     float scale = 1, ox = 0, oy = 0; // the remap (GXSetDrawRemap)
 };
 std::array<TvOwned, 64> g_tvOwned{};
-void TvOwn(uint32_t control, uint32_t players, uint32_t p, uint8_t role) {
+// x, y, w, h: the box (middle, size) the page placed the control's drawing in, on its own TV's page.
+void TvOwn(uint32_t control, uint32_t players, uint32_t p, uint8_t role, float x, float y, float w, float h) {
     TvSlot slot;
     if (!g_tvCanvasOn || !IsGuestPointer(control) || !TvSlotOf(players, p, slot)) {
         return;
     }
-    const TvOwned note{control, static_cast<uint8_t>(slot.tv), role, static_cast<uint8_t>(slot.index),
-                       static_cast<uint8_t>(slot.count), g_tvFrame};
+    TvOwned note{control, static_cast<uint8_t>(slot.tv), role, static_cast<uint8_t>(slot.index),
+                 static_cast<uint8_t>(slot.count), g_tvFrame};
+    note.x = x;
+    note.y = y;
+    note.w = w;
+    note.h = h;
     TvOwned* free = nullptr;
     for (TvOwned& o : g_tvOwned) {
         if (o.control == control) {
@@ -496,7 +501,8 @@ uint8_t StripRole() {
     if (!StripOn()) {
         return 0xFF;
     }
-    return g_tvPageKind == 1 || g_tvPageKind == 2 ? 1 : 0;
+    // Team Settings has none (user, Dec 13: the Red Team / Blue Team boxes shrunk "look like shit", leave them out).
+    return g_tvPageKind == 1 || g_tvPageKind == 2 ? 1 : g_tvPageKind == 0 ? 0 : 0xFF;
 }
 bool TvControlShown(uint32_t control) {
     if (g_drawTv < 0) {
@@ -511,37 +517,40 @@ bool TvControlShown(uint32_t control) {
 }
 
 // The strip: in TV tv's pass, the other TV's players' strip controls drawn shrunk into slots along the bottom
-// (between the cards and the Back bar, y 826-890 of 1080: no squeeze needed). The control draws as usual, at its card
+// (in the corner right of the Back bar's rise, below the cards: no squeeze needed). The control draws as usual, at its card
 // on its own TV's page; aurora remaps that draw (GXSetDrawRemap: viewport and scissor, so 3D karts too) from the
 // card's middle into its slot, from just before the control's draw to just after (EightViewMenuBefore/AfterControlDraw).
-void StripPassBegin(CpuContext* ctx, uint32_t tv) {
-    // Slots of 290 x 64 px at 1080p (doc 92 7.10): on the 608 x 456 menu layer, 92 wide; the row's middle at y -134.
-    constexpr float kSlotW = 92.0f, kGap = 4.0f, kStripY = -134.0f, kHalfH = 228.0f;
-    const float halfW = MenuLayerHalfWidth();
+void StripPassBegin(uint32_t tv) {
     const uint8_t role = StripRole();
-    const float s = g_tvPageKind == 0 ? 0.62f : g_tvPageKind == 3 ? 0.45f : 0.55f;
+    // As fractions of the screen, which are fractions of the remap's frame (the 2D layer's viewport). Karts: tucked
+    // into the dark corner right of where the white Back bar rises (user, Dec 13: "nestled to the right of the back
+    // white bar rise"), x 620-1890 with the middle at y 925 of 1920 x 1080 (user: "slightly further down", clear of the
+    // bottom card's kart; the bar starts ~990 there), slots 200 px wide and 13 apart. Names: one
+    // centred row above the Back bar (user, Dec 13: "fine to have the names center above like before"), slots 290 px
+    // wide (mockup c1), the middle at y 857.
+    const bool karts = role == 1;
+    const float kLeft = karts ? 620.0f / 1920.0f : 0.0f, kRight = karts ? 1890.0f / 1920.0f : 1.0f;
+    const float kSlotF = (karts ? 200.0f : 290.0f) / 1920.0f, kMiddleY = (karts ? 925.0f : 857.0f) / 1080.0f;
+    constexpr float kGapF = 13.0f / 1920.0f, kHalfH = 228.0f;
+    const float halfW = MenuLayerHalfWidth();
     for (TvOwned& o : g_tvOwned) {
         o.strip = false;
-        if (o.control == 0 || g_tvFrame - o.frame > 1 || o.tv == tv || o.role != role || o.count == 0) {
+        if (o.control == 0 || g_tvFrame - o.frame > 1 || o.tv == tv || o.role != role || o.count == 0 || o.w <= 0.0f ||
+            o.h <= 0.0f) {
             continue;
         }
-        float cx = Memory::ReadFloat32(o.control + 0x1C), cy = Memory::ReadFloat32(o.control + 0x20);
-        if (role == 1) {
-            // A figure control sits so that its "model_null" pane lands on the card (PlaceCardPicture).
-            const uint32_t pane = ModelNullPane(ctx, o.control);
-            if (pane != 0) {
-                cx += Memory::ReadFloat32(o.control + 0x28) * Memory::ReadFloat32(pane + 44);
-                cy += Memory::ReadFloat32(o.control + 0x2C) * Memory::ReadFloat32(pane + 48);
-            }
-        }
-        const float total = o.count * kSlotW + (o.count - 1) * kGap;
-        const float dx = -total / 2.0f + kSlotW / 2.0f + o.index * (kSlotW + kGap);
+        // Its middle on the slot's middle. The size (mockup c1, 1080p): names about 23 px (the cards' 28 px x 0.8), the
+        // karts about as big as on the cards (60 px tall; drift's are drawn 77/83 as big). (Team Settings: no strip.)
+        constexpr float kScale[3] = {0.8f, 0.85f, 0.92f};
+        const float s = kScale[std::min<uint32_t>(g_tvPageKind, 2)];
+        const float total = o.count * kSlotF + (o.count - 1) * kGapF; // (fewer than 6: centred in the corner)
+        const float fx = (kLeft + kRight) / 2.0f - total / 2.0f + kSlotF / 2.0f + o.index * (kSlotF + kGapF);
         const auto nx = [&](float x) { return (x + halfW) / (2.0f * halfW); };
         const auto ny = [&](float y) { return (kHalfH - y) / (2.0f * kHalfH); };
         o.strip = true;
         o.scale = s;
-        o.ox = nx(dx) - nx(cx) * s;
-        o.oy = ny(kStripY) - ny(cy) * s;
+        o.ox = fx - nx(o.x) * s;
+        o.oy = kMiddleY - ny(o.y) * s;
     }
 }
 
@@ -655,7 +664,7 @@ extern "C" void ScnMgr_DrawMain_80564d60(CpuContext* ctx) {
         GxWorker::Run([tv] { GXSetDrawHalf(tv); });
         RosterPassBegin(ctx, static_cast<uint32_t>(tv)); // (only TV tv's players on the roster, then back)
         TvTitle(ctx, title, static_cast<uint32_t>(tv));
-        StripPassBegin(ctx, static_cast<uint32_t>(tv));
+        StripPassBegin(static_cast<uint32_t>(tv));
         MKW_GUEST_NEXT(80564D60)(ctx);
         *ctx = saved;
         RosterPassEnd(ctx);

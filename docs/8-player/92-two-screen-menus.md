@@ -432,10 +432,34 @@ Built (w/two-screen-picks; aurora on w/two-screen-preview, Dec 13):
 - **Cards:** each TV's page is exactly the game's page for that many players (`EightViewCardForPage` with the TV's
   count; 6 a TV is the 6-player page). The user, Dec 13, after seeing the 0.89x squeeze put the names over the
   roster: "perfectly match the 6 player regular counterpart", the only additions the bottom strip and maybe a screen
-  marker. So no squeeze yet; decision 1 comes back only with the strip. Still different: the roster's OK marks show
-  all 12 players on both TVs (they are panes inside each roster button, not per-player controls).
-- **Not built yet:** the strip of the other TV's players (decision 3); the TV number after the title; the 2-4 player
-  look at a TV (decision 2) is untested.
+  marker. So no squeeze yet; decision 1 comes back only with the strip.
+- **Roster marks per TV (round 2):** the OK marks and tints are panes inside each roster button, so in a TV's pass
+  each button only the other TV's players are on is drawn as a free one: every pane's colours, shown flag and alpha
+  copied from a button nobody is on, put back after the pass (`RosterPassBegin` / `RosterPassEnd`): frame, glow and
+  OK box. A thin outline in the player's colour stays: the button's animation sets it again as the button draws.
+  Round 3 tried copying every pane just before the button's layout draws (after the animation); the copy stopped
+  finding its buttons once players had picked (cause not found) and the OK marks came back, so round 2's stays.
+- **Screen number (round 2):** each TV's title reads "Characters - Screen 1" (Team Settings, Vehicles, Drift alike):
+  a custom message set on the title control for each pass, the game's put back after (`TvTitle`).
+- **Race teams (round 2):** with Screen Settings in the flow, Start Race brought the VS / Battle page back, which
+  cleared the menu's teams flag and the racers' teams, so the race had none ("race teams ? ? ? ?"). The flags and
+  teams seen on the team pages are put back at the section's exit if they were cleared (`ScreensNoteRaceFlags`).
+- **The strip (decision 3, rounds 2-3, behind `MKW_TWO_SCREEN_STRIP=1`):** in a TV's pass the other TV's players'
+  controls also draw (name tags on Characters, karts alone on Vehicles and Drift), each remapped by aurora
+  (`GXSetDrawRemap`: the viewport and scissor of what is drawn next, as fractions of the viewport set when it starts,
+  the 2D layer's 608 x 456 in a 640 x 528 framebuffer) from the box its page put it in (`TvOwn`'s x, y: the card's
+  text or picture area) into its slot. Names: one centred row of 290 px slots, middle y 857 of 1080, at 0.8 the
+  cards' size (user, Dec 13: "fine to have the names center above like before"). Karts: 200 px slots tucked right of
+  where the white Back bar rises, x 620-1890, middle y 925 (user: "slightly further down"), about the cards' size (user, Dec 13: "nestled to the right
+  of the back white bar rise"). Team Settings has none (user: the shrunk Red / Blue boxes "look like shit").
+  Round 2 read the controls' own places and fractions of the framebuffer and missed; round 3 takes the card's boxes
+  and the viewport's frame. Off by default until the user has seen it.
+- **Wanted next (user, Dec 13):** the strip's karts in profile, facing right. The karts are pictures: the game renders
+  each player's model once a frame into a texture (`RendererMenu::DrawModels`) that both TVs show, so a profile needs a
+  second render of those players' models with the camera turned, into textures of their own.
+- **Not built yet:** the karts in profile (above); a colour or icon cue for Modern / Classic in the Drift strip; the 2-4 player look at a TV
+  (decision 2) is untested. Team Settings in the Screen Settings flow lays boxes out by player number, not by TV
+  (Screen 1's page shows boxes in odd places).
 - **Fixed on the way:** Screen Settings before the first team page saved the menu racers 1-4's teams as 0 0 0 0 and
   put them back, so players 1-4 started on one team and the game refused ("All players are on the same team", a loop
   with test pads). Alike starts now get the game's red/blue/red/blue.
