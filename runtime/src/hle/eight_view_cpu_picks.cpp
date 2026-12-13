@@ -269,4 +269,19 @@ void EightViewCpuPicksAtRaceSetup(CpuContext* ctx, uint32_t racedata) {
 // eight_view/screens.part.h, right after Racedata::InitRace.
 void EightViewCpuPicksAfterInitRace(uint32_t racedata) {
     eight_view_cpu_picks::AfterInitRace(racedata);
+    // The race's own teams, after Racedata::InitRace copied the menu scenario (once per race; M16 checks that the
+    // team page's picks for players 5-12 reach the race). The racer's Team() as the game stores it: 0, 1, or - for
+    // an empty racer.
+    const mkw::RaceScenario race = mkw::Racedata(racedata).Race();
+    const uint32_t players = EightViewPicksPlayers();
+    if (race.Valid() && players > 4) {
+        char line[40] = {};
+        for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+            const mkw::ScenarioPlayer racer = race.Player(r);
+            const uint32_t team = racer.Team().Get();
+            line[r * 2] = racer.PlayerType().Get() == mkw::ScenarioPlayer::kTypeNone ? '-' : team <= 1 ? static_cast<char>('0' + team) : '?';
+            line[r * 2 + 1] = ' ';
+        }
+        RT_LOGF("eight-view", "race teams (racers 1-12, the race's copy): %s%c", line, 10);
+    }
 }

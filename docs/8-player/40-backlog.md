@@ -9,27 +9,27 @@ The conductor keeps this current; the user reorders. Within the 2-3 code-worker 
 
 | # | Task | Needs |
 |---|---|---|
-| 1 | ~~U2~~ merged Dec 12 (9f54eae; 8 screens 8.75 -> 7.88 ms, 12 screens 13.7 -> 12.1 ms). PGO retrain on it: new profile 0.26 ms slower, shipped profile kept. Left: #459's three safety rules (doc 75) | done |
+| 1 | ~~U2~~ merged Dec 12 (9f54eae; 8 screens 8.75 -> 7.88 ms, 12 screens 13.7 -> 12.1 ms). PGO retrain on it: new profile 0.26 ms slower, shipped profile kept. Left: #459's three safety rules (doc 75) - **held Dec 13** on `w/vtx-459-rules` (bb38154; checks pass, rules never fire, +0.08 ms under the shipped profile, equal under a retrained one); re-time after a good retrain | done |
 | 2 | ~~D1~~ draw replay default on Dec 12 (abeb02e; 8.24 -> 7.59 ms, `MKW_DRAW_REPLAY=0` kill switch); a bare exe now equals the played build (P14 done) | done |
 | 5 | **E2-E4** (set format, presets, organiser panel) once the org has picked its points table and rules; Mii names in the results export | org input |
-| 6 | 12 players: clipped vehicle names on 16:9 (doc 85), **M16** team select in battle, **M17**, **M18** | free slot |
+| 6 | ~~12 players: M16~~ works (Dec 13, 8b180ac); M16-M18 closed except M17's picture | done |
 | 7 | **G13** "Texture detail: Original / Sharp" setting | the user's answer on the texture sheet |
-| 8 | Module split (doc 79 group C), fork README, then mod support (doc 51) | after U2 |
+| 8 | Module split (doc 79 group C): **C3 done Dec 13** (6654a25, ev_util + one unity group per eight_view file, timing +0.02 = noise); next C4. Then fork README, then mod support (doc 51) | in progress |
 
-**Performance lane** (its own track): small exact wins under the 0.05 ms rule; nightly PGO (Dec 12 05:15); Q5 named addresses between other work.
+**Performance lane** (its own track): small exact wins under the 0.05 ms rule; nightly PGO (Dec 12 05:15); Q5 named addresses between other work. **PGO retrains come out slower** than the shipped profile (Dec 12: +0.26 ms; Dec 13: +0.46 ms, gx-end 0.25 -> 1.5 ms): find why before relying on a retrain (quiet PC, training races, the nightly retrain's known issue).
 
 ## Open items
 
 | Id | Item | Area | Latest |
 |---|---|---|---|
-| X7 | **A portable install rewrites the account's "WiiCompiled 8P" shortcuts.** `--portable` setup still creates the Desktop and Start Menu shortcuts on a first install (InstallerEngine.cs:716; only the uninstall entry is skipped), pointing them at the portable folder. Portable installs should not touch shortcuts. Found Dec 11 on Mark during release testing; shortcuts restored. | Installer | Queued Dec 11, 2026. |
+| X7 | ~~A portable install touches the account's shortcuts~~ **done Dec 13 (4140848):** installing was already fixed by 7639295; uninstalling a portable copy no longer removes the account's shortcuts or uninstall entry (new self-test). No real install/uninstall run yet. | Installer | Done Dec 13, 2026. |
 | B1 | TV screen for the 3-player race's 4th screen | TV director | Changes the Dec 5 decision "screen 4 of a 3-player race follows the base game: free camera, no HUD" (doc 38, X8). The race table already marks it `kNativeCpu`; the TV kind/flags would be the switch. |
 | B2 | Join sound: the ascending notes sound bad with 8 players | Menus / audio | `MenuNotePattern` in `eight_view_menu.cpp`, `MKW_EIGHT_VIEW_NOTES` switch for trying patterns by ear. |
 | B3 | TV screen UI too loud | TV director / tower | `tv_tower.part.h`, `tv_tower_rows.part.h`, `tv_director.part.h`. |
-| B4 | A random purple box appears on the TV screen | TV screen | Find what it is (a players 5-8 colour, purple = slot 4's HUD colour, suggests a HUD element or a result row tinted for the wrong slot). |
+| B4 | A random purple box appears on the TV screen | TV screen | Dec 13: not reproduced in 8- and 12-screen TV captures; TV colour code checked (doc 22, last section). Suspects: an item box close to the TV camera, player 5's purple name balloon. Needs a screenshot or: cube or flat box, text/face in it, does it follow a kart? |
 | B5 | Connect-screen icon consistency | Menus | `menu_connect.part.h` (controller icon, message 9502). |
 | B6 | Colour the Wii Remote in that icon | Menus | Same place; follow the box colour like the rest of the icon. |
-| B7 | F10 option: vertical 2-player split | Rendering / layout | A screen-layout option for 2-player races; keep the game's layout as default. |
+| B7 | ~~F10 option: vertical 2-player split~~ | Rendering / layout | Built as L3, `MKW_TWO_PLAYER_VERTICAL=1` (doc 83). |
 | B8 | Controller schemes (decided Dec 6, doc 42 section 0): | Controls / menus | Bindings for Manual-Modern; code for Simple's trick timing and auto-gas. Implementation after the base-game layout fix lands. |
 | B9 | A second copy of a players 5-8 driver drawn on another screen's kart | Rendering / culling | ... x world (given this screen's view when it matches another screen's). Headless check: `Launcher/Test-StaleView.ps1` (rings5: wraps with the old rings; fixed: 9-view rings, no wraps, and the `MKW_TEST_STALE_VIEW=8:3` fault caught). |
 | B10 | GameCube pads through Mayflash adapters, checked for 8 players | Controls | User, Dec 6, 2026: "a task for another day". Needs the user's adapters for hands-on testing. |
@@ -37,7 +37,9 @@ The conductor keeps this current; the user reorders. Within the 2-3 code-worker 
 | B12 | 1-player drift page shows pre-rendered pictures for Automatic / Manual | Menus | User, Dec 7, 2026: "we'll need a different eventual method for replacing that". The 8-player page's blank labels (same playtest) went to the Simple controls worker in round 8. |
 | P1 | Translator: fewer host stack spills / register pressure | Performance / translator | ... (`--no-indirect-call-cache`): -0.08 ms median / -0.12 ms mean game busy at 8 screens, 4 clean night pairs. Merged via `w/translator-src` (U1). Left for later: condition-register fields (4%), the runtime's mutex lock/unlock (~6%). |
 | P2 | Draw replay: cheaper recorded first draw | Performance / draw replay | After the slow-start hunt; only if tonight's (Dec 8 01:30) A/B shows replay close to paying. |
-| B13 | Thwomp asks for ClipInfo of screens 5-8 | Rendering / objects | Seen in the Dec 7 playtest log (`MergePlay ... pid66332`, line ~1064). |
+| B13 | ~~Thwomp asks for ClipInfo of screens 5-8~~ **done Dec 13 (6d8b20c):** really RaceCameraMgr::ApplyShaking reading 4-slot tables for screens 5-12 (garbage shake/rumble, sometimes NaN); now runs per bank of 4 screens. Shake/rumble feel on 5-12 not playtested (Bowser's Castle). | Rendering / objects | Done Dec 13, 2026. |
+| B14 | Players 5-12 voice stop reads past ReverbMgr's 4 entries (CharacterActor::Update, ReverbMgr +80+screen*28); read-only, decides whether a pending voice stops. Find what fills the entries, then fix per bank of 4; needs a listen. | Audio / 12 players | Queued Dec 13, 2026 ([95](95-screen5-overruns.md) section 3). |
+| B15 | SoundTriggerMgr's "ahead of another local player" test stops at 4 players; players 5-12 compare against a stale register (no table overrun). Needs a listen. | Audio / 12 players | Queued Dec 13, 2026 ([95](95-screen5-overruns.md) section 3). |
 | T3 | Compiler cache for builds | Tooling | ... races don't pay the compile. Clean environment includes a fresh UserData per check: Visual-Check on a copy holding the user's settings (Auto, 4x MSAA, per-pixel lighting) differs from itself by 0.003-0.016% of pixels (Dec 9). |
 | T5 | Boot straight into any menu page | Tooling | ... players 9-12 pick but their racers stay type 5 (`eight_view_picks.cpp` FillEmptyPlayerRacers, kept at 8 on Dec 9 because filling 9-12 crashed before they had picks). A game fix for the 12-player owner; the case is the check. |
 | T6 | Headless fast-forward for pass/fail tests | Tooling | ... need a long race), then skipping the course intro in test boots; fast mode only reached ~1.4x on M8 (a frame costs nearly the whole 60 Hz budget on Mark), so draw skipping would be the only way past that. Parked Dec 10, 2026. |
@@ -64,9 +66,9 @@ The conductor keeps this current; the user reorders. Within the 2-3 code-worker 
 | B23 | Last-place auto-finish missing for players 5-8 | Race rules | Given to `w/no-cpu-vs` Dec 9 as its second task: extend to every local player (5-12), headless check with a slow player 5-8, check battle and Coin Runners too. |
 | B28 | Culling frustum twice the view's angle | Performance / culling | **On in the playtest build Dec 11** (launcher and the merge checks' switch list; M8, M12, B12 pass with it on): 0.3 ms less per frame at 8 screens, 0.4-0.65 ms at 12, all 8 pairs agree; pictures identical. **Default on in the code since 33fc79d** (Dec 11); `MKW_EIGHT_VIEW_CULL_VIEW=0` turns it off. |
 | B29 | 2 players side by side from 21:9 | Window shape / HUD | Deferred from `w/camera-grids` (needs H2's per-cell HUD). |
-| M16 | Team select at 9-12 players, versus race and battle | 12 players | Queued Dec 11, 2026 (user, via the 12-player worker), after the pick pages are settled. |
-| M17 | Stray team marker in 12-player Coin Runners | 12 players | Queued Dec 11, 2026. Not investigated. |
-| M18 | "Check Teams" lists only players 1-4 | 12 players | Queued Dec 11, 2026. May predate the card pages. |
+| M16 | ~~Team select at 9-12 players, versus race and battle~~ | 12 players | **Works on main** (checked Dec 13, doc 24); test cases TEAMPICK12 / BATTLEPICK12 merged 8b180ac. Not tested: picking by hand, changing a pick after Back. |
+| M17 | Stray team marker in 12-player Coin Runners | 12 players | Dec 13: not reproduced in two 12-player runs (doc 24, case C12LONG); most likely a red team Bob-omb blast seen from far. Needs an F12 picture from play. |
+| M18 | ~~"Check Teams" lists only players 1-4~~ | 12 players | **Works on main** (checked Dec 13, doc 24; fixed by 7a13616); new case TEAM9. |
 | G6 | Bloom makes night tracks look bizarre | Graphics | Dec 10: options with captures for the user to pick (shared notes `night-readability/`). Recommendation: new bloom + `racer_light = 5` (mask + soft). Next: user picks; then a menu entry. |
 | G4 | MSAA and per-pixel lighting apply live; aspect ratio at the next load | Graphics / settings | Asked Dec 9, 2026 (user). In progress on `w/live-video-settings` (built on `w/auto-res`), merges with it. |
 | G5 | Native HDR output (Dawn/D3D12), parked | Graphics | Parked. Rebase onto current main before any further work. |

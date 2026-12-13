@@ -174,6 +174,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_TEST_FRAMERATE_FLIP` | test |  | `runtime/src/hle/split_screen_experiment.cpp` (N = flip native 60 / 30 interpolated every N race steps) |
 | `MKW_TEST_END_RACE` | test | yes | `runtime/src/hle/eight_view/items.part.h:399` |
 | `MKW_TEST_EXTRA_MII` | test |  | `runtime/src/hle/eight_view/menu_character_select.part.h` (N = player 5 starts the character select choosing Mii N, so a test pad's A picks it; doc 90) |
+| `MKW_TEST_TEAM_PICKS` | test |  | `runtime/src/hle/eight_view/menu_team_select.part.h` (a digit a player from player 5, 0 or 1: the team their cursor starts on, so a test pad's A picks it; M16) |
 | `MKW_TEST_HUD_POPUP` | test |  | `runtime/src/hle/eight_view/hud_layout.part.h` (the battle "+1 / -1" pop-up stays shown once it has popped, for pictures) |
 | `MKW_TEST_HEAP_OVERRUN` | test |  | `runtime/src/hle/eight_view/heap_check.part.h:189` |
 | `MKW_TEST_HOLD` | test | yes | `runtime/src/hle/input/trigger_feel.cpp:90` |
@@ -200,7 +201,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_DRAW_REPLAY_PROFILE` | diagnostic |  | `runtime/src/hle/draw_replay.cpp:277` |
 | `MKW_DRAW_REPLAY_STUDY` | diagnostic |  | `runtime/src/hle/draw_replay_study.cpp:45` |
 | `MKW_DUAL_DISPLAY` | opt-in | no | `runtime/src/hle/eight_view/screens.part.h` (`DualDisplay`) and `aurora-main/lib/mirror.cpp` (L5, doc 91: `1` splits a 5-12 player race across two displays: the race renders double-wide, the player window shows screens 1 to N/2, the mirror window (opened by this switch) the rest. Menus stay one image on both. Not in the settings menu) |
-| `MKW_TEST_SCREEN_CHOICE` | test | no | `runtime/src/hle/eight_view/menu_screen_settings.part.h` (doc 92 L6: `1,1,2,2,...` gives each player a display, 1 left or 2 right, as if chosen on Screen Settings; with `MKW_DUAL_DISPLAY=1` the race split follows it) |
+| `MKW_TEST_SCREEN_CHOICE` | test | no | `runtime/src/hle/eight_view/menu_screen_settings.part.h` (doc 92 L6: `1,1,2,2,...` gives each player a display, 1 left or 2 right, as if chosen on Screen Settings; with `MKW_DUAL_DISPLAY=1` the race split follows it; a `b` in it: player 1 backs out of Screen Settings once, 2 s after it shows) |
 | `MKW_TEST_DISPLAYS` | test | no | `runtime/src/hle/eight_view/menu_screen_settings.part.h` (doc 92 L6: the number of displays Screen Settings sees, instead of aurora's `AuroraDisplayCount`; `2` fakes a second display for headless tests) |
 | `MKW_DUMP_FST` | diagnostic |  | `runtime/src/hle/storage/dvd.cpp:743` |
 | `MKW_EIGHT_VIEW_ALERTLOG` | diagnostic |  | `runtime/src/hle/eight_view/divider.part.h:203` |

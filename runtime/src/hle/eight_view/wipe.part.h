@@ -134,26 +134,7 @@ constexpr uint32_t kPaneMaterial = 0x28;  // nw4r::lyt::Pane: Material*
 constexpr uint32_t kMatTevColours = 0x10; // nw4r::lyt::Material: 3 x GXColorS10 (s16 RGBA)
 constexpr uint32_t kMatKColours = 0x28;   // 4 x GXColor (u8 RGBA)
 
-
-void RgbToHsv(float r, float g, float b, float& h, float& sat, float& v) {
-    const float mx = std::max({r, g, b});
-    const float mn = std::min({r, g, b});
-    v = mx;
-    const float d = mx - mn;
-    sat = mx > 0.0f ? d / mx : 0.0f;
-    if (d <= 0.0f) {
-        h = 0.0f;
-    } else if (mx == r) {
-        h = std::fmod((g - b) / d, 6.0f);
-    } else if (mx == g) {
-        h = (b - r) / d + 2.0f;
-    } else {
-        h = (r - g) / d + 4.0f;
-    }
-    if (h < 0.0f) {
-        h += 6.0f;
-    }
-}
+using ev::RgbToHsv;
 
 void HsvToRgb(float h, float sat, float v, float& r, float& g, float& b) {
     const float c = v * sat;

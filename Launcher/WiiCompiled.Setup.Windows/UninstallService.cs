@@ -29,17 +29,9 @@ internal static class UninstallService
     {
         installDirectory = Path.GetFullPath(installDirectory);
         Thread.Sleep(750);
-        TryCleanup("remove shortcuts", quiet, ShellIntegration.RemoveShortcuts);
 
-        // A portable installation never registered an uninstall entry, and the single machine-wide
-        // key may belong to a normal installation on the same account. Removing it here would
-        // uninstall that one from Windows' point of view.
-        bool? isPortable = null;
-        TryCleanup("determine whether the installation is portable", quiet,
-            () => isPortable = PortableRoot.TryFind(installDirectory) is not null);
-        if (isPortable == false)
-            TryCleanup("remove the Add/Remove Programs entry", quiet,
-                ShellIntegration.UnregisterUninstaller);
+        RemoveShellEntries(installDirectory, quiet, ShellIntegration.RemoveShortcuts,
+            ShellIntegration.UnregisterUninstaller);
 
         var installation = new Installation(installDirectory);
         string? configPath = null;
@@ -90,6 +82,25 @@ internal static class UninstallService
         if (!quiet)
             Console.Out.WriteLine($"{ProductInfo.Name} was removed from this computer.");
         return 0;
+    }
+
+    /// <summary>
+    /// The account's shortcuts and uninstall entry go only with a normal installation. A portable
+    /// installation never created either, and the one set of shortcuts and the single machine-wide key
+    /// may belong to a normal installation on the same account: removing them here would uninstall that
+    /// one from Windows' point of view and take its shortcuts (doc 40 X7). When this can't be
+    /// determined, both are left alone. Returns whether they were removed.
+    /// </summary>
+    internal static bool RemoveShellEntries(string installDirectory, bool quiet, Action removeShortcuts,
+        Action unregisterUninstaller)
+    {
+        bool? isPortable = null;
+        TryCleanup("determine whether the installation is portable", quiet,
+            () => isPortable = PortableRoot.TryFind(installDirectory) is not null);
+        if (isPortable != false) return false;
+        TryCleanup("remove shortcuts", quiet, removeShortcuts);
+        TryCleanup("remove the Add/Remove Programs entry", quiet, unregisterUninstaller);
+        return true;
     }
 
     private static void TryCleanup(string description, bool quiet, Action cleanup)

@@ -62,6 +62,7 @@ uint32_t TeamCap(); // a team's most players (kTeamMax), or a display's cells in
 void ScreensCommit(CpuContext* ctx);
 void ScreensBeforeActivate();
 void ScreensAfterActivate(CpuContext* ctx, uint32_t page);
+void ScreensTestBack(CpuContext* ctx, uint32_t page);
 void ScreensForget();
 void ScreensNextPage(CpuContext* ctx);
 bool g_teamTitleWatch = false; // the team page is being built or shown: its title control is noted (ScreensTitle)
@@ -780,6 +781,11 @@ void RestartExtraTeamPicks(CpuContext* ctx, uint32_t page) {
             const mkw::SectionParams params = mkw::SectionParams::Get();
             tp.hover = params.Valid() && params.Team(0).Get() != 0 ? 1u : 0u; // as player 1's start
         }
+        // (Test, MKW_TEST_TEAM_PICKS: one letter a player from player 5, 0 or 1: their cursor starts on that team,
+        // so a test pad's A picks it.)
+        if (const char* test = EnvSwitches::Get("MKW_TEST_TEAM_PICKS"); test != nullptr && i < std::strlen(test)) {
+            tp.hover = test[i] == '1' ? 1u : 0u;
+        }
         tp.shown = -1;
         ResetExtraSlot(tp.slot);
         for (uint32_t sub = 0; sub < 2; ++sub) {
@@ -837,6 +843,7 @@ extern "C" void MultiTeamSelect_AfterControlUpdate_8084c714(CpuContext* ctx) {
     if (page == g_team.page && page != 0 && !EightViewPicksRoundActive()) {
         LayOutTeamPage(ctx, page);
         UpdateTeamPlayers(ctx);
+        ScreensTestBack(ctx, page);
     }
     SoloPicksNoExtras(ctx, page, false);
 }

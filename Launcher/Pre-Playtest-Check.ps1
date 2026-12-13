@@ -158,6 +158,10 @@ $cases = @(
        Expect = @('coin manager: per-screen 2D coin stacks for 4 screens', 'battle end: racer \d+ placed beside')
        Forbid = @('coin stacks: .*made(?s:.*)coin stacks: .*made') }
     # Coin Runners with 12 players at 12 screens: screens 5-12 each get a coin stack (it stopped at 8).
+    # M17 (doc 24): 12-player team Coin Runners for 90 s on arena 0x20 (Delfino Pier); add MKW_EXP_GIVE=6 for Bob-ombs.
+    @{ Name = 'C12LONG'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '90'; $e }) + $pads + $battle + @{ MKW_TEST_MENU_PLAYERS = '12' }
+       Args = $raceArgs + '--race-battle=coin' + '--race=0x20'; Screens = 12; Timeout = 400
+       Expect = @('coin stacks: 8 made for screens 5-12') }
     @{ Name = 'C12';  Env = $race + $pads + $battle + @{ MKW_TEST_MENU_PLAYERS = '12' }; Args = $raceArgs + '--race-battle=coin'; Screens = 12
        Expect = @('coin stacks: 8 made for screens 5-12', 'battle end: racer 12 placed beside') }
     # Coin Runners at 6 screens (5 players + the TV screen) and with 9 players (12 screens, 3 of them TV screens): for
@@ -182,6 +186,21 @@ $cases = @(
     # SOLO12 in team VS, on the menu boot (MKW_MENU_RULES mode=teams: Team Race on the Solo / Team Race page; the team
     # page confirmed with A): all 12 pick on the shared pages, then the team page. Its timed script put the DOWN on
     # Battle on a slow boot.
+    # M18: a 9-player team race (players 5-9 on the shared pages, CPUs for racers 10-12): Check Teams lists all nine.
+    @{ Name = 'TEAM9'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '9' }
+       Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 9; Timeout = 400
+       Expect = @('\[menu-boot\] page 114: A \(Team Race\)', 'menu: team confirmation rows lit for players 1-9') }
+    # M16: players 5-12 pick their teams (MKW_TEST_TEAM_PICKS, from player 5: blue blue red blue red red blue red; 1 is
+    # blue) and the race's own copy keeps them. Players 1-4 start red blue red blue, so each team has 6 and the cap of 6
+    # a team moves nobody (Dec 13: '11011011' put 8 on blue and the cap moved players 11-12 to red, as designed).
+    @{ Name = 'TEAMPICK12'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '12'; MKW_TEST_TEAM_PICKS = '11010010' }
+       Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
+       Expect = @('menu: player 5 picks team blue', 'menu: player 11 picks team blue', 'menu: player 12 picks team red',
+                  'race teams \(racers 1-12, the race''s copy\): \d \d \d \d 1 1 0 1 0 0 1 0 ') }
+    @{ Name = 'BATTLEPICK12'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'cpu=none,mode=battle'; MKW_TEST_MENU_PLAYERS = '12'; MKW_TEST_TEAM_PICKS = '11010010' }
+       Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
+       Expect = @('menu: player 5 picks team blue', 'menu: player 11 picks team blue',
+                  'race teams \(racers 1-12, the race''s copy\): \d \d \d \d 1 1 0 1 0 0 1 0 ') }
     @{ Name = 'TEAM12'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '12' }
        Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
        Expect = @('\[menu-boot\] page 114: A \(Team Race\)', 'menu: solo testing: player 12 joins',

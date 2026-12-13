@@ -40,6 +40,9 @@ param(
     [string]$TrainDir = '',
     # Write the profile only here, never into the workspace or -SourceTree (a candidate, Nightly-Pgo.ps1).
     [string]$OutDir = '',
+    # Folder whose Config.toml names the disc folder (dvd_root) and whose NAND holds the save. Default: the first of
+    # MergePlay\UserData, %LOCALAPPDATA%\WiiCompiled12P, %LOCALAPPDATA%\WiiCompiled8P that sets dvd_root.
+    [string]$SettingsFrom = '',
     # Only these training races (names below; default all), e.g. one for a dry run.
     [string[]]$Scenarios = @()
 )
@@ -109,6 +112,29 @@ if ($source) {
 }
 Copy-Item (Join-Path $genBuild 'WiiCompiled.exe') $train -Force
 Get-ChildItem $genBuild -Filter *.dll | Copy-Item -Destination $train -Force
+# The training copy carries its own settings (portable.txt + UserData), like a test copy (Test-Slot.ps1). Without
+# them it read %LOCALAPPDATA%\WiiCompiled12P\Config.toml, which after the Dec 11 rename had no disc folder: every
+# training game stopped at "No DVD root is configured", and the Dec 12 and Dec 13 retrains held only the DLLs'
+# start-up counts (9,930 functions, none of the game's; doc 30 "Dec 13: why retrains came out slower").
+if (-not $SettingsFrom) {
+    $SettingsFrom = @((Join-Path $Root 'MergePlay\UserData'), (Join-Path $env:LOCALAPPDATA 'WiiCompiled12P'),
+                      (Join-Path $env:LOCALAPPDATA 'WiiCompiled8P')) |
+        Where-Object { $c = Join-Path $_ 'Config.toml'
+                       (Test-Path -LiteralPath $c) -and (Select-String -LiteralPath $c -Pattern '^\s*dvd_root\s*=' -Quiet) } |
+        Select-Object -First 1
+    if (-not $SettingsFrom) { throw 'No Config.toml with a dvd_root in MergePlay\UserData, WiiCompiled12P or WiiCompiled8P (pass -SettingsFrom)' }
+}
+$dvdLine = Select-String -LiteralPath (Join-Path $SettingsFrom 'Config.toml') -Pattern '^\s*dvd_root\s*=' | Select-Object -First 1
+if (-not $dvdLine) { throw "No dvd_root in $SettingsFrom\Config.toml" }
+$user = Join-Path $train 'UserData'
+Remove-Item -LiteralPath $user -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path $user | Out-Null
+Set-Content -LiteralPath (Join-Path $user 'Config.toml') -Value "[paths]`n$($dvdLine.Line.Trim())`n" -Encoding UTF8
+if (Test-Path -LiteralPath (Join-Path $SettingsFrom 'NAND')) {
+    $null = & robocopy (Join-Path $SettingsFrom 'NAND') (Join-Path $user 'NAND') /E /NFL /NDL /NJH /NJS /NP /R:2 /W:1
+    if ($LASTEXITCODE -ge 8) { throw "Copying the NAND from $SettingsFrom failed (robocopy $LASTEXITCODE)" }
+}
+Set-Content -LiteralPath (Join-Path $train 'portable.txt') -Value 'PGO training copy (Train-Pgo.ps1)' -Encoding ASCII
 $raw = Join-Path $train 'profraw'
 Remove-Item -Recurse -Force $raw -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $raw | Out-Null
@@ -139,7 +165,10 @@ foreach ($s in $races) {
     $p = Start-Process -FilePath $exe -ArgumentList $s.args -PassThru -WorkingDirectory $train
     foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
     Start-Sleep -Seconds $TrainSeconds
-    if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+    # A training game runs until it is stopped. One that ended by itself crashed or never reached the race, and
+    # would leave a profile without the game's own counts.
+    if ($p.HasExited) { throw "Training race $($s.name) ended by itself after less than $TrainSeconds s (exit code $($p.ExitCode)); see its log under $user\Logs. No profile written." }
+    Stop-Process -Id $p.Id -Force
     Write-Host "PGO: trained $($s.name)"
 }
 $files = @(Get-ChildItem $raw -Filter *.profraw | Where-Object Length -gt 0 | ForEach-Object FullName)
@@ -154,6 +183,11 @@ $total = $summary | Where-Object { $_ -match 'Total functions:\s*(\d+)' } | ForE
 $maxCount = $summary | Where-Object { $_ -match 'Maximum function count:\s*(\d+)' } | ForEach-Object { [int64]$Matches[1] }
 $summary | ForEach-Object { Write-Host "PGO: $_" }
 if (-not $maxCount) { throw "The merged profile has no counts (functions $total); did the game run? Not written." }
+# The DLLs (SDL and others) write counts even when the game stops at start-up, so non-zero counts prove nothing.
+# The game's own translated functions (func_<address>) must be there: 28,891 of them in the Dec 9 profile.
+$gameFunctions = @(& $profdata show --all-functions $merged 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match '^\s+func_[0-9A-Fa-f]+' }).Count
+Write-Host "PGO: translated game functions in the profile: $gameFunctions"
+if ($gameFunctions -lt 10000) { throw "The merged profile holds only $gameFunctions of the game's translated functions (expected ~29,000): the game's own counts are missing. Not written." }
 $ErrorActionPreference = 'Stop'
 
 $commit = ''

@@ -32,25 +32,9 @@ bool AnyLakituHolder() {
 // The kart flags of racer playerId (KartStatus +0x14: CPU / local bits); invalid if unreadable.
 mkw::KartStatus KartStatusOf(uint32_t playerId) { return mkw::KartObjectManager::Get().Status(playerId); }
 
-struct SavedRegs {
-    std::array<uint32_t, 32> gpr;
-    uint32_t lr;
-    uint32_t cr;
-};
-
-SavedRegs SaveRegisters(const CpuContext* ctx) {
-    SavedRegs s;
-    std::memcpy(s.gpr.data(), ctx->gpr, sizeof(uint32_t) * 32);
-    s.lr = ctx->lr;
-    s.cr = ctx->cr;
-    return s;
-}
-
-void RestoreRegisters(CpuContext* ctx, const SavedRegs& s) {
-    std::memcpy(ctx->gpr, s.gpr.data(), sizeof(uint32_t) * 32);
-    ctx->lr = s.lr;
-    ctx->cr = s.cr;
-}
+using ev::SavedRegs;
+using ev::SaveRegisters;
+using ev::RestoreRegisters;
 
 // Free bytes in the expanded heap holding addr (MEM::FindContainHeap, PAL 0x80198658; its free list at
 // +0x3C, a block's size at +4), or 0 if it isn't one.

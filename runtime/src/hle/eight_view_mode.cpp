@@ -14,6 +14,7 @@
 #include "eight_view_hud_tune.h"
 #include "eight_view_race_table.h"
 #include "eight_view_tv_board.h"
+#include "eight_view/ev_util.h"
 #include "guest_abi/guest_region.h"
 #include "guest_function_imports.h"
 #include "memory.h"
@@ -203,6 +204,10 @@ private:
 #include "eight_view/screens.part.h"
 #include "eight_view/coin_matrix.part.h"
 #include "eight_view/spectator_detail.part.h"
+// windows.h (through runtime_config.h, just above) defines near and far, which the fragments below use as names. In
+// the old hashed unity bucket core_placement.cpp undefined them first; in its own group this file does (doc 79 C3).
+#undef near
+#undef far
 #include "eight_view/driver_random.part.h"
 #include "eight_view/detail_culling.part.h"
 #include "eight_view/model_visibility.part.h"

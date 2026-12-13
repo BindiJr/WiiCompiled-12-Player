@@ -109,6 +109,11 @@ function(mkw_add_runtime_library target type)
         string(REPLACE "\\" "/" source_normalized "${source}")
         if(source_normalized MATCHES "/hle/gx/")
             set(runtime_group "gx_bridge")
+        elseif(source_normalized MATCHES "/hle/eight_view")
+            # The 8/12-player mod: one explicit unity group per file (doc 79 C3, Q4 step 0), so a file's
+            # anonymous-namespace names never meet another file's, and renaming or adding a file can't move it into
+            # an unrelated hashed bucket (docs/8-player/79-consolidation-audit/a-eight-view.md section 0).
+            set(runtime_group "eight_view_${source_name}")
         elseif(source_name MATCHES "network|socket|dns|dwc|ios")
             set(runtime_group "network_ios")
         elseif(source_name MATCHES "os_|system|memory|fiber|scheduler")

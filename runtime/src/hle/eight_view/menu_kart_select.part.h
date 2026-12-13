@@ -45,11 +45,7 @@ enum KartString : uint32_t {
     kStrArrowRight = 88, kStrButtonArrowRight4 = 112, kStrArrowLeft = 136, kStrButtonArrowLeft4 = 160,
     kStrValue = 184, kStrValue4 = 208, kStrUpDownText = 216, kStrText = 240, kStrModel = 248, kStringsSize = 280
 };
-void PutString(uint32_t at, const char* text) {
-    for (uint32_t k = 0; k <= std::strlen(text); ++k) {
-        Memory::Write8(at + k, static_cast<uint8_t>(text[k]));
-    }
-}
+void PutString(uint32_t at, const char* text) { ev::PutGuestString(at, text); }
 uint32_t KartStrings(CpuContext* ctx) {
     if (g_kart.strings != 0) {
         return g_kart.strings;
