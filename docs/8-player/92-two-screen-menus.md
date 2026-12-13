@@ -339,5 +339,6 @@ each player's box has a Screen 1 and a Screen 2 button.
 Polish (w/screen-settings-polish, Dec 13): the buttons' flag pictures are hidden (`flag_set_p`), players 1-4's team
 voice is silent on a screen pick (hook on USA 0x80863FB8), and player 1's B goes back to Controller Registration
 (ConfirmPads) out of screens mode; the game's own back from the team page went on to VS / Battle. Test:
-`MKW_TEST_SCREEN_CHOICE=...b` presses it. Left: Controller Registration comes back with its controller grid empty
-(OK / Revise work; the boxes fill only as pads register), and B plays no back sound.
+`MKW_TEST_SCREEN_CHOICE=...b` presses it. Back (w/screen-settings-back, Dec 13): B loads the controller grid's page, RegisteredPads (97), whose OnActivate
+puts OK / Revise on it (ConfirmPads or RegisterPad alone came back with an empty grid), with the back sound (6); OK
+then goes on to Screen Settings again (checked: the test presses OK through the game's handler after the B).
