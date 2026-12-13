@@ -507,11 +507,13 @@ REGISTER_NATIVE_WRAPPER_AS(0x805E9268, MainLayout_Draw_805e9268, "MainLayout_Dra
 // update sets the animation from the racer's out-of-bounds progress, Kart +0x90/+0x98), so the
 // control is pointed at the spectator screen (+0x174; the spectator screens' HUD player ids are set
 // in the race scenario), updated, drawn into that screen's cell, then pointed back and updated again.
-void EightViewMenuBeforeControlDraw(uint32_t control); // eight_view_menu.cpp
+bool EightViewMenuBeforeControlDraw(uint32_t control); // eight_view_menu.cpp: false = not drawn now (per-TV pages)
 void EightViewMenuAfterControlDraw(uint32_t control);  // eight_view_menu.cpp
 extern "C" void LayoutUIControl_Draw_8063db84(CpuContext* ctx) {
     const uint32_t ctrl = ctx->gpr[3];
-    EightViewMenuBeforeControlDraw(ctrl); // players 5-8's menu model controls
+    if (!EightViewMenuBeforeControlDraw(ctrl)) { // (the other TV's control in this pass, doc 92 stage 2)
+        return;
+    }
     const SavedRegs regs = SaveRegisters(ctx);
     MKW_GUEST_NEXT(8063DB84)(ctx);
     EightViewMenuAfterControlDraw(ctrl);

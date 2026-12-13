@@ -236,6 +236,8 @@ void LayOutDriftPageCards(CpuContext* ctx, uint32_t page) {
         const uint32_t box = p < kNativeLocals ? (IsGuestPointer(boxes) ? boxes + p * kKartBoxSize : 0) : g_drift.player[p - kNativeLocals].box;
         const uint32_t model = p < kNativeLocals ? (IsGuestPointer(models) ? models + p * kNoteModelSize : 0) : g_drift.player[p - kNativeLocals].model;
         const float k = c.figureScale * kDriftKartToVehicle; // (the vehicle select's kart, drawn 77/83 as big here)
+        TvOwn(box, players, p); // (two screens: drawn on p's own TV only)
+        TvOwn(model, players, p);
         if (IsGuestPointer(box)) {
             if (DriftCardsStacked()) {
                 const float f = std::min(c.areaW / kButtonsW, c.innerH / kButtonsH);

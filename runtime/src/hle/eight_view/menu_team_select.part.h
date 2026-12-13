@@ -280,6 +280,8 @@ void LayOutTeamPage(CpuContext* ctx, uint32_t page) {
         // buttons' size.
         EightViewCard card;
         const bool onCard = !ScreensMode() && EightViewCardsOn() && PickCardFor(players, p, EightViewCardPage::Teams, card);
+        TvOwn(box, players, p); // (two screens: drawn on p's own TV only)
+        TvOwn(p < kNativeLocals ? (IsGuestPointer(models) ? models + p * kDriverModelSize : 0) : g_team.player[p - kNativeLocals].model, players, p);
         if (IsGuestPointer(box)) {
             if (onCard) {
                 SetPos(box, card.textX, card.cy, card.textScale * base.sx, card.textScale * base.sy);
@@ -840,7 +842,9 @@ REGISTER_NATIVE_WRAPPER_AS(0x8084CD30, MultiTeamSelect_OnResume_8084cd30, "Multi
 extern "C" void MultiTeamSelect_AfterControlUpdate_8084c714(CpuContext* ctx) {
     const uint32_t page = ctx->gpr[3];
     MKW_GUEST_NEXT(8084C714)(ctx);
-    TwoScreenPickFrame();
+    if (!ScreensMode()) { // (Screen Settings is a shared page)
+        TwoScreenPickFrame();
+    }
     if (page == g_team.page && page != 0 && !EightViewPicksRoundActive()) {
         LayOutTeamPage(ctx, page);
         UpdateTeamPlayers(ctx);

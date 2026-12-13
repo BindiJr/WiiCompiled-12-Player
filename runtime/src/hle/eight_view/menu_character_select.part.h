@@ -392,6 +392,8 @@ void ApplyEightLayout(CpuContext* ctx, uint32_t page) {
                 continue;
             }
             const uint32_t tag = TagControl(page, p);
+            TvOwn(tag, players, p); // (two screens: drawn on p's own TV only)
+            TvOwn(ModelControl(page, p), players, p);
             if (IsGuestPointer(tag)) {
                 const float f = card.textScale; // (one text size on the three pages: EightViewCardForPage)
                 SetPos(tag, card.textX, card.cy, left.sx * f, left.sy * f);

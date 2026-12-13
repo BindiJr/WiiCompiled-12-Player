@@ -361,19 +361,19 @@ bool IsPage(uint32_t page, uint32_t id) {
 // shown on both TVs. MKW_TWO_SCREEN_PICKS=0 (test switch) keeps the pick pages mirrored as before.
 int32_t EightViewMenuScreenChoice(uint32_t player); // menu_screen_settings.part.h
 extern "C" bool EightPlayerSettingTwoScreenPreview(); // settings_page_players.cpp
-extern "C" void AuroraSetDualCanvas(bool on);         // aurora GXAurora.h
+extern "C" void AuroraSetCanvasHalves(bool on);       // aurora GXAurora.h (draw_half.hpp)
+extern "C" void GXSetDrawHalf(int32_t half);          // aurora GXAurora.h
 bool InFiveToEightMenus();                            // menu_character_select.part.h
 namespace {
 constexpr float kTvHalfWidth = 304.0f; // a TV's page: the 16:9 frame
 constexpr float kTvSqueeze = 0.89f;    // the card band, for the strip under it (doc 92 section 7.10)
-bool ScreensMode();                    // menu_screen_settings.part.h
 
 bool TwoScreenPicks() {
     static const bool s_off = [] {
         const char* v = EnvSwitches::Get("MKW_TWO_SCREEN_PICKS");
         return v != nullptr && std::strcmp(v, "0") == 0;
     }();
-    if (s_off || !EightViewCardsOn() || ExtraPlayers() == 0 || ScreensMode() || !InFiveToEightMenus()) {
+    if (s_off || !EightViewCardsOn() || ExtraPlayers() == 0 || !InFiveToEightMenus()) {
         return false;
     }
     const char* dual = EnvSwitches::Get("MKW_DUAL_DISPLAY");
@@ -439,23 +439,112 @@ bool PickCardFor(uint32_t players, uint32_t p, EightViewCardPage page, EightView
 
 // The double-wide canvas on the per-TV pages only: each pick page's update marks the frame (TwoScreenPickFrame), and
 // the menu's model update (once a frame, menu_models.part.h) turns the canvas on or off when that changes. Only ever
-// turned off here once turned on here (the race turns it on for itself at its start, screens.part.h).
+// turned off here once turned on here (the race turns it on for itself at its start, screens.part.h). The canvas is in
+// halves (aurora draw_half.hpp): the game keeps its 16:9 surface, and ScnMgr::DrawMain (below) draws the frame twice,
+// Screen 1's page into the left half and Screen 2's into the right.
 uint32_t g_tvPickFrames = 0; // updates left in which a per-TV page was seen
 bool g_tvCanvasOn = false;
+uint32_t g_tvFrame = 0;      // counts TwoScreenCanvasUpdate calls (one a frame)
+int32_t g_drawTv = -1;       // the TV being drawn (0, 1), or -1
 void TwoScreenPickFrame() {
     if (TwoScreenPicks()) {
         g_tvPickFrames = 2;
     }
 }
 void TwoScreenCanvasUpdate() {
+    ++g_tvFrame;
     const bool want = g_tvPickFrames > 0;
     if (g_tvPickFrames > 0) {
         --g_tvPickFrames;
     }
     if (want != g_tvCanvasOn) {
         g_tvCanvasOn = want;
-        AuroraSetDualCanvas(want);
-        RT_LOGF("eight-view", "two screens: pick pages per TV %s%c", want ? "on (double-wide canvas)" : "off", 10);
+        AuroraSetCanvasHalves(want);
+        RT_LOGF("eight-view", "two screens: pick pages per TV %s%c", want ? "on (double-wide canvas, two pages)" : "off", 10);
     }
 }
+
+// Each player's own controls on a per-TV page (their name tag or box, their figure), noted by the page's layout every
+// update (TvOwn): drawn only in their TV's pass. A note more than a frame old is dropped (the page went away).
+struct TvOwned {
+    uint32_t control = 0;
+    uint8_t tv = 0;
+    uint32_t frame = 0;
+};
+std::array<TvOwned, 64> g_tvOwned{};
+void TvOwn(uint32_t control, uint32_t players, uint32_t p) {
+    TvSlot slot;
+    if (!g_tvCanvasOn || !IsGuestPointer(control) || !TvSlotOf(players, p, slot)) {
+        return;
+    }
+    TvOwned* free = nullptr;
+    for (TvOwned& o : g_tvOwned) {
+        if (o.control == control) {
+            o = {control, static_cast<uint8_t>(slot.tv), g_tvFrame};
+            return;
+        }
+        if (free == nullptr && (o.control == 0 || g_tvFrame - o.frame > 1)) {
+            free = &o;
+        }
+    }
+    if (free != nullptr) {
+        *free = {control, static_cast<uint8_t>(slot.tv), g_tvFrame};
+    }
+}
+bool TvControlShown(uint32_t control) {
+    if (g_drawTv < 0) {
+        return true;
+    }
+    for (const TvOwned& o : g_tvOwned) {
+        if (o.control == control && g_tvFrame - o.frame <= 1) {
+            return o.tv == static_cast<uint32_t>(g_drawTv);
+        }
+    }
+    return true;
+}
+// Two passes of DrawMain: the first must not end the frame's drawing (DoneDraw) nor switch the scene roots
+// (SwitchScnRoot): the second does.
+bool g_tvFirstPass = false;
 } // namespace
+
+// LayoutUIControl::Draw(control, pass) (wipe.part.h's hook, before the game's): false keeps the control from drawing.
+bool EightViewMenuBeforeControlDraw(uint32_t control) {
+    return TvControlShown(control);
+}
+
+// ScnMgr::DrawMain(mgr) (USA 0x805609E0): the frame's draw walk (doc 01). On the per-TV pages: twice, into each half.
+extern "C" void ScnMgr_DrawMain_80564d60(CpuContext* ctx) {
+    if (!g_tvCanvasOn) {
+        MKW_GUEST_NEXT(80564D60)(ctx);
+        return;
+    }
+    const CpuContext saved = *ctx;
+    for (int32_t tv = 0; tv < 2; ++tv) {
+        *ctx = saved;
+        g_drawTv = tv;
+        g_tvFirstPass = tv == 0;
+        GxWorker::Run([tv] { GXSetDrawHalf(tv); });
+        MKW_GUEST_NEXT(80564D60)(ctx);
+    }
+    GxWorker::Run([] { GXSetDrawHalf(-1); });
+    g_drawTv = -1;
+    g_tvFirstPass = false;
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80564D60, ScnMgr_DrawMain_80564d60, "ScnMgr_DrawMain_80564d60");
+
+// ScnMgr::DoneDraw(mgr) and ScnMgr::SwitchScnRoot(mgr) (PAL addresses, doc 01), DrawMain's last calls: only
+// once a frame, at the end of the second pass.
+extern "C" void ScnMgr_DoneDraw_80562520(CpuContext* ctx) {
+    if (g_tvFirstPass) {
+        return;
+    }
+    MKW_GUEST_NEXT(80562520)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80562520, ScnMgr_DoneDraw_80562520, "ScnMgr_DoneDraw_80562520");
+extern "C" void ScnMgr_SwitchScnRoot_805635e4(CpuContext* ctx) {
+    if (g_tvFirstPass) {
+        return;
+    }
+    MKW_GUEST_NEXT(805635E4)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x805635E4, ScnMgr_SwitchScnRoot_805635e4, "ScnMgr_SwitchScnRoot_805635e4");

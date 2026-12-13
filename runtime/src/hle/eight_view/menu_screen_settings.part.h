@@ -226,7 +226,23 @@ void ScreensBeforeActivate() {
         }
         PutTeamStarts(starts, starts);
     } else if (g_screens.teamsSaved) {
-        PutTeamStarts(g_screens.teams, g_screens.racerTeams);
+        // Saved before the game's first team page of the section when Screen Settings came first: the game hadn't given
+        // the menu racers 1-4 their starts yet (0 0 0 0, though SectionParams had 0 1 0 1), and putting those back
+        // started players 1-4 all on one team, which the game refuses ("All players are on the same team", a loop with
+        // test pads). Alike starts get the game's alternating ones (red, blue, red, blue, as on a first visit).
+        auto teams = g_screens.teams;
+        auto racers = g_screens.racerTeams;
+        const auto alike = [](const std::array<uint32_t, kNativeLocals>& t) {
+            return std::all_of(t.begin(), t.end(), [&](uint32_t v) { return v == t[0]; });
+        };
+        for (auto* t : {&teams, &racers}) {
+            if (alike(*t)) {
+                for (uint32_t p = 0; p < kNativeLocals; ++p) {
+                    (*t)[p] = p & 1u;
+                }
+            }
+        }
+        PutTeamStarts(teams, racers);
         g_screens.teamsSaved = false;
     }
 }

@@ -17,6 +17,7 @@
 #include "eight_view/ev_util.h"
 #include "guest_abi/guest_region.h"
 #include "guest_function_imports.h"
+#include "gx_worker.h"
 #include "memory.h"
 #include "mkw/guest_types.h"
 #include "runtime_log.h"
