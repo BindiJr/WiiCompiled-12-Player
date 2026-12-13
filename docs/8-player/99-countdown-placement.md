@@ -1,0 +1,93 @@
+﻿# 99. Where the race-start countdown sits at every screen count (B16)
+
+Part of the [8-player research notes](README.md). Dec 13, 2026, branch `w/countdown-position`. The user asked whether
+the 3-2-1-GO numbers sit in different places at different split-screen sizes.
+
+**Answer: on one display with 1 to 12 players they are centred in every screen. Two layouts were wrong and are
+fixed here. One thing is left for the user: how big the numbers are on two displays.**
+
+| Layout | Before | After |
+|---|---|---|
+| 1 to 4 players (the game's own), 5 to 12 players on one display | centred (within half a pixel) | unchanged, pictures byte-identical |
+| 2 players side by side (`MKW_TWO_PLAYER_VERTICAL=1`) | **both numbers on the divider**, a quarter of the way down and three quarters down | centred in each half, at the game's 2-player size |
+| Two displays / two-screen preview (`MKW_DUAL_DISPLAY=1`), 8 and 12 players | **a quarter of a cell off centre**, towards the middle of the display | centred |
+
+## How it was measured
+
+`Launcher\Capture-Countdown.ps1` plays a headless race on Luigi Circuit at each of 15 layouts and saves the frame
+after race steps 265, 325, 385 and 440 (3, 2, 1, GO). A script finds the number by its colour in every cell and
+reports its centre against the cell's centre and its height. Frames are 892 x 456 (1785 x 456 on two displays).
+
+Sheets (not in the repository): the conductor's session notes, folder `countdown-position`:
+`countdown-cells-before.png` / `countdown-cells-fixed.png` (one cell per layout, same height, with the numbers) and
+`countdown-frames-before.png` / `countdown-frames-fixed.png` (whole frames, cell centres in cyan, the number's box
+in magenta). The raw frames are in `D:\mariokart_8_player\countdown-caps`.
+
+## Position and size, after the fix
+
+Every cell of a layout measures the same, so one row per layout. "Off centre" is the number's centre against the
+cell's, as a share of the cell.
+
+| Layout | Cell (px) | Off centre x / y | Number's height (px) | of cell height | of cell width |
+|---|---|---|---|---|---|
+| 1 player | 892 x 456 | 0.0% / +0.3% | 53 | 11.6% | 5.9% |
+| 2 players | 892 x 228 | 0.0% / +0.2% | 53 | 23.2% | 5.9% |
+| 2 players, side by side | 446 x 456 | 0.0% / +0.3% | 53 | 11.6% | 11.9% |
+| 3 and 4 players | 446 x 228 | 0.0% / +0.2% | 37 | 16.2% | 8.3% |
+| 5 and 6 players (3x2) | 297 x 228 | 0.0% / +0.2% | 25 | 11.0% | 8.4% |
+| 7 and 8 players (4x2) | 223 x 228 | +0.2% / +0.2% | 19 | 8.3% | 8.5% |
+| 9 players (3x3) | 297 x 152 | 0.0% / +0.3% | 25 | 16.4% | 8.4% |
+| 10 to 12 players (4x3) | 223 x 152 | +0.2% / +0.3% | 19 | 12.5% | 8.5% |
+| 8 players, two displays (2x2 each) | 446 x 228 | 0.0% / +0.2% | 19 | 8.3% | 4.3% |
+| 12 players, two displays (3x2 each) | 298 x 228 | -0.2% / 0.0% | 12 | 5.3% | 4.0% |
+
+TV screens (the spare cells at 5, 7, 10 and 11 players) and the fourth screen of a 3-player race show no
+countdown, as intended.
+
+**Size on one display follows one rule:** from 3 players up the number is the 4-player number scaled with the
+cell's width (8.3 to 8.5% of it at every count). The game's own 1- and 2-player numbers are 5.9% of the width.
+
+**Size on two displays does not follow it (left for the user).** A cell of the 8-player two-display layout is
+exactly a 4-player quadrant (446 x 228), yet its number is 19 px tall against 37 px in a 4-player race; at 12
+players the cell equals a 6-player cell and the number is 12 px against 25. The cause is the cell scale
+(`CellScale`, `screens.part.h`): the cell's width over the quadrant's width, both measured on the double-wide
+canvas, where a quadrant is twice as wide as a display's. The same factor sizes other HUD parts there, so
+changing it is a look decision for the two-display layouts as a whole, not a countdown fix. Not changed.
+
+## Where the number is placed (code)
+
+- **The game:** the countdown and FINISH! are two `count_<n>.brctr` controls per player in the race HUD page
+  (`Pages::RaceHUD`), built after that player's place, lap and item window. When one shows, the game moves it from
+  (0, 0) to a fixed spot: x 0 or +-208 units, y 0 or +-114, the middle of that player's screen on the game's 832 x
+  456 canvas.
+- **5 to 12 players** (`hud.part.h`, `DrawSharedHud`): each control is moved from its 4-player quadrant into its
+  cell by `PlaceInCell`, then `CentreCountInCell` centres the countdown. Spectator cells borrow a human slot's
+  countdown (`drawBorrowedCountdown`).
+- **2 players side by side** (`hud.part.h`, `LayoutTwoVertical`): moves each player's controls from the top or
+  bottom half into the left or right half.
+
+## The two faults
+
+1. **Side by side:** the 1-4 player path records each HUD control with its owner slot from the control's name
+   (`CtrlRace..._%d_%d`). The countdown's name has no slot, so it was recorded as a shared control and
+   `LayoutTwoVertical` never moved it: it stayed at the game's top-half and bottom-half spots, which lie on the
+   divider of a side-by-side screen. Fix (`tv_tower_rows.part.h`): a `count` control belongs to the per-player
+   group built just before it, the rule the 5-12 player path already uses.
+2. **Two displays:** `CentreCountInCell` centred y but kept x as "the cell's middle plus the control's offset from
+   its quadrant's middle". That offset is zero only on a canvas 832 units wide. On the double-wide canvas the
+   quadrant's middle is at +-416 and the control is still at +-208, so every number sat 208 units times the cell
+   scale off centre: a quarter of a cell. Fix (`hud.part.h`): x is the cell's middle, as y already was. FINISH!
+   uses the same function and moves with it. A window wider than 16:9 (the 5x2 and 6x2 grids, doc 74) takes the
+   same path; not captured here.
+
+## Checks
+
+- All 15 layouts captured before and after: 1, 2, 3 to 12 players on one display are byte-identical (4 frames
+  each); side by side and both two-display layouts are centred after.
+- `Pre-Playtest-Check -Only M8,M12,B8,M2` on the fixed build (exe A9F86EC26105): 4 of 4 passed.
+
+## Not tested
+
+- FINISH! on two displays and side by side (same code path as the countdown; no capture at the finish).
+- Wide windows (32:9), battle mode, 30 fps, the 10-player 3-2-3-2 test grid.
+- A real second display: the two-display captures are the double-wide frame, not two monitors.

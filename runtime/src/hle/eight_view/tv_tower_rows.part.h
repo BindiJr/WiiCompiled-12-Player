@@ -351,6 +351,7 @@ extern "C" void RaceHUD_InitCtrlRaceBase_80857cc0(CpuContext* ctx) {
     if (record14) {
         ClearHud14();
         g_hud14Build = true;
+        g_hudBuildSlot = -1;
     }
     WithHudLocalsRaised(true, [&] { MKW_GUEST_NEXT(80857CC0)(ctx); });
     if (record14) {
@@ -388,12 +389,20 @@ extern "C" void snprintf_80011938(CpuContext* ctx) {
     if (g_hud14Build && !g_hudBuild) {
         // 1-4 players (hud.part.h): the name and slot of the control just added, nothing rewritten.
         const std::string fmt = ReadGuestString(ctx->gpr[5]);
-        const int32_t slot = IsPerPlayerFormat(fmt) ? static_cast<int32_t>(ctx->gpr[7]) : -1;
+        const bool perPlayer = IsPerPlayerFormat(fmt);
+        const int32_t slot = perPlayer ? static_cast<int32_t>(ctx->gpr[7]) : -1;
         const uint32_t buffer = ctx->gpr[3];
         MKW_GUEST_NEXT(80011938)(ctx);
+        if (perPlayer) {
+            g_hudBuildSlot = slot;
+        }
         if (!g_hud14Controls.empty() && g_hud14Controls.back().name.empty()) {
-            g_hud14Controls.back().name = ReadGuestString(buffer);
-            g_hud14Controls.back().owner = slot;
+            // The countdown and FINISH! controls ("count_<n>.brctr") have no slot in their name: they belong to
+            // the per-player group built just before them, as in the 5-12 player path below. Without this the
+            // side-by-side 2-player layout (LayoutTwoVertical) never moved them into their halves (B16).
+            const std::string name = ReadGuestString(buffer);
+            g_hud14Controls.back().owner = perPlayer ? slot : (name.rfind("count", 0) == 0 ? g_hudBuildSlot : -1);
+            g_hud14Controls.back().name = name;
         }
         return;
     }

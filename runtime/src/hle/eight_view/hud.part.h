@@ -231,13 +231,15 @@ void PlaceInCell(uint32_t pane, const Rect& quad, const Rect& cell, float k) {
 // (0, 0) to its quadrant's spot when it shows: x the quadrant's middle, y a fixed +-114 units, the quadrant's middle
 // only on a 16:9 canvas (456 high). On a taller canvas (a 4:3 window: 608) PlaceInCell read 114 as near an edge, and
 // FINISH! sat low in the cells using a top quadrant's layout (columns 1-2 of 4x2) and high in the others (B22, user
-// Dec 9, 2026). Left at (0, 0), not shown yet, it stays as PlaceInCell put it.
-void CentreCountInCell(uint32_t pane, const std::string& name, const Rect& quad, const Rect& cell, float fromX, float fromY,
-                       float k) {
+// Dec 9, 2026). The x is fixed too (+-208 units), the quadrant's middle only on a canvas 832 wide: on the
+// double-wide canvas of two displays (and any canvas wider than 16:9) the numbers sat a quarter of a cell off
+// centre, towards the middle of their display (B16, Dec 13, 2026). So both are set to the cell's middle.
+// Left at (0, 0), not shown yet, it stays as PlaceInCell put it.
+void CentreCountInCell(uint32_t pane, const std::string& name, const Rect& cell, float fromX, float fromY) {
     if (name.rfind("count", 0) != 0 || (fromX == 0.0f && fromY == 0.0f)) {
         return;
     }
-    Pane(pane).TransX().Set(cell.x + cell.w / 2.0f + (fromX - (quad.x + quad.w / 2.0f)) * k);
+    Pane(pane).TransX().Set(cell.x + cell.w / 2.0f);
     Pane(pane).TransY().Set(cell.top - cell.h / 2.0f);
 }
 
@@ -732,7 +734,7 @@ void DrawSharedHud(CpuContext* ctx) {
             const Rect cl = cell(owner);
             const float fromX = Pane(pane).TransX().Get(), fromY = Pane(pane).TransY().Get();
             PlaceInCell(pane, q, cl, CellScale());
-            CentreCountInCell(pane, c.name, q, cl, fromX, fromY, CellScale());
+            CentreCountInCell(pane, c.name, cl, fromX, fromY);
             PlaceOuterEdge(pane, c.name, cl, owner);
             // (MKW_EIGHT_VIEW_HUDLOG: the countdown / FINISH control's placement, once per slot at the countdown and
             // once after the finish, with its panes.)
@@ -914,7 +916,7 @@ void DrawSharedHud(CpuContext* ctx) {
                 Pane(pane).ScaleX().Set(sv.v[2]);
                 Pane(pane).ScaleY().Set(sv.v[3]);
                 PlaceInCell(pane, quadrant(static_cast<uint32_t>(from)), cell(screen), CellScale());
-                CentreCountInCell(pane, c.name, quadrant(static_cast<uint32_t>(from)), cell(screen), sv.v[0], sv.v[1], CellScale());
+                CentreCountInCell(pane, c.name, cell(screen), sv.v[0], sv.v[1]);
                 PlaceOuterEdge(pane, c.name, cell(screen), screen);
                 any = true;
             }

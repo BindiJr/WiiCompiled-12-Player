@@ -145,11 +145,5 @@ void EightViewMenuSectionExit() {
 int32_t ConnectBoxPlayerOf(uint32_t control) { return ConnectBoxPlayer(control); }
 void PointSlot4AtGridFor(int32_t player) { PointSlot4AtGrid(static_cast<uint32_t>(player)); }
 
-// LayoutUIControl::Draw(control, pass) (eight_view_mode.cpp's hook, before the game's): nothing to do
-// for now (kept for draw-time changes to the connect boxes).
-void EightViewMenuBeforeControlDraw(uint32_t control) {
-    (void)control;
-}
-void EightViewMenuAfterControlDraw(uint32_t control) {
-    (void)control;
-}
+// LayoutUIControl::Draw(control, pass) (wipe.part.h's hook, before the game's): EightViewMenuBeforeControlDraw is in
+// menu_extra_players.part.h (the per-TV pick pages: a player's controls only in their own TV's pass).
