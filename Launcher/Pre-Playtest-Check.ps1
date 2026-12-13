@@ -190,6 +190,14 @@ $cases = @(
     @{ Name = 'TEAM9'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '9' }
        Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 9; Timeout = 400
        Expect = @('\[menu-boot\] page 114: A \(Team Race\)', 'menu: team confirmation rows lit for players 1-9') }
+    # M16: players 5-12 pick a mix of teams (from player 5: 1 1 0 1 1 0 1 1) and the race's own copy keeps them
+    # (players 1-4 pick the game's default, all one team; no team goes over 6).
+    @{ Name = 'TEAMPICK12'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '12'; MKW_TEST_TEAM_PICKS = '11011011' }
+       Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
+       Expect = @('menu: player 5 picks team blue', 'menu: player 7 picks team red', 'race teams \(racers 1-12, the race''s copy\): (\d )\1\1\11 1 0 1 1 0 1 1 ') }
+    @{ Name = 'BATTLEPICK12'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'cpu=none,mode=battle'; MKW_TEST_MENU_PLAYERS = '12'; MKW_TEST_TEAM_PICKS = '11011011' }
+       Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
+       Expect = @('menu: player 5 picks team blue', 'race teams \(racers 1-12, the race''s copy\): (\d )\1\1\11 1 0 1 1 0 1 1 ') }
     @{ Name = 'TEAM12'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '12' }
        Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
        Expect = @('\[menu-boot\] page 114: A \(Team Race\)', 'menu: solo testing: player 12 joins',

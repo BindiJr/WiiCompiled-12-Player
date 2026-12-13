@@ -174,6 +174,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_TEST_FRAMERATE_FLIP` | test |  | `runtime/src/hle/split_screen_experiment.cpp` (N = flip native 60 / 30 interpolated every N race steps) |
 | `MKW_TEST_END_RACE` | test | yes | `runtime/src/hle/eight_view/items.part.h:399` |
 | `MKW_TEST_EXTRA_MII` | test |  | `runtime/src/hle/eight_view/menu_character_select.part.h` (N = player 5 starts the character select choosing Mii N, so a test pad's A picks it; doc 90) |
+| `MKW_TEST_TEAM_PICKS` | test |  | `runtime/src/hle/eight_view/menu_team_select.part.h` (a digit a player from player 5, 0 or 1: the team their cursor starts on, so a test pad's A picks it; M16) |
 | `MKW_TEST_HUD_POPUP` | test |  | `runtime/src/hle/eight_view/hud_layout.part.h` (the battle "+1 / -1" pop-up stays shown once it has popped, for pictures) |
 | `MKW_TEST_HEAP_OVERRUN` | test |  | `runtime/src/hle/eight_view/heap_check.part.h:189` |
 | `MKW_TEST_HOLD` | test | yes | `runtime/src/hle/input/trigger_feel.cpp:90` |
