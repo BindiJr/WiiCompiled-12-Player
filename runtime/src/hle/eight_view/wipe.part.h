@@ -117,12 +117,20 @@ std::array<uint32_t, kNativeLocals> g_humanRows{}; // rows of the local players 
 // End-of-cup award rows (AwardDemoResultItem) by award slot: slots 0-3 are coloured by the game,
 // 4-7 are recoloured like the rows above (results_music.part.h, AwardDemoResultItem_SetValues).
 std::array<uint32_t, kMaxLocals> g_awardRows{};
+// Every results row filled since the race started (CtrlRaceResult Fill / SetHighlight, any mode): drawn once per display
+// with two displays (DrawResultRowPerDisplay).
+std::vector<uint32_t> g_allResultRows;
+// The display (0 left, 1 right) of each row's racer's screen, or -1 (a CPU, a TV screen): only that display's copy keeps
+// the row's gold frame (DrawResultRowPerDisplay).
+std::vector<std::pair<uint32_t, int32_t>> g_resultRowDisplay;
 } // namespace
 void ClearResultRows() {
     g_spectatorRows.clear();
     g_plainRow = 0;
     g_humanRows = {};
     g_awardRows = {};
+    g_allResultRows.clear();
+    g_resultRowDisplay.clear();
 }
 void NoteAwardRow(uint32_t item, uint32_t slot) {
     if (slot < g_awardRows.size()) {
@@ -315,6 +323,103 @@ uint32_t EightViewVtxColourOffset(uint32_t pane) {
     return VtxColourOffset(pane);
 }
 
+// Two displays (doc 91; doc 92 6, user Dec 13: both TVs show the full standings): the results rows are 2D over the
+// double-wide race canvas, centred on it, so the table sat across the seam and each display showed half of it (the team
+// points' two panels, one each side of it, alike). Each row, and each control of the shared layer's other pages
+// (g_perDisplayPage: results, team points, pause), is drawn once per display instead, a quarter of the canvas to the left and to the right (its panes' matrices offset,
+// as the wipe below does, and put back), each copy clipped to its display (a row sliding in from the right then comes
+// in at that display's own edge, not across the seam).
+bool DrawResultRowPerDisplay(CpuContext* ctx) {
+    if (!g_state.active || !DualDisplay()) {
+        return false;
+    }
+    const uint32_t ctrl = ctx->gpr[3] - kMainLayoutInCtrl;
+    if (!g_perDisplayPage && std::find(g_allResultRows.begin(), g_allResultRows.end(), ctrl) == g_allResultRows.end()) {
+        return false;
+    }
+    const uint32_t root = Memory::Read32(ctrl + kCtrlRootPane);
+    if (!IsGuestPointer(root) || g_projectionVector[1] == 0.0f) {
+        return false;
+    }
+    const float halfW = 1.0f / std::fabs(g_projectionVector[1]); // the canvas's half width (both displays)
+    struct PanesTag;
+    ScratchVector<uint32_t, PanesTag> panesScratch;
+    std::vector<uint32_t>& panes = panesScratch.Get();
+    CollectPanes(root, 0, panes);
+    struct XTag;
+    ScratchVector<uint32_t, XTag> xScratch;
+    std::vector<uint32_t>& x = xScratch.Get();
+    x.resize(panes.size());
+    for (size_t i = 0; i < panes.size(); ++i) {
+        x[i] = Memory::Read32(panes[i] + kPaneGlobalMtx + 12); // row 0's translation
+    }
+    struct RestoreX {
+        const std::vector<uint32_t>& panes;
+        const std::vector<uint32_t>& x;
+        int32_t sl, st, sw, sh;
+        ~RestoreX() {
+            try {
+                GX__SetScissor_80173430(static_cast<uint32_t>(sl), static_cast<uint32_t>(st), static_cast<uint32_t>(sw),
+                                        static_cast<uint32_t>(sh));
+                for (size_t i = 0; i < panes.size(); ++i) {
+                    Memory::Write32(panes[i] + kPaneGlobalMtx + 12, x[i]);
+                }
+            } catch (...) {
+            }
+        }
+    } restore{panes, x, g_scissorLeft, g_scissorTop, g_scissorWidth, g_scissorHeight};
+    const float vx = g_viewportState[0], vy = g_viewportState[1], vw = g_viewportState[2], vh = g_viewportState[3];
+    // Each TV highlights only its own players (user, Dec 13: "each tv to have its own highlights but still show full
+    // standings"): a local player's row has the game's gold frame (select_gold_01 / _02, shown by the row's animation);
+    // in the other display's copy it is hidden for the draw and shown again after.
+    int32_t display = -1;
+    for (const auto& [row, d] : g_resultRowDisplay) {
+        if (row == ctrl) {
+            display = d;
+        }
+    }
+    std::array<uint32_t, 2> gold{};
+    std::array<uint8_t, 2> goldFlags{};
+    if (const uint32_t null = FindChildPane(root, "ranking_null"); null != 0 && display >= 0) {
+        gold = {FindChildPane(null, "select_gold_01"), FindChildPane(null, "select_gold_02")};
+        for (size_t g = 0; g < gold.size(); ++g) {
+            goldFlags[g] = gold[g] != 0 ? Pane(gold[g]).Flags().Get() : 0;
+        }
+    }
+    struct RestoreGold {
+        const std::array<uint32_t, 2>& gold;
+        const std::array<uint8_t, 2>& flags;
+        ~RestoreGold() {
+            for (size_t g = 0; g < gold.size(); ++g) {
+                if (gold[g] != 0) {
+                    Pane(gold[g]).Flags().Set(flags[g]);
+                }
+            }
+        }
+    } restoreGold{gold, goldFlags};
+    const CpuContext saved = *ctx;
+    for (const float side : {-1.0f, 1.0f}) {
+        const int32_t here = side < 0.0f ? 0 : 1;
+        for (size_t g = 0; g < gold.size(); ++g) {
+            if (gold[g] != 0) {
+                Pane(gold[g]).Flags().Set(display == here ? goldFlags[g]
+                                                          : static_cast<uint8_t>(goldFlags[g] & ~Pane::kFlagVisible));
+            }
+        }
+        for (size_t i = 0; i < panes.size(); ++i) {
+            float v;
+            std::memcpy(&v, &x[i], 4);
+            Memory::WriteFloat32(panes[i] + kPaneGlobalMtx + 12, v + side * halfW * 0.5f);
+        }
+        const float x0 = side < 0.0f ? vx : vx + vw * 0.5f;
+        GX__SetScissor_80173430(static_cast<uint32_t>(x0 + 0.5f), static_cast<uint32_t>(vy + 0.5f),
+                                static_cast<uint32_t>(vw * 0.5f + 0.5f), static_cast<uint32_t>(vh + 0.5f));
+        *ctx = saved;
+        MKW_GUEST_NEXT(805E9268)(ctx);
+    }
+    return true;
+}
+
 void EightViewMenuBeforeLayoutDraw(uint32_t control); // eight_view_menu.cpp
 // MainLayout::Draw(mainLayout), called by LayoutUIControl::Draw with the control's MainLayout.
 // The menus' top and bottom banners (MenuMulti bg/obi_top, obi_bottom; B27, doc 74 section 5): a menu layout's projection
@@ -418,6 +523,9 @@ extern "C" void MainLayout_Draw_805e9268(CpuContext* ctx) {
                 RecolourRowFrom(ctrl, slot, a, b, b);
             }
         }
+    }
+    if (DrawResultRowPerDisplay(ctx)) {
+        return;
     }
     if (!g_state.active || g_state.screens <= kNativeLocals || g_state.nativeScreens < 3 || g_wipeControls.empty()) {
         MKW_GUEST_NEXT(805E9268)(ctx);

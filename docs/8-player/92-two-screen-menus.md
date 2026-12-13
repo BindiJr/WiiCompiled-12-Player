@@ -167,6 +167,8 @@ ids as `menu_texts.part.h` does and the game's font would draw them.
    by backing out to Screen Settings?
 7. **Results and awards.** Doc 91 shows menus and results as one picture mirrored. Keep the results shared (both
    TVs see the whole standings), or a per-TV results row for each TV's players?
+   **Decided (user, Dec 13):** "i want each tv to have its own highlights but to still show full standings". Both TVs
+   show the whole standings; each TV highlights only its own players' rows. Built in §7.11.
 8. **The strip's size.** Character and vehicle names in it are about 22-23 px capitals; drift's Modern / Classic
    about 14 px, below the 28 px rule. Two rows of three (each slot twice as wide) would need about 70 px more
    height, taken from the card band. Or show only "picked" / "choosing" on the drift page.
@@ -463,3 +465,25 @@ Built (w/two-screen-picks; aurora on w/two-screen-preview, Dec 13):
 - **Fixed on the way:** Screen Settings before the first team page saved the menu racers 1-4's teams as 0 0 0 0 and
   put them back, so players 1-4 started on one team and the game refused ("All players are on the same team", a loop
   with test pads). Alike starts now get the game's red/blue/red/blue.
+
+### 7.11 Results on two displays (w/two-screen-results, Dec 13)
+
+- **What was wrong:** the results come during the race scene, over the double-wide race canvas. The race's
+  full-screen 2D pages (results, VS standings, team points, pause) were laid out across the whole canvas. So the
+  results table sat across the seam, half on each display, and the team points' red panel showed only on display 1
+  and blue only on display 2 (captures res1, res5). Doc 91 had results on two displays as untested.
+- **Fix:** each control of those pages is drawn once per display: a quarter of the canvas to the left and to the
+  right, by offsetting its panes' matrices for the draw (as the wipe does), and clipped to that display. A row sliding
+  in from the right then enters at that display's own right edge (`DrawResultRowPerDisplay`, `wipe.part.h`). The
+  pages are the ones `Page_Draw` draws in the shared layer other than the HUD and the dividers' (`g_perDisplayPage`,
+  `divider.part.h`), plus every results row. Dual display (and its preview) only; one display is unchanged.
+- **Highlights per TV (§6 decision 7):** a local player's results row has the game's gold frame
+  (`select_gold_01` / `_02` under `ranking_null`, shown by the row's own animation; team rows are red / blue for
+  everyone, so the gold frame is the only highlight). Each row notes the display of its racer's screen
+  (`DualDisplayCellOf`: the first half of the cells is the left display). In the other display's copy the frame is
+  hidden for the draw and shown again after. Capture res5: the left display frames Mario, DK, Waluigi, Bowser, Baby
+  Mario and Baby Peach, the six in the left half of the race grid; the right display frames the other six.
+- **Captures:** res6 (12 players, 6+6, preview): intro, race, results, standings and team points, each whole on
+  both displays.
+- **Not checked:** the awards scene after a cup (after the race scene, so already one picture on both displays);
+  battle and Coin Runners results; the pause menu on two displays (drawn per display now).

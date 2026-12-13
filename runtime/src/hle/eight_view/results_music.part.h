@@ -23,6 +23,27 @@ constexpr uint32_t kRowAnimations = 7; // a row's colour animations: players 1-4
 // g_state was swapped in around these hooks (ResultsStateScope) for the same answer.
 
 void NoteResultRow(uint32_t row, uint32_t racer) {
+    if (std::find(g_allResultRows.begin(), g_allResultRows.end(), row) == g_allResultRows.end()) {
+        g_allResultRows.push_back(row); // (any mode: DrawResultRowPerDisplay)
+    }
+    {
+        // The display of the racer's screen (dual display, doc 91: the first half of the cells is the left one).
+        const EightViewScreenInfo* e = RaceTableForResults().OfRacer(racer);
+        const uint32_t screens = g_state.screens;
+        const int32_t display = e != nullptr && e->playerNumber != 0 && screens >= 2
+                                    ? (DualDisplayCellOf(screens, e->screen) < screens / 2 ? 0 : 1)
+                                    : -1;
+        bool found = false;
+        for (auto& [r, d] : g_resultRowDisplay) {
+            if (r == row) {
+                d = display;
+                found = true;
+            }
+        }
+        if (!found) {
+            g_resultRowDisplay.emplace_back(row, display);
+        }
+    }
     // Team rows are the game's red/blue (animations 5/6): no player colour to repaint.
     const RaceTable& table = RaceTableForResults();
     if (!SpectatorHud(table) || TeamsOn()) {
