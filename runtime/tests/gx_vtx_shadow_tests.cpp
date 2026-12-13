@@ -494,6 +494,48 @@ void RawDrawXfAndArrayLoadsFrameLikeTheParser() {
     CHECK(Matches(worker));
 }
 
+// --- Upstream #459's drop rules (doc 75) -------------------------------------------------------
+
+void XfLoadLongerThanTheParserBufferDropsTheCopy() {
+    // 1,023 words: 5 + 4 * 1023 = 4,097 bytes, more than the worker's 4,096-byte FIFO parser buffer.
+    Reset();
+    Sync(kPosU8);
+    Burst({0x10, 0x03, 0xFE, 0x10, 0x00});
+    CHECK(!Valid());
+    // The same as single writes (the byte state machine).
+    Reset();
+    Sync(kPosU8);
+    FifoBytes({0x10, 0x03, 0xFE, 0x10, 0x00}, 1);
+    CHECK(!Valid());
+    // A load that fits keeps the copy: 16 words.
+    Reset();
+    Sync(kPosU8);
+    std::vector<uint8_t> load{0x10, 0x00, 0x0F, 0x10, 0x00};
+    load.resize(5 + 16 * 4, 0x00);
+    Burst(load);
+    CHECK(Valid());
+    CHECK(Matches(kPosU8));
+}
+
+void ListThatChangesTheTablesInsideAnOpenPrimitiveDropsTheCopy() {
+    Reset();
+    Sync(kPosU8);
+    // A quad of 4 vertices of 3 bytes is begun and left open.
+    FifoBytes({0x90, 0x00, 0x04}, 1);
+    CHECK(GxVtxShadow::g_inPrimitive);
+    const auto list = CpLoad(0x70, 0x00000005); // VAT_A of format 0
+    Follow(PlaceList(0xB00, list), static_cast<uint32_t>(list.size()));
+    CHECK(!Valid());
+    // The same list between primitives is applied.
+    Reset();
+    Tables worker = kPosU8;
+    Sync(worker);
+    Follow(PlaceList(0xB40, list), static_cast<uint32_t>(list.size()));
+    worker.Cp(0x70, 0x00000005);
+    CHECK(Valid());
+    CHECK(Matches(worker));
+}
+
 // --- Nested display lists ----------------------------------------------------------------------
 
 void NestedListsAreFollowed() {
@@ -664,6 +706,8 @@ int main() {
         {"ListsAreFollowedThroughTheirDraws", ListsAreFollowedThroughTheirDraws},
         {"GatherPipeListCallsAreFollowedLikeDirectCalls", GatherPipeListCallsAreFollowedLikeDirectCalls},
         {"RawDrawXfAndArrayLoadsFrameLikeTheParser", RawDrawXfAndArrayLoadsFrameLikeTheParser},
+        {"XfLoadLongerThanTheParserBufferDropsTheCopy", XfLoadLongerThanTheParserBufferDropsTheCopy},
+        {"ListThatChangesTheTablesInsideAnOpenPrimitiveDropsTheCopy", ListThatChangesTheTablesInsideAnOpenPrimitiveDropsTheCopy},
         {"NestedListsAreFollowed", NestedListsAreFollowed},
         {"ListCacheReplaysAnUnchangedList", ListCacheReplaysAnUnchangedList},
         {"ListCacheChecksTheBytesUnderAnUnchangedGeneration", ListCacheChecksTheBytesUnderAnUnchangedGeneration},
