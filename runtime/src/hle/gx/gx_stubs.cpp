@@ -64,6 +64,13 @@ extern "C" void GX_HLE_FIFO_WriteFloat(float val) {
 extern "C" void GX_HLE_FIFO_Write32(uint32_t val) { FifoWrite(val, 4); }
 extern "C" void GX_HLE_FIFO_Write16(uint16_t val) { FifoWrite(static_cast<u32>(val), 2); }
 extern "C" void GX_HLE_FIFO_Write8(uint8_t val) { FifoWrite(static_cast<u32>(val), 1); }
+// Upstream #473's translator writes a display-list call (command byte and its two words) as one call. Ours writes
+// the same three entries through the path above (upstream's version also feeds its own vertex-shadow tracker).
+extern "C" void GX_HLE_FIFO_WriteCommand(uint8_t command, uint32_t first, uint32_t second) {
+    FifoWrite(static_cast<u32>(command), 1);
+    FifoWrite(first, 4);
+    FifoWrite(second, 4);
+}
 
 extern "C" void GX__SetDrawSync_8016ed08(uint32_t token) {
     (void)token;
