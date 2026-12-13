@@ -185,6 +185,46 @@ public sealed partial class CxxLinearCodeGenerator
     [ThreadStatic]
     private static FlatReadStoreProofs? _flatReadStoreProofs;
 
+    // Set per emitted block, like _flatReadStoreProofs.
+    [ThreadStatic]
+    private static HashSet<IrInstruction>? _splitStackFloatLoads;
+
+    private static bool IsSplitStackFloatLoad(IrLoad load) => _splitStackFloatLoads?.Contains(load) == true;
+
+    /// <summary>
+    /// The 8-byte stack loads in one block that read a slot an earlier 4-byte store in the same block wrote
+    /// half of: PowerPC's int-to-float idiom (<c>stw</c> the integer next to 0x43300000, <c>lfd</c>,
+    /// <c>fsub</c>). A host CPU cannot forward a 4-byte store into an 8-byte load and stalls until the store
+    /// retires, so these loads read the slot as two words instead (<c>FlatReadFloat64Split*</c>). The bytes
+    /// read are the same, so the choice is exact whatever happens in between; it only has to be likely to help.
+    /// </summary>
+    private static HashSet<IrInstruction>? BuildSplitStackFloatLoads(
+        IReadOnlyList<IrInstruction> instructions,
+        int count,
+        bool[]? suppressed,
+        StackAddressFacts stackFacts)
+    {
+        HashSet<IrInstruction>? loads = null;
+        HashSet<int>? wordStores = null;
+        for (var i = 0; i < count; i++)
+        {
+            if (suppressed is not null && i < suppressed.Length && suppressed[i]) continue;
+            switch (instructions[i])
+            {
+                case IrStore { SizeBytes: 4 } store when stackFacts.TryResolve(store.Address, out var offset):
+                    (wordStores ??= new HashSet<int>()).Add(offset);
+                    break;
+                case IrLoad { SizeBytes: 8 } load when wordStores is not null &&
+                                                      stackFacts.TryResolve(load.Address, out var offset) &&
+                                                      (wordStores.Contains(offset) || wordStores.Contains(offset + 4)):
+                    (loads ??= new HashSet<IrInstruction>(ReferenceEqualityComparer.Instance)).Add(load);
+                    break;
+            }
+        }
+
+        return loads;
+    }
+
     /// <summary>
     /// Pairs, within one block, an integer flat load with later stores to the identical address
     /// (same base register text and offset, base not redefined in between). On the flat path that

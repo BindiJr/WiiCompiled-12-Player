@@ -755,7 +755,10 @@ public sealed partial class CxxLinearCodeGenerator
         }
         if (isFloatDest && load.SizeBytes == 8)
         {
-            sb.AppendLine($"{pad}{dest} = {FlatAccessCall(StackLoadHelper(8, isFloat: true), load.Address, address, types)};");
+            var helper = IsSplitStackFloatLoad(load)
+                ? "MemoryInline::FlatReadFloat64Split"
+                : StackLoadHelper(8, isFloat: true);
+            sb.AppendLine($"{pad}{dest} = {FlatAccessCall(helper, load.Address, address, types)};");
             return true;
         }
 
