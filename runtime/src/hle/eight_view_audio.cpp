@@ -586,3 +586,132 @@ extern "C" void RaceMgr_Calc_80710ca0(CpuContext* ctx) {
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80710CA0, RaceMgr_Calc_80710ca0, "RaceMgr_Calc_80710ca0");
+
+// ---- Voice stop for players 5-12 (doc 40 B14, doc 95 section 3) --------------------------------------
+// Audio::CharacterActor::Update (USA 0x8085FBD0): with a voice pending (actor +1740 set), it stops the voice when
+// a float of its own matches ReverbMgr entry `screen` (the manager at [USA 0x809BDB90], 172 bytes; 4 entries of
+// 28 bytes from +60, the value at entry +20, so +80 + screen x 28; screen = the race scenario player's +5, the
+// player index at actor +1772). The 4 entries are EGG::AudioTrack faders that ReverbMgr's own Disable, Clear and
+// Disable2 set (USA 0x806F97E8, 0x806F980C, 0x806F9AAC, all 4 to one value); the manager itself reads only entry 0.
+// Screens 4-11 read 20-244 bytes past the manager. So for an actor on screen s >= 4 the manager's pointer is moved
+// back by s / 4 banks of 4 entries for the call, and the read lands on entry s % 4, as for a player 1-4. Update
+// reads the manager nowhere else, and calls nothing that does (checked in the generated code, Dec 13, 2026).
+namespace {
+constexpr uint32_t kReverbMgrInstance = 0x809C2350; // PAL (USA 0x809BDB90)
+constexpr uint32_t kReverbEntryStride = 28;
+constexpr uint32_t kReverbEntries = 4;
+constexpr uint32_t kActorPlayerIndex = 1772;
+constexpr uint32_t kScenarioPlayersAt = 0x28; // Racedata +0x20 (race scenario) +8
+constexpr uint32_t kScenarioPlayerSize = 240;
+constexpr uint32_t kScenarioPlayerScreen = 5;
+constexpr uint32_t kHudPlayerIds = 0xB84; // Racedata: race scenario settings +0x1C, 4 bytes
+
+// The screen of racer `racer` as the audio code reads it (race scenario player +5), -1 when none.
+int32_t AudioScreenOfRacer(uint32_t racedata, uint32_t racer) {
+    if (!IsRam(racedata) || racer >= 12) {
+        return -1;
+    }
+    return static_cast<int8_t>(
+        Memory::Read8(racedata + kScenarioPlayersAt + racer * kScenarioPlayerSize + kScenarioPlayerScreen));
+}
+bool g_reverbLogged = false;
+} // namespace
+
+extern "C" void CharacterActor_Update_80864000(CpuContext* ctx) {
+    const uint32_t actor = ctx->gpr[3];
+    const uint32_t screens = EightViewScreenCount();
+    if (screens <= kNativeLocals || !IsRam(actor)) {
+        MKW_GUEST_NEXT(80864000)(ctx);
+        return;
+    }
+    const uint32_t racedata = Memory::Read32(MKW_ADDR(kRacedataInstance));
+    const int32_t screen = AudioScreenOfRacer(racedata, Memory::Read8(actor + kActorPlayerIndex));
+    const uint32_t global = MKW_ADDR(kReverbMgrInstance);
+    const uint32_t mgr = Memory::Read32(global);
+    if (screen < static_cast<int32_t>(kReverbEntries) || screen >= static_cast<int32_t>(kMaxScreens) || !IsRam(mgr)) {
+        MKW_GUEST_NEXT(80864000)(ctx);
+        return;
+    }
+    if (!g_reverbLogged) {
+        g_reverbLogged = true;
+        RT_LOGF("eight-view", "audio: voice stop for screens 5-%u reads ReverbMgr %08X entry screen %% 4 (entries %08X %08X %08X %08X)%c",
+                screens, mgr, Memory::Read32(mgr + 80), Memory::Read32(mgr + 108), Memory::Read32(mgr + 136),
+                Memory::Read32(mgr + 164), 10);
+    }
+    const uint32_t bank = static_cast<uint32_t>(screen) / kReverbEntries;
+    Memory::Write32(global, mgr - bank * kReverbEntries * kReverbEntryStride);
+    struct Restore {
+        uint32_t at, value;
+        ~Restore() { Memory::Write32(at, value); }
+    } restore{global, mgr};
+    MKW_GUEST_NEXT(80864000)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80864000, CharacterActor_Update_80864000, "CharacterActor_Update_80864000");
+
+// ---- "Ahead of the other local players" for players 5-12 (doc 40 B15, doc 95 section 3) --------------------
+// Audio::SoundTriggerMgr::ApplyTrigger(mgr, trigger, screen, kart) (USA 0x80711178) inlines
+// IsPlayerAheadOfOtherLocal (USA 0x807110B8): for i below mgr +17 (4) it puts the place of hudPlayerIds[i]'s racer
+// in a stack buffer and, when i is the screen, takes it as its own place (r25); then "ahead" is no buffered place
+// below its own. 17 of its 45 trigger kinds act on that answer. For screens 4-11, i never reaches the screen, so
+// its own place was whatever r25 held on entry. The buffer has room for 8 places (r20's save follows), and
+// hudPlayerIds has 4 entries, so the count can't simply be raised.
+// Players 5-12 get the base game's question within their own bank of 4 screens, as their ambience has a bank of
+// its own: is any other player of the bank (screens 4-7, 8-11) ahead? For the call, the count is 1 and
+// hudPlayerIds[0] is the best placed other player of the bank (count 0 when the bank has no other player), and r25
+// (saved and restored by the function) comes in as their own place. Screens 0-3 run untouched.
+namespace {
+constexpr uint32_t kTriggerLocalCount = 17;
+uint32_t RacerPlace(uint32_t raceinfo, int32_t racer) {
+    const uint32_t players = IsRam(raceinfo) ? Memory::Read32(raceinfo + 0xC) : 0u;
+    const uint32_t p = racer >= 0 && racer < 12 && IsRam(players) ? Memory::Read32(players + racer * 4u) : 0u;
+    return IsRam(p) ? Memory::Read8(p + 0x20) : 0u;
+}
+bool g_triggerLogged = false;
+} // namespace
+
+extern "C" void SoundTriggerMgr_ApplyTrigger_80719044(CpuContext* ctx) {
+    const uint32_t mgr = ctx->gpr[3];
+    const int32_t screen = static_cast<int8_t>(ctx->gpr[5]);
+    const uint32_t screens = EightViewScreenCount();
+    const uint32_t racedata = Memory::Read32(MKW_ADDR(kRacedataInstance));
+    const uint32_t raceinfo = Memory::Read32(MKW_ADDR(kRaceinfoInstance));
+    if (screens <= kNativeLocals || screen < static_cast<int32_t>(kNativeLocals) || screen >= static_cast<int32_t>(screens) ||
+        !IsRam(mgr) || !IsRam(racedata) || !IsRam(raceinfo)) {
+        MKW_GUEST_NEXT(80719044)(ctx);
+        return;
+    }
+    const int32_t own = EightViewRacerOnScreen(static_cast<uint32_t>(screen));
+    const uint32_t first = static_cast<uint32_t>(screen) / kNativeLocals * kNativeLocals;
+    int32_t best = -1;
+    uint32_t bestPlace = 0;
+    for (uint32_t s = first; s < first + kNativeLocals && s < screens; ++s) {
+        const int32_t racer = EightViewRacerOnScreen(s);
+        if (s == static_cast<uint32_t>(screen) || racer < 0 || racer == own) {
+            continue;
+        }
+        const uint32_t place = RacerPlace(raceinfo, racer);
+        if (best < 0 || place < bestPlace) {
+            best = racer;
+            bestPlace = place;
+        }
+    }
+    const uint32_t ownPlace = RacerPlace(raceinfo, own);
+    if (!g_triggerLogged) {
+        g_triggerLogged = true;
+        RT_LOGF("eight-view", "audio: sound trigger for screen %d: own place %u, best other of screens %u-%u: racer %d place %u%c",
+                screen + 1, ownPlace, first + 1, std::min(first + kNativeLocals, screens), best + 1, bestPlace, 10);
+    }
+    const uint8_t count = Memory::Read8(mgr + kTriggerLocalCount);
+    const uint8_t hud0 = Memory::Read8(racedata + kHudPlayerIds);
+    const uint32_t r25 = ctx->gpr[25];
+    Memory::Write8(mgr + kTriggerLocalCount, best >= 0 ? 1u : 0u);
+    if (best >= 0) {
+        Memory::Write8(racedata + kHudPlayerIds, static_cast<uint8_t>(best));
+    }
+    ctx->gpr[25] = ownPlace;
+    MKW_GUEST_NEXT(80719044)(ctx);
+    Memory::Write8(mgr + kTriggerLocalCount, count);
+    Memory::Write8(racedata + kHudPlayerIds, hud0);
+    ctx->gpr[25] = r25;
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80719044, SoundTriggerMgr_ApplyTrigger_80719044, "SoundTriggerMgr_ApplyTrigger_80719044");
