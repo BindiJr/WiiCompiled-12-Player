@@ -110,11 +110,39 @@ before the worker has caught up, and waits for it at the end of the frame (`EndF
 (9.99 to 9.14) and 0.74 at 8, not 1.19 and 0.87.
 
 So the worker is the next limit: every further game-thread win turns into end-of-frame wait unless the worker
-gets faster too. Half its time (about 3.3 ms a frame at 12 screens) is the FIFO byte parser
-`HleFifoWriteGeneral`; then texture loads (`LoadTexObjImpl`, 0.3 ms) and by-reference bursts (0.2 ms). On the
-Aurora FIFO thread behind it, `fifo::process` and `handle_draw_run` lead (2.4 and 1.4 ms) with XXH3 hashing at
-about 0.6 ms. To see inside the parser, use doc 50's sample-address dump (`MKW_PERF_SAMPLE_RIPFILE`, a patch in
-the shared notes) with a line-table build.
+gets faster too. The function-level profile charged about half its time to `HleFifoWriteGeneral`, but that is
+the function everything below is inlined into (next section). On the Aurora FIFO thread behind it,
+`fifo::process` and `handle_draw_run` lead (2.4 and 1.4 ms) with XXH3 hashing at about 0.6 ms.
+
+### Inside the GX worker (12 screens, line tables)
+
+Measurement build (branch `w/worker-profile`, not for merge): doc 50's sample-address dump
+(`MKW_PERF_SAMPLE_RIPFILE`) and `-gline-tables-only` on `runtime/src/hle/gx/*.cpp`, a dev build of U3, one
+30 s window of a 12-screen race on this PC with draw replay, geometry reuse and `MKW_GX_DL_DIGEST=generation`
+(as on Mark). Each sample resolved with `llvm-symbolizer --inlining`. The worker spent 7.1 ms a frame in our code,
+0.8 of it spinning idle in `WorkerMain`. The rest, by the function each sample belongs to:
+
+| Where | ms per frame | What it does |
+|---|---|---|
+| Display-list scan cache: `GxDisplayListScanCache::Probe`, `CaptureGxVertexStateForCpWrites`, `HashScanLayoutState`, `DisplayListMayContainDraw` | **1.5** | per list call: an `unordered_map` lookup (0.48), a ~1.7 KB snapshot of the whole vertex state for lists with CP writes (0.46), the layout hash, which compares all 8 format rows of 26 attributes whenever any row is dirty (0.40), a walk for lists not yet cached (0.16) |
+| Mirroring vertex state into aurora per list: `ApplyAuroraVtxAttrFmt`, `ApplyAuroraVtxDesc`, `ApplyAuroraArraysForDisplayList` | **1.1** | compares all 26 attributes of the format (`SameVtxAttrFmt`) and the descriptor with what aurora last got, on every call |
+| GX setters run on the worker (`GXSetVtxDesc`, `GXLoadTexObj`, `GXSetArray`, matrix loads, `__GXSetDirtyState`, ...) | ~1.6 | the commands themselves |
+| `HleFifoWriteGeneral` (the FIFO parser's own code) | 0.4 | |
+| other | ~1.7 | by-reference bursts, texture slots (`FindTexObjSlot`, an `unordered_map`), CP decode |
+
+So about 2.6 ms a frame of the worker's ~6.3 ms is bookkeeping around display-list calls, mostly comparing,
+copying and hashing vertex-format tables that rarely change, and two hash-map lookups. The commands themselves
+cost less. Ideas, smallest first (each check-mode and SimDiff clean, timed on Mark):
+1. **Per-row dirty bits** for the layout hash and the aurora mirror: compare or rehash only the format row that
+   was written, and skip the mirror when the row's write counter equals what was applied. Upstream #473 did the
+   same on its game-thread tracker (`InvalidateListSizes(sized, rows)`).
+2. **Snapshot only the rows a cached list writes** instead of the whole vertex state.
+3. **A fixed set-associative table** for the scan cache instead of `unordered_map` (the container upstream #459
+   uses for its list memo, doc 75): on the worker it is about 0.5 ms a frame, not the "well under 0.1 ms" it is
+   on the game thread.
+
+Caveats: a dev build (no thin LTO), one window, and the PC not fully quiet (a browser at ~40% of one CPU). The
+shares are proportions, not timings.
 
 ## Not tested
 
