@@ -597,7 +597,8 @@ REGISTER_NATIVE_WRAPPER_AS(0x80710CA0, RaceMgr_Calc_80710ca0, "RaceMgr_Calc_8071
 // back by s / 4 banks of 4 entries for the call, and the read lands on entry s % 4, as for a player 1-4. Update
 // reads the manager nowhere else, and calls nothing that does (checked in the generated code, Dec 13, 2026).
 namespace {
-constexpr uint32_t kReverbMgrInstance = 0x809C2350; // PAL (USA 0x809BDB90)
+// (The manager's global: mkw::addr::kReverbMgrInstance, found at USA 0x809BDB90.)
+static_assert(GuestRegion::RowOf(mkw::addr::kReverbMgrInstance).address[1] == 0x809BDB90u, "ReverbMgr global, USA");
 constexpr uint32_t kReverbEntryStride = 28;
 constexpr uint32_t kReverbEntries = 4;
 constexpr uint32_t kActorPlayerIndex = 1772;
