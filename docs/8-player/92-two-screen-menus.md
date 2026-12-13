@@ -425,6 +425,8 @@ Built (w/two-screen-picks; aurora on w/two-screen-preview, Dec 13):
 - **Two passes:** a hook on `ScnMgr::DrawMain` (PAL 0x80564D60, USA 0x805609E0) runs it twice, Screen 1's half then
   Screen 2's; its last two calls (`DoneDraw` 0x80562520, `SwitchScnRoot` 0x805635E4, PAL) only after the second. Off
   these pages the hook calls the game's once, untouched.
+- **Cost:** the two passes take 3.2-3.8 ms a frame on the game thread (the first alone 1.7-2.0 ms), from the
+  `DrawMain twice` log line, 12-player preview, this PC, Dec 13; menus only.
 - **Whose controls:** each page's layout notes each player's tag or box and figure (`TvOwn`); the control draw
   (`wipe.part.h`) skips a control in the other TV's pass. Title, background, roster and Back bar draw in both.
 - **Cards:** each TV's page is exactly the game's page for that many players (`EightViewCardForPage` with the TV's
