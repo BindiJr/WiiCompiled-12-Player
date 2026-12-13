@@ -14,6 +14,7 @@
 #include "eight_view_pads.h"
 #include "eight_view_layout.h"
 #include "eight_view_picks.h"
+#include "eight_view/ev_util.h"
 #include "guest_abi/guest_region.h"
 #include "guest_function_imports.h"
 #include "memory.h"
@@ -54,9 +55,7 @@ uint32_t EightViewVtxColourOffset(uint32_t pane);
 
 namespace {
 
-bool IsGuestPointer(uint32_t p) {
-    return mkw::IsGuestPointer(p); // MEM1, MEM2 (mkw/guest_types.h)
-}
+using mkw::IsGuestPointer; // MEM1, MEM2 (mkw/guest_types.h)
 
 // Milliseconds on a steady clock, for timing menu work that may hitch a frame (kart archive loads).
 double MenuNowMs() {
@@ -187,12 +186,7 @@ int16_t MenuNote(uint32_t step) {
     return MenuNotePattern().steps[std::min<uint32_t>(step, 7u)];
 }
 
-
-void PutGuestString(uint32_t at, const char* text) {
-    for (uint32_t k = 0; k <= std::strlen(text); ++k) {
-        Memory::Write8(at + k, static_cast<uint8_t>(text[k]));
-    }
-}
+using ev::PutGuestString;
 
 void SetPos(uint32_t control, float x, float y, float sx, float sy) {
     Memory::WriteFloat32(control + kControlPos, x);
