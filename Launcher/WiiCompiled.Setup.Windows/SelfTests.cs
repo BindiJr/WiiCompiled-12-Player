@@ -93,6 +93,7 @@ internal static partial class SelfTests
         Test("Install move transient-lock policy", TestInstallMoveTransientLockPolicy, failures);
         Test("Install scratch recovery", TestInstallScratchRecovery, failures);
         Test("Shortcut cleanup is best effort", TestShortcutCleanupIsBestEffort, failures);
+        Test("Portable uninstall leaves the account's shortcuts", TestPortableUninstallKeepsShortcuts, failures);
         Test("Old-name shortcuts are replaced where they stand", TestLegacyShortcutsReplaced, failures);
         Test("Old-name folders move once and never merge", TestLegacyFoldersMove, failures);
         Test("Canonical Retro Rewind resolution", TestCanonicalRetroRewindResolution, failures);
@@ -622,6 +623,35 @@ internal static partial class SelfTests
     /// The marker walk-up is the one thing both languages must agree on. The depth bound keeps an
     /// unrelated marker high up a drive from capturing an ordinary installation.
     /// </summary>
+    /// <summary>
+    /// Uninstalling a portable installation must not remove the account's shortcuts or uninstall entry:
+    /// they may be a normal installation's (doc 40 X7). A normal installation's uninstall removes both.
+    /// </summary>
+    private static void TestPortableUninstallKeepsShortcuts()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "mkwc-portable-uninstall-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var portableInstall = Path.Combine(root, "Portable", PortableRoot.InstallDirectoryName);
+            var normalInstall = Path.Combine(root, "Normal", "Install");
+            Directory.CreateDirectory(portableInstall);
+            Directory.CreateDirectory(normalInstall);
+            PortableRoot.Create(Path.Combine(root, "Portable"));
+
+            var removed = 0;
+            if (UninstallService.RemoveShellEntries(portableInstall, quiet: true, () => removed++, () => removed++) ||
+                removed != 0)
+                throw new Exception("Uninstalling a portable installation removed the account's shortcuts or entry.");
+            if (!UninstallService.RemoveShellEntries(normalInstall, quiet: true, () => removed++, () => removed++) ||
+                removed != 2)
+                throw new Exception("Uninstalling a normal installation kept its shortcuts or entry.");
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static void TestPortableRootDiscovery()
     {
         var root = Path.Combine(Path.GetTempPath(), "mkwc-portable-" + Guid.NewGuid().ToString("N"));
