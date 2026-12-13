@@ -91,15 +91,19 @@ uint32_t DisplayCount() {
     }
     return AuroraDisplayCount();
 }
+// F10 > Players > "Two-screen menus: preview on one display" (doc 92): the flow as if a second display were there.
+extern "C" bool EightPlayerSettingTwoScreenPreview(); // settings_page_players.cpp
 bool ScreenSettingsWanted() {
     const char* dual = EnvSwitches::Get("MKW_DUAL_DISPLAY");
-    if (dual == nullptr || std::strcmp(dual, "1") != 0 || ExtraPlayers() == 0 || !SharedTeams()) {
+    const bool dualOn = dual != nullptr && std::strcmp(dual, "1") == 0;
+    const bool preview = !dualOn && EightPlayerSettingTwoScreenPreview();
+    if ((!dualOn && !preview) || ExtraPlayers() == 0 || !SharedTeams()) {
         return false;
     }
     if (!IsGuestPointer(g_team.page) || g_team.player[0].button[0] == 0) {
         return false; // (the team page has no boxes for players 5-N)
     }
-    return DisplayCount() >= 2;
+    return preview || DisplayCount() >= 2;
 }
 
 // The button's four text panes (common_w112_team_select_multi_4P.brlyt: the words, their shadow and the two glows

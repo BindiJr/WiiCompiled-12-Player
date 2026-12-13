@@ -110,12 +110,23 @@ float SurfaceAspectNow() {
 // halves side by side); the player window shows the left half and the mirror window (doc 86) the right half,
 // on the other display when there is one. Screens 1 to N/2 are on the left, the rest on the right, each half
 // in that count's grid (12 screens: 3x2 a half; 8: 2x2). Menus stay one image (the mirror shows it whole).
+// F10 > Players > "Two-screen menus: preview on one display" (doc 92) takes the same path on one display: aurora,
+// with MKW_DUAL_DISPLAY unset, opens no mirror window and shows the double-wide race frame whole, letterboxed
+// (mirror.cpp is_split_source, window.cpp get_present_aspect_ratio). Kept for a race once it has started.
+extern "C" bool EightPlayerSettingTwoScreenPreview(); // settings_page_players.cpp
 bool DualDisplay() {
-    static const bool on = [] {
+    static const bool env = [] {
         const char* v = EnvSwitches::Get("MKW_DUAL_DISPLAY");
         return v != nullptr && std::strcmp(v, "1") == 0;
     }();
-    return on;
+    if (env) {
+        return true;
+    }
+    static bool s_kept = false;
+    if (!g_state.active) {
+        s_kept = EightPlayerSettingTwoScreenPreview(); // (as RaceSetting; no settings read during a race)
+    }
+    return s_kept;
 }
 extern "C" void AuroraSetDualCanvas(bool on); // aurora GXAurora.h
 bool WideGrids() {
@@ -404,9 +415,9 @@ void Deactivate(const char* why) {
     // next race starts.
     RetireRaceTable(why);
     g_state = {};
-    if (DualDisplay()) {
-        AuroraSetDualCanvas(false); // menus and results: one image, shown whole on both windows
-    }
+    // Menus and results: one image, shown whole on both windows. Unconditional: the F10 preview can be turned
+    // off during a race, and DualDisplay() reads it again once g_state is cleared.
+    AuroraSetDualCanvas(false);
     g_tvFirst = 0xFF;
     ClearHudControls();
     RT_LOGF("eight-view", "deactivated (%s)\n", why);

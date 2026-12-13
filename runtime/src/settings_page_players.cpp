@@ -8,6 +8,9 @@
 #include <cstdint>
 #include <cstdio>
 
+// For the eight_view units, which don't include runtime_config.h (doc 92: the two-screen preview).
+extern "C" bool EightPlayerSettingTwoScreenPreview() { return RuntimeConfigFile::EightPlayerTwoScreenPreview(); }
+
 namespace settings_overlay::detail {
 // The F10 bar's "Players" menu (doc 77): the multi-player screens' saved settings (Config.toml [eight_player], and
 // unlock_all). They apply from the next race. An MKW_EIGHT_VIEW* environment variable, when set, wins over them.
@@ -59,6 +62,14 @@ void DrawPlayersSettings() {
     row("Battle with 5-8 players", RuntimeConfigFile::EightPlayerBattle(), &RuntimeConfigFile::SetEightPlayerBattle,
         "Balloon Battle and Coin Runners on the 8-player screens. Off: the game's 4-screen battle.",
         "MKW_EIGHT_VIEW_BATTLE");
+    // Doc 92: the two-display flow (Screen Settings, then each display's half of the race) on this one display,
+    // to try the menus without a second display. MKW_DUAL_DISPLAY=1 (two real displays) wins over it.
+    row("Two-screen menus: preview on one display", RuntimeConfigFile::EightPlayerTwoScreenPreview(),
+        &RuntimeConfigFile::SetEightPlayerTwoScreenPreview,
+        "A 5-12 player game goes through the menus as if a second display were connected (Screen Settings after "
+        "Controller Registration), and the race shows both displays' halves side by side in this window. "
+        "Applies from the next game.",
+        "MKW_DUAL_DISPLAY");
     ImGui::Separator();
     // (2-4 player races always use the game's own split screen since Dec 6, 2026: the old "Spectator
     // screens in 2-4 player races" and "Pads 5-8 drive the spectator screens' racers" rows are gone.
