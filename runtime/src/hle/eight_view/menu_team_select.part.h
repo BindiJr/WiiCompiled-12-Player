@@ -62,6 +62,7 @@ uint32_t TeamCap(); // a team's most players (kTeamMax), or a display's cells in
 void ScreensCommit(CpuContext* ctx);
 void ScreensBeforeActivate();
 void ScreensAfterActivate(CpuContext* ctx, uint32_t page);
+void ScreensTestBack(CpuContext* ctx, uint32_t page);
 void ScreensForget();
 void ScreensNextPage(CpuContext* ctx);
 bool g_teamTitleWatch = false; // the team page is being built or shown: its title control is noted (ScreensTitle)
@@ -837,6 +838,7 @@ extern "C" void MultiTeamSelect_AfterControlUpdate_8084c714(CpuContext* ctx) {
     if (page == g_team.page && page != 0 && !EightViewPicksRoundActive()) {
         LayOutTeamPage(ctx, page);
         UpdateTeamPlayers(ctx);
+        ScreensTestBack(ctx, page);
     }
     SoloPicksNoExtras(ctx, page, false);
 }
