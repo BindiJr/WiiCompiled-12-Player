@@ -50,7 +50,7 @@ Two facts from the code that matter later:
 | Native voice update on vs off ([25](25-performance-roadmap.md), Dec 4) | −1.0 ms on a slow morning, −0.36 ms on a quieter pair |
 | Native sound loops on vs off (doc 60 result, Dec 8) | −0.03 to −0.09 ms, inside noise |
 | Lock fast path on vs off ([61](61-mutex-fast-path.md), Dec 8) | −0.03 ms, inside noise |
-| Whole sound path on vs off | **never measured** |
+| Whole sound path on vs off ([97](97-p1-leftovers.md), Dec 13: audio block clock never started) | −0.59 ms median, −0.80 ms mean at 8 screens; −0.59 / −0.77 at 12. Under the 1 ms line below, so this idea stays closed |
 
 Sampler shares for comparison, not as evidence: 1.3 to 1.55 ms before the native voice update (docs 17, 25),
 0.5 ms for the sound thread alone in doc 48, 1.6 ms in doc 60 (sound thread 1.1, AX callback 0.5). The spread

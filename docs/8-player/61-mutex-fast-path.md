@@ -64,6 +64,9 @@ numbers overstate the cost, and doc 60's 0.36 to 0.63 ms for the lock hooks was 
 Other doc 60 entries built on the same kind of function (short, very frequent hooks) should be read
 with that in mind; an on/off frame-time pair is the test that counts.
 
+**Dec 13 follow-up ([97](97-p1-leftovers.md)):** timed inside the hooks, all lock and unlock calls together cost
+0.03 ms a frame at 8 screens and 0.05 ms at 12 (about 19 ns a call). Nothing more to win here.
+
 ## Not done
 
 - A fast path for the other 41% of calls (taking a free lock, releasing with no waiter). It changes
