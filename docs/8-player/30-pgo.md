@@ -29,6 +29,32 @@ Training inside LocalBuild would mean, on every user's machine: an extra instrum
 
 **Staleness is harmless:** a function whose code changed since training just loses its profile data. The speed-up fades gradually; nothing breaks.
 
+## Dec 13: why retrains came out slower
+
+The Dec 12 nightly retrain measured +0.26 ms per frame against the shipped profile, and a Dec 13 retrain +0.46 ms (gx-end 0.25 to 1.5 ms). **Cause: the training games never raced.** Neither profile held any of the game's code.
+
+- The training copy (`PgoTrain`, `NightlyPgoTrain`) had no `portable.txt` and no `UserData`, so the game read the installed settings folder. Since the Dec 11 rename that is `%LOCALAPPDATA%\WiiCompiled12P`, whose `Config.toml` was a blank one with no disc folder. Every training game stopped at start-up with "No DVD root is configured" (problem reports `crash: dvd_root` in `WiiCompiled12P\Logs`, four per retrain).
+- `Train-Pgo.ps1` slept its 110 s per race anyway and merged what was there: the exit-time counts of the instrumented DLLs (SDL and others). Its "no counts" check passed because those counts are not zero.
+- The two bad profiles: 9,930 functions, 0 translated game functions, total count 8.4 million, 347 KB gzipped. The shipped Dec 9 profile: 55,611 functions, 29,254 translated, total count 1.2 trillion, 2.6 MB.
+- A build with such a profile is close to a plain build (no layout, inlining or branch data for the game, the runtime or aurora), which is why it lost 0.3 to 0.5 ms. The training switches (draw replay, geometry reuse, digest) were not the cause: they are unchanged since Dec 9 and match the timed builds.
+
+**Fixed in `Train-Pgo.ps1`** (so `Nightly-Pgo.ps1` too):
+1. The training copy gets its own `portable.txt` and `UserData` (`Config.toml` with the disc folder, the NAND), taken from the first of `MergePlay\UserData`, `WiiCompiled12P`, `WiiCompiled8P` that sets `dvd_root`, or from `-SettingsFrom`. It no longer reads or writes the installed settings folder.
+2. A training game that ended by itself before it was stopped fails the retrain.
+3. The merged profile must hold at least 10,000 translated game functions (`func_<address>`), or nothing is written.
+
+**Procedure from now on:** read Train-Pgo's last lines before using a profile. A good one says about 86,000 functions, about 59,000 translated game functions, and is about 3.3 MB gzipped (Dec 13, main e1f824a). A profile a tenth that size is a failed training, whatever the timing says.
+
+**Check of the fix (Dec 13):** one retrain with the fixed script on main e1f824a (4 races of 110 s, trained on the main PC while other sessions built), then shipped profile against new profile, same commit, release builds, on the second PC alone, 8 screens native 60, 70 s runs, median frame time in ms:
+
+| Build | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Shipped profile (Dec 9) | 6.91 | 6.94 | 6.94 |
+| Shipped profile, second copy | 6.90 | 6.86 | 6.90 |
+| Retrained profile | 6.55 | 6.49 | 6.45 |
+
+The retrained profile is 0.41 ms per frame faster (the two copies of the shipped build differ by 0.04). The executable is also smaller, 79.1 MB against 82.5 MB. So a retrain is worth about 0.4 ms now; the Dec 9 profile has gone stale over four days of changes (it holds 29,254 translated functions, the new one 58,976; why the count doubled was not looked into).
+
 ## What the profile contains
 
 Function names, a hash of each function's control flow, and execution counts (54,126 functions in the current profile). The game's translated functions appear only as names made from their addresses (`func_8…`), the same addresses `projects/mkwii-ntsc-u/MAP.txt` already lists. No game code, data or assets. Size: ~13 MB unpacked, ~2.4 MB gzipped as stored. Gzip was chosen over Git LFS or keeping the file outside git: nothing extra to install for users or sessions, and at ~2.4 MB per retrain a few retrains a year stay small.
