@@ -78,8 +78,8 @@ Measured in player 1's cell, same race, same step (px, width x height):
 |---|---|---|---|
 | 6 players, one display | 19 x 25 | 61 x 38 | 79 x 18 |
 | 12 players, two displays | 19 x 25 | 61 x 38 | 79 x 18 |
-| 4 players, one display | 28 x 37 | 76 x 43 | 99 wide |
-| 8 players, two displays | 28 x 37 | 77 x 47 | 98 wide |
+| 4 players, one display | 28 x 37 | 76 x 43 | 99 x 32 |
+| 8 players, two displays | 28 x 37 | 76 x 43 | 99 x 32 |
 
 12 on two displays is the six-screen HUD exactly. 8 on two displays is the game's 4-player HUD exactly, arrangement
 included (user, Dec 13, 2026, on the first sheet, where the solver had put the place above the lap: "Match 4p
@@ -94,11 +94,12 @@ display, two displays now, two displays before, at the countdown and racing, wit
 `dual-hud-frames.png` (whole two-display frames at 8 and 12 with the one-display frame under each).
 
 Checks: 1 to 12 players on one display and 2 players side by side are byte-identical to main (13 layouts, 5 frames
-each). `Pre-Playtest-Check -Only M8,M12,B8,M2` passes, and `-Only M8,M12,B8 -Switch MKW_DUAL_DISPLAY=1` passes
-(the first two-display cases the check set has run).
+each). `Pre-Playtest-Check -Only M8,M12,B8,M2` passes, and `-Only M8,M12,B8,C8 -Switch MKW_DUAL_DISPLAY=1` passes
+(the first two-display cases the check set has run). Exe 62DC0EC79BF0.
 
-Not tested: battle and coin HUD on two displays by picture (B8 passes; the timer, score and coin stacks take the
-same values), FINISH!, F10's two-screen preview by picture (same code path), two real monitors.
+Not tested: battle and coin HUD on two displays by picture (B8 and C8 pass; no capture), the HUD size setting
+other than 100% at 8 on two displays, players moved across displays in Screen Settings (a control keeps the side
+its layout was built for), FINISH!, F10's two-screen preview by picture (same code path), two real monitors.
 ## Where the number is placed (code)
 
 - **The game:** the countdown and FINISH! are two `count_<n>.brctr` controls per player in the race HUD page
