@@ -280,8 +280,15 @@ void LayOutTeamPage(CpuContext* ctx, uint32_t page) {
         // buttons' size.
         EightViewCard card;
         const bool onCard = !ScreensMode() && EightViewCardsOn() && PickCardFor(players, p, EightViewCardPage::Teams, card);
-        TvOwn(box, players, p, 0); // (two screens: drawn on p's own TV, and in the other TV's strip)
-        TvOwn(p < kNativeLocals ? (IsGuestPointer(models) ? models + p * kDriverModelSize : 0) : g_team.player[p - kNativeLocals].model, players, p, 1);
+        // (two screens: drawn on p's own TV, and the box in the other TV's strip; off the cards, the two buttons'
+        // box around nx, ny at the game's size times k)
+        if (onCard) {
+            TvOwn(box, players, p, 0, card.textX, card.cy, card.textW, card.h * 0.5f);
+            TvOwn(p < kNativeLocals ? (IsGuestPointer(models) ? models + p * kDriverModelSize : 0) : g_team.player[p - kNativeLocals].model, players, p, 1, card.pictureX, card.cy, card.innerW, card.innerH);
+        } else {
+            TvOwn(box, players, p, 0, nx, ny, 130.0f * k, 100.0f * k);
+            TvOwn(p < kNativeLocals ? (IsGuestPointer(models) ? models + p * kDriverModelSize : 0) : g_team.player[p - kNativeLocals].model, players, p, 1, 0, 0, 0, 0);
+        }
         if (IsGuestPointer(box)) {
             if (onCard) {
                 SetPos(box, card.textX, card.cy, card.textScale * base.sx, card.textScale * base.sy);

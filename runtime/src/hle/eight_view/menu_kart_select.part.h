@@ -550,7 +550,7 @@ void LayOutKartPageCards(CpuContext* ctx, uint32_t page) {
         }
         const float kartScale = c.figureScale;
         const uint32_t box = p < kNativeLocals ? page + kKartPageBoxes + p * kKartBoxSize : g_kart.player[p - kNativeLocals].box;
-        TvOwn(box, players, p, 0); // (two screens: drawn on p's own TV, and in the other TV's strip)
+        TvOwn(box, players, p, 0, c.textX, c.cy, c.textW, c.h * 0.5f); // (two screens: drawn on p's own TV, and in the other TV's strip)
         if (IsGuestPointer(box)) {
             // The name and the arrows either side of it all as tall as the card's box (user, Dec 11, 2026: big and
             // easy to read on a TV): name scale f, arrows fa = f * name height / arrow height; fitted to the area.
@@ -591,7 +591,7 @@ void LayOutKartPageCards(CpuContext* ctx, uint32_t page) {
             }
         }
         const uint32_t model = p < kNativeLocals ? (IsGuestPointer(models) ? models + p * kVehicleModelSize : 0) : g_kart.player[p - kNativeLocals].model;
-        TvOwn(model, players, p, 1);
+        TvOwn(model, players, p, 1, c.pictureX, c.cy, c.innerW, c.innerH);
         // (A player 5-12 without kart models shows their driver standing: a little smaller.)
         const float k = kartScale;
         const float km = p < kNativeLocals || ExtraKartShown(p - kNativeLocals) ? k : k * 0.75f;
