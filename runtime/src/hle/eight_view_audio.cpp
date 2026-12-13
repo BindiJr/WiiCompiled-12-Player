@@ -569,9 +569,13 @@ extern "C" void RaceRsarPlayer_UpdateItemSound_807156f4(CpuContext* ctx) {
 REGISTER_NATIVE_WRAPPER_AS(0x807156F4, RaceRsarPlayer_UpdateItemSound_807156f4,
                            "RaceRsarPlayer_UpdateItemSound_807156f4");
 
+namespace {
+void MirrorReverbEntries(); // B14, below
+}
 // Audio::RaceMgr::Calc (USA 0x807091FC), every frame: checks the guards.
 extern "C" void RaceMgr_Calc_80710ca0(CpuContext* ctx) {
     MKW_GUEST_NEXT(80710CA0)(ctx);
+    MirrorReverbEntries();
     for (Guarded& g : g_guarded) {
         if (g.object == 0 || g.reported) {
             continue;
@@ -590,64 +594,63 @@ REGISTER_NATIVE_WRAPPER_AS(0x80710CA0, RaceMgr_Calc_80710ca0, "RaceMgr_Calc_8071
 // ---- Voice stop for players 5-12 (doc 40 B14, doc 95 section 3) --------------------------------------
 // Audio::CharacterActor::Update (USA 0x8085FBD0): with a voice pending (actor +1740 set), it stops the voice when
 // a float of its own matches ReverbMgr entry `screen` (the manager at [USA 0x809BDB90], 172 bytes; 4 entries of
-// 28 bytes from +60, the value at entry +20, so +80 + screen x 28; screen = the race scenario player's +5, the
-// player index at actor +1772). The 4 entries are EGG::AudioTrack faders that ReverbMgr's own Disable, Clear and
-// Disable2 set (USA 0x806F97E8, 0x806F980C, 0x806F9AAC, all 4 to one value); the manager itself reads only entry 0.
-// Screens 4-11 read 20-244 bytes past the manager. So for an actor on screen s >= 4 the manager's pointer is moved
-// back by s / 4 banks of 4 entries for the call, and the read lands on entry s % 4, as for a player 1-4. Update
-// reads the manager nowhere else, and calls nothing that does (checked in the generated code, Dec 13, 2026).
+// 28 bytes from +60, the value at entry +20, so +80 + screen x 28; screen = the race scenario player's +5). The 4
+// entries are EGG::AudioTrack faders that ReverbMgr's own Disable, Clear and Disable2 set (USA 0x806F97E8,
+// 0x806F980C, 0x806F9AAC: all 4 to one value); the manager itself reads only entry 0. Screens 4-11 read 20-244
+// bytes past the manager, into the next heap block. So the manager is made with room for 12 entries (it is made
+// at boot, Audio::Manager::Init, so always), entries 4-11 start as copies of entries 0-3, and every frame entry s
+// takes entry s % 4's value: a player 5-12 gets the answer the player 1-4 of the same place in their bank gets.
 namespace {
-// (The manager's global: mkw::addr::kReverbMgrInstance, found at USA 0x809BDB90.)
-static_assert(GuestRegion::RowOf(mkw::addr::kReverbMgrInstance).address[1] == 0x809BDB90u, "ReverbMgr global, USA");
-constexpr uint32_t kReverbEntryStride = 28;
-constexpr uint32_t kReverbEntries = 4;
-constexpr uint32_t kActorPlayerIndex = 1772;
-constexpr uint32_t kScenarioPlayersAt = 0x28; // Racedata +0x20 (race scenario) +8
-constexpr uint32_t kScenarioPlayerSize = 240;
-constexpr uint32_t kScenarioPlayerScreen = 5;
-constexpr uint32_t kHudPlayerIds = 0xB84; // Racedata: race scenario settings +0x1C, 4 bytes
+constexpr uint32_t kReverbMgrSize = 172;
+constexpr uint32_t kReverbEntriesAt = 60;
+constexpr uint32_t kReverbEntrySize = 28;
+constexpr uint32_t kReverbEntryValue = 20;
+uint32_t ReverbMgrSize12() { return kReverbEntriesAt + kMaxScreens * kReverbEntrySize; }
+uint32_t g_reverbMgr = 0;
+uint32_t g_reverbVtable = 0; // its vtable when made: a destroyed manager isn't written to
 
-// The screen of racer `racer` as the audio code reads it (race scenario player +5), -1 when none.
-int32_t AudioScreenOfRacer(uint32_t racedata, uint32_t racer) {
-    if (!IsRam(racedata) || racer >= 12) {
-        return -1;
+void MirrorReverbEntries() {
+    if (g_reverbMgr == 0 || Memory::Read32(g_reverbMgr) != g_reverbVtable) {
+        return;
     }
-    return static_cast<int8_t>(
-        Memory::Read8(racedata + kScenarioPlayersAt + racer * kScenarioPlayerSize + kScenarioPlayerScreen));
+    for (uint32_t s = kNativeLocals; s < kMaxScreens; ++s) {
+        const uint32_t from = g_reverbMgr + kReverbEntriesAt + (s % kNativeLocals) * kReverbEntrySize + kReverbEntryValue;
+        Memory::Write32(g_reverbMgr + kReverbEntriesAt + s * kReverbEntrySize + kReverbEntryValue, Memory::Read32(from));
+    }
 }
-bool g_reverbLogged = false;
 } // namespace
 
-extern "C" void CharacterActor_Update_80864000(CpuContext* ctx) {
-    const uint32_t actor = ctx->gpr[3];
-    const uint32_t screens = EightViewScreenCount();
-    if (screens <= kNativeLocals || !IsRam(actor)) {
-        MKW_GUEST_NEXT(80864000)(ctx);
+// Audio::ReverbMgr::CreateInstance (USA 0x806F94D4), from Audio::Manager::Init and CreateAudioInstances.
+extern "C" void ReverbMgr_CreateInstance_806fe3e4(CpuContext* ctx) {
+    g_grow = {kReverbMgrSize, ReverbMgrSize12() + kGuardBytes};
+    Grow grown;
+    {
+        struct Disarm {
+            ~Disarm() { g_grow = {}; }
+        } disarm;
+        MKW_GUEST_NEXT(806FE3E4)(ctx);
+        grown = g_grow;
+    }
+    const uint32_t mgr = ctx->gpr[3];
+    if (!IsRam(mgr) || !grown.Has(mgr)) {
+        RT_LOGF("eight-view", "audio: ERROR: ReverbMgr at %08X was not grown (%u grown); players 5-12's voice stop "
+                "reads past it%c", mgr, grown.count, 10);
         return;
     }
-    const uint32_t racedata = Memory::Read32(MKW_ADDR(kRacedataInstance));
-    const int32_t screen = AudioScreenOfRacer(racedata, Memory::Read8(actor + kActorPlayerIndex));
-    const uint32_t global = MKW_ADDR(kReverbMgrInstance);
-    const uint32_t mgr = Memory::Read32(global);
-    if (screen < static_cast<int32_t>(kReverbEntries) || screen >= static_cast<int32_t>(kMaxScreens) || !IsRam(mgr)) {
-        MKW_GUEST_NEXT(80864000)(ctx);
-        return;
+    // Entries 4-11 as entries 0-3 were made (a vtable and three values; nothing points into an entry).
+    for (uint32_t s = kNativeLocals; s < kMaxScreens; ++s) {
+        for (uint32_t off = 0; off < kReverbEntrySize; off += 4) {
+            Memory::Write32(mgr + kReverbEntriesAt + s * kReverbEntrySize + off,
+                            Memory::Read32(mgr + kReverbEntriesAt + (s % kNativeLocals) * kReverbEntrySize + off));
+        }
     }
-    if (!g_reverbLogged) {
-        g_reverbLogged = true;
-        RT_LOGF("eight-view", "audio: voice stop for screens 5-%u reads ReverbMgr %08X entry screen %% 4 (entries %08X %08X %08X %08X)%c",
-                screens, mgr, Memory::Read32(mgr + 80), Memory::Read32(mgr + 108), Memory::Read32(mgr + 136),
-                Memory::Read32(mgr + 164), 10);
-    }
-    const uint32_t bank = static_cast<uint32_t>(screen) / kReverbEntries;
-    Memory::Write32(global, mgr - bank * kReverbEntries * kReverbEntryStride);
-    struct Restore {
-        uint32_t at, value;
-        ~Restore() { Memory::Write32(at, value); }
-    } restore{global, mgr};
-    MKW_GUEST_NEXT(80864000)(ctx);
+    g_reverbMgr = mgr;
+    g_reverbVtable = Memory::Read32(mgr);
+    Memory::Write32(mgr + ReverbMgrSize12(), kGuardPattern);
+    Memory::Write32(mgr + ReverbMgrSize12() + 4, kGuardPattern);
+    RT_LOGF("eight-view", "audio: ReverbMgr %08X with entries for %u screens%c", mgr, kMaxScreens, 10);
 }
-REGISTER_NATIVE_WRAPPER_AS(0x80864000, CharacterActor_Update_80864000, "CharacterActor_Update_80864000");
+REGISTER_NATIVE_WRAPPER_AS(0x806FE3E4, ReverbMgr_CreateInstance_806fe3e4, "ReverbMgr_CreateInstance_806fe3e4");
 
 // ---- "Ahead of the other local players" for players 5-12 (doc 40 B15, doc 95 section 3) --------------------
 // Audio::SoundTriggerMgr::ApplyTrigger(mgr, trigger, screen, kart) (USA 0x80711178) inlines
@@ -662,6 +665,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x80864000, CharacterActor_Update_80864000, "Characte
 // (saved and restored by the function) comes in as their own place. Screens 0-3 run untouched.
 namespace {
 constexpr uint32_t kTriggerLocalCount = 17;
+constexpr uint32_t kHudPlayerIds = 0xB84; // Racedata: race scenario settings +0x1C, hudPlayerIds[4]
 uint32_t RacerPlace(uint32_t raceinfo, int32_t racer) {
     const uint32_t players = IsRam(raceinfo) ? Memory::Read32(raceinfo + 0xC) : 0u;
     const uint32_t p = racer >= 0 && racer < 12 && IsRam(players) ? Memory::Read32(players + racer * 4u) : 0u;
