@@ -681,6 +681,11 @@ public sealed partial class CxxLinearCodeGenerator
     private static void EmitIndirectDispatch(StringBuilder sb, string pad, string target, bool jump)
     {
         var invoke = jump ? "InvokeIndirectJump" : "InvokeIndirectCpu";
+        if (!IndirectCallCacheConfigured)
+        {
+            sb.AppendLine($"{pad}{invoke}({target}, ctx);");
+            return;
+        }
         sb.AppendLine($"{pad}{{");
         sb.AppendLine($"{pad}    static IndirectDispatchSite indirect_site;");
         sb.AppendLine($"{pad}    {invoke}({target}, ctx, &indirect_site);");
