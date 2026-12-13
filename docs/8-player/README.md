@@ -110,6 +110,7 @@ not reused or renumbered.
 | [92](92-two-screen-menus.md) | Menus for two TVs | How the base game builds its multiplayer menus, the flow and mockups for two TVs (How many screens?, Screen Settings, per-TV pick pages with the other TV's strip, waiting), what is new, open questions; pictures in `92-two-screen-menus/` | design, not built (doc 91 is the race split) |
 | [93](93-event-mode-study.md) | Running a Mario Kart local with this mod | Study: how competitive MK is run (formats, points, rulesets, start.gg, Smash locals), what the game gives at 12, the event-mode plan E0-E9, legal and hardware risks | study; nothing built, [org] decisions open |
 | [94](94-results-export.md) | Results export (E1) | CSV and table-maker text in the Results folder after every finished race; files, offsets, checks | built (w/results-export) |
+| [95](95-screen5-overruns.md) | Four-slot tables read for screens 5-12 | Log sweep (264 logs) and code check after B13: every game warning was the camera shake (fixed); three smaller suspects (reverb read, Effects::Mgr block, sound triggers) | sweep done; suspects open |
 
 Other files here: `aurora-buffer-sizes.patch` and `aurora-render-worker-busy.patch` (aurora patches kept for
 reference), `51-mod-support-poc/` (proof-of-concept scripts for doc 51), no `images/` folder: game screenshots are kept out of the repo since Dec 10, 2026 (docs name the picture that was there).
