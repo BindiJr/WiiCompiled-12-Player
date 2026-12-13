@@ -1,4 +1,4 @@
-﻿# Capture-Countdown.ps1: pictures of the race-start countdown (3, 2, 1, GO) at every screen count, for checking
+# Capture-Countdown.ps1: pictures of the race-start countdown (3, 2, 1, GO) at every screen count, for checking
 # where the numbers sit in each player's screen (doc 40 B16, docs/8-player/99-countdown-placement.md).
 #
 # Each layout is one headless boot race on Luigi Circuit with the opening pan skipped; the drawn frame is saved after
@@ -19,6 +19,8 @@ $base = @{ MKW_TEST_SKIP_INTRO = '1'; MKW_FRAMERATE = '60'; MKW_RACE_DETERMINIST
 $pads = @{ MKW_EIGHT_VIEW_PADS = '1'; MKW_EIGHT_VIEW_PADS_CPU = '1' }
 $four = @('--headless', '--race-players=4', '--race-cpu', '--race=0x08')
 function Players([int]$n) { @('--headless', "--race-players=$n", '--race-cpu', '--race=0x08') }
+$battle = @{ MKW_EIGHT_VIEW = '1'; MKW_EIGHT_VIEW_BATTLE = '1'; MKW_BOOT_SECTION = '2B'; MKW_TEST_MENU_PLAYERS = '8' }
+$battleArgs = @('--headless', '--race-players=4', '--race-cpu', '--race-battle=balloon')
 # name, what it shows, environment, arguments
 $layouts = @(
     @{ Name = 'p1';   Env = @{};                                Args = (Players 1) }   # the game's own layouts
@@ -36,6 +38,9 @@ $layouts = @(
     @{ Name = 'p12';  Env = $pads + @{ MKW_BOOT_SECTION = '23'; MKW_TEST_MENU_PLAYERS = '12' }; Args = $four }   # 4x3
     @{ Name = 'p8dual';  Env = $pads + @{ MKW_BOOT_SECTION = '23'; MKW_TEST_MENU_PLAYERS = '8'; MKW_DUAL_DISPLAY = '1' };  Args = $four }   # 2x2 a display
     @{ Name = 'p12dual'; Env = $pads + @{ MKW_BOOT_SECTION = '23'; MKW_TEST_MENU_PLAYERS = '12'; MKW_DUAL_DISPLAY = '1' }; Args = $four }   # 3x2 a display
+    # Balloon Battle at 8, on one display and on two (the minimap's per-display highlight, doc 99); as the check set's B8.
+    @{ Name = 'b8';      Env = $pads + $battle; Args = $battleArgs }
+    @{ Name = 'b8dual';  Env = $pads + $battle + @{ MKW_DUAL_DISPLAY = '1' }; Args = $battleArgs }
 )
 if ($Only.Count -gt 0) { $layouts = @($layouts | Where-Object { $Only -contains $_.Name }) }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
@@ -61,7 +66,3 @@ foreach ($l in $layouts) {
 }
 if ($failed) { exit 1 }
 exit 0
-
-
-
-

@@ -102,6 +102,38 @@ struct HudControl {
     int32_t owner = -1; // HUD slot whose cell the control belongs in, -1 for shared controls
 };
 
+// Two displays: the minimap is drawn once per display (DrawSharedHud), and each display's map gives the game's
+// local-player look (the coloured cone, the bigger icon and its opacity) only to the players whose screens are on
+// that display (user, Dec 13, 2026; doc 99). The others are drawn as the game draws any other racer: the look
+// CtrlRace2DMapCharacter::CalculatePosition gives the icon's four panes (+0x1B8: icon, two overlays, the cone) for
+// a racer that is not local, noted each frame by running it once that way (name_balloons.part.h), then put on
+// for the other display's draw and taken off again. Nothing is drawn that the game doesn't draw itself.
+constexpr uint32_t kMapIconPanes = 0x1B8;
+struct MapIconLook {
+    uint8_t alpha = 0, flags = 0;
+    float sx = 0.0f, sy = 0.0f;
+};
+struct MapIconPlain {
+    uint32_t ctrl = 0;
+    int32_t screen = -1;                // the racer's screen
+    std::array<uint32_t, 4> pane{};     // guest panes
+    std::array<MapIconLook, 4> plain{}; // their look for a racer that is not local
+};
+std::vector<MapIconPlain> g_mapIconPlain;
+MapIconLook ReadMapIconLook(uint32_t pane) {
+    const Pane p(pane);
+    return {p.Alpha().Get(), p.Flags().Get(), p.ScaleX().Get(), p.ScaleY().Get()};
+}
+void WriteMapIconLook(uint32_t pane, const MapIconLook& l) {
+    const Pane p(pane);
+    p.Alpha().Set(l.alpha);
+    p.Flags().Set(l.flags);
+    p.ScaleX().Set(l.sx);
+    p.ScaleY().Set(l.sy);
+}
+bool MapHighlightPerDisplay() { return g_state.active && DisplayOfScreen(0) >= 0; }
+
+
 // The TV timing tower (see BuildTower below): 12 result rows, HudControl owner kTowerOwner.
 constexpr uint32_t kTowerRows = 12;
 constexpr int32_t kTowerOwner = -2;
@@ -186,6 +218,7 @@ void WithHudLocalsRaised(bool build, Fn&& fn) {
     mkw::ScopedValue<bool> building(g_hudBuild, build); // off again even if fn throws
     if (build) {
         g_hudControls.clear();
+        g_mapIconPlain.clear();
         g_hudBuildLocals = saved;
         g_hudBuildSlot = -1;
     }
@@ -992,6 +1025,43 @@ void DrawSharedHud(CpuContext* ctx) {
     for (const uint32_t p : sharedPanes) {
         sharedX.push_back(Pane(p).TransX().Get());
     }
+    // Each display's map highlights its own players only (g_mapIconPlain above): the other display's players get
+    // the look of a racer that is not local for this draw. Put back when the scope ends, also if the draw throws.
+    struct PlainIcons {
+        struct Was {
+            uint32_t pane;
+            MapIconLook look;
+        };
+        std::array<Was, 4 * kMaxScreens> was{};
+        size_t count = 0;
+        void Apply(int display) {
+            for (const MapIconPlain& m : g_mapIconPlain) {
+                const int on = m.screen >= 0 ? DisplayOfScreen(static_cast<uint32_t>(m.screen)) : -1;
+                if (on < 0 || on == display) {
+                    continue;
+                }
+                for (size_t k = 0; k < m.pane.size() && count < was.size(); ++k) {
+                    if (IsGuestPointer(m.pane[k])) {
+                        was[count++] = {m.pane[k], ReadMapIconLook(m.pane[k])};
+                        WriteMapIconLook(m.pane[k], m.plain[k]);
+                    }
+                }
+            }
+        }
+        void Restore() {
+            for (size_t k = count; k-- > 0;) {
+                WriteMapIconLook(was[k].pane, was[k].look);
+            }
+            count = 0;
+        }
+        ~PlainIcons() {
+            try {
+                Restore();
+            } catch (...) {
+            }
+        }
+    } plainIcons;
+    const bool highlightPerDisplay = MapHighlightPerDisplay();
     for (const int side : {-1, 1}) {
         for (size_t i = 0; i < sharedPanes.size(); ++i) {
             Pane(sharedPanes[i]).TransX().Set(sharedX[i] + static_cast<float>(side) * halfW * 0.5f);
@@ -999,7 +1069,11 @@ void DrawSharedHud(CpuContext* ctx) {
         const float x0 = side < 0 ? vx : vx + vw * 0.5f;
         GX__SetScissor_80173430(static_cast<uint32_t>(x0 + 0.5f), static_cast<uint32_t>(vy + 0.5f),
                                 static_cast<uint32_t>(vw * 0.5f + 0.5f), static_cast<uint32_t>(vh + 0.5f));
+        if (highlightPerDisplay) {
+            plainIcons.Apply(side < 0 ? 0 : 1);
+        }
         drawWith(-1);
+        plainIcons.Restore();
     }
 }
 

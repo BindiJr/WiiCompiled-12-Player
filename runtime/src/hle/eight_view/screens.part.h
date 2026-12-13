@@ -292,6 +292,15 @@ CellPos CellAt(const GridShape& g, uint32_t screen) {
     return screen < index ? cells[screen] : CellPos{};
 }
 CellPos CellAt(uint32_t screen) { return CellAt(RaceGrid(), screen); }
+// Two displays (doc 91): which display a screen's cell is on, 0 the left half and 1 the right; -1 when the race is
+// on one display. Screen Settings can move players across, so it is read from the cell, not the screen number.
+int DisplayOfScreen(uint32_t screen) {
+    const GridShape& g = RaceGrid();
+    if (!(DualDisplay() && g.columns % 2 == 0 && g.screens % 2 == 0 && g_state.screens == g.screens) || screen >= g.screens) {
+        return -1; // (the split's condition, as CellAt)
+    }
+    return CellAt(g, screen).col >= g.columns / 2 ? 1 : 0;
+}
 uint32_t GridColumn(uint32_t screen) { return CellAt(screen).col; }
 // A cell's width against a 4-player quadrant's (0.5 in 4x2, 2/3 in 3x2).
 float CellScale() { return 2.0f / static_cast<float>(GridColumns()); }
