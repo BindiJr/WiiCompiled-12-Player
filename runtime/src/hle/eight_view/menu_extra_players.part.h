@@ -487,13 +487,13 @@ void TvOwn(uint32_t control, uint32_t players, uint32_t p, uint8_t role, float x
     }
 }
 // The role of the other TV's controls drawn in the strip on each page: name tags on Characters, karts (no words) on
-// Vehicles and Drift, the team box (their Red / Blue pick) on Team Settings (doc 92 7.10, decision 3).
-// Work in progress (doc 92 7.10): the remapped places are not right yet, so the strip is off unless
-// MKW_TWO_SCREEN_STRIP=1; off, the other TV's players are simply not drawn (role 0xFF matches no control).
+// Vehicles and Drift, none on Team Settings (doc 92 7.10, decision 3). On since the user saw it (Dec 13: "looks
+// perfect"); MKW_TWO_SCREEN_STRIP=0 turns it off: the other TV's players are then simply not drawn (role 0xFF matches
+// no control).
 bool StripOn() {
     static const bool s_on = [] {
         const char* v = EnvSwitches::Get("MKW_TWO_SCREEN_STRIP");
-        return v != nullptr && v[0] == '1';
+        return v == nullptr || v[0] != '0';
     }();
     return s_on;
 }
@@ -524,7 +524,7 @@ void StripPassBegin(uint32_t tv) {
     const uint8_t role = StripRole();
     // As fractions of the screen, which are fractions of the remap's frame (the 2D layer's viewport). Karts: tucked
     // into the dark corner right of where the white Back bar rises (user, Dec 13: "nestled to the right of the back
-    // white bar rise"), x 620-1890 with the middle at y 925 of 1920 x 1080 (user: "slightly further down", clear of the
+    // white bar rise"), x 620-1890 with the middle at y 925 of 1920 x 1080 (user: "slightly further down"; at 925 "looks perfect"; clear of the
     // bottom card's kart; the bar starts ~990 there), slots 200 px wide and 13 apart. Names: one
     // centred row above the Back bar (user, Dec 13: "fine to have the names center above like before"), slots 290 px
     // wide (mockup c1), the middle at y 857.

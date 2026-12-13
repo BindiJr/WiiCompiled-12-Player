@@ -444,16 +444,16 @@ Built (w/two-screen-picks; aurora on w/two-screen-preview, Dec 13):
 - **Race teams (round 2):** with Screen Settings in the flow, Start Race brought the VS / Battle page back, which
   cleared the menu's teams flag and the racers' teams, so the race had none ("race teams ? ? ? ?"). The flags and
   teams seen on the team pages are put back at the section's exit if they were cleared (`ScreensNoteRaceFlags`).
-- **The strip (decision 3, rounds 2-3, behind `MKW_TWO_SCREEN_STRIP=1`):** in a TV's pass the other TV's players'
+- **The strip (decision 3, rounds 2-3; on, `MKW_TWO_SCREEN_STRIP=0` turns it off):** in a TV's pass the other TV's players'
   controls also draw (name tags on Characters, karts alone on Vehicles and Drift), each remapped by aurora
   (`GXSetDrawRemap`: the viewport and scissor of what is drawn next, as fractions of the viewport set when it starts,
   the 2D layer's 608 x 456 in a 640 x 528 framebuffer) from the box its page put it in (`TvOwn`'s x, y: the card's
   text or picture area) into its slot. Names: one centred row of 290 px slots, middle y 857 of 1080, at 0.8 the
   cards' size (user, Dec 13: "fine to have the names center above like before"). Karts: 200 px slots tucked right of
-  where the white Back bar rises, x 620-1890, middle y 925 (user: "slightly further down"), about the cards' size (user, Dec 13: "nestled to the right
+  where the white Back bar rises, x 620-1890, middle y 925 (user: "slightly further down"; then "looks perfect"), about the cards' size (user, Dec 13: "nestled to the right
   of the back white bar rise"). Team Settings has none (user: the shrunk Red / Blue boxes "look like shit").
   Round 2 read the controls' own places and fractions of the framebuffer and missed; round 3 takes the card's boxes
-  and the viewport's frame. Off by default until the user has seen it.
+  and the viewport's frame. On by default since the user saw it (Dec 13, capture t15: "looks perfect").
 - **Wanted next (user, Dec 13):** the strip's karts in profile, facing right. The karts are pictures: the game renders
   each player's model once a frame into a texture (`RendererMenu::DrawModels`) that both TVs show, so a profile needs a
   second render of those players' models with the camera turned, into textures of their own.
