@@ -492,6 +492,9 @@ REGISTER_NATIVE_WRAPPER_AS(0x8084CC24, MultiTeamSelect_OnBackPress_8084cc24, "Mu
 // CtrlMenuPageTitleText::SetMessage(control, message, info): the team page's title control and message, noted while
 // the page is built or shown.
 extern "C" void CtrlMenuPageTitleText_SetMessage_807e987c(CpuContext* ctx) {
+    if (ctx->gpr[4] < kCustomMessageBase) {
+        EightViewNoteTitle(ctx->gpr[3], ctx->gpr[4]); // (any page's: menu_extra_players.part.h, the per-TV titles)
+    }
     if (g_teamTitleWatch && ctx->gpr[4] < kCustomMessageBase) { // (the game's, not one of ours)
         g_screens.title = ctx->gpr[3];
         g_screens.titleMessage = ctx->gpr[4];

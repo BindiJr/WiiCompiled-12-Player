@@ -363,8 +363,10 @@ int32_t EightViewMenuScreenChoice(uint32_t player); // menu_screen_settings.part
 extern "C" bool EightPlayerSettingTwoScreenPreview(); // settings_page_players.cpp
 extern "C" void AuroraSetCanvasHalves(bool on);       // aurora GXAurora.h (draw_half.hpp)
 extern "C" void GXSetDrawHalf(int32_t half);          // aurora GXAurora.h
+extern "C" void GXSetDrawRemap(float scale, float ox, float oy); // aurora GXAurora.h
 bool InFiveToEightMenus();                            // menu_character_select.part.h
 namespace { void ScreensNoteRaceFlags(); } // menu_screen_settings.part.h
+namespace { uint32_t ModelNullPane(CpuContext* ctx, uint32_t control); void PlaceChildren(uint32_t control, uint32_t depth); } // character / kart select
 namespace { void RosterPassBegin(CpuContext* ctx, uint32_t tv); void RosterPassEnd(CpuContext* ctx); } // menu_character_select.part.h
 namespace {
 
@@ -422,12 +424,15 @@ bool PickCardFor(uint32_t players, uint32_t p, EightViewCardPage page, EightView
 // halves (aurora draw_half.hpp): the game keeps its 16:9 surface, and ScnMgr::DrawMain (below) draws the frame twice,
 // Screen 1's page into the left half and Screen 2's into the right.
 uint32_t g_tvPickFrames = 0; // updates left in which a per-TV page was seen
+uint32_t g_tvPage = 0, g_tvPageKind = 0; // the per-TV page last seen (0 Characters, 1 Vehicles, 2 Drift, 3 Team Settings)
 bool g_tvCanvasOn = false;
 uint32_t g_tvFrame = 0;      // counts TwoScreenCanvasUpdate calls (one a frame)
 int32_t g_drawTv = -1;       // the TV being drawn (0, 1), or -1
-void TwoScreenPickFrame() {
+void TwoScreenPickFrame(uint32_t page, uint32_t kind) {
     if (TwoScreenPicks()) {
         g_tvPickFrames = 2;
+        g_tvPage = page;
+        g_tvPageKind = kind;
     }
 }
 void TwoScreenCanvasUpdate() {
@@ -446,21 +451,26 @@ void TwoScreenCanvasUpdate() {
 
 // Each player's own controls on a per-TV page (their name tag or box, their figure), noted by the page's layout every
 // update (TvOwn): drawn only in their TV's pass. A note more than a frame old is dropped (the page went away).
+// role: 0 the player's box or name tag, 1 their figure (character or kart).
 struct TvOwned {
     uint32_t control = 0;
-    uint8_t tv = 0;
+    uint8_t tv = 0, role = 0, index = 0, count = 0; // their TV, role, and their place among that TV's players
     uint32_t frame = 0;
+    bool strip = false;              // drawn in this pass's strip, remapped (StripPassBegin)
+    float scale = 1, ox = 0, oy = 0; // the remap (GXSetDrawRemap)
 };
 std::array<TvOwned, 64> g_tvOwned{};
-void TvOwn(uint32_t control, uint32_t players, uint32_t p) {
+void TvOwn(uint32_t control, uint32_t players, uint32_t p, uint8_t role) {
     TvSlot slot;
     if (!g_tvCanvasOn || !IsGuestPointer(control) || !TvSlotOf(players, p, slot)) {
         return;
     }
+    const TvOwned note{control, static_cast<uint8_t>(slot.tv), role, static_cast<uint8_t>(slot.index),
+                       static_cast<uint8_t>(slot.count), g_tvFrame};
     TvOwned* free = nullptr;
     for (TvOwned& o : g_tvOwned) {
         if (o.control == control) {
-            o = {control, static_cast<uint8_t>(slot.tv), g_tvFrame};
+            o = note;
             return;
         }
         if (free == nullptr && (o.control == 0 || g_tvFrame - o.frame > 1)) {
@@ -468,8 +478,25 @@ void TvOwn(uint32_t control, uint32_t players, uint32_t p) {
         }
     }
     if (free != nullptr) {
-        *free = {control, static_cast<uint8_t>(slot.tv), g_tvFrame};
+        *free = note;
     }
+}
+// The role of the other TV's controls drawn in the strip on each page: name tags on Characters, karts (no words) on
+// Vehicles and Drift, the team box (their Red / Blue pick) on Team Settings (doc 92 7.10, decision 3).
+// Work in progress (doc 92 7.10): the remapped places are not right yet, so the strip is off unless
+// MKW_TWO_SCREEN_STRIP=1; off, the other TV's players are simply not drawn (role 0xFF matches no control).
+bool StripOn() {
+    static const bool s_on = [] {
+        const char* v = EnvSwitches::Get("MKW_TWO_SCREEN_STRIP");
+        return v != nullptr && v[0] == '1';
+    }();
+    return s_on;
+}
+uint8_t StripRole() {
+    if (!StripOn()) {
+        return 0xFF;
+    }
+    return g_tvPageKind == 1 || g_tvPageKind == 2 ? 1 : 0;
 }
 bool TvControlShown(uint32_t control) {
     if (g_drawTv < 0) {
@@ -477,19 +504,138 @@ bool TvControlShown(uint32_t control) {
     }
     for (const TvOwned& o : g_tvOwned) {
         if (o.control == control && g_tvFrame - o.frame <= 1) {
-            return o.tv == static_cast<uint32_t>(g_drawTv);
+            return o.tv == static_cast<uint32_t>(g_drawTv) || o.role == StripRole();
         }
     }
     return true;
 }
+
+// The strip: in TV tv's pass, the other TV's players' strip controls drawn shrunk into slots along the bottom
+// (between the cards and the Back bar, y 826-890 of 1080: no squeeze needed). The control draws as usual, at its card
+// on its own TV's page; aurora remaps that draw (GXSetDrawRemap: viewport and scissor, so 3D karts too) from the
+// card's middle into its slot, from just before the control's draw to just after (EightViewMenuBefore/AfterControlDraw).
+void StripPassBegin(CpuContext* ctx, uint32_t tv) {
+    // Slots of 290 x 64 px at 1080p (doc 92 7.10): on the 608 x 456 menu layer, 92 wide; the row's middle at y -134.
+    constexpr float kSlotW = 92.0f, kGap = 4.0f, kStripY = -134.0f, kHalfH = 228.0f;
+    const float halfW = MenuLayerHalfWidth();
+    const uint8_t role = StripRole();
+    const float s = g_tvPageKind == 0 ? 0.62f : g_tvPageKind == 3 ? 0.45f : 0.55f;
+    for (TvOwned& o : g_tvOwned) {
+        o.strip = false;
+        if (o.control == 0 || g_tvFrame - o.frame > 1 || o.tv == tv || o.role != role || o.count == 0) {
+            continue;
+        }
+        float cx = Memory::ReadFloat32(o.control + 0x1C), cy = Memory::ReadFloat32(o.control + 0x20);
+        if (role == 1) {
+            // A figure control sits so that its "model_null" pane lands on the card (PlaceCardPicture).
+            const uint32_t pane = ModelNullPane(ctx, o.control);
+            if (pane != 0) {
+                cx += Memory::ReadFloat32(o.control + 0x28) * Memory::ReadFloat32(pane + 44);
+                cy += Memory::ReadFloat32(o.control + 0x2C) * Memory::ReadFloat32(pane + 48);
+            }
+        }
+        const float total = o.count * kSlotW + (o.count - 1) * kGap;
+        const float dx = -total / 2.0f + kSlotW / 2.0f + o.index * (kSlotW + kGap);
+        const auto nx = [&](float x) { return (x + halfW) / (2.0f * halfW); };
+        const auto ny = [&](float y) { return (kHalfH - y) / (2.0f * kHalfH); };
+        o.strip = true;
+        o.scale = s;
+        o.ox = nx(dx) - nx(cx) * s;
+        o.oy = ny(kStripY) - ny(cy) * s;
+    }
+}
+
 // Two passes of DrawMain: the first must not end the frame's drawing (DoneDraw) nor switch the scene roots
 // (SwitchScnRoot): the second does.
 bool g_tvFirstPass = false;
+
+// The screen's number after each per-TV page's title ("Characters - Screen 1"), so nobody wonders which TV they are
+// reading (doc 92 7.10). Page titles are CtrlMenuPageTitleText controls; their messages are noted as the game sets
+// them (EightViewNoteTitle); in each pass the page's title gets its TV's text, and after both passes the game's again.
+// The texts are the USA build's own titles.
+uint32_t g_titleVtable = 0;
+std::array<std::array<uint32_t, 2>, 16> g_titleMessages{}; // {control, the game's message}
+uint32_t g_titleNext = 0;
+uint32_t TitleMessageOf(uint32_t control) {
+    for (const auto& t : g_titleMessages) {
+        if (t[0] == control) {
+            return t[1];
+        }
+    }
+    return 0;
+}
+uint32_t PageTitleControl(uint32_t page) {
+    if (!IsGuestPointer(page) || g_titleVtable == 0) {
+        return 0;
+    }
+    const uint32_t group = page + 36; // Page: ControlGroup (divider.part.h kPageControls)
+    const uint32_t controls = Memory::Read32(group), count = Memory::Read32(group + 0x10);
+    for (uint32_t k = 0; IsGuestPointer(controls) && k < count && k < 64; ++k) {
+        const uint32_t control = Memory::Read32(controls + k * 4);
+        if (IsGuestPointer(control) && Memory::Read32(control) == g_titleVtable) {
+            return control;
+        }
+    }
+    return 0;
+}
+void SetTitleMessage(CpuContext* ctx, uint32_t control, uint32_t message) {
+    const CpuContext saved = *ctx;
+    ctx->gpr[3] = control;
+    ctx->gpr[4] = message;
+    ctx->gpr[5] = 0;
+    MKW_GUEST_NEXT(807E987C)(ctx); // CtrlMenuPageTitleText::SetMessage (the game's, past our hook)
+    *ctx = saved;
+}
+void TvTitle(CpuContext* ctx, uint32_t control, uint32_t tv) {
+    static const char* const kTitles[4] = {"Characters", "Vehicles", "Drift", "Team Settings"};
+    const uint32_t game = TitleMessageOf(control);
+    if (control == 0 || game == 0 || g_tvPageKind >= 4) {
+        return;
+    }
+    char text[48];
+    std::snprintf(text, sizeof(text), "%s - Screen %u", kTitles[g_tvPageKind], tv + 1);
+    SetTitleMessage(ctx, control, EightViewCustomMessage(game, text));
+}
 } // namespace
 
+// CtrlMenuPageTitleText::SetMessage (menu_screen_settings.part.h's hook): a page title and the game's message.
+void EightViewNoteTitle(uint32_t control, uint32_t message) {
+    if (!IsGuestPointer(control)) {
+        return;
+    }
+    g_titleVtable = Memory::Read32(control);
+    for (auto& t : g_titleMessages) {
+        if (t[0] == control) {
+            t[1] = message;
+            return;
+        }
+    }
+    g_titleMessages[g_titleNext] = {control, message};
+    g_titleNext = (g_titleNext + 1) % g_titleMessages.size();
+}
+
 // LayoutUIControl::Draw(control, pass) (wipe.part.h's hook, before the game's): false keeps the control from drawing.
+uint32_t g_stripDrawing = 0; // the strip control being drawn, remapped
 bool EightViewMenuBeforeControlDraw(uint32_t control) {
-    return TvControlShown(control);
+    if (!TvControlShown(control)) {
+        return false;
+    }
+    if (g_drawTv >= 0) {
+        for (const TvOwned& o : g_tvOwned) {
+            if (o.control == control && o.strip) {
+                g_stripDrawing = control;
+                GxWorker::Run([s = o.scale, x = o.ox, y = o.oy] { GXSetDrawRemap(s, x, y); });
+                break;
+            }
+        }
+    }
+    return true;
+}
+void EightViewMenuAfterControlDraw(uint32_t control) {
+    if (g_stripDrawing != 0 && g_stripDrawing == control) {
+        g_stripDrawing = 0;
+        GxWorker::Run([] { GXSetDrawRemap(0.0f, 0.0f, 0.0f); });
+    }
 }
 
 // ScnMgr::DrawMain(mgr) (USA 0x805609E0): the frame's draw walk (doc 01). On the per-TV pages: twice, into each half.
@@ -501,12 +647,15 @@ extern "C" void ScnMgr_DrawMain_80564d60(CpuContext* ctx) {
     const auto start = std::chrono::steady_clock::now();
     double firstMs = 0.0;
     const CpuContext saved = *ctx;
+    const uint32_t title = PageTitleControl(g_tvPage);
     for (int32_t tv = 0; tv < 2; ++tv) {
         *ctx = saved;
         g_drawTv = tv;
         g_tvFirstPass = tv == 0;
         GxWorker::Run([tv] { GXSetDrawHalf(tv); });
         RosterPassBegin(ctx, static_cast<uint32_t>(tv)); // (only TV tv's players on the roster, then back)
+        TvTitle(ctx, title, static_cast<uint32_t>(tv));
+        StripPassBegin(ctx, static_cast<uint32_t>(tv));
         MKW_GUEST_NEXT(80564D60)(ctx);
         *ctx = saved;
         RosterPassEnd(ctx);
@@ -515,6 +664,9 @@ extern "C" void ScnMgr_DrawMain_80564d60(CpuContext* ctx) {
         }
     }
     GxWorker::Run([] { GXSetDrawHalf(-1); });
+    if (const uint32_t game = TitleMessageOf(title); title != 0 && game != 0) {
+        SetTitleMessage(ctx, title, game);
+    }
     g_drawTv = -1;
     g_tvFirstPass = false;
     // The draw walk's cost on these pages (doc 92 7.10): both passes, and the first alone, averaged over 300 frames.
