@@ -95,8 +95,8 @@ its own time), then `ScnRoot::CalcView` and display-list calls.
 code grew from about 2,400 to 4,100 instructions (#473's guarded memory access and float widening, mostly cold
 paths). The hottest spot is the PowerPC int-to-float idiom (`stw` the integer next to `0x43300000`, `lfd` the
 double, `fsub`): U3 does it through the guest stack in memory, a 4-byte store followed by an 8-byte load of the
-same slot, which the CPU cannot forward (a store-forwarding stall each time). Main's code for the same function
-has no such store and load. A fix belongs in the translator (keep that stack slot in registers, or recognise the
+same slot, which the CPU cannot forward (a store-forwarding stall each time). The translated C++ does the same
+in main (the i2f-stall worker found 3,656 such sites); U3's surrounding code makes the stall show. A fix belongs in the translator (keep that stack slot in registers, or recognise the
 idiom and convert directly); upstream's code, so the first step is to check whether upstream has it and, if not,
 to offer it to them. About 0.5 ms a frame at 12 screens.
 
