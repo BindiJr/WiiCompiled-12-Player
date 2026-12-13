@@ -82,7 +82,7 @@ about 0.2 ms a frame). Game thread, ms per frame, average of the two pairs:
 
 | Game thread | main | U3 | change |
 |---|---|---|---|
-| Drawing (`GameScene::draw`) | 7.0 | 6.4 | -0.6 |
+| Drawing (`GameScene::draw`) | 7.2 | 6.4 | -0.8 |
 | Game logic (`GameScene::calc`) | 2.0 | 1.7 | -0.3 |
 | Music sequencer (`SeqPlayer::Update`) | 0.63 | 1.12 | **+0.49** |
 | Voice updates (`AxManager::AxCallbackFunc`) | 0.32 | 0.18 | -0.14 |
@@ -91,7 +91,7 @@ Drawing is still most of the frame; the largest single item is our `DrawResMdlDi
 its own time), then `ScnRoot::CalcView` and display-list calls.
 
 **One regression inside the win: the music sequencer.** `nw4r::snd::detail::SeqTrack::UpdateChannelParam`
-(8009B530) takes about twice the time in U3 (0.24 to 0.53 ms a frame of its own time, both pairs agree). Its
+(8009B530) takes over twice the time in U3 (0.21 to 0.50 ms a frame of its own time, both pairs agree). Its
 code grew from about 2,400 to 4,100 instructions (#473's guarded memory access and float widening, mostly cold
 paths). The hottest spot is the PowerPC int-to-float idiom (`stw` the integer next to `0x43300000`, `lfd` the
 double, `fsub`): U3 does it through the guest stack in memory, a 4-byte store followed by an 8-byte load of the
