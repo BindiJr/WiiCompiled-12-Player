@@ -35,6 +35,8 @@ struct ScreensPage {
     uint32_t titleMessage = 0;
     bool testBack = false;      // MKW_TEST_SCREEN_CHOICE has a 'b': player 1 backs out once, after the page shows
     bool backDone = false;
+    uint32_t backTo = 0;        // the page B went back to (RegisteredPads)
+    uint32_t okTicks = 0;       // test: after B, OK on ConfirmPads again
     uint32_t backTicks = 0;
 };
 ScreensPage g_screens;
@@ -324,6 +326,23 @@ void ScreensForget() {
 // From the team page's update, in screens mode: MKW_TEST_SCREEN_CHOICE's 'b' (test): player 1's B, once, two seconds
 // after the page shows: MultiTeamSelect::OnBackPress(page, player 0) (USA 0x80857408), the handler B reaches (the
 // stand-ins can't press for player 1).
+// From RegisteredPads' update (menu_texts.part.h): after the test B, OK on ConfirmPads again once it has been up a
+// second, by player 2's stand-in pad (port 1's walk has ended), every 3 s while it stays: Screen Settings should come
+// back (the log's "shown for players" a second time).
+void ScreensTestOkAfterBack() {
+    if (!g_screens.testBack || !g_screens.backDone || g_screens.mode) {
+        return;
+    }
+    const uint32_t confirm = mkw::SectionMgr::Get().Section().Page(mkw::page::kConfirmPads);
+    if (!IsGuestPointer(confirm) || Memory::Read32(confirm + kPageState) != 4) {
+        g_screens.okTicks = 0;
+        return;
+    }
+    if (++g_screens.okTicks % 180 == 60) {
+        PAD_HLE_SoloPress(1, PAD_BUTTON_A, 6);
+        RT_LOGF("eight-view", "screen settings: test: OK on Controller Registration again (player 2's A)%c", 10);
+    }
+}
 } // namespace
 extern "C" void MultiTeamSelect_OnBackPress_8084cc24(CpuContext* ctx);
 namespace {
@@ -382,14 +401,22 @@ extern "C" void MultiTeamSelect_OnBackPress_8084cc24(CpuContext* ctx) {
     // LoadPrevPage(WithDelay)ById by that id, nor from a page field: +0x678, the page it came from, holds 100.)
     g_screens.mode = false;
     const CpuContext saved = *ctx;
-    // ConfirmPads (OK / Revise). Its controller grid comes back empty (the boxes are filled as pads register, and
-    // they stay registered); through RegisterPad (98) it is the same.
-    ctx->gpr[4] = mkw::page::kConfirmPads;
+    // The controller grid's page, Pages::RegisteredPads (menu_texts.part.h's g_connect.page): its OnActivate puts
+    // ConfirmPads' OK / Revise on it as a layer. Loaded alone, ConfirmPads (100) came back with no grid, and through
+    // RegisterPad (98) the same: both are layers on RegisteredPads.
+    const uint32_t padsPage = IsGuestPointer(g_connect.page) ? Memory::Read32(g_connect.page + 4) : 0u;
+    ctx->gpr[4] = padsPage != 0 && padsPage < 0x100u ? padsPage : mkw::page::kConfirmPads;
     ctx->fpr[1].d = 0.0; // delay
     MKW_GUEST_FUNC(80837830)(ctx); // Pages::Menu::LoadPrevPageWithDelayById(page, id, delay) (USA 0x8081F938)
+    // The back sound (6, as B everywhere in the menus; Page::PlaySound(page, sound, player -1)).
+    ctx->gpr[3] = saved.gpr[3];
+    ctx->gpr[4] = 6;
+    ctx->gpr[5] = 0xFFFFFFFFu;
+    MKW_GUEST_FUNC(80602CF8)(ctx);
     *ctx = saved;
-    RT_LOGF("eight-view", "screen settings: player 1 backs out to Controller Registration; the team page is the team page "
-                          "again%c", 10);
+    g_screens.backTo = padsPage;
+    RT_LOGF("eight-view", "screen settings: player 1 backs out to Controller Registration (page %u); the team page is the "
+                          "team page again%c", g_screens.backTo, 10);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8084CC24, MultiTeamSelect_OnBackPress_8084cc24, "MultiTeamSelect_OnBackPress_8084cc24");
 

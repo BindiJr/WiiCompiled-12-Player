@@ -648,11 +648,15 @@ void ConnectPageCaptures() {
 }
 } // namespace
 
+namespace {
+void ScreensTestOkAfterBack();
+} // namespace
 extern "C" void RegisteredPads_AfterControlUpdate_80603258(CpuContext* ctx) {
     const uint32_t page = ctx->gpr[3];
     MKW_GUEST_NEXT(80603258)(ctx);
     ConnectPageCaptures();
     TestJumpFromConfirmPads(ctx);
+    ScreensTestOkAfterBack(); // menu_screen_settings.part.h (test)
     ConfirmPadsBackToJoin();
     if (page != g_connect.page || g_connect.portPlayers == 0) {
         return;
