@@ -22,7 +22,7 @@ The conductor keeps this current; the user reorders. Within the 2-3 code-worker 
 
 | Id | Item | Area | Latest |
 |---|---|---|---|
-| X7 | **A portable install rewrites the account's "WiiCompiled 8P" shortcuts.** `--portable` setup still creates the Desktop and Start Menu shortcuts on a first install (InstallerEngine.cs:716; only the uninstall entry is skipped), pointing them at the portable folder. Portable installs should not touch shortcuts. Found Dec 11 on Mark during release testing; shortcuts restored. | Installer | Queued Dec 11, 2026. |
+| X7 | ~~A portable install touches the account's shortcuts~~ **done Dec 13 (4140848):** installing was already fixed by 7639295; uninstalling a portable copy no longer removes the account's shortcuts or uninstall entry (new self-test). No real install/uninstall run yet. | Installer | Done Dec 13, 2026. |
 | B1 | TV screen for the 3-player race's 4th screen | TV director | Changes the Dec 5 decision "screen 4 of a 3-player race follows the base game: free camera, no HUD" (doc 38, X8). The race table already marks it `kNativeCpu`; the TV kind/flags would be the switch. |
 | B2 | Join sound: the ascending notes sound bad with 8 players | Menus / audio | `MenuNotePattern` in `eight_view_menu.cpp`, `MKW_EIGHT_VIEW_NOTES` switch for trying patterns by ear. |
 | B3 | TV screen UI too loud | TV director / tower | `tv_tower.part.h`, `tv_tower_rows.part.h`, `tv_director.part.h`. |
