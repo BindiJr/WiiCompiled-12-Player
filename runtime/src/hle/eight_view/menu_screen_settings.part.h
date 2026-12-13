@@ -96,15 +96,21 @@ uint32_t DisplayCount() {
 }
 // F10 > Players > "Two-screen menus: preview on one display" (doc 92): the flow as if a second display were there.
 extern "C" bool EightPlayerSettingTwoScreenPreview(); // settings_page_players.cpp
+// A 5-12 player game whose team page has boxes for players 5-N (Screen Settings is that page).
+bool ScreenSettingsPossible() {
+    if (ExtraPlayers() == 0 || !SharedTeams()) {
+        return false;
+    }
+    return IsGuestPointer(g_team.page) && g_team.player[0].button[0] != 0; // (the team page's boxes for players 5-N)
+}
+// MKW_DUAL_DISPLAY=1 with two displays (or the preview): straight to Screen Settings, as before "How many screens?"
+// (menu_screen_count.part.h), which otherwise comes first and leads here for Two Screens.
 bool ScreenSettingsWanted() {
     const char* dual = EnvSwitches::Get("MKW_DUAL_DISPLAY");
     const bool dualOn = dual != nullptr && std::strcmp(dual, "1") == 0;
     const bool preview = !dualOn && EightPlayerSettingTwoScreenPreview();
-    if ((!dualOn && !preview) || ExtraPlayers() == 0 || !SharedTeams()) {
+    if ((!dualOn && !preview) || !ScreenSettingsPossible()) {
         return false;
-    }
-    if (!IsGuestPointer(g_team.page) || g_team.player[0].button[0] == 0) {
-        return false; // (the team page has no boxes for players 5-N)
     }
     return preview || DisplayCount() >= 2;
 }
@@ -423,10 +429,22 @@ void ScreensTestBack(CpuContext* ctx, uint32_t page) {
 
 } // namespace
 
-// Controller Registration's OK (menu_texts.part.h, after the game's): the page it goes on to becomes Screen Settings.
+// Screen Settings comes up next, then the page `after` (How many screens?'s Two Screens: menu_screen_count.part.h).
+void ScreensEnter(uint32_t after) {
+    g_screens.after = after;
+    g_screens.mode = true;
+}
+bool ScreenCountAfterOk(uint32_t confirm); // menu_screen_count.part.h
+
+// Controller Registration's OK (menu_texts.part.h, after the game's): the page it goes on to becomes Screen Settings,
+// or, with no MKW_DUAL_DISPLAY=1, asks how many screens first (menu_screen_count.part.h).
 void EightViewMenuScreenSettingsAfterOk(uint32_t confirm) {
     constexpr uint32_t kConfirmNext = 3264; // Pages::ConfirmPads: the page it goes on to (menu_texts.part.h)
-    if (!IsGuestPointer(confirm) || !ScreenSettingsWanted()) {
+    if (ScreenCountAfterOk(confirm)) {
+        return;
+    }
+    const char* dual = EnvSwitches::Get("MKW_DUAL_DISPLAY");
+    if (!IsGuestPointer(confirm) || !ScreenSettingsWanted() || dual == nullptr || std::strcmp(dual, "1") != 0) {
         return;
     }
     const uint32_t next = Memory::Read32(confirm + kConfirmNext);

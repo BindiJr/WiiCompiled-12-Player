@@ -359,6 +359,7 @@ bool IsPage(uint32_t page, uint32_t id) {
 // 5-6 player page), 2-4 at the game's own 4-player places (TvNativeSlot). Shared pages (Check Teams, Courses) keep one picture,
 // shown on both TVs. MKW_TWO_SCREEN_PICKS=0 (test switch) keeps the pick pages mirrored as before.
 int32_t EightViewMenuScreenChoice(uint32_t player); // menu_screen_settings.part.h
+int32_t EightViewTwoScreensChosen();                // menu_screen_count.part.h
 extern "C" bool EightPlayerSettingTwoScreenPreview(); // settings_page_players.cpp
 extern "C" void AuroraSetCanvasHalves(bool on);       // aurora GXAurora.h (draw_half.hpp)
 extern "C" void GXSetDrawHalf(int32_t half);          // aurora GXAurora.h
@@ -375,8 +376,9 @@ bool TwoScreenPicks() {
     if (s_off || !EightViewCardsOn() || ExtraPlayers() == 0 || !InFiveToEightMenus()) {
         return false;
     }
-    const char* dual = EnvSwitches::Get("MKW_DUAL_DISPLAY");
-    if ((dual == nullptr || std::strcmp(dual, "1") != 0) && !EightPlayerSettingTwoScreenPreview()) {
+    // Two screens: MKW_DUAL_DISPLAY=1, How many screens?'s Two Screens, or the preview when the page never asked.
+    const int32_t two = EightViewTwoScreensChosen();
+    if (two == 0 || (two < 0 && !EightPlayerSettingTwoScreenPreview())) {
         return false;
     }
     return EightViewMenuScreenChoice(0) >= 0;

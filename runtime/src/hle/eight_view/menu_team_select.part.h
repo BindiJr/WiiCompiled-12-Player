@@ -64,6 +64,7 @@ void ScreensBeforeActivate();
 void ScreensAfterActivate(CpuContext* ctx, uint32_t page);
 void ScreensTestBack(CpuContext* ctx, uint32_t page);
 void ScreensForget();
+void ScreenCountForget(); // menu_screen_count.part.h
 void ScreensNextPage(CpuContext* ctx);
 bool g_teamTitleWatch = false; // the team page is being built or shown: its title control is noted (ScreensTitle)
 
@@ -655,6 +656,7 @@ void EightViewMenuForgetSelectPages() {
     g_drift = {};
     g_team = {};
     ScreensForget();
+    ScreenCountForget();
 }
 
 // ---- The pick sound's note, by the order of picking ------------------------------------------------
