@@ -111,6 +111,7 @@ not reused or renumbered.
 | [93](93-event-mode-study.md) | Running a Mario Kart local with this mod | Study: how competitive MK is run (formats, points, rulesets, start.gg, Smash locals), what the game gives at 12, the event-mode plan E0-E9, legal and hardware risks | study; nothing built, [org] decisions open |
 | [94](94-results-export.md) | Results export (E1) | CSV and table-maker text in the Results folder after every finished race; files, offsets, checks | built (w/results-export) |
 | [95](95-screen5-overruns.md) | Four-slot tables read for screens 5-12 | Log sweep (264 logs) and code check after B13: every game warning was the camera shake (fixed); three smaller suspects (reverb read, Effects::Mgr block, sound triggers) | sweep done; suspects open |
+| [96](96-shared-pages-input.md) | Everyone drives the shared menu pages (L7) | How pages choose who drives them (player bitfields); players 2-12's input onto port 1 on the shared pages; test case SHARED7 | built Dec 13, 2026 |
 
 Other files here: `aurora-buffer-sizes.patch` and `aurora-render-worker-busy.patch` (aurora patches kept for
 reference), `51-mod-support-poc/` (proof-of-concept scripts for doc 51), no `images/` folder: game screenshots are kept out of the repo since Dec 10, 2026 (docs name the picture that was there).
