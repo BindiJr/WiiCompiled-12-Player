@@ -114,7 +114,7 @@ not reused or renumbered.
 | [96](96-shared-pages-input.md) | Everyone drives the shared menu pages (L7) | How pages choose who drives them; the shared cursor reads the pressing player's holder; cases SHARED7, SHARED3 | built Dec 13, 2026 |
 | [97](97-p1-leftovers.md) | P1's leftovers: condition-register fields and the lock hooks | Both timed on Mark: at most 0.03 to 0.05 ms each, so neither pays; the whole sound path measured for the first time (0.6 to 0.8 ms) | measured Dec 13, 2026; closed |
 | [98](98-upstream-dec13.md) | Upstream round U3 | #468, #471, #473 (+f130b0a), #474, #475 taken; the upstream-first calls (dispatch sites theirs, GX worker ours); timing and bit-exact checks | built Dec 13, 2026 |
-| [99](99-countdown-placement.md) | Where the race-start countdown sits at every screen count (B16) | Captures at 15 layouts: centred at 1-12 players on one display; side-by-side 2-player and two-display layouts were off and are fixed; number size on two displays left to the user | fixed Dec 13, 2026; one size question open |
+| [99](99-countdown-placement.md) | Where the race-start countdown sits at every screen count (B16) | Captures at 15 layouts: centred at 1-12 players on one display; side-by-side 2-player and two-display layouts were off and are fixed; two displays now take one display's HUD sizes (user: "Match one display") | fixed Dec 13, 2026 |
 
 Other files here: `aurora-buffer-sizes.patch` and `aurora-render-worker-busy.patch` (aurora patches kept for
 reference), `51-mod-support-poc/` (proof-of-concept scripts for doc 51), no `images/` folder: game screenshots are kept out of the repo since Dec 10, 2026 (docs name the picture that was there).

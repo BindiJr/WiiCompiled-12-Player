@@ -73,8 +73,8 @@ extern "C" void CtrlRaceNameBalloon_UpdatePosition_807f1094(CpuContext* ctx) {
     if (pane == 0) {
         return;
     }
-    float scale = RaceGrid().balloon;
-    if (RaceGrid().compact && RaceTableLive().active) {
+    float scale = HudGrid().balloon;
+    if (HudGrid().compact && RaceTableLive().active) {
         for (const auto& [ctrl, racer] : g_balloonRacers) {
             if (ctrl == balloon && !IsPlayerRacer(racer)) {
                 scale = 0.0f;

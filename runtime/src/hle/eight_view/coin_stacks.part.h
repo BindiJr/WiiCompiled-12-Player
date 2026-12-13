@@ -109,11 +109,19 @@ bool CoinStackInCell(uint32_t slot, const float in[3], float out[3]) {
     }
     // The count in the slot's cell, as PlaceOuterEdge puts it.
     const Rect cell = CellInLayer(slot, halfW, halfH);
+    if (FourPlayerHud()) {
+        // The game's own 4-player arrangement (hud.part.h): the stack moves with its count, quadrant to cell.
+        const Rect gq = GameQuadrant(q, halfW, halfH);
+        out[0] = in[0] + cell.x - gq.x;
+        out[1] = in[1] + cell.top - gq.top;
+        out[2] = in[2];
+        return true;
+    }
     const float cellW = cell.w;
-    const float k = CellScale();
+    const float k = HudCellScale();
     const float left = cell.x;
     const float bottom = cell.top - cell.h;
-    const bool leftSide = GridColumns() == 3 || ColumnSide(slot) < 0;
+    const bool leftSide = HudColumns() == 3 || HudColumnSide(slot) < 0;
     const float cellX = leftSide ? left + kPointFromSide * k : left + cellW - kPointFromSide * k;
     const float cellY = bottom + kPointFromBottom * k;
     // The stack's point in the layout (its view position at its own depth), moved with the count.

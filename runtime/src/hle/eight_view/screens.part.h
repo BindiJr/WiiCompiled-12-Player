@@ -162,6 +162,37 @@ const GridShape& RaceGrid() {
 }
 uint32_t GridColumns() { return RaceGrid().columns; }
 
+// The race HUD's sizes and sides (not the grid: cells, cameras and dividers keep RaceGrid). On one display they are
+// the race grid's row. On two displays (doc 91) each display shows half the grid's columns, a layout that exists on
+// one display too: 8 screens are 2x2 a display, the game's own 4-player screen, and 12 are 3x2, the six-screen grid.
+// The HUD then takes that layout's values, so a cell's HUD is the size the same cell has on one display (user,
+// Dec 13, 2026: "Match one display"; doc 99). Before, the double-wide grid's row sized it: the countdown half size,
+// the place, lap and item 72% at 8 screens, "1/3" without the word LAP.
+struct HudShape {
+    uint32_t columns; // across one display
+    float element, map, topCentre, balloon, mapY;
+    bool compact;
+    const GridShape* row; // the kGrids row the values come from (F10 tunes its element), or nullptr
+};
+HudShape HudGrid() {
+    const GridShape& g = RaceGrid();
+    HudShape h{g.columns, g.element, g.map, g.topCentre, g.balloon, g.mapY, g.compact, &g};
+    if (!(DualDisplay() && g.columns % 2 == 0 && g.screens % 2 == 0 && g_state.screens == g.screens)) { // as CellAt
+        return h;
+    }
+    h.columns = g.columns / 2;
+    if (g.rows == 2 && h.columns == 2) {
+        // The 4-player screen: the game's own sizes. Name balloons 0.70: measured against a 4-player race's (Dec 13,
+        // 2026 captures: names 0.68 to 0.70 as wide as at pane scale 1).
+        h = HudShape{2, 1.0f, 1.0f, 1.0f, 0.70f, 0.0f, false, nullptr};
+    } else if (g.rows == 2 && h.columns == 3) {
+        const GridShape& six = kGrids[0];
+        h = HudShape{3, six.element, six.map, six.topCentre, six.balloon, six.mapY, six.compact, &six};
+    }
+    return h;
+}
+uint32_t HudColumns() { return HudGrid().columns; }
+
 // F10's live HUD tuning (eight_view_hud_tune.h, doc 40 T7): starts at the built-in values.
 EightViewHudTuning MakeHudTune() {
     EightViewHudTuning t{0.066f, 6.0f, 0.02f, 0.85f, {}, {}};
@@ -174,13 +205,13 @@ EightViewHudTuning MakeHudTune() {
 EightViewHudTuning g_hudTune = MakeHudTune();
 // This race's element size as tuned (the grid table's until F10 changes it).
 float TunedElement() {
-    const GridShape& g = RaceGrid();
-    for (uint32_t i = 0; i < EightViewHudTuning::kGrids; ++i) {
-        if (g_hudTune.gridScreens[i] == g.screens && (&g == &kGrids[i])) {
+    const HudShape h = HudGrid();
+    for (uint32_t i = 0; i < EightViewHudTuning::kGrids && i < std::size(kGrids); ++i) {
+        if (h.row == &kGrids[i] && g_hudTune.gridScreens[i] == kGrids[i].screens) {
             return g_hudTune.element[i];
         }
     }
-    return g.element;
+    return h.element;
 }
 uint32_t GridRows() { return RaceGrid().rows; }
 bool GridUniform() { return RaceGrid().columnRows == nullptr; }
@@ -264,6 +295,8 @@ CellPos CellAt(uint32_t screen) { return CellAt(RaceGrid(), screen); }
 uint32_t GridColumn(uint32_t screen) { return CellAt(screen).col; }
 // A cell's width against a 4-player quadrant's (0.5 in 4x2, 2/3 in 3x2).
 float CellScale() { return 2.0f / static_cast<float>(GridColumns()); }
+// The same for sizing the HUD: against a quadrant of one display (HudGrid above). Equal to CellScale on one display.
+float HudCellScale() { return 2.0f / static_cast<float>(HudColumns()); }
 // Where column `col` starts (col = GridColumns(): the right edge), in EFB units, across a width of
 // `total` starting at `left`. The 4x2 grid's 152-unit cells already fall on whole units; the 3x2
 // grid's do not (608 / 3), and the game's whole-unit scissors then left uncovered black strips
@@ -309,6 +342,15 @@ void ScissorToCell(uint32_t screen, float vx, float vy, float vw, float vh) {
 int ColumnSide(uint32_t screen) {
     const uint32_t cols = GridColumns();
     const uint32_t col = GridColumn(screen);
+    if (cols % 2 == 1 && col == cols / 2) {
+        return 0;
+    }
+    return col < cols / 2 ? -1 : 1;
+}
+// The same within the cell's own display, for the HUD's outer edge (HudGrid). Equal to ColumnSide on one display.
+int HudColumnSide(uint32_t screen) {
+    const uint32_t cols = HudColumns();
+    const uint32_t col = GridColumn(screen) % cols;
     if (cols % 2 == 1 && col == cols / 2) {
         return 0;
     }
