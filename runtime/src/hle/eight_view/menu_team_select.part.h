@@ -62,6 +62,7 @@ uint32_t TeamCap(); // a team's most players (kTeamMax), or a display's cells in
 void ScreensCommit(CpuContext* ctx);
 void ScreensBeforeActivate();
 void ScreensAfterActivate(CpuContext* ctx, uint32_t page);
+void ScreensTestBack(CpuContext* ctx, uint32_t page);
 void ScreensForget();
 void ScreensNextPage(CpuContext* ctx);
 bool g_teamTitleWatch = false; // the team page is being built or shown: its title control is noted (ScreensTitle)
@@ -758,6 +759,7 @@ extern "C" void MultiTeamSelect_OnInit_8084bb34(CpuContext* ctx) {
 REGISTER_NATIVE_WRAPPER_AS(0x8084BB34, MultiTeamSelect_OnInit_8084bb34, "MultiTeamSelect_OnInit_8084bb34");
 
 // Players 5-8 start the team page over, as the game does players 1-4 in OnActivate and OnResume.
+void ScreensTestBack(CpuContext* ctx, uint32_t page);
 void RestartExtraTeamPicks(CpuContext* ctx, uint32_t page) {
     g_team.next = {};
     ScreensAfterActivate(ctx, page); // Screen Settings: its own starts, words and hidden drivers; else the team page's back
@@ -837,6 +839,7 @@ extern "C" void MultiTeamSelect_AfterControlUpdate_8084c714(CpuContext* ctx) {
     if (page == g_team.page && page != 0 && !EightViewPicksRoundActive()) {
         LayOutTeamPage(ctx, page);
         UpdateTeamPlayers(ctx);
+        ScreensTestBack(ctx, page);
     }
     SoloPicksNoExtras(ctx, page, false);
 }

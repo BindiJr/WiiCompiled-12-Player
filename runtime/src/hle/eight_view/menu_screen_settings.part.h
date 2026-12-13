@@ -33,6 +33,9 @@ struct ScreensPage {
     bool wordsChanged = false;  // the page shows Screen Settings' words and hidden drivers
     uint32_t title = 0;         // the page's title control and its own message (noted when built / shown)
     uint32_t titleMessage = 0;
+    bool testBack = false;      // MKW_TEST_SCREEN_CHOICE has a 'b': player 1 backs out once, after the page shows
+    bool backDone = false;
+    uint32_t backTicks = 0;
 };
 ScreensPage g_screens;
 
@@ -48,6 +51,8 @@ bool TestScreenChoice(std::array<int8_t, kMaxLocals>& out) {
     for (const char* c = v; *c != 0 && p < out.size(); ++c) {
         if (*c >= '1' && *c < '1' + static_cast<char>(kMaxDisplays)) {
             out[p++] = static_cast<int8_t>(*c - '1');
+        } else if (*c == 'b') {
+            g_screens.testBack = true;
         }
     }
     return p > 0;
@@ -116,6 +121,28 @@ void SetButtonWords(CpuContext* ctx, uint32_t button, uint32_t message) {
     }
 }
 // Every box's two buttons, players 1-4's (the page's) then 5-N's (ours).
+// A button's flag picture ("flag_set_p" in common_w112_team_select_multi_4P.brlyt: the red or blue team flag) shown or
+// hidden: Screen Settings' buttons are screens, not teams. MainLayout::GetPaneByName(control +168, name) (USA
+// 0x805D1C7C), as ModelNullPane; nw4r::lyt::Pane +0xBB bit 0 is visible.
+void SetFlagShown(CpuContext* ctx, uint32_t button, bool shown) {
+    if (!IsGuestPointer(button)) {
+        return;
+    }
+    const CpuContext saved = *ctx;
+    const uint32_t name = (ctx->gpr[1] - 0x200u) & ~0xFu;
+    PutString(name, "flag_set_p");
+    ctx->gpr[1] = name - 0x100u;
+    ctx->gpr[3] = button + 168;
+    ctx->gpr[4] = name;
+    MKW_GUEST_FUNC(805E8368)(ctx);
+    const uint32_t pane = ctx->gpr[3];
+    *ctx = saved;
+    if (IsGuestPointer(pane)) {
+        const uint8_t flags = Memory::Read8(pane + kPaneFlags);
+        Memory::Write8(pane + kPaneFlags, static_cast<uint8_t>(shown ? (flags | 1u) : (flags & ~1u)));
+    }
+}
+
 template <typename F> void ForEachTeamButton(uint32_t page, F f) {
     const uint32_t boxes = Memory::Read32(page + kTeamPageBoxes);
     for (uint32_t p = 0; p < kNativeLocals && IsGuestPointer(boxes); ++p) {
@@ -205,6 +232,7 @@ void ScreensAfterActivate(CpuContext* ctx, uint32_t page) {
         if (g_screens.wordsChanged) {
             ForEachTeamButton(page, [&](uint32_t button, uint32_t sub) {
                 SetButtonWords(ctx, button, sub == 0 ? kTeamBlueMessage : kTeamRedMessage);
+                SetFlagShown(ctx, button, true);
             });
             SetTitle(ctx, g_screens.titleMessage);
             SetDriversHidden(page, false);
@@ -226,7 +254,11 @@ void ScreensAfterActivate(CpuContext* ctx, uint32_t page) {
     }
     const uint32_t words[kMaxDisplays] = {EightViewCustomMessage(kTeamRedMessage, "Screen 1"),
                                           EightViewCustomMessage(kTeamRedMessage, "Screen 2")};
-    ForEachTeamButton(page, [&](uint32_t button, uint32_t sub) { SetButtonWords(ctx, button, words[sub]); });
+    ForEachTeamButton(page, [&](uint32_t button, uint32_t sub) {
+        SetButtonWords(ctx, button, words[sub]);
+        SetFlagShown(ctx, button, false);
+    });
+    g_screens.backTicks = 0;
     SetTitle(ctx, EightViewCustomMessage(g_screens.titleMessage != 0 ? g_screens.titleMessage : kTeamRedMessage, "Screen Settings"));
     SetDriversHidden(page, true);
     g_screens.wordsChanged = true;
@@ -289,6 +321,22 @@ void ScreensForget() {
     }
     g_screens = {};
 }
+// From the team page's update, in screens mode: MKW_TEST_SCREEN_CHOICE's 'b' (test): player 1's B, once, two seconds
+// after the page shows: MultiTeamSelect::OnBackPress(page, player 0) (USA 0x80857408), the handler B reaches (the
+// stand-ins can't press for player 1).
+void ScreensTestBack(CpuContext* ctx, uint32_t page) {
+    if (!g_screens.mode || !g_screens.testBack || g_screens.backDone || ++g_screens.backTicks < 120) {
+        return;
+    }
+    g_screens.backDone = true;
+    RT_LOGF("eight-view", "screen settings: test: player 1 presses B%c", 10);
+    const CpuContext saved = *ctx;
+    ctx->gpr[3] = page;
+    ctx->gpr[4] = 0;
+    MKW_GUEST_FUNC(8084CC24)(ctx);
+    *ctx = saved;
+}
+
 } // namespace
 
 // Controller Registration's OK (menu_texts.part.h, after the game's): the page it goes on to becomes Screen Settings.
@@ -329,6 +377,21 @@ extern "C" void CtrlMenuPageTitleText_SetMessage_807e987c(CpuContext* ctx) {
     MKW_GUEST_NEXT(807E987C)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807E987C, CtrlMenuPageTitleText_SetMessage_807e987c, "CtrlMenuPageTitleText_SetMessage_807e987c");
+
+// The character's team voice when players 1-4 pick a team (USA 0x80863FB8(soundMgr, player, team), from
+// MultiTeamSelect::OnButtonClick): Screen Settings' buttons are screens, so no "Red team!" there.
+extern "C" void MenuSound_PlayTeamVoice_80868a3c(CpuContext* ctx) {
+    if (g_screens.mode && IsGuestPointer(g_team.page)) {
+        static bool s_logged = false;
+        if (!s_logged) {
+            s_logged = true;
+            RT_LOGF("eight-view", "screen settings: no team voice on a screen pick%c", 10);
+        }
+        return;
+    }
+    MKW_GUEST_NEXT(80868A3C)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80868A3C, MenuSound_PlayTeamVoice_80868a3c, "MenuSound_PlayTeamVoice_80868a3c");
 
 // screens.part.h: the display player p (0-11) chose, or -1.
 int32_t EightViewMenuScreenChoice(uint32_t player) {
