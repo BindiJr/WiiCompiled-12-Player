@@ -734,3 +734,41 @@ extern "C" void RaceCameraMgr_ApplyShaking_805a906c(CpuContext* ctx) {
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x805A906C, RaceCameraMgr_ApplyShaking_805a906c, "RaceCameraMgr_ApplyShaking_805a906c");
+
+// ---- Effects::Mgr's [4][200] block (doc 95 section 3) ---------------------------------------------------------
+// Effects::Mgr::InitRace (PAL 0x8067CA4C) and the draw helper at PAL 0x8067D90C index an inline [4][200] byte block
+// at Mgr +1720 by screen, for screens below Mgr +4 (8 or 12 here), and only for k below the u16 count at Mgr +8 (object
+// effects, added by PAL 0x8067C9E4). Screens 4-11 would write past the block (over the pointer at +2520, then past the
+// 2548-byte object), but only while that count is above 0. This logs once if it ever is.
+namespace {
+bool g_effectsCountLogged = false;
+void CheckEffectsCount(uint32_t mgr, const char* where) {
+    if (g_effectsCountLogged || !IsGuestPointer(mgr)) {
+        return;
+    }
+    const uint32_t count = Memory::Read16(mgr + 8);
+    if (count == 0) {
+        return;
+    }
+    g_effectsCountLogged = true;
+    RT_LOGF("eight-view", "Effects::Mgr object-effect count %u in %s, Mgr+4 screens %u, race screens %u: the [4][200] block at +1720 %s%c",
+            count, where, Memory::Read32(mgr + 4), g_state.screens,
+            Memory::Read32(mgr + 4) > 4 ? "is indexed past screen 4 (doc 95)" : "stays in bounds", 10);
+}
+} // namespace
+extern "C" void EffectsMgr_AddObjectEffect_8067c9e4(CpuContext* ctx) {
+    const uint32_t mgr = ctx->gpr[3];
+    MKW_GUEST_NEXT(8067C9E4)(ctx);
+    CheckEffectsCount(mgr, "AddObjectEffect");
+}
+REGISTER_NATIVE_WRAPPER_AS(0x8067C9E4, EffectsMgr_AddObjectEffect_8067c9e4, "EffectsMgr_AddObjectEffect_8067c9e4");
+extern "C" void EffectsMgr_InitRace_8067ca4c(CpuContext* ctx) {
+    static bool s_noted = false;
+    if (!s_noted && IsGuestPointer(ctx->gpr[3]) && Memory::Read16(ctx->gpr[3] + 8) == 0) {
+        s_noted = true;
+        RT_LOGF("eight-view", "Effects::Mgr object-effect count 0 at InitRace (Mgr+4 screens %u)%c", Memory::Read32(ctx->gpr[3] + 4), 10);
+    }
+    CheckEffectsCount(ctx->gpr[3], "InitRace");
+    MKW_GUEST_NEXT(8067CA4C)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x8067CA4C, EffectsMgr_InitRace_8067ca4c, "EffectsMgr_InitRace_8067ca4c");

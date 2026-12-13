@@ -1,7 +1,7 @@
 # 95. Four-slot tables read for screens 5-12 (Dec 13, 2026)
 
 **Status:** sweep done. The only overrun the logs show is the camera shake, fixed by B13 (`6d8b20c`). Three
-smaller suspects are listed in section 3; none of them is fixed yet.
+smaller suspects are listed in section 3: the Effects::Mgr block is checked and dormant; the other two wait for a listen.
 
 B13 found that `RaceCameraMgr::ApplyShaking` read a ClipInfo's 4 distances and the ClipInfoMgr's 4 frustums by
 screen number, so screens 5-12 read past both tables. This doc asks whether other code has the same fault: a table
@@ -52,7 +52,7 @@ in the code.
 | Site (USA) | What it reads | Effect for screens 5-12 | Suggested |
 |---|---|---|---|
 | `Audio::CharacterActor::Update` 0x8085FE40 | `ReverbMgr` (`[0x809BDB90]`, 172 bytes): `+80 + screen x 28`, a float in one of 4 entries of 28 bytes at +60 | Reads 20-244 bytes past the object, in the next heap block. It only decides whether to stop a pending voice sound when the actor's `+1740` state is set. Read-only, and the effect is small. | **Most likely the next fix.** First find what fills the 4 entries (the setter at 0x806F999C writes the manager's +20 block through 0x80211CE4, not the entries). Then either give screens 4-11 an entry, as other objects were grown, or answer them from screen 0's. Needs a sound check by ear. |
-| `Effects::Mgr::InitRace` 0x806785C4 and the draw helper 0x80679484 | An inline `[4][200]` byte block at `Mgr + 1720`, indexed by screen for screens below `Mgr+4` (now 8 or 12) | It would write over the Sub9d8 pointer at +2520 and past the 2548-byte object. That only happens while `Mgr+8` (the object-effect count) is not 0. Its one writer, 0x8067855C, is reached only through an indirect call. | Check at run time whether `Mgr+8` is ever above 0, for example with a one-line log in a 12-screen race. If it is, clamp the loop to 4 or grow the block. |
+| `Effects::Mgr::InitRace` 0x806785C4 and the draw helper 0x80679484 | An inline `[4][200]` byte block at `Mgr + 1720`, indexed by screen for screens below `Mgr+4` (now 8 or 12) | It would write over the Sub9d8 pointer at +2520 and past the 2548-byte object. That only happens while `Mgr+8` (the object-effect count) is not 0. Its one writer, 0x8067855C, is reached only through an indirect call. | **Checked Dec 13 (`w/effects-mgr-check`): dormant.** `Mgr+8` is a u16 count of object effects, added by PAL 0x8067C9E4 to a list at +120. Hooks on that writer and on InitRace (PAL 0x8067CA4C) log once if the count is ever above 0. In M8, M12, B12, C12 and SOLO12 InitRace logged `count 0` (screens 8 / 12 / 12 / 12 / 1) and the writer never ran, so the block is never indexed past screen 4. No fix. The log stays as a standing check: a playtest log with `Effects::Mgr object-effect count N` would name the course where it matters. |
 | `Audio::SoundTriggerMgr::IsPlayerAheadOfOtherLocal` 0x807110B8 and `ApplyTrigger` 0x80711178 | The loop over local players stops at `+17` (4). For screens 4-7 the player's own position is never loaded, so a stale register is compared. | Shared sound-trigger zones can switch wrongly when players 5-12 enter them. Nothing is read past a table. | Run with `+17` = the screen count (the position buffer has room for 12), or skip the ahead test for screens 4-11. Needs a sound check by ear. |
 
 ## 4. What wasn't covered
