@@ -126,9 +126,9 @@ Measurement build (branch `w/worker-profile`, not for merge): doc 50's sample-ad
 |---|---|---|
 | Display-list scan cache: `GxDisplayListScanCache::Probe`, `CaptureGxVertexStateForCpWrites`, `HashScanLayoutState`, `DisplayListMayContainDraw` | **1.5** | per list call: an `unordered_map` lookup (0.48), a ~1.7 KB snapshot of the whole vertex state for lists with CP writes (0.46), the layout hash, which compares all 8 format rows of 26 attributes whenever any row is dirty (0.40), a walk for lists not yet cached (0.16) |
 | Mirroring vertex state into aurora per list: `ApplyAuroraVtxAttrFmt`, `ApplyAuroraVtxDesc`, `ApplyAuroraArraysForDisplayList` | **1.1** | compares all 26 attributes of the format (`SameVtxAttrFmt`) and the descriptor with what aurora last got, on every call |
-| GX setters run on the worker (`GXSetVtxDesc`, `GXLoadTexObj`, `GXSetArray`, matrix loads, `__GXSetDirtyState`, ...) | ~1.6 | the commands themselves |
+| GX setters run on the worker (`GXSetVtxDesc`, `GXLoadTexObj`, `GXSetArray`, matrix loads, `__GXSetDirtyState`, ...) | 1.2 | the commands themselves; 0.4 of it is `GXSetVtxDesc` / `GXSetVtxAttrFmt` / `GXSetArray` called by the mirror above |
 | `HleFifoWriteGeneral` (the FIFO parser's own code) | 0.4 | |
-| other | ~1.7 | by-reference bursts, texture slots (`FindTexObjSlot`, an `unordered_map`), CP decode |
+| other | 2.1 | by-reference bursts, texture slots (`FindTexObjSlot`, an `unordered_map`), CP decode |
 
 So about 2.6 ms a frame of the worker's ~6.3 ms is bookkeeping around display-list calls, mostly comparing,
 copying and hashing vertex-format tables that rarely change, and two hash-map lookups. The commands themselves
