@@ -382,7 +382,9 @@ extern "C" void MultiTeamSelect_OnBackPress_8084cc24(CpuContext* ctx) {
     // LoadPrevPage(WithDelay)ById by that id, nor from a page field: +0x678, the page it came from, holds 100.)
     g_screens.mode = false;
     const CpuContext saved = *ctx;
-    ctx->gpr[4] = mkw::page::kConfirmPads;
+    // RegisterPad (98), whose controller grid ConfirmPads' OK / Revise sits on: alone, ConfirmPads came back with
+    // an empty grid. The players stay registered (only the title screen and ConfirmPads' Reset clear them, doc 18).
+    ctx->gpr[4] = 98;
     ctx->fpr[1].d = 0.0; // delay
     MKW_GUEST_FUNC(80837830)(ctx); // Pages::Menu::LoadPrevPageWithDelayById(page, id, delay) (USA 0x8081F938)
     *ctx = saved;
