@@ -12,7 +12,7 @@ The conductor keeps this current; the user reorders. Within the 2-3 code-worker 
 | 1 | ~~U2~~ merged Dec 12 (9f54eae; 8 screens 8.75 -> 7.88 ms, 12 screens 13.7 -> 12.1 ms). PGO retrain on it: new profile 0.26 ms slower, shipped profile kept. Left: #459's three safety rules (doc 75) | done |
 | 2 | ~~D1~~ draw replay default on Dec 12 (abeb02e; 8.24 -> 7.59 ms, `MKW_DRAW_REPLAY=0` kill switch); a bare exe now equals the played build (P14 done) | done |
 | 5 | **E2-E4** (set format, presets, organiser panel) once the org has picked its points table and rules; Mii names in the results export | org input |
-| 6 | 12 players: clipped vehicle names on 16:9 (doc 85), **M16** team select in battle, **M17**, **M18** | free slot |
+| 6 | 12 players: **M16** team select at 9-12 (Dec 13: clipped vehicle names fixed Dec 11 per doc 85, M18 works, M17 needs a picture) | free slot |
 | 7 | **G13** "Texture detail: Original / Sharp" setting | the user's answer on the texture sheet |
 | 8 | Module split (doc 79 group C), fork README, then mod support (doc 51) | after U2 |
 
@@ -67,8 +67,8 @@ The conductor keeps this current; the user reorders. Within the 2-3 code-worker 
 | B28 | Culling frustum twice the view's angle | Performance / culling | **On in the playtest build Dec 11** (launcher and the merge checks' switch list; M8, M12, B12 pass with it on): 0.3 ms less per frame at 8 screens, 0.4-0.65 ms at 12, all 8 pairs agree; pictures identical. **Default on in the code since 33fc79d** (Dec 11); `MKW_EIGHT_VIEW_CULL_VIEW=0` turns it off. |
 | B29 | 2 players side by side from 21:9 | Window shape / HUD | Deferred from `w/camera-grids` (needs H2's per-cell HUD). |
 | M16 | Team select at 9-12 players, versus race and battle | 12 players | Queued Dec 11, 2026 (user, via the 12-player worker), after the pick pages are settled. |
-| M17 | Stray team marker in 12-player Coin Runners | 12 players | Queued Dec 11, 2026. Not investigated. |
-| M18 | "Check Teams" lists only players 1-4 | 12 players | Queued Dec 11, 2026. May predate the card pages. |
+| M17 | Stray team marker in 12-player Coin Runners | 12 players | Dec 13: not reproduced in two 12-player runs (doc 24, case C12LONG); most likely a red team Bob-omb blast seen from far. Needs an F12 picture from play. |
+| M18 | ~~"Check Teams" lists only players 1-4~~ | 12 players | **Works on main** (checked Dec 13, doc 24; fixed by 7a13616); new case TEAM9. |
 | G6 | Bloom makes night tracks look bizarre | Graphics | Dec 10: options with captures for the user to pick (shared notes `night-readability/`). Recommendation: new bloom + `racer_light = 5` (mask + soft). Next: user picks; then a menu entry. |
 | G4 | MSAA and per-pixel lighting apply live; aspect ratio at the next load | Graphics / settings | Asked Dec 9, 2026 (user). In progress on `w/live-video-settings` (built on `w/auto-res`), merges with it. |
 | G5 | Native HDR output (Dawn/D3D12), parked | Graphics | Parked. Rebase onto current main before any further work. |
