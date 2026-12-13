@@ -120,9 +120,13 @@ void Follow(F&& apply) {
 // Same sizing as CalcDLVertexSize (gx_dl.cpp), on the copy. False when an attribute has a type
 // outside GX_NONE..GX_INDEX16: the worker's parser skips such an attribute without finishing the
 // vertex, so its primitive outlives any size the copy could compute (audit C2).
-// `fallbackComps`: 0 for display lists (CalcDLVertexSize), 1 for gather-pipe primitives, as the
-// worker's FIFO parser sizes them (GetDirectAttrByteSizeForFifo; from upstream #459's FifoVertexBytes).
-bool VertexSize(uint32_t vf, uint64_t& size, uint32_t fallbackComps = 0) {
+// g_sizingFallbackComps: 0 for display lists (CalcDLVertexSize); StartPrimitive sets 1 around its call for
+// gather-pipe primitives, as the worker's FIFO parser sizes them (GetDirectAttrByteSizeForFifo; from upstream
+// #459's FifoVertexBytes). A variable, not a parameter or a branch: the build's profile data is kept per
+// function by name and control flow, and this function and its callers are hot (doc 75; a first port that
+// changed them measured 0.15 ms slower without any rule firing).
+uint32_t g_sizingFallbackComps = 0;
+bool VertexSize(uint32_t vf, uint64_t& size) {
     size = 0;
     for (uint32_t attr = 0; attr < kAttrs; ++attr) {
         const GXAttrType type = g_shadow.desc[attr];
@@ -136,7 +140,7 @@ bool VertexSize(uint32_t vf, uint64_t& size, uint32_t fallbackComps = 0) {
             size += ((attr == GX_VA_NRM) ? NormalIndexCount(f) : 1u) * 2u;
         } else if (type == GX_DIRECT) {
             size += DirectAttrByteSize(static_cast<GXAttr>(attr), f, /*matrixAttrIsOneByte=*/true,
-                                       fallbackComps);
+                                       g_sizingFallbackComps);
         } else {
             return false;
         }
@@ -147,7 +151,10 @@ bool VertexSize(uint32_t vf, uint64_t& size, uint32_t fallbackComps = 0) {
 // The open primitive's payload: `count` vertices of format `vf`, or a drop when the copy can't size it.
 void StartPrimitive(uint32_t vf, uint32_t count) {
     uint64_t size = 0;
-    if (!VertexSize(vf, size, /*fallbackComps=*/1u)) {
+    g_sizingFallbackComps = 1u;
+    const bool sized = VertexSize(vf, size);
+    g_sizingFallbackComps = 0u;
+    if (!sized) {
         Drop(kDropBadFormat);
         return;
     }
@@ -313,6 +320,20 @@ bool XfLoadTooLong(uint32_t count) {
     static_assert(sizeof(HleGxState::fifoBytes) == 4096, "XfLoadTooLong assumes the FIFO parser's buffer size");
     return 5u + 4u * (uint64_t{count} + 1u) > 4096u - 3u;
 }
+[[gnu::noinline, gnu::cold]] void DropLongXfLoad() {
+    Drop(kDropOther);
+}
+// An XF load's payload begins (FeedFifo, both of its paths). The rare case is handled here and not in
+// FeedFifo so that FeedFifo's control flow, and with it its profile data, stays as it was; after a drop
+// FeedFifo's loop ends by itself (it runs only while the copy is valid).
+inline void StartXfPayload(uint32_t count) {
+    if (XfLoadTooLong(count)) [[unlikely]] {
+        DropLongXfLoad();
+        return;
+    }
+    g_inPrimitive = true;
+    g_primitiveBytesLeft = (uint64_t{count} + 1u) * 4u;
+}
 
 // Feeds gather-pipe bytes recorded for the worker through the same command framing the worker
 // uses (WalkDisplayList's lengths): vertex data and XF payloads are skipped, CP vertex register
@@ -360,12 +381,7 @@ void FeedFifo(const uint8_t* p, uint32_t n) {
             } else if (op0 == GxCmd::GX_LOAD_XF_REG_CMD) {
                 if (n >= 5) {
                     const uint32_t count = (uint32_t{p[1]} << 8) | p[2];
-                    if (XfLoadTooLong(count)) {
-                        Drop(kDropOther);
-                        return;
-                    }
-                    g_inPrimitive = true;
-                    g_primitiveBytesLeft = (uint64_t{count} + 1u) * 4u;
+                    StartXfPayload(count);
                     p += 5;
                     n -= 5;
                     continue;
@@ -413,12 +429,7 @@ void FeedFifo(const uint8_t* p, uint32_t n) {
             GxCpDecode::DecodeVtxCpRegWrite(g_shadow.desc, g_shadow.fmt, cmd[1], value);
         } else if (opcode == GxCmd::GX_LOAD_XF_REG_CMD && c != GxCmd::GX_LOAD_BP_REG_CMD) {
             const uint32_t count = (uint32_t{cmd[1]} << 8) | cmd[2];
-            if (XfLoadTooLong(count)) {
-                Drop(kDropOther);
-                return;
-            }
-            g_inPrimitive = true;
-            g_primitiveBytesLeft = (uint64_t{count} + 1u) * 4u;
+            StartXfPayload(count);
         } else if (opcode == GxCmd::GX_CMD_CALL_DL_CMD) {
             const uint32_t addr = (uint32_t{cmd[1]} << 24) | (uint32_t{cmd[2]} << 16) | (uint32_t{cmd[3]} << 8) | cmd[4];
             const uint32_t size = (uint32_t{cmd[5]} << 24) | (uint32_t{cmd[6]} << 16) | (uint32_t{cmd[7]} << 8) | cmd[8];
@@ -496,12 +507,20 @@ bool CanFollowDisplayList() {
     return enabled && !GxWorker::OnWorker() && Recording() && UsableHere();
 }
 
-void ApplyDisplayListCpWrite(uint8_t reg, uint32_t value) {
-    // The open primitive's payload was sized with the layout at its start; a list that changes the
-    // layout inside it leaves the rest framed differently on the worker (upstream #459).
-    if (GxCpDecode::DecodeVtxCpRegWrite(g_shadow.desc, g_shadow.fmt, reg, value) && g_inPrimitive) {
-        Drop(kDropDlWalkFailed);
+[[gnu::noinline, gnu::cold]] void DropListWriteInPrimitive() {
+    Drop(kDropDlWalkFailed);
+}
+// The open primitive's payload was sized with the layout at its start; a list that changes the layout
+// inside it leaves the rest framed differently on the worker (upstream #459). In a helper for the same
+// reason as StartXfPayload: ApplyDisplayListCpWrite keeps its control flow.
+inline void NoteListTableWrite(bool changedTables) {
+    if (changedTables && g_inPrimitive) [[unlikely]] {
+        DropListWriteInPrimitive();
     }
+}
+
+void ApplyDisplayListCpWrite(uint8_t reg, uint32_t value) {
+    NoteListTableWrite(GxCpDecode::DecodeVtxCpRegWrite(g_shadow.desc, g_shadow.fmt, reg, value));
 }
 
 uint32_t DisplayListVertexSize(uint32_t vf) {
