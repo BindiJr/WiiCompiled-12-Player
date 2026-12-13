@@ -275,19 +275,56 @@ void LayOutTeamPage(CpuContext* ctx, uint32_t page) {
         const float nx = inRow ? row.x + inwards * kTeamBoxFromModel : -inwards * t.kartColumnStep;
         const float ny = inRow ? row.modelY : t.bandTop - pitch * (static_cast<float>(p / 2) + 0.5f) + t.kartRowLift - 20.0f;
         const uint32_t box = p < kNativeLocals ? (IsGuestPointer(boxes) ? boxes + p * kKartBoxSize : 0) : g_team.player[p - kNativeLocals].box;
+        uint32_t ni = 0;
+        bool middle = false;
+        if (TvNativeSlot(players, p, ni, middle)) {
+            // The TV's player ni+1 where the game's player ni+1 is (TvNativeSlot): box and driver at the game's size.
+            const Place& b0 = g_team.baseBox[ni];
+            const float dy = TvNativeDy(b0.y, g_team.baseBox[ni + 2 < kNativeLocals ? ni + 2 : ni].y, middle);
+            if (IsGuestPointer(box) && b0.set) {
+                SetPos(box, b0.x, b0.y + dy, b0.sx, b0.sy);
+                if (p >= kNativeLocals && IsGuestPointer(boxes) && !TeamButtonsFromLayoutData()) {
+                    // (Blue on the right, as the game's own box: below)
+                    const uint32_t game = Memory::Read32(boxes + ni * kKartBoxSize + 104);
+                    const uint32_t ours = Memory::Read32(box + 104);
+                    for (uint32_t sub = 0; sub < 2 && IsGuestPointer(game) && IsGuestPointer(ours); ++sub) {
+                        const uint32_t from = Memory::Read32(game + sub * 4), to = Memory::Read32(ours + sub * 4);
+                        if (IsGuestPointer(from) && IsGuestPointer(to)) {
+                            Memory::WriteFloat32(to + 4, Memory::ReadFloat32(from + 4));
+                            Memory::WriteFloat32(to + 8, Memory::ReadFloat32(from + 8));
+                        }
+                    }
+                }
+                PlaceChildren(box);
+                TvOwn(box, players, p, 0);
+            }
+            const uint32_t model = p < kNativeLocals ? (IsGuestPointer(models) ? models + p * kDriverModelSize : 0) : g_team.player[p - kNativeLocals].model;
+            const uint32_t native = IsGuestPointer(models) ? models + ni * kDriverModelSize : 0;
+            if (g_team.modelPane[p] == 0 && IsGuestPointer(model)) {
+                g_team.modelPane[p] = ModelNullPane(ctx, model);
+            }
+            if (g_team.modelPane[ni] == 0 && IsGuestPointer(native)) {
+                g_team.modelPane[ni] = ModelNullPane(ctx, native);
+            }
+            float sx = 0, sy = 0;
+            if (PlaceNativePicture(model, g_team.modelPane[p], g_team.modelPane[ni], g_team.baseModel[ni], dy, sx, sy)) {
+                CalculateControlPosition(ctx, model);
+                TvOwn(model, players, p, 1);
+            }
+            continue;
+        }
         // The cards (EightViewCardForPage, doc 85): the driver in the character select's picture box at its scale
         // (PlaceCardCharacter), so it doesn't move coming here; the two team buttons beside it at the drift
         // buttons' size.
         EightViewCard card;
         const bool onCard = !ScreensMode() && EightViewCardsOn() && PickCardFor(players, p, EightViewCardPage::Teams, card);
-        // (two screens: drawn on p's own TV, and the box in the other TV's strip; off the cards, the two buttons'
-        // box around nx, ny at the game's size times k)
+        // (two screens: drawn on p's own TV only)
         if (onCard) {
-            TvOwn(box, players, p, 0, card.textX, card.cy, card.textW, card.h * 0.5f);
-            TvOwn(p < kNativeLocals ? (IsGuestPointer(models) ? models + p * kDriverModelSize : 0) : g_team.player[p - kNativeLocals].model, players, p, 1, card.pictureX, card.cy, card.innerW, card.innerH);
+            TvOwn(box, players, p, 0);
+            TvOwn(p < kNativeLocals ? (IsGuestPointer(models) ? models + p * kDriverModelSize : 0) : g_team.player[p - kNativeLocals].model, players, p, 1);
         } else {
-            TvOwn(box, players, p, 0, nx, ny, 130.0f * k, 100.0f * k);
-            TvOwn(p < kNativeLocals ? (IsGuestPointer(models) ? models + p * kDriverModelSize : 0) : g_team.player[p - kNativeLocals].model, players, p, 1, 0, 0, 0, 0);
+            TvOwn(box, players, p, 0);
+            TvOwn(p < kNativeLocals ? (IsGuestPointer(models) ? models + p * kDriverModelSize : 0) : g_team.player[p - kNativeLocals].model, players, p, 1);
         }
         if (IsGuestPointer(box)) {
             if (onCard) {

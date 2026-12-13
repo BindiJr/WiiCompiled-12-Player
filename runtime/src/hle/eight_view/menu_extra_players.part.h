@@ -355,15 +355,13 @@ bool IsPage(uint32_t page, uint32_t id) {
 // ---- Two screens: per-TV pick pages (docs/8-player/92-two-screen-menus.md section 7.10, stage 2) -----------------
 // With two screens (MKW_DUAL_DISPLAY=1, or F10's one-display preview) and Screen Settings chosen, the character,
 // team, vehicle and drift pages keep aurora's double-wide canvas on: the left half is Screen 1's TV, the right half
-// Screen 2's. Each player's card goes on their own TV, laid out as that TV's own page: the card grid for the TV's
-// players (5-6: three rows a side; 2-4: two), in a 16:9 frame centred on the half, squeezed 0.89x about the band's
-// top so the other TV's strip fits under it (user, Dec 13). Shared pages (Check Teams, Courses) keep one picture,
+// Screen 2's. Each TV shows only its own players, laid out as the game's page for that many: 5-6 on the cards (as the
+// 5-6 player page), 2-4 at the game's own 4-player places (TvNativeSlot). Shared pages (Check Teams, Courses) keep one picture,
 // shown on both TVs. MKW_TWO_SCREEN_PICKS=0 (test switch) keeps the pick pages mirrored as before.
 int32_t EightViewMenuScreenChoice(uint32_t player); // menu_screen_settings.part.h
 extern "C" bool EightPlayerSettingTwoScreenPreview(); // settings_page_players.cpp
 extern "C" void AuroraSetCanvasHalves(bool on);       // aurora GXAurora.h (draw_half.hpp)
 extern "C" void GXSetDrawHalf(int32_t half);          // aurora GXAurora.h
-extern "C" void GXSetDrawRemap(float scale, float ox, float oy); // aurora GXAurora.h
 bool InFiveToEightMenus();                            // menu_character_select.part.h
 namespace { void ScreensNoteRaceFlags(); } // menu_screen_settings.part.h
 namespace { void RosterPassBegin(CpuContext* ctx, uint32_t tv); void RosterPassEnd(CpuContext* ctx); } // menu_character_select.part.h
@@ -413,9 +411,25 @@ bool PickCardFor(uint32_t players, uint32_t p, EightViewCardPage page, EightView
         return EightViewCardForPage(players, p, MenuLayerHalfWidth(), page, out);
     }
     // Each TV's page exactly as the game's page for that many players (user, Dec 13: "perfectly match the 6 player
-    // regular counterpart"); no squeeze until the strip needs the room.
+    // regular counterpart").
     return EightViewCardForPage(slot.count, slot.index, MenuLayerHalfWidth(), page, out);
 }
+// A TV with 2-4 players gets the game's own page for that many (user, Dec 13: "once you say 2 players on that screen we
+// should try to get as close as possible to just making it match the base game 2 player ... same for 3 players matching
+// the 3 or 4 player interface"), not cards (made for 5-12: at 1-2 rows their pictures came out tiny). The game builds
+// only its 4-player page here, so the TV's player n (1-4) takes the game's places of player n; 2 players take the top
+// row moved down to the middle of the two rows (`middle`).
+bool TvNativeSlot(uint32_t players, uint32_t p, uint32_t& index, bool& middle) {
+    TvSlot slot;
+    if (!TwoScreenPicks() || !TvSlotOf(players, p, slot) || slot.count > kNativeLocals) {
+        return false;
+    }
+    index = slot.index;
+    middle = slot.count <= 2;
+    return true;
+}
+// The y shift for a native place (`middle`: halfway to the row below).
+float TvNativeDy(float rowY, float belowY, bool middle) { return middle ? (belowY - rowY) / 2.0f : 0.0f; }
 
 // The double-wide canvas on the per-TV pages only: each pick page's update marks the frame (TwoScreenPickFrame), and
 // the menu's model update (once a frame, menu_models.part.h) turns the canvas on or off when that changes. Only ever
@@ -455,23 +469,15 @@ struct TvOwned {
     uint32_t control = 0;
     uint8_t tv = 0, role = 0, index = 0, count = 0; // their TV, role, and their place among that TV's players
     uint32_t frame = 0;
-    float x = 0, y = 0, w = 0, h = 0; // where its page puts it (menu layer units, y up): the box the strip shrinks
-    bool strip = false;              // drawn in this pass's strip, remapped (StripPassBegin)
-    float scale = 1, ox = 0, oy = 0; // the remap (GXSetDrawRemap)
 };
 std::array<TvOwned, 64> g_tvOwned{};
-// x, y, w, h: the box (middle, size) the page placed the control's drawing in, on its own TV's page.
-void TvOwn(uint32_t control, uint32_t players, uint32_t p, uint8_t role, float x, float y, float w, float h) {
+void TvOwn(uint32_t control, uint32_t players, uint32_t p, uint8_t role) {
     TvSlot slot;
     if (!g_tvCanvasOn || !IsGuestPointer(control) || !TvSlotOf(players, p, slot)) {
         return;
     }
     TvOwned note{control, static_cast<uint8_t>(slot.tv), role, static_cast<uint8_t>(slot.index),
                  static_cast<uint8_t>(slot.count), g_tvFrame};
-    note.x = x;
-    note.y = y;
-    note.w = w;
-    note.h = h;
     TvOwned* free = nullptr;
     for (TvOwned& o : g_tvOwned) {
         if (o.control == control) {
@@ -486,72 +492,16 @@ void TvOwn(uint32_t control, uint32_t players, uint32_t p, uint8_t role, float x
         *free = note;
     }
 }
-// The role of the other TV's controls drawn in the strip on each page: name tags on Characters, karts (no words) on
-// Vehicles and Drift, none on Team Settings (doc 92 7.10, decision 3). On since the user saw it (Dec 13: "looks
-// perfect"); MKW_TWO_SCREEN_STRIP=0 turns it off: the other TV's players are then simply not drawn (role 0xFF matches
-// no control).
-bool StripOn() {
-    static const bool s_on = [] {
-        const char* v = EnvSwitches::Get("MKW_TWO_SCREEN_STRIP");
-        return v == nullptr || v[0] != '0';
-    }();
-    return s_on;
-}
-uint8_t StripRole() {
-    if (!StripOn()) {
-        return 0xFF;
-    }
-    // Team Settings has none (user, Dec 13: the Red Team / Blue Team boxes shrunk "look like shit", leave them out).
-    return g_tvPageKind == 1 || g_tvPageKind == 2 ? 1 : g_tvPageKind == 0 ? 0 : 0xFF;
-}
 bool TvControlShown(uint32_t control) {
     if (g_drawTv < 0) {
         return true;
     }
     for (const TvOwned& o : g_tvOwned) {
         if (o.control == control && g_tvFrame - o.frame <= 1) {
-            return o.tv == static_cast<uint32_t>(g_drawTv) || o.role == StripRole();
+            return o.tv == static_cast<uint32_t>(g_drawTv);
         }
     }
     return true;
-}
-
-// The strip: in TV tv's pass, the other TV's players' strip controls drawn shrunk into slots along the bottom
-// (in the corner right of the Back bar's rise, below the cards: no squeeze needed). The control draws as usual, at its card
-// on its own TV's page; aurora remaps that draw (GXSetDrawRemap: viewport and scissor, so 3D karts too) from the
-// card's middle into its slot, from just before the control's draw to just after (EightViewMenuBefore/AfterControlDraw).
-void StripPassBegin(uint32_t tv) {
-    const uint8_t role = StripRole();
-    // As fractions of the screen, which are fractions of the remap's frame (the 2D layer's viewport). Karts: tucked
-    // into the dark corner right of where the white Back bar rises (user, Dec 13: "nestled to the right of the back
-    // white bar rise"), x 620-1890 with the middle at y 925 of 1920 x 1080 (user: "slightly further down"; at 925 "looks perfect"; clear of the
-    // bottom card's kart; the bar starts ~990 there), slots 200 px wide and 13 apart. Names: one
-    // centred row above the Back bar (user, Dec 13: "fine to have the names center above like before"), slots 290 px
-    // wide (mockup c1), the middle at y 857.
-    const bool karts = role == 1;
-    const float kLeft = karts ? 620.0f / 1920.0f : 0.0f, kRight = karts ? 1890.0f / 1920.0f : 1.0f;
-    const float kSlotF = (karts ? 200.0f : 290.0f) / 1920.0f, kMiddleY = (karts ? 925.0f : 857.0f) / 1080.0f;
-    constexpr float kGapF = 13.0f / 1920.0f, kHalfH = 228.0f;
-    const float halfW = MenuLayerHalfWidth();
-    for (TvOwned& o : g_tvOwned) {
-        o.strip = false;
-        if (o.control == 0 || g_tvFrame - o.frame > 1 || o.tv == tv || o.role != role || o.count == 0 || o.w <= 0.0f ||
-            o.h <= 0.0f) {
-            continue;
-        }
-        // Its middle on the slot's middle. The size (mockup c1, 1080p): names about 23 px (the cards' 28 px x 0.8), the
-        // karts about as big as on the cards (60 px tall; drift's are drawn 77/83 as big). (Team Settings: no strip.)
-        constexpr float kScale[3] = {0.8f, 0.85f, 0.92f};
-        const float s = kScale[std::min<uint32_t>(g_tvPageKind, 2)];
-        const float total = o.count * kSlotF + (o.count - 1) * kGapF; // (fewer than 6: centred in the corner)
-        const float fx = (kLeft + kRight) / 2.0f - total / 2.0f + kSlotF / 2.0f + o.index * (kSlotF + kGapF);
-        const auto nx = [&](float x) { return (x + halfW) / (2.0f * halfW); };
-        const auto ny = [&](float y) { return (kHalfH - y) / (2.0f * kHalfH); };
-        o.strip = true;
-        o.scale = s;
-        o.ox = fx - nx(o.x) * s;
-        o.oy = kMiddleY - ny(o.y) * s;
-    }
 }
 
 // Two passes of DrawMain: the first must not end the frame's drawing (DoneDraw) nor switch the scene roots
@@ -624,28 +574,10 @@ void EightViewNoteTitle(uint32_t control, uint32_t message) {
 }
 
 // LayoutUIControl::Draw(control, pass) (wipe.part.h's hook, before the game's): false keeps the control from drawing.
-uint32_t g_stripDrawing = 0; // the strip control being drawn, remapped
-bool EightViewMenuBeforeControlDraw(uint32_t control) {
-    if (!TvControlShown(control)) {
-        return false;
-    }
-    if (g_drawTv >= 0) {
-        for (const TvOwned& o : g_tvOwned) {
-            if (o.control == control && o.strip) {
-                g_stripDrawing = control;
-                GxWorker::Run([s = o.scale, x = o.ox, y = o.oy] { GXSetDrawRemap(s, x, y); });
-                break;
-            }
-        }
-    }
-    return true;
-}
-void EightViewMenuAfterControlDraw(uint32_t control) {
-    if (g_stripDrawing != 0 && g_stripDrawing == control) {
-        g_stripDrawing = 0;
-        GxWorker::Run([] { GXSetDrawRemap(0.0f, 0.0f, 0.0f); });
-    }
-}
+// Each TV shows only its own players (the other TV's strip was taken out, user Dec 13: "too finicky", "would rather
+// just multiscreen stuff work").
+bool EightViewMenuBeforeControlDraw(uint32_t control) { return TvControlShown(control); }
+void EightViewMenuAfterControlDraw(uint32_t) {}
 
 // ScnMgr::DrawMain(mgr) (USA 0x805609E0): the frame's draw walk (doc 01). On the per-TV pages: twice, into each half.
 extern "C" void ScnMgr_DrawMain_80564d60(CpuContext* ctx) {
@@ -664,7 +596,6 @@ extern "C" void ScnMgr_DrawMain_80564d60(CpuContext* ctx) {
         GxWorker::Run([tv] { GXSetDrawHalf(tv); });
         RosterPassBegin(ctx, static_cast<uint32_t>(tv)); // (only TV tv's players on the roster, then back)
         TvTitle(ctx, title, static_cast<uint32_t>(tv));
-        StripPassBegin(static_cast<uint32_t>(tv));
         MKW_GUEST_NEXT(80564D60)(ctx);
         *ctx = saved;
         RosterPassEnd(ctx);
