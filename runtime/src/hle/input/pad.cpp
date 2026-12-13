@@ -402,6 +402,8 @@ extern "C" int32_t PAD_HLE_TestPortPad(uint32_t port)
 }
 
 void EightViewRouteRead(PADStatus* statuses); // eight_view_menu.cpp (menu_texts.part.h)
+void EightViewSharedPagesRead(PADStatus* statuses); // eight_view_menu.cpp (menu_shared_pages.part.h)
+uint16_t BootMenuSharedPress(uint32_t* player); // boot_menu.cpp (test: MKW_TEST_SHARED_PLAYER)
 
 extern "C" uint32_t PAD__Read_HLE(uint32_t statusPtr)
 {
@@ -515,6 +517,13 @@ extern "C" uint32_t PAD__Read_HLE(uint32_t statusPtr)
         s_present[i] = present;
     }
     EightViewRouteRead(statuses); // title / join / take-over presses onto their player's port (eight_view_menu.cpp)
+    // (Test, MKW_TEST_SHARED_PLAYER=N: the menu boot's press on a shared page comes from player N's controller.)
+    uint32_t sharedPlayer = 0;
+    if (const uint16_t press = BootMenuSharedPress(&sharedPlayer); press != 0 && sharedPlayer < PAD_MAX_CONTROLLERS) {
+        statuses[sharedPlayer].err = PAD_ERR_NONE;
+        statuses[sharedPlayer].button |= press;
+    }
+    EightViewSharedPagesRead(statuses); // on the shared menu pages, every player's input drives the cursor (L7)
     g_port1Status = statuses[0]; // for MKW_EXTRA_PADS_FROM_PORT1
     KeepSlotStatuses(statuses);
     PAD_HLE_HealthOnRead(statuses);
