@@ -11,8 +11,17 @@ import sys
 
 
 def is_main_checkout(cwd):
-    """True when cwd is the shared main checkout, not a linked worktree."""
+    """True when cwd is the shared main checkout (or a submodule of it), not a linked worktree.
+
+    A submodule's git dir always equals its common dir, so a submodule (aurora-main) is judged by the checkout
+    that contains it: the main checkout's aurora-main is protected, a worktree's own aurora-main is not."""
     try:
+        sup = subprocess.run(
+            ["git", "-C", cwd, "rev-parse", "--show-superproject-working-tree"],
+            capture_output=True, text=True, timeout=5,
+        ).stdout.strip()
+        if sup:
+            return is_main_checkout(sup)
         out = subprocess.run(
             ["git", "-C", cwd, "rev-parse", "--git-dir", "--git-common-dir"],
             capture_output=True, text=True, timeout=5,
@@ -24,6 +33,20 @@ def is_main_checkout(cwd):
         return git_dir == common
     except Exception:
         return False
+
+
+def git_dir_arg(seg, cwd):
+    """The folder a git call works in: cwd, or cwd joined with its -C options."""
+    m = re.match(r"^(?:&\s*)?(?:\S*[\\/])?git(?:\.exe)?\s+(.*)$", seg)
+    if not m:
+        return cwd
+    toks = m.group(1).split()
+    d, i = cwd, 0
+    while i < len(toks) and toks[i].startswith("-"):
+        if toks[i] == "-C" and i + 1 < len(toks):
+            d = os.path.join(d, toks[i + 1].strip("\"'"))
+        i += 2 if toks[i] in ("-C", "-c") else 1
+    return d
 
 
 def segments(command):
@@ -50,7 +73,6 @@ def check(command, cwd):
         return ("Don't start native-build\\WiiCompiled.exe directly: a running copy locks the exe and breaks "
                 "everyone's link. Copy it (with its DLLs and dsp_coef.bin) to your own test folder first.")
 
-    main = None
     for seg in segments(command):
         a = git_args(seg)
         if not a:
@@ -76,14 +98,13 @@ def check(command, cwd):
         if sub in ("switch", "checkout"):
             if sub == "checkout" and "--" in rest:
                 continue
+            target = git_dir_arg(seg, cwd)
             if sub == "checkout":
                 args = [t for t in rest if not t.startswith("-")]
                 # `git checkout <file>` restores a file; anything that isn't an existing path is a branch or ref.
-                if args and all(os.path.exists(os.path.join(cwd, t)) for t in args) and "-b" not in rest and "-B" not in rest:
+                if args and all(os.path.exists(os.path.join(target, t)) for t in args) and "-b" not in rest and "-B" not in rest:
                     continue
-            if main is None:
-                main = is_main_checkout(cwd)
-            if main:
+            if is_main_checkout(target):
                 return (f"git {sub} to another branch is blocked in the main checkout: every session shares it. "
                         "Work in your own worktree instead (see CLAUDE.md).")
     return None

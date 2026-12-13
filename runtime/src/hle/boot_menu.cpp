@@ -455,6 +455,28 @@ void BootMenuLogPages() {
     }
 }
 
+// Test, MKW_TEST_SHARED_PLAYER=N (2-12; L7): on the shared pages (menu_shared_pages.part.h) the pilot's press comes
+// from player N's controller instead of port 1: it is kept here and put into player N's status at the next pad read
+// (input/pad.cpp), and the shared pages' own routing carries it to the page. Port 1 presses nothing there.
+bool EightViewSharedPageUp(); // eight_view_menu.cpp (menu_shared_pages.part.h)
+namespace {
+uint32_t SharedTestPlayer() {
+    static const uint32_t s_player = [] {
+        const char* v = EnvSwitches::Get("MKW_TEST_SHARED_PLAYER");
+        const unsigned long n = v != nullptr ? std::strtoul(v, nullptr, 10) : 0;
+        return n >= 2 && n <= 12 ? static_cast<uint32_t>(n) : 0u;
+    }();
+    return s_player;
+}
+uint16_t g_sharedPress = 0;
+} // namespace
+uint16_t BootMenuSharedPress(uint32_t* player) {
+    *player = SharedTestPlayer() > 0 ? SharedTestPlayer() - 1 : 0;
+    const uint16_t press = g_sharedPress;
+    g_sharedPress = 0;
+    return press;
+}
+
 // PAD::Clamp(statuses, mode) (PAL 0x801AE7DC, USA 0x801AE73C): Input::Manager::Update (USA 0x8051F47C) runs it
 // on its 4 PADStatus (+0x4120, 12 bytes each; +0 buttons, +10 error) right after PADRead. Port 1's status gets
 // the menu boot's press here, and reads as connected (as MKW_EXP_PAD1_SCRIPT makes it), before any controller
@@ -466,7 +488,11 @@ extern "C" void PAD_Clamp_801ae7dc(CpuContext* ctx) {
             const uint32_t status = ctx->gpr[3];
             if (!g_pilot.done) {
                 const uint16_t press = Tick();
-                Memory::Write16(status, static_cast<uint16_t>(Memory::Read16(status) | press));
+                if (SharedTestPlayer() > 0 && press != 0 && EightViewSharedPageUp()) {
+                    g_sharedPress = press; // (player N's, at the next read)
+                } else {
+                    Memory::Write16(status, static_cast<uint16_t>(Memory::Read16(status) | press));
+                }
             } else {
                 BootMenuLogPages();
             }

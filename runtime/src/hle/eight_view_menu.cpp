@@ -255,6 +255,7 @@ void PlaceGrid(uint32_t page) {
 // The parts are compiled here, in this order, as one translation unit: they share this file's state
 // and helpers, and later parts use what earlier ones define.
 #include "eight_view/menu_texts.part.h"
+#include "eight_view/menu_shared_pages.part.h"
 #include "eight_view/menu_box_colours.part.h"
 #include "eight_view/menu_texts_bmg.part.h"
 #include "eight_view/menu_connect.part.h"
