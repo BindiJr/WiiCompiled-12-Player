@@ -464,6 +464,19 @@ local).
 6. **3×2 / TV:** check arena `CAME` shots; battle TV director.
 7. Polish: result music for 8, AI per-team count, item-frame colours.
 
+## M16: team select at 9-12 players (checked Dec 13, 2026: works on main)
+
+Players 5-12 pick red or blue on Team Settings (their own boxes beside players 1-4's), versus race and battle, and
+the picks reach the race: the race's own copy of the teams after `Racedata::InitRace` matches them. The cap of 6 a
+team holds: a run asking for 8 blue moved players 11-12 to red, as designed. Check Teams then lists the 12 in their
+picked teams.
+
+New for checking it: `MKW_TEST_TEAM_PICKS` (a digit per player from player 5, 1 blue: their cursor starts there,
+so the test pad's A picks it), the log line "race teams (racers 1-12, the race's copy)", and cases TEAMPICK12
+(versus) and BATTLEPICK12 (battle), both '11010010' with 6 a team. TEAMPICK12, BATTLEPICK12, TEAM12, TEAM9,
+MBBATTLE12, M8 pass on Mark (build ab3e2fd). Picture: the conductor's notes folder, `m16-teams12.png`.
+Not tested: picking by hand with real pads, picks that change after a Back.
+
 ## M18: "Check Teams" lists only players 1-4 (checked Dec 13, 2026: works on main)
 
 Fixed by `7a13616` (Dec 11, players 5-12 with CPU: None get their own racer entries when the teams are applied) and
