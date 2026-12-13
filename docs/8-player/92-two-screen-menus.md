@@ -370,3 +370,35 @@ menus: preview on one display"**, saved as `[eight_player] two_screen_preview` (
   VS boot (`Capture-MenuPages.ps1 -Only 12t -ConfigText "[eight_player]`ntwo_screen_preview = true"`) shows Screen
   Settings at frames 840-960, the log says "Controller Registration goes on to Screen Settings", and the race turns
   the dual canvas on with screens 1-6 left and 7-12 right and no mirror window. With it off, M8 and M12 pass.
+
+### 7.10 Stage 2 mockups: per-TV pick pages (w/two-screen-picks, Dec 13)
+
+Mockups only; code waits for the user's OK. The pictures stay outside the repo (D4), in
+`D:\mariokart_8_player\two-screen-work\stage2\out\`: `overview.png` (all 12 at a glance), `sheet-6+6.png`,
+`sheet-5+6.png`, `sheet-3+2.png`, and one double-wide picture per page and split (`s66-*`, `s56-*`, `s32-*`, 3856x1080,
+Screen 1 left, Screen 2 right). Script: `stage2\tools\picks2.py` (uses the stage 1 `compose.py`). Every half starts
+from a frame the game draws today (MergePlay, `Capture-MenuPages.ps1`, scale 3 resized to 1080p): p6/p5/p12 are 6-, 5-
+and 12-player Team VS games, p3/p2 the game's own 3- and 2-player pages.
+
+What each TV shows on Characters, Team Settings, Vehicles and Drift:
+
+- **Its own players only**, laid out as the game's page for that many players: 5 or 6 a TV is today's 5-6 player
+  page (3 rows a side), 2-4 a TV is the game's 2-4 player look (2 rows, figures about 2x bigger).
+- **The TV number** (the stage 1 TV glyph) after the page title.
+- **A strip of the other TV's players** (§6: everyone can see what the other TV hovers and picks) at y 826-890:
+  slots 290 x 64 px, the TV glyph at the left; Characters/Team Settings use the Check Teams name plates, Vehicles/Drift
+  each player's own row from the 12-player page with the gaps closed. Players still choosing are dimmed.
+- To fit the strip under a 5-6 player page, the card band (y 95-905) is squeezed to y 95-812 (0.89x: rows about
+  223 px apart, card text about 25 px caps instead of 28). At 2-4 a TV no squeeze is needed.
+- Same card size on both TVs whenever both have 5-6 players (6+6, 5+6, 5+5, 6+5).
+
+Shown splits: 6+6 (12 players; Screen 2 reuses Screen 1's frame, so its cards carry players 1-6's colours and
+picks), 5+6 (11), and 3+2 (5, the smallest split that matters: with 4 or fewer players there's no reason for two
+screens).
+
+Questions for the user:
+
+1. Squeeze the 5-6 player page 0.89x for the strip (shown), or keep full size and put the strip somewhere else?
+2. At 2-4 a TV: the game's own look (bigger figures, shown), or the 6-player grid on both TVs so cards match? The
+   game's 2-player Vehicles page shows kart stats instead of the row; the proposal is the 3-4 player layout for 2 too.
+3. Strip text at 64 px slots is about 14 px caps on Vehicles/Drift (below the 28 px rule; §6 question 8 still open).
