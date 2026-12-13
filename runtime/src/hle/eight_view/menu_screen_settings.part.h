@@ -182,7 +182,7 @@ void SetTitle(CpuContext* ctx, uint32_t message) {
     ctx->gpr[3] = g_screens.title;
     ctx->gpr[4] = message;
     ctx->gpr[5] = 0;
-    MKW_GUEST_FUNC(807E987C)(ctx); // CtrlMenuPageTitleText::SetMessage
+    MKW_GUEST_NEXT(807E987C)(ctx); // CtrlMenuPageTitleText::SetMessage (past our wrapper below: it ignores our messages)
     *ctx = saved;
 }
 } // namespace
