@@ -34,6 +34,8 @@ constexpr uint32_t kSpectatorSlots = kMaxScreens - kNativeLocals;
 static_assert(kSpectatorSlots % mkw::ClipInfo::kScreenSlots == 0, "whole banks of ClipInfo screen slots");
 std::vector<std::array<uint8_t, kSpectatorSlots>> g_spectatorClip; // per ClipInfo, flags for screens 4-11
 std::vector<std::array<uint32_t, kSpectatorSlots>> g_spectatorDistance; // per ClipInfo, distances for screens 4-11
+std::array<float, kSpectatorSlots> g_spectatorEyeY{}; // screens 4-11's frustum eye height (ClipInfoMgr +0x1C slot +4)
+uint32_t g_clipManager = 0; // the ClipInfoMgr (ClipInfoMgr::Update's r3; the game keeps no global for it)
 bool g_spectatorClipValid = false;
 
 // The ClipInfo at index i of a pool (mkw::ClipInfoMgr::Entry), and its four per-screen flags read as
@@ -215,6 +217,7 @@ extern "C" void ClipInfoMgr_Update_80787774(CpuContext* ctx) {
         return;
     }
     const uint32_t manager = ctx->gpr[3];
+    g_clipManager = manager;
     const mkw::ClipInfoMgr clipMgr(manager);
     const uint32_t global = mkw::GlobalScreenCount().Get();
     if (global != g_state.screens) {
@@ -258,6 +261,10 @@ extern "C" void ClipInfoMgr_Update_80787774(CpuContext* ctx) {
             g_spectatorClip.resize(used);
             g_spectatorDistance.resize(used);
             const uint32_t base = first - kNativeLocals;
+            const uint32_t frustums = Memory::Read32(manager + 0x1C); // 96 bytes a slot, the eye first
+            for (uint32_t s = 0; s < mkw::ClipInfo::kScreenSlots && IsGuestPointer(frustums); ++s) {
+                g_spectatorEyeY[base + s] = Memory::ReadFloat32(frustums + s * 96u + 4u);
+            }
             for (uint32_t i = 0; i < used; ++i) {
                 const mkw::ClipInfo clip = ClipAt(pool, i);
                 for (uint32_t s = 0; s < mkw::ClipInfo::kScreenSlots; ++s) {
@@ -632,3 +639,98 @@ extern "C" void ModelDirector_SetDisableDrawScnOptionsFromClipInfo_8055d554(CpuC
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8055D554, ModelDirector_SetDisableDrawScnOptionsFromClipInfo_8055d554,
                            "ModelDirector_SetDisableDrawScnOptionsFromClipInfo_8055d554");
+
+// ---- Camera shake for screens 5-12 (doc 40 B13) ------------------------------------------------------
+// RaceCameraMgr::ApplyShaking(mgr, clip, ...) (USA 0x8059E034), from a Thwomp landing and other quakes: for each race
+// camera (mgr +0x18 array, +0x20 count) it takes the camera's screen s (camera +140 -> +104), the object's height above
+// that screen's frustum eye (ClipInfoMgr +0x1C slot s +4, func 0x807838D4) and its squared distance (ClipInfo +0x0C +
+// 4s), and shakes the camera and rumbles its player's controller when close. Both tables have 4 slots: for screens
+// 4-11 it read past them (the ClipInfo's own flags, then the next ClipInfo), so those screens shook and rumbled from
+// whatever was there, and a negative value took a square root ("arithmetic.h:627 Warning: Object not valid", seen in
+// the 8- and 12-player playtest logs). So it runs once per bank of 4 screens, as ClipInfoMgr::Update does above: the
+// bank's cameras alone, numbered 0-3 for the call, with the bank's distances and eye heights (recorded by the
+// spectator passes) in the 4 slots; everything is put back after.
+extern "C" void RaceCameraMgr_ApplyShaking_805a906c(CpuContext* ctx) {
+    const uint32_t mgr = ctx->gpr[3], clip = ctx->gpr[4];
+    const uint32_t cameras = IsGuestPointer(mgr) ? Memory::Read32(mgr + 0x18) : 0u;
+    const uint32_t count = IsGuestPointer(mgr) ? Memory::Read32(mgr + 0x20) : 0u;
+    if (!g_state.active || g_state.screens <= kNativeLocals || !IsGuestPointer(cameras) || count <= kNativeLocals ||
+        count > kMaxScreens) {
+        MKW_GUEST_NEXT(805A906C)(ctx);
+        return;
+    }
+    // Each camera's screen (camera +140 -> +104).
+    std::array<uint32_t, kMaxScreens> camera{}, holder{}, screen{};
+    for (uint32_t i = 0; i < count; ++i) {
+        camera[i] = Memory::Read32(cameras + i * 4u);
+        holder[i] = IsGuestPointer(camera[i]) ? Memory::Read32(camera[i] + 140) : 0u;
+        screen[i] = IsGuestPointer(holder[i]) ? Memory::Read32(holder[i] + 104) : 0xFFFFFFFFu;
+    }
+    // The ClipInfo's place in the pool, for its recorded distances (none: screens 5-12 aren't shaken).
+    const uint32_t pool = g_clipPool;
+    const bool recorded = g_spectatorClipValid && IsGuestPointer(pool) && clip >= pool &&
+                          (clip - pool) % mkw::ClipInfo::kSize == 0 &&
+                          (clip - pool) / mkw::ClipInfo::kSize < g_spectatorDistance.size();
+    const uint32_t clipIndex = recorded ? (clip - pool) / mkw::ClipInfo::kSize : 0u;
+    const mkw::ClipInfo info(clip);
+    const uint32_t frustums = IsGuestPointer(g_clipManager) ? Memory::Read32(g_clipManager + 0x1C) : 0u;
+    // A bank's cameras in guest scratch below the stack (the call's own frame goes below it).
+    const CpuContext saved = *ctx;
+    const uint32_t scratch = (saved.gpr[1] - 0x400u) & ~0xFu;
+    for (uint32_t first = 0; first < g_state.screens && first < kMaxScreens; first += mkw::ClipInfo::kScreenSlots) {
+        if (first >= kNativeLocals && (!recorded || !IsGuestPointer(frustums))) {
+            break;
+        }
+        uint32_t n = 0;
+        std::array<uint32_t, mkw::ClipInfo::kScreenSlots> bank{};
+        for (uint32_t i = 0; i < count; ++i) {
+            if (screen[i] >= first && screen[i] < first + mkw::ClipInfo::kScreenSlots && n < bank.size()) {
+                Memory::Write32(scratch + n * 4u, camera[i]);
+                bank[n++] = i;
+            }
+        }
+        if (n == 0) {
+            continue;
+        }
+        std::array<uint32_t, mkw::ClipInfo::kScreenSlots> distance{};
+        std::array<float, mkw::ClipInfo::kScreenSlots> eye{};
+        if (first >= kNativeLocals) {
+            for (uint32_t k = 0; k < mkw::ClipInfo::kScreenSlots; ++k) {
+                distance[k] = info.DistanceBits(k).Get();
+                eye[k] = Memory::ReadFloat32(frustums + k * 96u + 4u);
+                const uint32_t slot = first - kNativeLocals + k;
+                if (first + k < g_state.screens) {
+                    info.DistanceBits(k).Set(g_spectatorDistance[clipIndex][slot]);
+                    Memory::WriteFloat32(frustums + k * 96u + 4u, g_spectatorEyeY[slot]);
+                }
+            }
+            for (uint32_t k = 0; k < n; ++k) {
+                Memory::Write32(holder[bank[k]] + 104, screen[bank[k]] - first);
+            }
+        }
+        {
+            const mkw::ScopedGuestWrite<uint32_t> array(mkw::GuestRef<uint32_t>(mgr + 0x18), scratch);
+            const mkw::ScopedGuestWrite<uint32_t> cameraCount(mkw::GuestRef<uint32_t>(mgr + 0x20), n);
+            *ctx = saved;
+            ctx->gpr[1] = scratch - 0x10u;
+            MKW_GUEST_NEXT(805A906C)(ctx);
+        }
+        if (first >= kNativeLocals) {
+            for (uint32_t k = 0; k < n; ++k) {
+                Memory::Write32(holder[bank[k]] + 104, screen[bank[k]]);
+            }
+            for (uint32_t k = 0; k < mkw::ClipInfo::kScreenSlots; ++k) {
+                info.DistanceBits(k).Set(distance[k]);
+                Memory::WriteFloat32(frustums + k * 96u + 4u, eye[k]);
+            }
+        }
+    }
+    *ctx = saved;
+    static bool s_logged = false;
+    if (!s_logged) {
+        s_logged = true;
+        RT_LOGF("eight-view", "camera shake: screens 1-%u in banks of 4 (%s)%c", g_state.screens,
+                recorded ? "screens 5 on from the spectator passes" : "no recorded distances: screens 1-4 only", 10);
+    }
+}
+REGISTER_NATIVE_WRAPPER_AS(0x805A906C, RaceCameraMgr_ApplyShaking_805a906c, "RaceCameraMgr_ApplyShaking_805a906c");
