@@ -234,6 +234,8 @@ extern "C" void CtrlRace2DMapCharacter_CalculatePosition_807eb3cc(CpuContext* ct
             MKW_GUEST_NEXT(807EB3CC)(ctx);
         }
         const float plainOrder = Memory::ReadFloat32(ctrl + kCtrlDrawOrder); // read before the call below rewrites it
+        const uint32_t zPane = Memory::Read32(ctrl + kMapIconZPane);
+        const float plainZ = IsGuestPointer(zPane) ? Memory::ReadFloat32(zPane + kPaneZ) : 0.0f;
         *ctx = saved;
         MapIconPlain* m = nullptr;
         for (MapIconPlain& have : g_mapIconPlain) {
@@ -248,6 +250,8 @@ extern "C" void CtrlRace2DMapCharacter_CalculatePosition_807eb3cc(CpuContext* ct
         if (m != nullptr) {
             m->screen = onScreen->screen;
             m->plainOrder = plainOrder;
+            m->zPane = zPane;
+            m->plainZ = plainZ;
             for (uint32_t k = 0; k < m->pane.size(); ++k) {
                 m->pane[k] = Memory::Read32(ctrl + kMapIconPanes + k * 4);
                 m->plain[k] = IsGuestPointer(m->pane[k]) ? ReadMapIconLook(m->pane[k]) : MapIconLook{};
