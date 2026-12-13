@@ -148,24 +148,27 @@ void SetCountWords(CpuContext* ctx, uint32_t page, bool ours) {
     g_count.wordsChanged = ours;
 }
 
-// The buttons' pictures (doc 92 a1-how-many-screens): the page's own movie across the whole button (the game fades
-// it out toward the flag), cut into the race's grid by dark lines: Two Screens two grids side by side with a wider
+// The buttons' pictures (doc 92 a1-how-many-screens): the page's own movie (left of the button, faded toward the flag
+// by the game) cut into the race's grid by dark lines: Two Screens two grids side by side with a wider
 // gap between the TVs (3 x 2 a TV at 9-12 players, 2 x 2 at 5-8), One Screen one grid (4 x 3, or 4 x 2). The lines are
 // the button's own thin shadow and highlight pictures, moved and sized for the draw and put back after it, so they sit
 // under the words like the rest of the picture.
 struct SavedPicture {
     uint32_t pane = 0;
     float x = 0, y = 0, w = 0, h = 0, gx = 0, gy = 0;
-    uint8_t alpha = 0, flags = 0;
+    uint8_t alpha = 0, flags = 0, base = 0;
     std::array<uint32_t, 4> colours{};
 };
 constexpr uint32_t kPictureColours = 0xD8;
 constexpr uint32_t kGlobalMtx = 0x84; // nw4r::lyt::Pane: Mtx34 global matrix (wipe.part.h kPaneGlobalMtx), worked out
                                       // before the draw: a pane moved for the draw moves its translation there // nw4r::lyt::Picture: ut::Color vertex colours[4] after the Pane
-constexpr float kPictureLeft = -247.0f, kPictureRight = 247.0f, kPictureTop = 64.0f, kPictureBottom = -64.0f;
-constexpr const char* kMoviePanes[] = {"black_base", "black_base_00", "black_base_01", "black_base_02", "black_base_03"};
-constexpr const char* kLinePanes[] = {"shadow_top_r", "shadow_top_l", "shadow_bottom_r", "shadow_bottom_l",
-                                      "shadow_top",   "shadow_botom", "hi_light_left",   "hi_light_right"};
+// The movie's part of the button (black_base to black_base_02, 64 x 128 each; black_base_03 to the right only fades
+// it out toward the flag).
+constexpr float kPictureLeft = -247.0f, kPictureRight = 9.0f, kPictureTop = 64.0f, kPictureBottom = -64.0f;
+constexpr uint32_t kPaneBasePosition = 0xBA; // nw4r::lyt::Pane: u8 origin of the quad (4 the centre)
+// (Six lines at most: Two Screens at 9-12 players. The long shadow_top / shadow_botom didn't show moved.)
+constexpr const char* kLinePanes[] = {"shadow_top_r",    "shadow_top_l",  "shadow_bottom_r",
+                                      "shadow_bottom_l", "hi_light_left", "hi_light_right"};
 
 SavedPicture SavePicture(uint32_t pane) {
     SavedPicture s;
@@ -179,6 +182,7 @@ SavedPicture SavePicture(uint32_t pane) {
     s.gy = Memory::ReadFloat32(pane + kGlobalMtx + 28);
     s.alpha = p.Alpha().Get();
     s.flags = p.Flags().Get();
+    s.base = Memory::Read8(pane + kPaneBasePosition);
     for (uint32_t k = 0; k < 4; ++k) {
         s.colours[k] = Memory::Read32(pane + kPictureColours + k * 4);
     }
@@ -194,6 +198,7 @@ void RestorePicture(const SavedPicture& s) {
     Memory::WriteFloat32(s.pane + kGlobalMtx + 28, s.gy);
     p.Alpha().Set(s.alpha);
     p.Flags().Set(s.flags);
+    Memory::Write8(s.pane + kPaneBasePosition, s.base);
     for (uint32_t k = 0; k < 4; ++k) {
         Memory::Write32(s.pane + kPictureColours + k * 4, s.colours[k]);
     }
@@ -219,16 +224,6 @@ bool EightViewMenuDrawCountButton(CpuContext* ctx, uint32_t control) {
         return false;
     }
     std::vector<SavedPicture> saved;
-    for (const char* name : kMoviePanes) {
-        if (const uint32_t pane = ev::FindChildPane(frame, name); pane != 0) {
-            saved.push_back(SavePicture(pane));
-            for (uint32_t k = 0; k < 4; ++k) {
-                const uint32_t c = Memory::Read32(pane + kPictureColours + k * 4);
-                Memory::Write32(pane + kPictureColours + k * 4, c | 0xFFu);
-            }
-            mkw::ui::Pane(pane).Alpha().Set(255);
-        }
-    }
     // The lines: x positions of the vertical ones, y of the horizontal ones, and the TVs' gap.
     const bool two = control == g_count.buttons[kTwoScreensButton];
     const bool twelve = PagePlayers() > kEightLocals;
@@ -247,15 +242,17 @@ bool EightViewMenuDrawCountButton(CpuContext* ctx, uint32_t control) {
                 lines.push_back({left + half * static_cast<float>(c) / static_cast<float>(columns), 0.0f, kThin, height});
             }
         }
-        lines.push_back({0.0f, 0.0f, width, kThin});  // the row line, both TVs
-        lines.push_back({0.0f, 0.0f, kGap, height});  // between the TVs
+        const float mid = (kPictureLeft + kPictureRight) / 2.0f;
+        lines.push_back({mid, 0.0f, width, kThin}); // the row line, both TVs
+        lines.push_back({mid, 0.0f, kGap, height}); // between the TVs
     } else {
         const uint32_t columns = 4, rows = twelve ? 3 : 2;
         for (uint32_t c = 1; c < columns; ++c) {
             lines.push_back({kPictureLeft + width * static_cast<float>(c) / static_cast<float>(columns), 0.0f, kThin, height});
         }
         for (uint32_t r = 1; r < rows; ++r) {
-            lines.push_back({0.0f, kPictureTop - height * static_cast<float>(r) / static_cast<float>(rows), width, kThin});
+            lines.push_back({(kPictureLeft + kPictureRight) / 2.0f,
+                             kPictureTop - height * static_cast<float>(r) / static_cast<float>(rows), width, kThin});
         }
     }
     size_t used = 0;
@@ -274,6 +271,7 @@ bool EightViewMenuDrawCountButton(CpuContext* ctx, uint32_t control) {
             Memory::WriteFloat32(pane + kGlobalMtx + 28, was.gy + (l.y - was.y) * sy);
             p.Width().Set(l.w);
             p.Height().Set(l.h);
+            Memory::Write8(pane + kPaneBasePosition, 4);
             p.Alpha().Set(255);
             p.Flags().Set(static_cast<uint8_t>(p.Flags().Get() | mkw::ui::Pane::kFlagVisible));
             SetPictureColour(pane, 0x101010FFu);
