@@ -108,7 +108,12 @@ struct HudControl {
 // CtrlRace2DMapCharacter::CalculatePosition gives the icon's four panes (+0x1B8: icon, two overlays, the cone) for
 // a racer that is not local, noted each frame by running it once that way (name_balloons.part.h), then put on
 // for the other display's draw and taken off again. Nothing is drawn that the game doesn't draw itself.
+// Own players on top (user, Dec 13, 2026): ControlGroup::Draw (USA 0x805B9FB4) sorts a control's children by their
+// draw order (+0x7C) each time it draws, and the game gives a local player's icon a higher one than any other
+// racer's. The order of a racer that is not local is noted with the look and put on with it, so on each display
+// the other display's icons draw first, under its own players'.
 constexpr uint32_t kMapIconPanes = 0x1B8;
+constexpr uint32_t kCtrlDrawOrder = 0x7C;
 struct MapIconLook {
     uint8_t alpha = 0, flags = 0;
     float sx = 0.0f, sy = 0.0f;
@@ -118,6 +123,7 @@ struct MapIconPlain {
     int32_t screen = -1;                // the racer's screen
     std::array<uint32_t, 4> pane{};     // guest panes
     std::array<MapIconLook, 4> plain{}; // their look for a racer that is not local
+    float plainOrder = 0.0f;            // and the icon's draw order
 };
 std::vector<MapIconPlain> g_mapIconPlain;
 MapIconLook ReadMapIconLook(uint32_t pane) {
@@ -1034,11 +1040,41 @@ void DrawSharedHud(CpuContext* ctx) {
         };
         std::array<Was, 4 * kMaxScreens> was{};
         size_t count = 0;
+        struct WasOrder {
+            uint32_t ctrl;
+            float order;
+        };
+        std::array<WasOrder, kMaxScreens> wasOrder{};
+        size_t orders = 0;
         void Apply(int display) {
+            // The game's order for a racer that is not local is not always under every local player's (the
+            // order also falls with the racer's place), so the other display's icons move down together, by
+            // just enough to sit under this display's lowest player.
+            float lowestOwn = 0.0f, highestOther = 0.0f;
+            bool anyOwn = false, anyOther = false;
+            for (const MapIconPlain& m : g_mapIconPlain) {
+                const int on = m.screen >= 0 ? DisplayOfScreen(static_cast<uint32_t>(m.screen)) : -1;
+                if (on < 0) {
+                    continue;
+                }
+                if (on == display) {
+                    const float order = Memory::ReadFloat32(m.ctrl + kCtrlDrawOrder);
+                    lowestOwn = anyOwn ? std::min(lowestOwn, order) : order;
+                    anyOwn = true;
+                } else {
+                    highestOther = anyOther ? std::max(highestOther, m.plainOrder) : m.plainOrder;
+                    anyOther = true;
+                }
+            }
+            const float down = anyOwn && anyOther && highestOther >= lowestOwn ? highestOther - lowestOwn + 1.0f : 0.0f;
             for (const MapIconPlain& m : g_mapIconPlain) {
                 const int on = m.screen >= 0 ? DisplayOfScreen(static_cast<uint32_t>(m.screen)) : -1;
                 if (on < 0 || on == display) {
                     continue;
+                }
+                if (orders < wasOrder.size()) {
+                    wasOrder[orders++] = {m.ctrl, Memory::ReadFloat32(m.ctrl + kCtrlDrawOrder)};
+                    Memory::WriteFloat32(m.ctrl + kCtrlDrawOrder, m.plainOrder - down);
                 }
                 for (size_t k = 0; k < m.pane.size() && count < was.size(); ++k) {
                     if (IsGuestPointer(m.pane[k])) {
@@ -1053,6 +1089,10 @@ void DrawSharedHud(CpuContext* ctx) {
                 WriteMapIconLook(was[k].pane, was[k].look);
             }
             count = 0;
+            for (size_t k = orders; k-- > 0;) {
+                Memory::WriteFloat32(wasOrder[k].ctrl + kCtrlDrawOrder, wasOrder[k].order);
+            }
+            orders = 0;
         }
         ~PlainIcons() {
             try {
