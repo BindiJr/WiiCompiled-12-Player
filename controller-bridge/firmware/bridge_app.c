@@ -1,16 +1,15 @@
 // The bridge's Bluepad32 platform: controller events to bridge frames, host commands to Bluepad32 calls.
-// Everything here runs in the BTstack context except the functions marked "main loop" (see main.c).
+// Everything here runs in the BTstack context except the functions marked "main loop" (see main.c). Shared by the
+// Pico 2 W and the ESP32 firmware; the board's own parts are behind bridge_port.h.
 #include "bridge_app.h"
 
 #include <string.h>
 
 #include <btstack.h>
 #include <btstack_run_loop.h>
-#include <pico/cyw43_arch.h>
-#include <pico/time.h>
-#include <pico/unique_id.h>
 #include <uni.h>
 
+#include "bridge_port.h"
 #include "protocol.h"
 #include "sdkconfig.h"
 
@@ -22,21 +21,23 @@
 // ---------------------------------------------------------------------------------------------------------------
 #define OUT_SIZE 8192u // power of two
 static uint8_t g_out[OUT_SIZE];
-static volatile uint32_t g_out_head; // writer
-static volatile uint32_t g_out_tail; // reader
+// Single writer, single reader, possibly on two cores (ESP32): the indices are published with release / read with
+// acquire so the bytes are visible before the index that covers them.
+static uint32_t g_out_head; // writer
+static uint32_t g_out_tail; // reader
 static uint32_t g_dropped;
 
 static bool queue_write(void* context, const uint8_t* bytes, size_t length) {
     (void)context;
     const uint32_t head = g_out_head;
-    if (length > OUT_SIZE - (head - g_out_tail)) {
+    if (length > OUT_SIZE - (head - __atomic_load_n(&g_out_tail, __ATOMIC_ACQUIRE))) {
         ++g_dropped;
         return false;
     }
     for (size_t i = 0; i < length; ++i) {
         g_out[(head + i) & (OUT_SIZE - 1u)] = bytes[i];
     }
-    g_out_head = head + (uint32_t)length;
+    __atomic_store_n(&g_out_head, head + (uint32_t)length, __ATOMIC_RELEASE);
     return true;
 }
 
@@ -46,14 +47,14 @@ static void send(uint8_t type, const uint8_t* payload, uint8_t length) {
 
 size_t bridge_app_take_output(uint8_t* buffer, size_t capacity) { // main loop
     const uint32_t tail = g_out_tail;
-    uint32_t n = g_out_head - tail;
+    uint32_t n = __atomic_load_n(&g_out_head, __ATOMIC_ACQUIRE) - tail;
     if (n > capacity) {
         n = (uint32_t)capacity;
     }
     for (uint32_t i = 0; i < n; ++i) {
         buffer[i] = g_out[(tail + i) & (OUT_SIZE - 1u)];
     }
-    g_out_tail = tail + n;
+    __atomic_store_n(&g_out_tail, tail + n, __ATOMIC_RELEASE);
     return n;
 }
 
@@ -65,6 +66,10 @@ static void put32(uint8_t* p, uint32_t v) { put16(p, (uint16_t)v); put16(p + 2, 
 // ---------------------------------------------------------------------------------------------------------------
 typedef struct pad {
     bool up;            // PAD_UP sent, PAD_DOWN not yet
+    bool down_pending;  // disconnected; PAD_DOWN waits for the HCI disconnect reason (at most 1 s)
+    uint16_t con_handle; // HCI connection, for the RSSI reads and the disconnect reason
+    int8_t rssi;         // last HCI Read RSSI answer, 127 = none yet
+    uint32_t down_ms;
     uint16_t sequence;  // of the next PAD_STATE
     uint16_t reports;   // PAD_STATE frames since the last LINK_STATS
     uint32_t last_us;   // time of the last report, 0 = none yet in this interval
@@ -78,9 +83,7 @@ static void send_hello(void) {
     p[1] = BRIDGE_FW_MAJOR;
     p[2] = BRIDGE_FW_MINOR;
     p[3] = BRIDGE_FW_PATCH;
-    pico_unique_board_id_t id;
-    pico_get_unique_board_id(&id);
-    memcpy(&p[4], id.id, 8); // the board's 64-bit ID, first byte first
+    bridge_port_unique_id(&p[4]);
     p[12] = MAX_PADS;
     bd_addr_t local;
     gap_local_bd_addr(local);
@@ -103,12 +106,55 @@ static void send_pad_up(int handle, uni_hid_device_t* d) {
     send(BRIDGE_PAD_UP, p, (uint8_t)(12 + name));
 }
 
+// PAD_DOWN: handle, reason (0 normal, 1 link loss), HCI disconnect reason (0xFF unknown). Bluepad32 reports the
+// disconnect (from the L2CAP channels closing) before BTstack's HCI disconnection event, which carries the
+// reason, arrives; so the frame waits for that event, or 1 s.
+static void send_pad_down(int handle, uint8_t hci_reason) {
+    pad_t* pad = &g_pads[handle];
+    if (!pad->down_pending) {
+        return;
+    }
+    pad->down_pending = false;
+    // 0x08 connection timeout, 0x22 LMP / LL response timeout, 0x3E connection failed to be established
+    const uint8_t lost = hci_reason == 0x08 || hci_reason == 0x22 || hci_reason == 0x3E;
+    const uint8_t p[3] = {(uint8_t)handle, lost, hci_reason};
+    send(BRIDGE_PAD_DOWN, p, sizeof(p));
+}
+
+static btstack_packet_callback_registration_t g_hci_events;
+
+static void on_hci_event(uint8_t packet_type, uint16_t channel, uint8_t* packet, uint16_t size) {
+    (void)channel;
+    (void)size;
+    if (packet_type != HCI_EVENT_PACKET) {
+        return;
+    }
+    if (hci_event_packet_get_type(packet) == GAP_EVENT_RSSI_MEASUREMENT) {
+        const uint16_t con = gap_event_rssi_measurement_get_con_handle(packet);
+        for (int i = 0; i < MAX_PADS; ++i) {
+            if (g_pads[i].up && g_pads[i].con_handle == con) {
+                g_pads[i].rssi = (int8_t)gap_event_rssi_measurement_get_rssi(packet);
+            }
+        }
+        return;
+    }
+    if (hci_event_packet_get_type(packet) != HCI_EVENT_DISCONNECTION_COMPLETE) {
+        return;
+    }
+    const uint16_t con = hci_event_disconnection_complete_get_connection_handle(packet);
+    for (int i = 0; i < MAX_PADS; ++i) {
+        if (g_pads[i].down_pending && g_pads[i].con_handle == con) {
+            send_pad_down(i, hci_event_disconnection_complete_get_reason(packet));
+        }
+    }
+}
+
 static void update_led(void) {
     bool any = false;
     for (int i = 0; i < MAX_PADS; ++i) {
         any = any || g_pads[i].up;
     }
-    cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, any);
+    bridge_port_set_led(any);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -122,9 +168,11 @@ typedef struct command {
 #define CMD_RESYNC 0xFFu
 #define CMD_SIZE 16u // power of two
 static command_t g_cmd[CMD_SIZE];
-static volatile uint32_t g_cmd_head; // main loop
-static volatile uint32_t g_cmd_tail; // BTstack context
-static volatile bool g_cmd_scheduled;
+// Single writer (main loop), single reader (BTstack context); sequentially consistent atomics because the
+// "scheduled" flag and the head are a store-then-load handshake between the two sides.
+static uint32_t g_cmd_head; // main loop
+static uint32_t g_cmd_tail; // BTstack context
+static bool g_cmd_scheduled;
 static btstack_context_callback_registration_t g_cmd_callback;
 static uint32_t g_pairing_until_ms; // 0 = no timed window open
 
@@ -139,6 +187,7 @@ static void run_command(const command_t* c) {
     const uint8_t* p = c->payload;
     switch (c->type) {
         case CMD_RESYNC:
+        case BRIDGE_HELLO_REQUEST:
             send_hello();
             for (int i = 0; i < MAX_PADS; ++i) {
                 uni_hid_device_t* d = g_pads[i].up ? uni_hid_device_get_instance_for_idx(i) : NULL;
@@ -172,7 +221,7 @@ static void run_command(const command_t* c) {
                 g_pairing_until_ms = 0;
                 uni_bt_stop_scanning_unsafe();
             } else {
-                g_pairing_until_ms = to_ms_since_boot(get_absolute_time()) + seconds * 1000u;
+                g_pairing_until_ms = bridge_port_time_ms() + seconds * 1000u;
                 if (g_pairing_until_ms == 0) {
                     g_pairing_until_ms = 1;
                 }
@@ -201,15 +250,17 @@ static void run_command(const command_t* c) {
 
 static void run_commands(void* context) {
     (void)context;
-    g_cmd_scheduled = false;
-    while (g_cmd_tail != g_cmd_head) {
-        run_command(&g_cmd[g_cmd_tail & (CMD_SIZE - 1u)]);
-        g_cmd_tail = g_cmd_tail + 1u;
+    __atomic_store_n(&g_cmd_scheduled, false, __ATOMIC_SEQ_CST);
+    uint32_t tail = g_cmd_tail;
+    while (tail != __atomic_load_n(&g_cmd_head, __ATOMIC_SEQ_CST)) {
+        run_command(&g_cmd[tail & (CMD_SIZE - 1u)]);
+        ++tail;
+        __atomic_store_n(&g_cmd_tail, tail, __ATOMIC_SEQ_CST);
     }
 }
 
 static void queue_command(uint8_t type, const uint8_t* payload, uint8_t length) { // main loop
-    if (length > sizeof(g_cmd[0].payload) || g_cmd_head - g_cmd_tail >= CMD_SIZE) {
+    if (length > sizeof(g_cmd[0].payload) || g_cmd_head - __atomic_load_n(&g_cmd_tail, __ATOMIC_SEQ_CST) >= CMD_SIZE) {
         return;
     }
     command_t* c = &g_cmd[g_cmd_head & (CMD_SIZE - 1u)];
@@ -218,9 +269,9 @@ static void queue_command(uint8_t type, const uint8_t* payload, uint8_t length) 
     if (length != 0) {
         memcpy(c->payload, payload, length);
     }
-    g_cmd_head = g_cmd_head + 1u;
-    if (!g_cmd_scheduled) {
-        g_cmd_scheduled = true;
+    __atomic_store_n(&g_cmd_head, g_cmd_head + 1u, __ATOMIC_SEQ_CST);
+    if (!__atomic_load_n(&g_cmd_scheduled, __ATOMIC_SEQ_CST)) {
+        __atomic_store_n(&g_cmd_scheduled, true, __ATOMIC_SEQ_CST);
         g_cmd_callback.callback = run_commands;
         btstack_run_loop_execute_on_main_thread(&g_cmd_callback);
     }
@@ -274,13 +325,20 @@ static void on_tick(btstack_timer_source_t* ts) {
             put16(&p[1], pad->reports);
             const uint32_t gap_ms = pad->max_gap_us / 1000u;
             put16(&p[3], gap_ms > 0xFFFFu ? 0xFFFFu : (uint16_t)gap_ms);
-            p[5] = 127; // RSSI: not read yet
+            p[5] = (uint8_t)pad->rssi; // the answer to last second's read
             send(BRIDGE_LINK_STATS, p, sizeof(p));
             pad->reports = 0;
             pad->max_gap_us = 0;
+            gap_read_rssi(pad->con_handle); // answers with GAP_EVENT_RSSI_MEASUREMENT
         }
     }
-    if (g_pairing_until_ms != 0 && (int32_t)(to_ms_since_boot(get_absolute_time()) - g_pairing_until_ms) >= 0) {
+    const uint32_t now_ms = bridge_port_time_ms();
+    for (int i = 0; i < MAX_PADS; ++i) {
+        if (g_pads[i].down_pending && now_ms - g_pads[i].down_ms >= 1000u) {
+            send_pad_down(i, 0xFF);
+        }
+    }
+    if (g_pairing_until_ms != 0 && (int32_t)(now_ms - g_pairing_until_ms) >= 0) {
         g_pairing_until_ms = 0;
         uni_bt_stop_scanning_unsafe();
     }
@@ -300,7 +358,9 @@ static void platform_on_init_complete(void) {
     // Stage 1B: pairing is open from power-on, so the module works before any host tool can send PAIRING.
     // Stored keys are kept (the stock example deleted them at every start).
     uni_bt_start_scanning_and_autoconnect_unsafe();
-    cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, 0);
+    bridge_port_set_led(false);
+    g_hci_events.callback = on_hci_event;
+    hci_add_event_handler(&g_hci_events);
     send_hello();
     btstack_run_loop_set_timer_handler(&g_tick, on_tick);
     btstack_run_loop_set_timer(&g_tick, 250);
@@ -325,8 +385,9 @@ static void platform_on_device_disconnected(uni_hid_device_t* d) {
         return;
     }
     g_pads[handle].up = false;
-    const uint8_t p[2] = {(uint8_t)handle, 0}; // reason: Bluepad32 does not say why; 0 until it can be told apart
-    send(BRIDGE_PAD_DOWN, p, sizeof(p));
+    g_pads[handle].down_pending = true;
+    g_pads[handle].con_handle = d->conn.handle;
+    g_pads[handle].down_ms = bridge_port_time_ms();
     update_led();
 }
 
@@ -335,10 +396,19 @@ static uni_error_t platform_on_device_ready(uni_hid_device_t* d) {
     if (handle < 0 || handle >= MAX_PADS) {
         return UNI_ERROR_NO_SLOTS;
     }
+    send_pad_down(handle, 0xFF); // a quick reconnect: the old PAD_DOWN goes first
     memset(&g_pads[handle], 0, sizeof(g_pads[handle]));
     g_pads[handle].up = true;
+    g_pads[handle].con_handle = d->conn.handle;
+    g_pads[handle].rssi = 127;
     send_pad_up(handle, d);
     update_led();
+    // LE pads: ask for a 7.5-15 ms connection interval. BTstack connects with 10-30 ms and the radio picks within
+    // that: the Pico 2 W's CYW43439 took 30 ms, the ESP32 15 ms, and an Xbox pad on LE sends at most one report per
+    // two connection events, so that alone halved the Pico's report rate (doc 72, section 9). The pad may refuse.
+    if (gap_get_connection_type(d->conn.handle) == GAP_CONNECTION_LE) {
+        gap_update_connection_parameters(d->conn.handle, 6, 12, 0, 400); // 1.25 ms units; 4 s supervision timeout
+    }
     return UNI_ERROR_SUCCESS;
 }
 
@@ -349,7 +419,7 @@ static void platform_on_controller_data(uni_hid_device_t* d, uni_controller_t* c
     }
     pad_t* pad = &g_pads[handle];
     const uni_gamepad_t* gp = &ctl->gamepad;
-    const uint32_t now = time_us_32();
+    const uint32_t now = bridge_port_time_us();
     if (pad->last_us != 0 && now - pad->last_us > pad->max_gap_us) {
         pad->max_gap_us = now - pad->last_us;
     }

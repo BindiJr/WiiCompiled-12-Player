@@ -30,6 +30,7 @@ add_executable(${PROJECT_NAME}
     main.c
     bridge_app.c
     protocol.c
+    port_pico.c
 )
 
 # btstack_config.h and sdkconfig.h: Bluepad32's own Pico W settings (4 devices, Classic + LE), used unchanged.

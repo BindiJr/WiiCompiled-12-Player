@@ -29,6 +29,7 @@
 #include <imgui.h>
 #include <SDL3/SDL_events.h>
 #include <aurora/pad_cache.h>
+#include <aurora/controller_bridge.h>
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_mouse.h>
@@ -1153,6 +1154,32 @@ std::string UnopenedControllerNotice() {
                                              : "Some controllers weren't recognised: see Controls in F10";
 }
 
+// Controller bridge (doc 72; aurora lib/input/controller_bridge.cpp): a Pico 2 W's Bluetooth controllers as
+// ordinary gamepads. Applied once at start from [controller] wireless_bridge, then by this row; on at once.
+// AURORA_CONTROLLER_BRIDGE=1 / 0 turns it on / keeps it off for a run.
+bool g_wirelessBridge = [] {
+    const bool on = RuntimeConfigFile::WirelessBridgeEnabled();
+    aurora_controller_bridge_set_enabled(on);
+    return on;
+}();
+
+void DrawWirelessBridgeSetting() {
+    if (ImGui::Checkbox("Wireless bridge (Pico)", &g_wirelessBridge)) {
+        aurora_controller_bridge_set_enabled(g_wirelessBridge);
+        RuntimeConfigFile::SetWirelessBridgeEnabled(g_wirelessBridge);
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Bluetooth controllers paired to a Raspberry Pi Pico 2 W running the controller bridge\n"
+                          "firmware, plugged in by USB. They show up as ordinary controllers.");
+    }
+    if (g_wirelessBridge) {
+        char status[96];
+        aurora_controller_bridge_status(status, sizeof(status));
+        ImGui::SameLine();
+        ImGui::TextDisabled("(%s)", status);
+    }
+}
+
 void DrawDirectInputSetting() {
     if (ImGui::Checkbox("Older controllers (DirectInput)", &g_directInputEnabled)) {
         g_directInputSaveFailed = !RuntimeConfigFile::SetDirectInputEnabled(g_directInputEnabled);
@@ -1522,6 +1549,7 @@ void DrawControllerSettings() {
     controller_mapping_wizard::DrawSetupList();
     DrawWiiRemoteSetup();
     DrawRumbleSettings();
+    DrawWirelessBridgeSetting();
     if (ImGui::TreeNode("Advanced##controllers")) {
         DrawDirectInputSetting();
         ImGui::TreePop();

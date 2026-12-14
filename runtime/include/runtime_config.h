@@ -101,6 +101,9 @@ struct RuntimeUserConfig {
     // SDL's DirectInput joystick backend (pads that speak nothing else). Off by default: while
     // on, every controller plug or unplug re-enumerates DirectInput devices on the game thread.
     std::optional<bool> directInput;
+    // [controller] wireless_bridge: controllers through a Pico 2 W running the controller bridge firmware (doc 72,
+    // controller-bridge/). Off by default.
+    std::optional<bool> wirelessBridge;
     // Right bumper: false (default) = the GameCube Z (look behind), where the GameCube has it; true =
     // a second trick button (D-pad up), with Z on View / Minus (the layout friends liked, Dec 2026).
     std::optional<bool> rightBumperTrick;
@@ -667,6 +670,7 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
         FindConfigValue<bool>(document, "audio", "attenuate_music_when_media_plays");
     config.wiiRemotes = FindConfigValue<bool>(document, "controller", "wii_remotes");
     config.directInput = FindConfigValue<bool>(document, "controller", "directinput");
+    config.wirelessBridge = FindConfigValue<bool>(document, "controller", "wireless_bridge");
     config.rightBumperTrick = FindConfigValue<bool>(document, "controller", "right_bumper_trick");
     config.wiiAutoPair = FindConfigValue<bool>(document, "controller", "wii_auto_pair");
     if (const auto bar = FindConfigValue<std::string>(document, "controller", "wii_sensor_bar")) {
@@ -1302,6 +1306,16 @@ inline bool SetWiiRemotesEnabled(bool value) {
 // change only takes effect on the next launch.
 inline bool DirectInputEnabled(bool fallback = false) {
     return Get().directInput.value_or(fallback);
+}
+
+inline bool WirelessBridgeEnabled(bool fallback = false) {
+    return Get().wirelessBridge.value_or(fallback);
+}
+
+inline bool SetWirelessBridgeEnabled(bool value) {
+    if (!WriteSetting("controller", "wireless_bridge", value ? "true" : "false")) return false;
+    Mutable().wirelessBridge = value;
+    return true;
 }
 
 inline bool SetDirectInputEnabled(bool value) {

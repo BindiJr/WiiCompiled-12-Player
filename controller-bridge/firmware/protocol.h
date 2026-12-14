@@ -21,6 +21,7 @@ typedef enum bridge_frame_type {
     BRIDGE_PLAYER = 0x82,
     BRIDGE_PAIRING = 0x83,
     BRIDGE_FORGET = 0x84,
+    BRIDGE_HELLO_REQUEST = 0x85,
 } bridge_frame_type_t;
 
 uint8_t bridge_crc8(const uint8_t* bytes, size_t length);
