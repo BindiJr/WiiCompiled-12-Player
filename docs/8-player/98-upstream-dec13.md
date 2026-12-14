@@ -176,6 +176,38 @@ polling the ring's head on the game thread's cache line. Not measured yet: the n
 frame on main and on this branch, then trying a worker that waits differently (e.g. a longer spin before sleeping,
 or sleeping only at frame end). Only after that does a faster worker turn into a faster frame.
 
+### The worker's wake-ups measured (`w/worker-wake`, not merged)
+
+Counters added to `MKW_PERF_STATS=2` (commit e44b042 on `w/worker-wake`): wake-ups the game thread sends a sleeping
+worker and their time on the game thread, the worker's sleeps, and work it found while spinning. Mark, 3 runs each,
+per frame:
+
+| | 8 screens main | 8 screens dirty rows | 12 screens main | 12 screens dirty rows |
+|---|---|---|---|---|
+| Wake-ups | 6.5 | 7.8 | 7.8 | 10.5 |
+| Their time on the game thread | 0.012 ms | 0.015 ms | 0.015 ms | 0.019 ms |
+| Worker sleeps | 6.2 | 7.4 | 7.1 | 9.2 |
+| Work found while spinning | 25 | 61 | 41 | 108 |
+
+**Wake-ups are not the cost**: about 2 µs each and under 0.02 ms a frame, a fifth of dirty-rows' 0.10 ms. What
+changes is that the faster worker spends more time spinning (`kIdleSpin`, 50 µs) and catches work there 2.5 times as
+often. A worker spinning on the ring's head could make each of the game thread's publishes (a locked store,
+`memory_order_seq_cst`) wait for that cache line, so four hand-off variants were swept at 12 screens (measurement
+switches, branches `w/worker-wake-sw` and `-swd`, not for merge):
+
+| Game busy, median, ms (12 screens) | main | main + dirty rows |
+|---|---|---|
+| As is | 8.67 | 8.77 |
+| Release store for the batched publishes, the worker sleeping at most 1 ms | 8.72 | 8.82 |
+| Spin polls the head 16 times less often | 8.73 | 8.81 |
+| Publish every 8 KB instead of 2 KB | | 8.75 |
+
+None beats main (noise between two copies of main was 0.02-0.06 ms on these runs), so the head line is not the
+cost either. Where the game thread's 0.10 ms goes is still open. Worth checking next: a sampler profile of the
+game thread on main vs dirty rows, and whether a worker running at the same time as the game thread for more of the
+frame slows the game thread through the shared cache (the 5700X3D has one L3). Until then, dirty rows stays
+unmerged.
+
 ## Not tested
 
 - Linux (#474) and macOS (#471's test targets) builds.
