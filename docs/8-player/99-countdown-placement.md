@@ -121,8 +121,13 @@ the icons of the other display's players, draws, and puts the local look back. W
 read from the screen's cell (`DisplayOfScreen`, `screens.part.h`), so players moved in Screen Settings follow
 their display. No new art and no new numbers: both looks are the game's own. On one display none of it runs.
 
-Not changed: the draw order. The game puts local players' icons above the others, and that order is shared by
-both maps, so the other display's (now small) icons can still sit on top of this display's players.
+**Own players on top** (`w/map-own-on-top`; the user picked "own on top"). The game orders the icons two ways,
+and gives a local player the higher value of both: the control's draw order (+0x7C, which `ControlGroup::Draw`,
+USA 0x805B9FB4, sorts the map's children by each time it draws) and the z of the icon's pane (control +0x198;
+the HUD draws with a depth test). Both are noted from the same not-local run and put on with the look. They
+also fall with the racer's place, so a not-local icon is not always under every local one; the other display's
+icons therefore move down together, by just enough to sit under this display's lowest player. Moving only the
+draw order was not enough (seen in pictures): an icon drawn first with the nearer z still covered the players.
 
 Pictures: `Launcher\Capture-Countdown.ps1 -Only p8dual,b8dual,p12dual -Steps 1300,1700` (`b8` and `b8dual` are
 new layouts: Balloon Battle at 8).
@@ -130,6 +135,7 @@ new layouts: Balloon Battle at 8).
 Checks: 1 to 12 players, 2 side by side and Balloon Battle at 8 on one display are byte-identical to main (14
 layouts, 4 frames each). `Pre-Playtest-Check -Only M8,M12,B8,B12` passes, and passes again with
 `-Switch MKW_DUAL_DISPLAY=1` (logs show the switch on). Exe 0AEE4DFB33F2.
+With own players on top (exe 68AAEBF257A9): the same 14 one-display layouts identical, the same eight checks pass.
 
 Not tested: players moved across displays in Screen Settings, F10's two-screen preview by picture (same code
 path), coin battle, two real monitors.
