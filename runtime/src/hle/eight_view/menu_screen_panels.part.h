@@ -34,10 +34,21 @@ constexpr float kColGap = 28.0f, kRowGap = 16.0f, kPadX = 28.0f, kHead = 66.0f, 
 float UnitX(float px) { return (px - 960.0f) / kPxX; }
 float UnitY(float px) { return (540.0f - px) / kPxY; }
 
+constexpr uint32_t kSpots = 6, kArrowPairs = 6;
+// PlayerEntryButton's size in the control's units (its "touch" pane, 255 x 76, at 0.9; the pane log, Dec 13), and
+// those units in pixels (the widescreen layout: 832 x 456).
+constexpr float kPlateW = 230.0f, kPlateH = 68.4f, kCtrlPxX = 1920.0f / 832.0f, kCtrlPxY = 1080.0f / 456.0f;
+constexpr float kArrowScale = 0.42f;
 constexpr uint32_t kFlashFrames = 40; // "that's me": two hops and blinks, 0.67 s
 struct Panels {
     std::array<uint32_t, kMaxTvs> header{};    // the panels' headers: PlayerEntryButton "Reset", built on RegisteredPads
     std::array<uint32_t, kMaxTvs> headerText{}; // what each says now (on / cap, packed), to set it only on a change
+    std::array<uint32_t, kMaxTvs> frame{};     // the panels' plates (PlayerEntryButton "Reset", stretched, dark)
+    std::array<uint32_t, kSpots> spot{};       // the places moved boxes left (the same, box-sized, darker)
+    std::array<uint32_t, kArrowPairs * 2> arrow{}; // the Vehicles page's arrows beside moving boxes (left, right)
+    std::array<uint32_t, kMaxTvs> headerRed{}; // 1 + whether the header is red now
+    std::array<uint32_t, 2> textColour{};      // the header text's own colours (top, bottom)
+    std::vector<std::pair<uint32_t, uint32_t>> okColours; // OK's panes' colours (address, the game's)
     uint32_t confirm = 0, band = 0;            // ConfirmPads and its instruction line (control 4)
     uint32_t bandSays = 0xFFFFFFFFu;
     bool mode = false;    // Controller Registration is Screen Settings now
@@ -116,6 +127,15 @@ bool PanelsReady() {
     return true;
 }
 
+// A panel's places: its seated players' (a moved box's stays, empty, until it is confirmed), then the boxes moved in.
+uint32_t SlotsOn(uint32_t tv) {
+    uint32_t n = 0;
+    for (uint32_t p = 0; p < PanelPlayers(); ++p) {
+        n += g_panels.seat[p] == static_cast<int8_t>(tv) || g_panels.now[p] == static_cast<int8_t>(tv) ? 1u : 0u;
+    }
+    return n;
+}
+
 // Panel geometry in pixels: its left edge and width (a panel over its cap grows a column).
 struct PanelBox {
     float x0, w;
@@ -126,7 +146,7 @@ std::array<PanelBox, kMaxTvs> PanelGeometry() {
     const uint32_t rows = PanelRows();
     float total = 0.0f;
     for (uint32_t tv = 0; tv < g_panels.tvs; ++tv) {
-        const uint32_t cols = std::max(PanelCols(), (OnScreen(tv) + rows - 1) / rows);
+        const uint32_t cols = std::max(PanelCols(), (SlotsOn(tv) + rows - 1) / rows);
         out[tv].cols = cols;
         out[tv].w = static_cast<float>(cols) * kBoxW + static_cast<float>(cols - 1) * kColGap + 2.0f * kPadX;
         total += out[tv].w;
@@ -319,21 +339,155 @@ uint32_t ConfirmBand(uint32_t confirm) {
     return 0;
 }
 
+// The layout's panes, all of a control's, with what kind each is (nw4r::lyt, by the GetVtxColor its vtable holds, as
+// wipe.part.h: Picture's colours at +0xD8, TextBox's at +0xDC, Window's at +0xE8).
+enum class PaneSort : uint8_t { Other, Picture, Text, Window };
+PaneSort SortOf(uint32_t pane) {
+    const uint32_t vtable = Memory::Read32(pane);
+    for (uint32_t i = 0; IsGuestPointer(vtable) && i < 48; ++i) {
+        const uint32_t fn = Memory::Read32(vtable + i * 4);
+        if (fn == MKW_GADDR(8007B180)) return PaneSort::Picture;
+        if (fn == MKW_GADDR(8007B7B0)) return PaneSort::Text;
+        if (fn == MKW_GADDR(8007D110)) return PaneSort::Window;
+    }
+    return PaneSort::Other;
+}
+template <typename F> void EachPane(uint32_t pane, F&& f, uint32_t depth = 0) {
+    if (!IsGuestPointer(pane) || depth > 8) {
+        return;
+    }
+    f(pane, depth);
+    const mkw::ui::Pane p(pane);
+    const uint32_t head = p.ChildListHead();
+    uint32_t node = Memory::Read32(head);
+    for (uint32_t i = 0; i < p.ChildCount().Get() && i < 64 && node != head && IsGuestPointer(node); ++i) {
+        EachPane(node - mkw::ui::Pane::kLinkOffset, f, depth + 1);
+        node = Memory::Read32(node);
+    }
+}
+uint32_t RootOf(uint32_t control) {
+    return IsGuestPointer(control) ? mkw::ui::UIControl(control).RootPanePointer().Get() : 0u;
+}
+// A pane's colours set to rgba (text: both; picture, window: the four corners).
+void Tint(uint32_t pane, uint32_t rgba) {
+    switch (SortOf(pane)) {
+    case PaneSort::Picture: for (uint32_t k = 0; k < 4; ++k) Memory::Write32(pane + 0xD8 + k * 4, rgba); break;
+    case PaneSort::Text: for (uint32_t k = 0; k < 2; ++k) Memory::Write32(pane + 0xDC + k * 4, rgba); break;
+    case PaneSort::Window: for (uint32_t k = 0; k < 4; ++k) Memory::Write32(pane + 0xE8 + k * 4, rgba); break;
+    default: break;
+    }
+}
+// The whole control dimmed or lit: its root's alpha, taken on by every pane under it (flag 2, as the team page's full
+// team's button, menu_team_select.part.h; without it the button's own panes kept theirs and OK looked lit).
+void SetControlAlpha(uint32_t control, uint8_t alpha) {
+    const uint32_t root = RootOf(control);
+    if (!IsGuestPointer(root)) {
+        return;
+    }
+    mkw::ui::Pane(root).Alpha().Set(alpha);
+    mkw::ui::Pane(root).Flags().Set(static_cast<uint8_t>(mkw::ui::Pane(root).Flags().Get() | 2u));
+    EachPane(root, [](uint32_t pane, uint32_t) {
+        mkw::ui::Pane(pane).Flags().Set(static_cast<uint8_t>(mkw::ui::Pane(pane).Flags().Get() | 2u));
+    });
+}
+// A plate (a panel's, or the place a moved box left): the button's art, its text hidden, darkened, scaled to w x h px.
+void PlacePlate(uint32_t control, float cx, float cy, float w, float h, uint32_t rgba, uint8_t alpha) {
+    if (!IsGuestPointer(control)) {
+        return;
+    }
+    mkw::ui::UIControl(control).Hidden().Set(0);
+    const float sx = w / (kPlateW * kCtrlPxX), sy = h / (kPlateH * kCtrlPxY);
+    SetPos(control, UnitX(cx), UnitY(cy), sx, sy);
+    Memory::WriteFloat32(control + 0x4C, UnitX(cx) + Memory::ReadFloat32(control + 0x34));
+    Memory::WriteFloat32(control + 0x50, UnitY(cy) + Memory::ReadFloat32(control + 0x38));
+    Memory::WriteFloat32(control + 0x58, sx * Memory::ReadFloat32(control + 0x40));
+    Memory::WriteFloat32(control + 0x5C, sy * Memory::ReadFloat32(control + 0x44));
+    EachPane(RootOf(control), [rgba](uint32_t pane, uint32_t) {
+        if (SortOf(pane) == PaneSort::Text) {
+            mkw::ui::Pane(pane).Flags().Set(static_cast<uint8_t>(mkw::ui::Pane(pane).Flags().Get() & ~1u));
+        } else {
+            Tint(pane, rgba);
+        }
+    });
+    SetControlAlpha(control, alpha);
+    // Under the boxes: a higher draw order (+0x7C, hud.part.h kCtrlDrawOrder) is drawn earlier (tried Dec 13: -1 drew
+    // the plates over the boxes, +1 under; moving them in the page's control list did nothing).
+    const uint32_t box = Box(0);
+    Memory::WriteFloat32(control + 0x7C, (IsGuestPointer(box) ? Memory::ReadFloat32(box + 0x7C) : 0.0f) + 1.0f);
+}
+// OK dimmed while it waits: its panes' colours at a third (their alpha left to the button's animations, which
+// ConfirmPads runs after RegisteredPads' update and which set the panes' alpha, so a dimmed alpha didn't show).
+void DimOk(bool dim) {
+    if (!IsGuestPointer(g_panels.okButton)) {
+        return;
+    }
+    if (g_panels.okColours.empty()) {
+        EachPane(RootOf(g_panels.okButton), [](uint32_t pane, uint32_t) {
+            const PaneSort sort = SortOf(pane);
+            const uint32_t at = sort == PaneSort::Picture ? 0xD8 : sort == PaneSort::Text ? 0xDC : sort == PaneSort::Window ? 0xE8 : 0;
+            const uint32_t n = sort == PaneSort::Text ? 2 : 4;
+            for (uint32_t k = 0; at != 0 && k < n; ++k) {
+                g_panels.okColours.push_back({pane + at + k * 4, Memory::Read32(pane + at + k * 4)});
+            }
+        });
+    }
+    for (const auto& [addr, colour] : g_panels.okColours) {
+        uint32_t rgb = colour & 0xFFFFFF00u;
+        if (dim) {
+            const uint32_t r = (colour >> 24) * 30 / 100, g = (colour >> 16 & 0xFF) * 30 / 100, b = (colour >> 8 & 0xFF) * 30 / 100;
+            rgb = r << 24 | g << 16 | b << 8;
+        }
+        Memory::Write32(addr, rgb | (Memory::Read32(addr) & 0xFFu));
+    }
+}
+void Hide(uint32_t control) {
+    if (IsGuestPointer(control)) {
+        mkw::ui::UIControl(control).Hidden().Set(1);
+    }
+}
+
 // Every frame while the page is up: the boxes into their panels (bouncing, blinking), OK in the middle under them.
 void PlacePanels() {
     const auto geo = PanelGeometry();
-    std::array<uint32_t, kMaxTvs> place{};
+    // Too wide for the screen (panels grown over their limit, 3 TVs): everything smaller, about the middle and the top.
+    const float total = geo[g_panels.tvs - 1].x0 + geo[g_panels.tvs - 1].w - geo[0].x0;
+    const float fit = std::min(1.0f, 1860.0f / total);
+    auto fx = [fit](float x) { return 960.0f + (x - 960.0f) * fit; };
+    auto fy = [fit](float y) { return kTop + (y - kTop) * fit; };
     const float blink = static_cast<float>(g_panels.ticks % 30u) / 30.0f;
+    const float panelH = kHead + static_cast<float>(PanelRows()) * kBoxH + kRowGap + kPadB;
+    auto cellX = [&](uint32_t tv, uint32_t i) {
+        return geo[tv].x0 + kPadX + static_cast<float>(i % geo[tv].cols) * (kBoxW + kColGap) + kBoxW / 2.0f;
+    };
+    auto cellY = [&](uint32_t tv, uint32_t i) {
+        return kTop + kHead + static_cast<float>(i / geo[tv].cols) * (kBoxH + kRowGap) + kBoxH / 2.0f;
+    };
+    // Each panel's places: seated players first (number order), then the boxes moved in (number order).
+    std::array<uint32_t, kMaxTvs> place{};
+    std::array<int32_t, kMaxLocals> boxAt{}, leftAt{};
+    boxAt.fill(-1);
+    leftAt.fill(-1);
+    for (uint32_t pass = 0; pass < 2; ++pass) {
+        for (uint32_t p = 0; p < PanelPlayers(); ++p) {
+            const uint32_t seat = static_cast<uint32_t>(std::max<int8_t>(0, g_panels.seat[p])) % g_panels.tvs;
+            const uint32_t now = static_cast<uint32_t>(std::max<int8_t>(0, g_panels.now[p])) % g_panels.tvs;
+            if (pass == 0) {
+                const int32_t at = static_cast<int32_t>(seat * 64u + place[seat]++);
+                (seat == now ? boxAt : leftAt)[p] = at;
+            } else if (seat != now) {
+                boxAt[p] = static_cast<int32_t>(now * 64u + place[now]++);
+            }
+        }
+    }
+    uint32_t spot = 0, arrows = 0;
     for (uint32_t p = 0; p < PanelPlayers(); ++p) {
         const uint32_t box = Box(p);
-        if (!IsGuestPointer(box)) {
+        if (!IsGuestPointer(box) || boxAt[p] < 0) {
             continue;
         }
-        const uint32_t tv = static_cast<uint32_t>(std::max<int8_t>(0, g_panels.now[p])) % g_panels.tvs;
-        const uint32_t i = place[tv]++;
-        const PanelBox& pb = geo[tv];
-        const float cx = pb.x0 + kPadX + static_cast<float>(i % pb.cols) * (kBoxW + kColGap) + kBoxW / 2.0f;
-        float cy = kTop + kHead + static_cast<float>(i / pb.cols) * (kBoxH + kRowGap) + kBoxH / 2.0f;
+        const uint32_t tv = static_cast<uint32_t>(boxAt[p]) / 64u, i = static_cast<uint32_t>(boxAt[p]) % 64u;
+        const float cx = fx(cellX(tv, i));
+        float cy = fy(cellY(tv, i));
         uint8_t alpha = 255;
         if (g_panels.flash[p] > 0) {
             const float t = static_cast<float>(kFlashFrames - g_panels.flash[p]) / static_cast<float>(kFlashFrames);
@@ -343,23 +497,56 @@ void PlacePanels() {
             alpha = static_cast<uint8_t>(140.0f + 115.0f * std::fabs(std::sin(blink * 3.14159f))); // blinking
             cy -= 12.0f;
         }
-        MovePlace(box, UnitX(cx), UnitY(cy), kBoxScale);
-        const uint32_t root = mkw::ui::UIControl(box).RootPanePointer().Get();
+        MovePlace(box, UnitX(cx), UnitY(cy), kBoxScale * fit);
+        const uint32_t root = RootOf(box);
         if (IsGuestPointer(root)) {
             mkw::ui::Pane(root).Alpha().Set(alpha);
         }
+        // A moving box: the Vehicles page's arrows either side, and a dark place where it was.
+        if (Unconfirmed(p)) {
+            if (arrows < kArrowPairs) {
+                const float nudge = 4.0f * std::fabs(std::sin(blink * 3.14159f * 2.0f));
+                for (uint32_t side = 0; side < 2; ++side) {
+                    const uint32_t arrow = g_panels.arrow[arrows * 2 + side];
+                    if (!IsGuestPointer(arrow)) {
+                        continue;
+                    }
+                    mkw::ui::UIControl(arrow).Hidden().Set(0);
+                    const float ax = cx + (side == 0 ? -1.0f : 1.0f) * (kBoxW * fit / 2.0f + 6.0f + nudge);
+                    MovePlace(arrow, UnitX(ax), UnitY(cy), kArrowScale * fit);
+                }
+                ++arrows;
+            }
+            if (spot < kSpots && leftAt[p] >= 0) {
+                const uint32_t ltv = static_cast<uint32_t>(leftAt[p]) / 64u, li = static_cast<uint32_t>(leftAt[p]) % 64u;
+                PlacePlate(g_panels.spot[spot++], fx(cellX(ltv, li)), fy(cellY(ltv, li)), kBoxW * fit, kBoxH * fit, 0x5A5A68FFu,
+                           150);
+            }
+        }
+    }
+    for (; spot < kSpots; ++spot) {
+        Hide(g_panels.spot[spot]);
+    }
+    for (uint32_t k = arrows * 2; k < g_panels.arrow.size(); ++k) {
+        Hide(g_panels.arrow[k]);
     }
     for (uint32_t tv = 0; tv < kMaxTvs; ++tv) {
         const uint32_t header = g_panels.header[tv];
+        if (tv >= g_panels.tvs) {
+            Hide(header);
+            Hide(g_panels.frame[tv]);
+            continue;
+        }
+        const bool over = OnScreen(tv) > PanelCap();
+        // The panel's plate: the game's button art, stretched and darkened; red-ish while the screen is over.
+        PlacePlate(g_panels.frame[tv], fx(geo[tv].x0 + geo[tv].w / 2.0f), fy(kTop + panelH / 2.0f), geo[tv].w * fit, panelH * fit,
+                   over ? 0xA03030FFu : 0x4A4A58FFu, 170);
         if (!IsGuestPointer(header)) {
             continue;
         }
-        mkw::ui::UIControl(header).Hidden().Set(tv < g_panels.tvs ? 0u : 1u);
-        if (tv >= g_panels.tvs) {
-            continue;
-        }
+        mkw::ui::UIControl(header).Hidden().Set(0);
         constexpr float kHeaderScale = 0.55f;
-        MovePlace(header, UnitX(geo[tv].x0 + geo[tv].w / 2.0f), UnitY(kTop + kHead / 2.0f), kHeaderScale);
+        MovePlace(header, UnitX(fx(geo[tv].x0 + geo[tv].w / 2.0f)), UnitY(fy(kTop + kHead / 2.0f)), kHeaderScale * std::max(0.8f, fit));
         const uint32_t says = OnScreen(tv) << 8 | PanelCap();
         if (g_panels.headerText[tv] != says) {
             g_panels.headerText[tv] = says;
@@ -367,19 +554,33 @@ void PlacePanels() {
             std::snprintf(text, sizeof(text), "Screen %u    %u / %u", tv + 1, OnScreen(tv), PanelCap());
             SetControlText(header, EightViewCustomMessage(2501, text)); // (2501: the button's own Revise, for its style)
         }
+        // Over: the count (the whole header's text) red.
+        if (g_panels.headerRed[tv] != 1u + over) {
+            const bool was = g_panels.headerRed[tv] == 2u;
+            g_panels.headerRed[tv] = 1u + over;
+            EachPane(RootOf(header), [over, was](uint32_t pane, uint32_t) {
+                if (SortOf(pane) != PaneSort::Text) {
+                    return;
+                }
+                if (over && !was) {
+                    g_panels.textColour[0] = Memory::Read32(pane + 0xDC); // (the game's, to put back)
+                    g_panels.textColour[1] = Memory::Read32(pane + 0xE0);
+                }
+                if (over) {
+                    Tint(pane, 0xFF3C3CFFu);
+                } else if (was) {
+                    Memory::Write32(pane + 0xDC, g_panels.textColour[0]);
+                    Memory::Write32(pane + 0xE0, g_panels.textColour[1]);
+                }
+            });
+        }
     }
     SetBand();
-    float bottom = kTop;
-    for (uint32_t tv = 0; tv < g_panels.tvs; ++tv) {
-        bottom = std::max(bottom, kTop + kHead + static_cast<float>(PanelRows()) * kBoxH + kRowGap + kPadB);
-    }
+    const float bottom = fy(kTop + panelH);
     if (IsGuestPointer(g_panels.okButton)) {
         const float okScale = Memory::ReadFloat32(g_panels.okButton + kControlPos + 0xC);
         MovePlace(g_panels.okButton, UnitX(960.0f), UnitY(bottom + 22.0f + 56.0f), okScale);
-        const uint32_t root = mkw::ui::UIControl(g_panels.okButton).RootPanePointer().Get();
-        if (IsGuestPointer(root)) {
-            mkw::ui::Pane(root).Alpha().Set(PanelsReady() ? 255 : 110);
-        }
+        DimOk(!PanelsReady()); // not pressable (PanelsHoldOk)
     }
     if (IsGuestPointer(g_panels.resetButton)) {
         mkw::ui::UIControl(g_panels.resetButton).Hidden().Set(1);
@@ -408,17 +609,23 @@ void SetBand() {
     for (uint32_t p = 0; p < PanelPlayers(); ++p) {
         moving |= Unconfirmed(p);
     }
-    const uint32_t says = moving ? 1u : over != 0 ? 10u + over : 0u;
+    uint32_t room = 0; // a screen with room, to send someone to
+    for (uint32_t tv = 0; tv < g_panels.tvs && room == 0; ++tv) {
+        room = OnScreen(tv) < PanelCap() ? tv + 1 : 0u;
+    }
+    const uint32_t says = over != 0 ? 10u + over + 16u * room : moving ? 1u : 0u;
     CpuContext* ctx = g_panelsCtx;
     if (says == g_panels.bandSays || !IsGuestPointer(g_panels.band) || ctx == nullptr) {
         return;
     }
     g_panels.bandSays = says;
     char text[96];
-    if (moving) {
-        std::snprintf(text, sizeof(text), "Control Stick: change screen.  A: confirm.  B: undo.");
+    if (over != 0 && room != 0) {
+        std::snprintf(text, sizeof(text), "Screen %u is over. Somebody there, move to Screen %u.", over, room);
     } else if (over != 0) {
-        std::snprintf(text, sizeof(text), "Screen %u has too many. Somebody there, move.", over);
+        std::snprintf(text, sizeof(text), "Screen %u is over. Somebody there, move.", over);
+    } else if (moving) {
+        std::snprintf(text, sizeof(text), "Control Stick: change screen.  A: confirm.  B: undo.");
     } else {
         std::snprintf(text, sizeof(text), "Move your box with the Control Stick. Then press OK.");
     }
@@ -474,11 +681,19 @@ void RestorePlaces() {
         mkw::ui::UIControl(g_panels.resetButton).Hidden().Set(0);
     }
     for (uint32_t header : g_panels.header) {
-        if (IsGuestPointer(header)) {
-            mkw::ui::UIControl(header).Hidden().Set(1);
-        }
+        Hide(header);
+    }
+    for (uint32_t c : g_panels.frame) {
+        Hide(c);
+    }
+    for (uint32_t c : g_panels.spot) {
+        Hide(c);
+    }
+    for (uint32_t c : g_panels.arrow) {
+        Hide(c);
     }
     g_panels.headerText = {};
+    g_panels.headerRed = {};
     if (IsGuestPointer(g_panels.band) && g_panels.bandSays != 0xFFFFFFFFu && g_panelsCtx != nullptr) {
         CpuContext* ctx = g_panelsCtx;
         const CpuContext saved = *ctx;
@@ -489,12 +704,8 @@ void RestorePlaces() {
         *ctx = saved;
     }
     g_panels.bandSays = 0xFFFFFFFFu;
-    if (IsGuestPointer(g_panels.okButton)) {
-        const uint32_t root = mkw::ui::UIControl(g_panels.okButton).RootPanePointer().Get();
-        if (IsGuestPointer(root)) {
-            mkw::ui::Pane(root).Alpha().Set(255);
-        }
-    }
+    DimOk(false);
+    g_panels.okColours.clear();
     g_panels.placesSaved = false;
 }
 
@@ -678,8 +889,11 @@ bool PanelsBack(CpuContext* ctx, uint32_t confirm, uint32_t player) {
 // hidden until the page is Screen Settings.
 void PanelsBuildHeaders(CpuContext* ctx, uint32_t page, uint32_t firstIndex) {
     g_panels.header = {};
+    g_panels.frame = {};
+    g_panels.spot = {};
+    g_panels.arrow = {};
     const CpuContext saved = *ctx;
-    ctx->gpr[3] = 64;
+    ctx->gpr[3] = 160;
     MKW_GUEST_FUNC(80229DCC)(ctx); // operator new (while the page is built): the names
     const uint32_t s = ctx->gpr[3];
     *ctx = saved;
@@ -689,31 +903,51 @@ void PanelsBuildHeaders(CpuContext* ctx, uint32_t page, uint32_t firstIndex) {
     PutString(s, "button");
     PutString(s + 16, "PlayerEntryButton");
     PutString(s + 40, "Reset");
-    for (uint32_t tv = 0; tv < kMaxTvs; ++tv) {
+    PutString(s + 64, "control");
+    PutString(s + 72, "MachineArrowLeft");
+    PutString(s + 92, "ButtonArrowLeft4");
+    PutString(s + 112, "MachineArrowRight");
+    PutString(s + 132, "ButtonArrowRight4");
+    uint32_t index = firstIndex;
+    // One PushButton of the page's (no player of its cursors: never picked), hidden until the page is Screen Settings.
+    auto add = [&](uint32_t dir, uint32_t file, uint32_t variant, uint32_t id) -> uint32_t {
         const uint32_t button = NewObject(ctx, 620, MKW_GADDR(805BD3A8)); // PushButton::__ct
         if (button == 0) {
-            break;
+            return 0;
         }
         ctx->gpr[3] = page;
-        ctx->gpr[4] = firstIndex + tv;
+        ctx->gpr[4] = index++;
         ctx->gpr[5] = button;
         ctx->gpr[6] = 0;
         MKW_GUEST_FUNC(8060246C)(ctx); // Page::AddControl
         ctx->gpr[3] = button;
-        ctx->gpr[4] = s;
-        ctx->gpr[5] = s + 16;
-        ctx->gpr[6] = s + 40;
+        ctx->gpr[4] = dir;
+        ctx->gpr[5] = file;
+        ctx->gpr[6] = variant;
         ctx->gpr[7] = 0; // no player of the page's cursor manager
         ctx->gpr[8] = 0;
         ctx->gpr[9] = 0;
         MKW_GUEST_FUNC(805BD518)(ctx); // PushButton::Load
-        Memory::Write32(button + 576, 100 + tv); // (an id of its own)
+        Memory::Write32(button + 576, id); // (an id of its own)
         mkw::ui::UIControl(button).Hidden().Set(1);
-        g_panels.header[tv] = button;
         *ctx = saved;
+        return button;
+    };
+    for (uint32_t tv = 0; tv < kMaxTvs; ++tv) {
+        g_panels.frame[tv] = add(s, s + 16, s + 40, 110 + tv);
+    }
+    for (uint32_t k = 0; k < kSpots; ++k) {
+        g_panels.spot[k] = add(s, s + 16, s + 40, 120 + k);
+    }
+    for (uint32_t tv = 0; tv < kMaxTvs; ++tv) {
+        g_panels.header[tv] = add(s, s + 16, s + 40, 100 + tv);
+    }
+    for (uint32_t k = 0; k < kArrowPairs; ++k) {
+        g_panels.arrow[k * 2] = add(s + 64, s + 72, s + 92, 130 + k * 2);
+        g_panels.arrow[k * 2 + 1] = add(s + 64, s + 112, s + 132, 131 + k * 2);
     }
     *ctx = saved;
-    RT_LOGF("eight-view", "screen settings: %u panel headers built on Controller Registration%c", kMaxTvs, 10);
+    RT_LOGF("eight-view", "screen settings: %u panel controls built on Controller Registration%c", index - firstIndex, 10);
 }
 
 namespace {

@@ -558,8 +558,19 @@ over the limit".
   - Holding it repeats.
   - A moved box is unconfirmed: it blinks and sits 12 px high. A confirms it; B puts it back where it was.
 - **Over the limit:** a full screen takes the box anyway.
-  - Its count goes over ("7 / 6") and the panel grows a column.
-  - The band says "Screen 2 has too many. Somebody there, move."
+  - Its count goes over ("7 / 6") in red, its plate turns red-ish, and the panel grows a column.
+  - The band says "Screen 2 is over. Somebody there, move to Screen 1." (the first screen with room). It says this
+    before the moving hint.
+  - OK is dimmed (its panes' colours at 30%) and does nothing until every screen fits and nobody is unconfirmed.
+- **Polish (conductor's list after the user's "Polish first", Dec 13):**
+  - Each panel stands on a plate: the page's own button art (PlayerEntryButton), stretched, its text hidden, darkened.
+  - A moved box keeps its place in its old panel, shown as a dark empty spot (the same art, box-sized), until A;
+    it stands at the end of its new panel.
+  - The Vehicles page's arrows (`control/MachineArrowLeft` / `MachineArrowRight`) sit either side of a moving box,
+    pulsing. There are 6 pairs, and 6 empty spots.
+  - Too wide (panels grown, 3 TVs): the whole layout shrinks about the middle to fit 1860 px.
+  - Draw order: a control with a higher +0x7C draws earlier, so the plates use the boxes' +1. Moving them in the
+    page's control list did nothing.
   - OK waits until every screen fits and nobody is unconfirmed.
 - **"That's me":** any input from a player hops and blinks their box for 0.67 s (26 px) and rumbles their controller once,
   for 0.15 s: players 1-4 through PADControlMotor, players 5-12 through PadExtraControlMotor. With vibration off
@@ -576,9 +587,6 @@ over the limit".
 - **Places:** a control's drawn place is a third copy (+0x4C: its place plus the page's slide, +0x34). The game works
   it out only while the page slides in, so the panels write all three each frame (`MovePlace`).
 - **Not done:**
-  - OK isn't dimmed while it waits: the button's own animation sets its alpha.
-  - The Vehicles arrows beside a moving box are not drawn.
-  - The panels have headers but no frame.
   - Seating per controller across sessions: possible by aurora's saved controller identity (GUID + serial + USB
     path), about half a day. Not built.
 - **Test switch:** `MKW_TEST_SCREEN_WALK=1` runs a scripted walk:

@@ -91,7 +91,7 @@ uint32_t EightViewCustomMessage(uint32_t styleMessage, const char* text) {
 
 // Page::InitControlGroup(page, count) (USA 0x805DDB7C): room for players 5-N's boxes on the
 // RegisteredPads page, and Screen Settings' panel headers (menu_screen_panels.part.h).
-constexpr uint32_t kPanelHeaders = 4;
+constexpr uint32_t kPanelHeaders = 4 + 4 + 6 + 12; // (headers, plates, empty places, arrows)
 void PanelsBuildHeaders(CpuContext* ctx, uint32_t page, uint32_t firstIndex); // menu_screen_panels.part.h
 bool EightViewMenuGrowCharacterGroup(CpuContext* ctx); // below: the character select's name tags
 bool EightViewMenuGrowKartGroup(CpuContext* ctx);      // below: the vehicle select's extra boxes
@@ -105,7 +105,7 @@ extern "C" void Page_InitControlGroup_8060245c(CpuContext* ctx) {
         return;
     }
     if (g_buildingConnect && ctx->gpr[4] == kNativeLocals) {
-        ctx->gpr[4] = kNativeLocals + ConnectExtras() + kPanelHeaders; // (+ Screen Settings' panel headers)
+        ctx->gpr[4] = kNativeLocals + ConnectExtras() + kPanelHeaders; // (+ Screen Settings' panel controls)
     }
     MKW_GUEST_NEXT(8060245C)(ctx);
 }
