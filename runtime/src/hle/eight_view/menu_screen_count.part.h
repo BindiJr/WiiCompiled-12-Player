@@ -354,18 +354,30 @@ extern "C" void MultiPlayer_OnExternalButtonSelect_8084d6fc(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8084D6FC, MultiPlayer_OnExternalButtonSelect_8084d6fc, "MultiPlayer_OnExternalButtonSelect_8084d6fc");
 
+void PanelsEnter(bool direct); // menu_screen_panels.part.h
+// Screen Settings' OK (menu_screen_panels.part.h): two screens chosen; VS / Battle comes up as itself.
+void ScreenCountChosenTwo() {
+    g_count.choice = static_cast<int32_t>(kTwoScreensButton);
+    g_count.mode = false;
+    g_count.selectVs = true;
+}
+// Screen Settings' B: How many screens? again.
+void ScreenCountAgain() {
+    g_count.mode = true;
+    g_count.ticks = 0;
+}
 namespace {
 void ScreenCountPick(CpuContext* ctx, uint32_t page, uint32_t button, uint32_t id) {
     g_count.choice = static_cast<int32_t>(id);
     g_count.mode = false;
     const CpuContext saved = *ctx;
     if (id == kTwoScreensButton) {
-        RT_LOGF("eight-view", "screen count: Two Screens; on to Screen Settings%c", 10);
-        ScreensEnter(kMultiPlayerPage);
+        RT_LOGF("eight-view", "screen count: Two Screens; on to Screen Settings (Controller Registration's page)%c", 10);
+        PanelsEnter(false); // menu_screen_panels.part.h
         ctx->gpr[3] = page;
-        ctx->gpr[4] = mkw::page::kMultiTeamSelect;
+        ctx->gpr[4] = 97; // RegisteredPads: it puts ConfirmPads (OK) on itself, now as Screen Settings
         ctx->gpr[5] = button;
-        MKW_GUEST_FUNC(80837720)(ctx); // Menu::LoadNextPageById (base: past the route hook, which would end screens mode)
+        MKW_GUEST_FUNC(80837720)(ctx); // Menu::LoadNextPageById (base: past the route hook)
     } else {
         RT_LOGF("eight-view", "screen count: One Screen; the page is VS / Battle again%c", 10);
         g_count.selectVs = true;
