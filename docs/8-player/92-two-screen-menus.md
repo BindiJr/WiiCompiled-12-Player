@@ -77,6 +77,9 @@ The mockups use Check Teams plates.
    1..N/2 on Screen 1, the rest on Screen 2 (doc 91's order). The OK bar (Check Teams') lights when everyone has
    confirmed; then the game goes on. A panel can't take more than its grid has cells (6, or 4 at 5-8 players), the
    same rule as the team page's 6 a team.
+   **Revised and built Dec 13 (§7.13):** a player's stick cycles their box through the screens (1 -> 2 -> ... -> N
+   -> 1), a full screen takes the box anyway and its count goes over (user: "Allow over the limit"), "that's me" on any
+   input, and everyone starts on the session's last seating, confirmed.
 5. **VS / Battle, Solo / Team, Rules** (shared): unchanged.
 6. **Characters, Team Settings, Vehicles, Drift** (per TV; `c1`-`c3`): each TV shows only its own players, laid out as
    the game already lays out that many players (6 players at 12, 4 at 8), plus a **strip** of the other TV's players
@@ -534,3 +537,54 @@ normal way to get two TVs.
   button at 1.5 s and back at 3 s, then A at 4 s. The menu boot's own A waits for it.
 - **Hooks:** Pages::MultiPlayer OnActivate, OnExternalButtonSelect, OnButtonClick and AfterControlUpdate (USA
   0x8082DD9C, 0x8082E0E8, 0x8082DEC8, 0x8082DEC4).
+
+### 7.13 Screen Settings as panels (w/screen-settings-2, Dec 13)
+
+The user, Dec 13, on the revised design (mockups `s1-12p-2tv`, `s2-12p-2tv-move`, `s3-8p-2tv`, `s4-12p-3tv-move` in the
+conductor's notes): "let each controller cycle between screen numbers", and for a move onto a full screen, "Allow
+over the limit".
+
+- **The page:** Controller Registration's own page (RegisteredPads, 97, with ConfirmPads, 100, on it) in a "panels"
+  mode (`menu_screen_panels.part.h`). The team page's screens mode (§7.10) is no longer entered.
+  - Every player's box (the game's: colour, controller picture, player lights) stands in one panel per TV. A panel is
+    laid out like that TV's race grid: 3 x 2 at 9-12 players, 2 x 2 at 5-8. Players are in number order, as the race
+    places them (`DualDisplayCellOf`).
+  - The boxes are 206 x 208 px at 1080p (the game's box at 0.546). The gaps are 28 px across and 16 down.
+  - Each panel has a header, "Screen 1    6 / 6": another of the page's own Revise buttons
+    (`button/ctrl/PlayerEntryButton.brctr`, variant "Reset") at 0.55. Four are built hidden with the page.
+  - OK is the page's own, moved under the panels. Revise is hidden, and a cursor that still reaches it does nothing.
+  - The title reads "Screen Settings". The bottom band says what to do now.
+- **Moving:** a player's Control Stick (or +Control Pad) left / right moves their box to the screen before or after.
+  - Holding it repeats.
+  - A moved box is unconfirmed: it blinks and sits 12 px high. A confirms it; B puts it back where it was.
+- **Over the limit:** a full screen takes the box anyway.
+  - Its count goes over ("7 / 6") and the panel grows a column.
+  - The band says "Screen 2 has too many. Somebody there, move."
+  - OK waits until every screen fits and nobody is unconfirmed.
+- **"That's me":** any input from a player hops and blinks their box for 0.67 s (26 px) and rumbles their controller once,
+  for 0.15 s: players 1-4 through PADControlMotor, players 5-12 through PadExtraControlMotor. With vibration off
+  there is no rumble.
+- **Fast path:** everyone starts on the session's last seating, confirmed. The first time, players are split evenly
+  in order (1 to N/2 on screen 1). So with nobody moving, OK goes on at once.
+- **OK:** the seating becomes the race's (`players 1-N on screens ...` in the log), then VS / Battle comes up as
+  itself and the race is on two displays.
+- **B:** a B that undid a box does only that. Otherwise B goes back to How many screens?, or with
+  `MKW_DUAL_DISPLAY=1` is the game's own.
+- **`MKW_DUAL_DISPLAY=1`:** Controller Registration's confirm step is Screen Settings itself (no How many screens?).
+- **The data:** a screen number per player, for up to 4 TVs. The race takes 2: screens 3-4 race as screen 2 until
+  the race side grows. `MKW_TEST_SCREEN_TVS=3` lays the page out for 3 TVs (for pictures).
+- **Places:** a control's drawn place is a third copy (+0x4C: its place plus the page's slide, +0x34). The game works
+  it out only while the page slides in, so the panels write all three each frame (`MovePlace`).
+- **Not done:**
+  - OK isn't dimmed while it waits: the button's own animation sets its alpha.
+  - The Vehicles arrows beside a moving box are not drawn.
+  - The panels have headers but no frame.
+  - Seating per controller across sessions: possible by aurora's saved controller identity (GUID + serial + USB
+    path), about half a day. Not built.
+- **Test switch:** `MKW_TEST_SCREEN_WALK=1` runs a scripted walk:
+  - player 3 presses X at 1 s;
+  - player N/2 pushes right at 2 s (unconfirmed) and presses A at 3.5 s (over the limit);
+  - player N/2+1 pushes left at 4.5 s and presses A at 5.5 s;
+  - OK at 6 s. The menu boot's A waits for the walk.
+- **Hooks:** ConfirmPads OnActivate, OnBackPress, the Back button's handler and Reset's (PAL 0x80605198, 0x806054C4,
+  0x80605340, 0x80605204).

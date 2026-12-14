@@ -34,6 +34,7 @@ constexpr float kColGap = 28.0f, kRowGap = 16.0f, kPadX = 28.0f, kHead = 66.0f, 
 float UnitX(float px) { return (px - 960.0f) / kPxX; }
 float UnitY(float px) { return (540.0f - px) / kPxY; }
 
+constexpr uint32_t kFlashFrames = 40; // "that's me": two hops and blinks, 0.67 s
 struct Panels {
     std::array<uint32_t, kMaxTvs> header{};    // the panels' headers: PlayerEntryButton "Reset", built on RegisteredPads
     std::array<uint32_t, kMaxTvs> headerText{}; // what each says now (on / cap, packed), to set it only on a change
@@ -156,7 +157,7 @@ void ThatsMe(uint32_t p) {
         g_panels.rumble[p] = 9;
         Rumble(p, true);
     }
-    g_panels.flash[p] = 24;
+    g_panels.flash[p] = kFlashFrames;
 }
 
 void Move(uint32_t p, int dir) {
@@ -335,9 +336,9 @@ void PlacePanels() {
         float cy = kTop + kHead + static_cast<float>(i / pb.cols) * (kBoxH + kRowGap) + kBoxH / 2.0f;
         uint8_t alpha = 255;
         if (g_panels.flash[p] > 0) {
-            const float t = static_cast<float>(24 - g_panels.flash[p]) / 24.0f;
-            cy -= 14.0f * std::sin(t * 3.14159f * 2.0f) * (1.0f - t); // two bounces, dying out
-            alpha = (g_panels.flash[p] / 4u) % 2u == 0 ? 255 : 150;
+            const float t = static_cast<float>(kFlashFrames - g_panels.flash[p]) / static_cast<float>(kFlashFrames);
+            cy -= 26.0f * std::fabs(std::sin(t * 3.14159f * 2.0f)) * (1.0f - 0.5f * t); // two hops, dying out
+            alpha = (g_panels.flash[p] / 5u) % 2u == 0 ? 255 : 110;
         } else if (Unconfirmed(p)) {
             alpha = static_cast<uint8_t>(140.0f + 115.0f * std::fabs(std::sin(blink * 3.14159f))); // blinking
             cy -= 12.0f;
