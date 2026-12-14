@@ -103,7 +103,9 @@ bool EightViewSharedPageUp() {
 }
 
 // The pad read (input/pad.cpp, after the join routing): which players hold a menu input. Reads only.
+void EightViewPanelsRead(const PADStatus* statuses); // menu_screen_panels.part.h
 void EightViewSharedPagesRead(const PADStatus* statuses) {
+    EightViewPanelsRead(statuses); // Screen Settings: every player's own box
     g_shared.input = {};
     if (!EightViewSharedPageUp()) {
         return;
