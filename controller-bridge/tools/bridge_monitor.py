@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Decode the controller bridge v1 stream from a USB CDC serial port."""
+"""Decode the controller bridge v1 stream from serial ports (Pico USB CDC or an ESP32 board's USB-to-serial chip)."""
 
 from __future__ import annotations
 
 import argparse
+import csv
 import queue
 import struct
 import sys
@@ -110,9 +111,15 @@ def describe(frame: Frame) -> str:
         return (f"PAD_STATE handle={handle} seq={sequence} board_us={timestamp} "
                 f"buttons=0x{buttons:08X} axes={axes} battery={battery_text}")
     if frame.kind == 0x04:
-        if not _need(p, 2, frame.kind):
-            return ""
-        return f"PAD_DOWN handle={p[0]} reason={p[1]}"
+        # handle, reason (0 normal, 1 link loss); firmware 0.2+ adds the HCI disconnect reason (0xFF unknown)
+        if len(p) not in (2, 3):
+            return f"PAD_DOWN malformed ({len(p)} bytes)"
+        hci = ""
+        if len(p) == 3:
+            names = {0x08: "connection timeout", 0x13: "controller ended it", 0x15: "controller low power / off",
+                     0x16: "the module ended it", 0x22: "response timeout", 0xFF: "unknown"}
+            hci = f" hci=0x{p[2]:02X} ({names.get(p[2], 'see the Bluetooth spec')})"
+        return f"PAD_DOWN handle={p[0]} reason={p[1]}{hci}"
     if frame.kind == 0x05:
         return "HEARTBEAT" if _need(p, 0, frame.kind) else ""
     if frame.kind == 0x06:
@@ -145,8 +152,23 @@ def _read_port(port: str, baud: int, events: queue.Queue[tuple], outgoing: queue
 
     decoder = FrameDecoder()
     try:
-        with serial.Serial(port, baudrate=baud, timeout=0.05) as stream:
+        # ESP32 boards wire the USB-to-serial chip's RTS to the chip's reset (EN) and DTR to its boot pin (IO0):
+        # opening with both lines raised the usual way resets the board and drops every pad. So open with both
+        # low, then raise DTR alone: a Pico needs DTR to start sending; on an ESP32 board DTR without RTS only
+        # holds IO0, which matters at reset, not while running.
+        stream = serial.Serial()
+        stream.port = port
+        stream.baudrate = baud
+        stream.timeout = 0.05
+        stream.dtr = False
+        stream.rts = False
+        stream.open()
+        stream.dtr = True
+        with stream:
             events.put(("opened", port))
+            # HELLO_REQUEST: a module that cannot see DTR (ESP32 behind a USB-to-serial chip) answers with HELLO and
+            # its connected pads; a Pico already did that on DTR and answers again.
+            stream.write(encode(0x85))
             while True:
                 while not outgoing.empty():
                     stream.write(outgoing.get_nowait())
@@ -160,14 +182,61 @@ def _read_port(port: str, baud: int, events: queue.Queue[tuple], outgoing: queue
         events.put(("error", port, f"serial error: {error}"))
 
 
+@dataclass
+class LinkLog:
+    """One controller's LINK_STATS over the whole run (the module's own per-second counts)."""
+    address: str
+    name: str
+    seconds: list = None  # (reports, largest gap ms, rssi or None)
+    downs: list = None    # PAD_DOWN descriptions
+
+    def __post_init__(self) -> None:
+        self.seconds = []
+        self.downs = []
+
+
+def print_link_report(logs: dict[str, LinkLog], controllers: dict) -> None:
+    """The comparison numbers: report rate, largest gaps, RSSI and dropouts per controller."""
+    if not logs:
+        return
+    print("Link report (module's LINK_STATS, one row per second):")
+    for log in sorted(logs.values(), key=lambda entry: entry.address):
+        rows = log.seconds[1:] if len(log.seconds) > 1 else log.seconds  # the first second is partial
+        print(f"  {log.address}  {log.name}")
+        if rows:
+            rates = sorted(row[0] for row in rows)
+            gaps = sorted(row[1] for row in rows)
+            rssi = [row[2] for row in rows if row[2] is not None]
+            median = rates[len(rates) // 2]
+            print(f"      seconds={len(rows)} reports/s mean={sum(rates) / len(rates):.1f} median={median} "
+                  f"min={rates[0]}  largest gap={gaps[-1]}ms p95 gap={gaps[min(len(gaps) - 1, int(len(gaps) * 0.95))]}ms")
+            print(f"      seconds with a gap over 20 ms={sum(g > 20 for g in gaps)} over 50 ms={sum(g > 50 for g in gaps)} "
+                  f"over 100 ms={sum(g > 100 for g in gaps)}")
+            if rssi:
+                print(f"      rssi mean={sum(rssi) / len(rssi):.1f} min={min(rssi)} max={max(rssi)} (HCI Read RSSI)")
+            else:
+                print("      rssi unknown")
+        controller = controllers.get(log.address)
+        seq = controller.sequence_gaps if controller is not None else "?"
+        print(f"      dropouts={len(log.downs)} {'; '.join(log.downs)}  lost frames (sequence gaps)={seq}")
+    print(flush=True)
+
+
 def run(ports: list[str], baud: int, show_states: bool, summary_interval: float,
-        show_buttons: bool = False, rumble_on_south: bool = False, seconds: float = 0.0) -> int:
+        show_buttons: bool = False, rumble_on_south: bool = False, seconds: float = 0.0,
+        csv_path: str | None = None) -> int:
     events: queue.Queue[tuple] = queue.Queue()
     outgoing: dict[str, queue.Queue[bytes]] = {port: queue.Queue() for port in ports}
     last_buttons: dict[tuple[str, int], int] = {}
     last_state: dict[tuple[str, int], tuple] = {}   # buttons, axes (LX LY RX RY LT RT), battery
     last_stats: dict[tuple[str, int], tuple] = {}   # reports in the last second, largest gap ms (module's count)
     totals = {"frames": 0, "states": 0, "bad_crc": 0, "bad_length": 0}
+    link_logs: dict[str, LinkLog] = {}
+    started = time.monotonic()
+    csv_file = open(csv_path, "w", newline="", encoding="utf-8") if csv_path else None
+    csv_out = csv.writer(csv_file) if csv_file else None
+    if csv_out:
+        csv_out.writerow(["seconds", "port", "module", "handle", "address", "name", "reports", "largest_gap_ms", "rssi_dbm"])
     stop_at = time.monotonic() + seconds if seconds > 0 else None
     threads = [threading.Thread(target=_read_port, args=(port, baud, events, outgoing[port]), daemon=True)
                for port in ports]
@@ -237,6 +306,15 @@ def run(ports: list[str], baud: int, show_states: bool, summary_interval: float,
                     totals["frames"] += 1
                     if frame.kind == 0x06 and len(frame.payload) == 6:
                         last_stats[(port, frame.payload[0])] = struct.unpack_from("<HH", frame.payload, 1)
+                        handle, reports, gap_ms, rssi = struct.unpack("<BHHb", frame.payload)
+                        address = handles.get((port, handle))
+                        if address is not None:
+                            name = controllers[address].name if address in controllers else ""
+                            log = link_logs.setdefault(address, LinkLog(address, name))
+                            log.seconds.append((reports, gap_ms, None if rssi == 127 else rssi))
+                            if csv_out:
+                                csv_out.writerow([f"{now - started:.2f}", port, module_label(port), handle, address,
+                                                  name, reports, gap_ms, "" if rssi == 127 else rssi])
                     if frame.kind == 0x01 and len(frame.payload) == 19:
                         unique_id = struct.unpack_from("<Q", frame.payload, 4)[0]
                         module_ids[port] = f"{unique_id:016X}"
@@ -295,10 +373,12 @@ def run(ports: list[str], baud: int, show_states: bool, summary_interval: float,
                             print(f"[{module_label(port)}/{port}] -> RUMBLE handle={handle} (South pressed)", flush=True)
                         if not show_states and not (show_buttons and buttons != before):
                             line = ""
-                    elif frame.kind == 0x04 and len(frame.payload) == 2:
+                    elif frame.kind == 0x04 and len(frame.payload) in (2, 3):
                         handle = frame.payload[0]
                         key = (port, handle)
                         address = handles.pop(key, None)
+                        if address is not None and address in link_logs:
+                            link_logs[address].downs.append(f"{now - started:.0f}s: {line.split(' ', 2)[-1]}")
                         controller = controllers.get(address) if address else None
                         if controller is not None and (controller.port, controller.handle) == key:
                             controllers.pop(address, None)
@@ -311,12 +391,17 @@ def run(ports: list[str], baud: int, show_states: bool, summary_interval: float,
             now = time.monotonic()
             if stop_at is not None and now >= stop_at:
                 print_summary()
+                print_link_report(link_logs, controllers)
                 return 0
             if now >= next_summary:
                 print_summary()
                 next_summary = now + summary_interval
     except KeyboardInterrupt:
+        print_link_report(link_logs, controllers)
         return 0
+    finally:
+        if csv_file:
+            csv_file.close()
 
 
 def main() -> int:
@@ -333,11 +418,13 @@ def main() -> int:
                         help="send RUMBLE to a pad when its South button goes down (tests the PC-to-module path)")
     parser.add_argument("--seconds", type=float, default=0.0,
                         help="stop after this many seconds (default: run until Ctrl+C)")
+    parser.add_argument("--csv", metavar="FILE",
+                        help="write every LINK_STATS (reports, largest gap, RSSI per pad per second) to a CSV file")
     args = parser.parse_args()
     if args.summary_interval <= 0:
         parser.error("--summary-interval must be positive")
     return run(args.ports, args.baud, args.states, args.summary_interval, args.buttons, args.rumble_on_south,
-               args.seconds)
+               args.seconds, args.csv)
 
 
 if __name__ == "__main__":

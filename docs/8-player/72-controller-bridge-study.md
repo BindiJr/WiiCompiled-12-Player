@@ -8,6 +8,10 @@ measurements.
 
 ## Current planning status (Dec 10, 2026)
 
+- Dec 13: the original ESP32 with an external antenna was measured against the Pico 2 W (section 10). Same
+  reliability, same report rate once firmware 0.3 asks LE pads for a short connection interval; the Pico 2 W
+  stays the board.
+
 - The recommended architecture is still **Route B**: independent Pico radios, USB CDC streams, and one
   WiiCompiled-side bridge source. The host sees serial ports, not multiple Bluetooth radios.
 - The long-term hardware target is **four modules with a provisional four controllers each (16 total)**.
@@ -434,3 +438,86 @@ Measure sustained disconnect/gap rates before calling the unit reliable.
 - Which pads will the event use (mix of PlayStation, Switch Pro, 8BitDo, Xbox)? It decides how many
   PlayStation pads share a radio.
 - Stage 0 (SInput fallback) is optional; priority is the custom Route B stage 1.
+
+## 10. ESP32-U against Pico 2 W (Dec 13, 2026)
+
+The question: does an original ESP32 with an external antenna connect better than the Pico 2 W? Branch
+`w/esp32-bridge`; firmware 0.3 on both boards (shared `bridge_app.c`, see `controller-bridge/README.md`).
+
+**Boards.** ESP32: ESP32-D0WD-V3 rev 3.1, 4 MB flash, CP2102 USB-to-serial (the board needed Silicon Labs' CP210x
+driver; COM4), U.FL antenna fitted, so a WROOM-32UE-type module. Pico 2 W: the stage 1B board (COM3).
+Same frames on both; the ESP32's go over UART0 at 921600 baud.
+
+**Controller.** One Xbox Wireless Controller, PID 0x0B13, firmware 5.9: it pairs over **Bluetooth LE**, not
+Classic (the stage 1B pad was a 1708 on Classic). Only one pad was available, so 4 pads at once was not run.
+
+**Method.** Same pad, same spots, each board in the same place: next to the board (~30 cm), ~3 m, ~6-8 m,
+~3 m with a body or table in the way. About 85 s per run with the left stick circling nonstop (this pad sends
+only when something changes); the first 20 s (walking into place) are dropped, leaving 50-65 one-second
+`LINK_STATS` rows per run. RSSI comes from HCI Read RSSI once a second (new in 0.3); the Pico sometimes answers 0,
+which is left out. Data: `D:\mariokart_8_player\esp-tools\runs\*.csv`.
+
+| Board | Spot | Reports/s (mean) | Largest gap | 95% of seconds' largest gap under | Seconds with a gap > 100 ms | RSSI median (worst) | Dropouts |
+|---|---|---:|---:|---:|---:|---|---:|
+| ESP32-U | next to it | 33.6 | 75 ms | 60 ms | 0 | -39 (-56) dBm | 0 |
+| ESP32-U | 3 m | 33.5 | 60 ms | 45 ms | 0 | -43 (-50) dBm | 0 |
+| ESP32-U | 6-8 m | 33.6 | 90 ms | 60 ms | 0 | -54 (-68) dBm | 0 |
+| ESP32-U | 3 m, blocked | 33.8 | 75 ms | 60 ms | 0 | -58 (-68) dBm | 0 |
+| Pico 2 W | next to it | 16.7 | 780 ms | 90 ms | 1 | -64 (-82) dBm | 0 |
+| Pico 2 W | 3 m | 16.1 | 750 ms | 179 ms | 6 | -43 (-80) dBm | 0 |
+| Pico 2 W | 6-8 m | 16.8 | 119 ms | 90 ms | 2 | -62 (-72) dBm | 0 |
+| Pico 2 W | 3 m, blocked | 16.8 | 119 ms | 90 ms | 1 | -55 (-59) dBm | 0 |
+| **Pico 2 W, 7.5-15 ms interval requested** | next to it | **33.5** | **59 ms** | 59 ms | 0 | -48 (-62) dBm | 0 |
+
+(Pico at 3 m: one 12 s pause while the user walked, no `PAD_DOWN`, left out of the table.) No board lost a frame
+on its serial link (0 sequence gaps, 0 bad CRC) in any run.
+
+**What the numbers say.**
+- **Neither board dropped the pad once**, at any spot up to 6-8 m and through a body or table.
+- The rate difference was **software, not radio.** BTstack opens an LE connection asking for a 10-30 ms
+  interval and the radio picks: the ESP32's controller took 15 ms steps, the Pico's CYW43439 30 ms steps (the
+  gaps are exact multiples of each). This pad sends at most one report per 30 ms either way, so the Pico got
+  half. Firmware 0.3 asks every LE pad for 7.5-15 ms after it connects; with that the Pico matches the ESP32
+  (last row). Both boards now run 0.3.
+- **The antenna did not show a clear win at home distances.** The ESP32 read stronger next to the board
+  (-39 against -64 dBm) and at 6-8 m (-54 against -62), but the two were equal at 3 m and the Pico read better
+  behind the body. RSSI moves 20 dB with how the pad is held, and two chips' RSSI scales are not calibrated
+  against each other. With no dropouts on either board, the extra margin bought nothing measurable here. Where
+  it could matter: a full event hall (many phones and other 2.4 GHz traffic) or modules inside a metal PC
+  case. Neither was tested.
+- **Xbox pads on LE are slower than on Classic:** about 33 reports a second here, against 100-124 for the 1708 on
+  Classic in stage 1B. 30 ms between updates is about two frames at 60 fps. Whether the pad would go faster with a
+  7.5 ms interval actually granted (0.3 asks; the controller may choose 15 ms or keep 30) is not known yet: the
+  firmware does not log the interval the link ends up with.
+
+**Serial bandwidth (ESP32).** 921600 baud carries about 3,300 `PAD_STATE` frames a second (28 bytes each, 10
+bits a byte). Four pads at 250 reports a second fill about 30% of that; four Xbox pads at the stage 1B Classic
+rate (~125/s) about 15%. The CP2102 tops out at 1 Mbaud, so this stays the ceiling on this board.
+
+**ESP32 specifics found on the way.**
+- Opening the COM port the default way (DTR and RTS raised) **resets the ESP32** and drops every pad: the
+  board's auto-reset circuit uses those lines. The monitor now opens with both low and then raises DTR only
+  (the Pico needs DTR; the ESP32 ignores it while running). The game-side reader must do the same.
+- No DTR signal reaches the ESP32, so 0.3 adds `HELLO_REQUEST` (0x85): the host sends it on open and gets
+  `HELLO` and the connected pads back (the Pico answers it too).
+- The boot ROM prints a few text lines on the same port at reset; the frame decoder skips them.
+
+**Licence.** Bluepad32 on ESP32 runs on **BTstack** as well (the ESP32 boot log: "BTstack: Copyright (C) 2017
+BlueKitchen GmbH, Version v1.8.3"; Bluepad32 v5.0.0-beta1), on the ESP32's own controller over VHCI, not
+Espressif's Bluedroid or NimBLE. So section 1's point stands: BTstack's free licence is for personal,
+non-commercial use, and Bluepad32's README says ESP32 commercial use needs a BlueKitchen licence. Only the
+Pico boards are covered by Raspberry Pi's licence for any use. (Not legal advice.)
+
+**Cost per module.** Pico 2 W $7 (section 1). ESP32 with a U.FL antenna (DevKitC-32UE or a no-name "ESP32-U"
+board): roughly $8-12 plus a $2-5 antenna (not re-priced for this test). For 4 modules: ~$28 against ~$40-70.
+
+**Recommendation for the event build (4 modules × 4 pads): stay with the Pico 2 W.** With firmware 0.3 it
+matched the ESP32-U on report rate, gaps and dropouts in every spot tested. It is cheaper, has native USB (no
+reset-on-open trap, no serial chip driver), and its BTstack licence is clear for a paid event. Keep the ESP32-U
+firmware as a working backup: it needs no code changes beyond the board file and speaks the same protocol, so a
+module can be swapped in if the venue test shows the Pico losing pads.
+
+**Not tested.** Four pads at once on either board (one pad available); Classic pads (DualShock 4, DualSense,
+Switch Pro, the 1708) on the ESP32; the ESP32 with 0.3's interval request measured (it runs it; it was already at
+15 ms); long runs; a crowded hall; modules inside a case. Next useful run: four pads per board at the venue, or
+with phones and Wi-Fi busy nearby.
