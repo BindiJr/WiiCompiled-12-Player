@@ -1,0 +1,35 @@
+# Bluepad32's ESP32 example settings (examples/esp32/sdkconfig.defaults*), plus the bridge's own below.
+CONFIG_IDF_TARGET="esp32"
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_BT_ENABLED=y
+CONFIG_BT_CONTROLLER_ONLY=y
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+CONFIG_BLUEPAD32_MAX_DEVICES=4
+CONFIG_BLUEPAD32_PLATFORM_CUSTOM=y
+CONFIG_BTSTACK_AUDIO=n
+CONFIG_XTAL_FREQ_AUTO=y
+# Dual mode (BR/EDR and LE); one more ACL link than pads (Bluepad32 issue 11)
+CONFIG_BTDM_CTRL_MODE_BTDM=y
+CONFIG_BTDM_CTRL_BR_EDR_MAX_ACL_CONN=5
+CONFIG_BTDM_CTRL_BLE_MAX_CONN=5
+CONFIG_BTDM_CTRL_BR_EDR_MAX_SYNC_CONN=0
+CONFIG_BTDM_CTRL_AUTO_LATENCY=y
+CONFIG_BTDM_CTRL_MODEM_SLEEP=n
+
+# --- bridge ---
+# UART0 (the USB-to-serial chip) carries binary frames only: the text console moves to UART1 on GPIO17 (TX) /
+# GPIO16 (RX), 115200. The ROM bootloader still prints its boot lines on UART0 at reset; the PC skips them
+# (no sync byte with a valid length and CRC).
+CONFIG_ESP_CONSOLE_UART_CUSTOM=y
+CONFIG_ESP_CONSOLE_UART_CUSTOM_NUM_1=y
+CONFIG_ESP_CONSOLE_UART_TX_GPIO=17
+CONFIG_ESP_CONSOLE_UART_RX_GPIO=16
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
+# Bluepad32's serial console reads the console UART; the bridge takes commands only as frames.
+CONFIG_BLUEPAD32_USB_CONSOLE_ENABLE=n
+# Same as the Pico firmware: no BLE configuration service.
+CONFIG_BLUEPAD32_BLE_SERVICE_ENABLED=n
+# 1 ms ticks: the UART task's read timeout is its loop period.
+CONFIG_FREERTOS_HZ=1000

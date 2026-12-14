@@ -1,0 +1,6 @@
+# Debug build only (see ../README.md, "ESP32 firmware"): the text console and Bluepad32's log on UART0 too, mixed
+# with the frames at 921600. The monitor skips the text; read it raw with any serial terminal.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_UART_CUSTOM=n
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=921600
+CONFIG_BLUEPAD32_LOG_LEVEL_DEBUG=y

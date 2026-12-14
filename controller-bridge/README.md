@@ -1,7 +1,8 @@
 # Controller bridge, Stage 1
 
 Stage 1 is a one-module prototype: Bluepad32 on a Pico 2 W sends controller
-events over USB CDC to a PC diagnostic tool. The game integration is a later
+events over USB CDC to a PC diagnostic tool. The same firmware also runs on an original ESP32 board, over its
+USB-to-serial chip ("ESP32 firmware" below; doc 72 section 10 compares the two). The game integration is a later
 stage. No board is required to inspect the protocol; the live monitor requires
 the bridge and a serial port.
 
@@ -35,6 +36,7 @@ discards a frame with an invalid length or CRC before resynchronizing.
 | `0x82 PLAYER` | PC → module | Handle `u8`, player-index LED hint `u8` (`0` off, `1-12` assigned; not a game-slot assignment) |
 | `0x83 PAIRING` | PC → module | Duration seconds `u16` (`0` stops pairing) |
 | `0x84 FORGET` | PC → module | Bluetooth address `u8[6]` |
+| `0x85 HELLO_REQUEST` | PC → module | Empty (firmware 0.3+). The module answers with `HELLO` and a `PAD_UP` for every connected pad. A host sends it on opening the port: an ESP32 board cannot see DTR |
 
 `PAD_STATE` is emitted for each Bluepad32 gamepad callback, with a wrapping
 sequence number per handle and a monotonic module timestamp. Handles are local
@@ -112,7 +114,9 @@ no paddle, touchpad or gyro fields in the frame; v1 leaves them out.
 ## Layout
 
 - `firmware/`: the Pico 2 W application. `protocol.c/.h` frame encoder; `bridge_app.c` the Bluepad32 platform
-  (controller callbacks to frames, host commands to Bluepad32 calls); `main.c` the USB side.
+  (controller callbacks to frames, host commands to Bluepad32 calls), shared with the ESP32; `bridge_port.h` what
+  it needs from a board, `port_pico.c` the Pico's; `main.c` the USB side.
+- `firmware-esp32/`: the original ESP32 (ESP-IDF project): `main/main.c` the UART side, `main/port_esp32.c`.
 - `tools/bridge_monitor.py`: PC-side decoder, live monitor, and sender of test commands.
 
 ## Firmware (stage 1B)
@@ -127,7 +131,10 @@ is dropped whole, so the host sees a sequence gap, never a torn frame.
 - A host "has the port open" when it raises DTR (pyserial and .NET do by default). Until then frames are thrown
   away; on DTR the module sends `HELLO`, then a `PAD_UP` for every connected pad, then live traffic.
 - `HEARTBEAT` four times a second; `LINK_STATS` once a second per pad (reports and the largest gap between two
-  reports in that second, measured on the module; RSSI not read yet, sent as 127).
+  reports in that second, measured on the module; RSSI from an HCI Read RSSI sent the second before, 127 until
+  the first answer; firmware 0.3+).
+- LE pads are asked for a 7.5-15 ms connection interval once they are ready (0.3+). Without it the Pico's radio
+  settled on 30 ms and an Xbox pad on LE sent half as many reports (doc 72 section 10).
 - `PAD_DOWN` waits up to 1 s after Bluepad32's disconnect for BTstack's HCI disconnection event and carries its reason code; reason `1` (link loss) for a timeout.
 - Commands: `RUMBLE` (weak, strong, duration), `PLAYER` (1-4 one LED each, above that the number in binary),
   `PAIRING` (seconds; 0 stops scanning), `FORGET` (one Classic bond by address; `FF:FF:FF:FF:FF:FF` every bond).
@@ -152,10 +159,36 @@ Flash: put the Pico in BOOTSEL mode and copy `controller_bridge.uf2` onto its dr
 firmware (or the stock example) goes to BOOTSEL without the button when its serial port is opened once at 1200
 baud.
 
+## ESP32 firmware
+
+For an original ESP32 (not S3/C3/C6: those have no Bluetooth Classic). Same `bridge_app.c` and `protocol.c`;
+frames on UART0, which the board's USB-to-serial chip (CP2102 or CH340) carries to the PC, at **921600 baud**
+(`--baud 921600` for the monitor). The text console moves to UART1 (GPIO17 TX, 115200); the boot ROM still
+prints a few lines on UART0 at reset, which the frame decoder skips. LED on GPIO2 if the board has one.
+
+- The board's DTR/RTS lines drive its reset and boot pins, so a host must open the port with RTS low (the
+  monitor opens with both low, then raises DTR, which a Pico needs). Opening the default way resets the board.
+- No DTR reaches the chip, so the host sends `HELLO_REQUEST` to get `HELLO` and the connected pads.
+- Pairing is open from power-on, bonds survive reflashing (NVS), as on the Pico.
+
+Tools: ESP-IDF 5.5 (5.5.6 used, `install.bat esp32`) and the same Bluepad32 checkout as the Pico (d49ff7a) with
+`external/btstack` populated and Bluepad32's patch applied (`cd external/btstack; git apply ../patches/*.patch`):
+
+```powershell
+$env:IDF_TOOLS_PATH = 'D:\mariokart_8_player\esp-tools\tools'
+$env:BLUEPAD32_ROOT = 'D:\mariokart_8_player\esp-tools\bluepad32'
+cmd /c "D:\mariokart_8_player\esp-tools\esp-idf\export.bat && idf.py -C controller-bridge/firmware-esp32 -B D:\mariokart_8_player\esp-tools\build-bridge -D SDKCONFIG=D:\mariokart_8_player\esp-tools\build-bridge\sdkconfig -p COM4 -b 921600 flash"
+```
+
+Debug build (Bluepad32's log on the same port as the frames, at 921600): add
+`-D BRIDGE_DEBUG=1 -D "SDKCONFIG_DEFAULTS=<dir>\sdkconfig.defaults;<dir>\sdkconfig.debug"` and a separate build
+directory.
+
 ## Hardware status
 
 Stage 1B runs on one Pico 2 W with one Xbox Wireless Controller (model 1708, Bluetooth Classic); results in doc
-72 section 8. Not done: more than one pad, a long run, LE pads, RSSI, the pairing-state reply, game integration.
+72 section 8. Firmware 0.3 ran on a Pico 2 W and an ESP32 with an Xbox pad on Bluetooth LE (PID 0x0B13), with RSSI;
+doc 72 section 10. Not done: more than one pad, a long run, the pairing-state reply, game integration.
 
 ## Alternate route under consideration: PC-hosted Bluetooth
 
@@ -196,7 +229,8 @@ Summary output defaults to once every five seconds; change it with
 triggers, the module's own count of reports and largest gap for the last second, and the totals of frames,
 bad CRCs and bad lengths. `--buttons` prints a state frame whenever a pad's buttons change;
 `--rumble-on-south` sends a `RUMBLE` to a pad when its South button goes down (the PC-to-module path);
-`--seconds N` stops after N seconds. If a serial cable is unplugged, that port is reported
+`--seconds N` stops after N seconds and prints a link report per pad (report rate, largest gaps, RSSI,
+dropouts from the module's `LINK_STATS`); `--csv FILE` writes every `LINK_STATS` row for later analysis. If a serial cable is unplugged, that port is reported
 and removed from the live inventory; restart the monitor after reconnecting it.
 
 The port defaults to 115200 baud; USB CDC ignores the UART baud rate on most
