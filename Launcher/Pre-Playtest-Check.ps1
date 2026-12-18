@@ -75,6 +75,12 @@ if ($switches.ContainsKey('MKW_CHECK_WINDOW')) {
     $checkWindow = $switches['MKW_CHECK_WINDOW'] -split 'x'
     $switches.Remove('MKW_CHECK_WINDOW')
 }
+# MKW_CHECK_SHOWN=1 and MKW_CHECK_SCREEN_ON=<patterns> (switches for this script, not the game): see Start-Case
+# and Save-ScreenPictures.
+$checkShown = $switches['MKW_CHECK_SHOWN'] -eq '1'
+$screenOn = "$($switches['MKW_CHECK_SCREEN_ON'])"
+$switches.Remove('MKW_CHECK_SHOWN')
+$switches.Remove('MKW_CHECK_SCREEN_ON')
 if ($switches.ContainsKey('MKW_CHECK_COURSE')) {
     if (-not $Course) { $Course = $switches['MKW_CHECK_COURSE'] }
     $switches.Remove('MKW_CHECK_COURSE')
@@ -463,6 +469,8 @@ function Start-Case($case, $slot) {
     }
     $t0 = Get-Date
     $caseArgs = @($case.Args)
+    # MKW_CHECK_SHOWN=1: the game's window shown (no --headless), e.g. for MKW_CHECK_SCREEN_ON's screen pictures.
+    if ($checkShown) { $caseArgs = @($caseArgs | Where-Object { $_ -ne '--headless' }) }
     # A VS course for VS cases; a battle arena (0x20-0x29) for battle cases (boot_race.cpp takes --race= with --race-battle).
     $isBattle = [bool]($caseArgs -match '^--race-battle')
     $isArena = $Course -and ([Convert]::ToInt32(($Course -replace '^0x', ''), 16) -ge 0x20)
@@ -474,7 +482,39 @@ function Start-Case($case, $slot) {
     return [pscustomobject]@{
         Case = $case; Slot = $slot; Dir = $dir; Exe = (Join-Path $dir 'WiiCompiled.exe'); Proc = $proc; T0 = $t0
         Deadline = $t0.AddSeconds($limit); RunDir = $null; Log = $null; EndedAt = $null; ExitedEarly = $false; SettleAt = $null
-        ResultsAt = $null
+        ResultsAt = $null; GrabAt = @{}; Grabbed = @{}
+    }
+}
+
+# MKW_CHECK_SCREEN_ON='<pattern>;<pattern>' (with MKW_CHECK_SHOWN=1): a picture of the real screen 1 s after each
+# pattern first shows in the case's log, as screen-<case>-<n>.png in MKW_CAPTURE_DIR (else the case's folder). What
+# the players see, overlays included (a frame capture has the game's frame and the overlay layers apart).
+function Save-ScreenPictures($s) {
+    $patterns = @($screenOn -split ';' | Where-Object { $_ })
+    if ($patterns.Count -eq 0 -or -not $s.Log -or -not (Test-Path -LiteralPath $s.Log)) { return }
+    $text = $null
+    for ($i = 0; $i -lt $patterns.Count; $i++) {
+        if ($s.Grabbed.ContainsKey($i)) { continue }
+        if (-not $s.GrabAt.ContainsKey($i)) {
+            if ($null -eq $text) { $text = Get-Content -LiteralPath $s.Log -Raw }
+            if ($text -match $patterns[$i]) { $s.GrabAt[$i] = (Get-Date).AddSeconds(1) }
+            continue
+        }
+        if ((Get-Date) -lt $s.GrabAt[$i]) { continue }
+        $s.Grabbed[$i] = $true
+        $dir = if ($switches['MKW_CAPTURE_DIR']) { $switches['MKW_CAPTURE_DIR'] } else { $s.Dir }
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        $path = Join-Path $dir "screen-$($s.Case.Name)-$($i + 1).png"
+        try {
+            Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            Write-Host "  screen picture: $path"
+        } catch { Write-Host "  screen picture failed: $_" }
     }
 }
 
@@ -486,6 +526,7 @@ function Step-Case($s) {
         if ($s.RunDir) { $s.Log = Join-Path $s.RunDir 'console.log' }
     }
     $done = $false
+    if ($screenOn) { Save-ScreenPictures $s }
     if ($s.Proc.HasExited) { $s.ExitedEarly = $true; $done = $true }
     elseif ((Get-Date) -ge $s.Deadline) { $done = $true }
     else {
