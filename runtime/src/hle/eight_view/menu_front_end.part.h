@@ -84,6 +84,7 @@ bool FrontEndOn() {
     }
     return g_fe.on == 1;
 }
+uint32_t JoinedCount() { return static_cast<uint32_t>(std::popcount(g_fe.joined)); }
 double NowSeconds() { return static_cast<double>(SDL_GetTicks()) / 1000.0; }
 
 uint32_t CurrentSection() {
@@ -245,7 +246,6 @@ void Move(uint16_t now) {
         Change(-1);
     }
 }
-uint32_t JoinedCount() { return static_cast<uint32_t>(std::popcount(g_fe.joined)); }
 bool LobbyPress(uint32_t port, uint16_t now) {
     const uint32_t bit = 1u << port;
     if ((g_fe.joined & bit) == 0) {
