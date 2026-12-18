@@ -23,7 +23,14 @@ void EightViewFrontEndSetPlayers(uint32_t players); // main_menu.part.h
 void FrameCaptureNamed(const char* name);           // frame_capture.cpp
 namespace front_end {
 void Start(); // below (the page's Start)
-}
+// The page's mouse clicks (front_end_page.cpp): what was clicked and its index (a mode, rule focus 4-8, card,
+// or the player box's port).
+enum : int {
+    kClickMode, kClickRuleLeft, kClickRuleRight, kClickScreens, kClickStart, kClickCard, kClickBox,
+    kClickVehicleLeft, kClickVehicleRight, kClickVehicle, kClickBack
+};
+void Clicked(int kind, uint32_t index);
+} // namespace front_end
 namespace {
 
 constexpr uint32_t kSectionMultiMenus = 0x54;
@@ -59,6 +66,14 @@ struct FrontEnd {
     uint32_t courses = 0; // 0 Choose, 1 In order, 2 Random (milestone 4 wires it)
     std::array<uint16_t, PAD_MAX_CONTROLLERS> last{};
     uint32_t refused = 0; // frames left of the "2 players or more" flash
+    // Characters & Vehicles (doc 102 mockup 2): everyone at once. Per port: the card their cursor is on (kCards),
+    // their stage (0 choosing a character, 1 a vehicle, 2 done) and vehicle slot (0-5 karts, 6-11 bikes).
+    uint32_t screen = 0; // 0 the lobby, 1 Characters & Vehicles
+    std::array<uint32_t, PAD_MAX_CONTROLLERS> card{8, 9, 10, 12, 11, 4, 0, 5, 19, 18, 16, 22};
+    std::array<uint32_t, PAD_MAX_CONTROLLERS> stage{};
+    std::array<uint32_t, PAD_MAX_CONTROLLERS> slot{};
+    uint32_t allDone = 0;   // frames everyone has been done (the race starts after a moment)
+    uint32_t mousePort = 0; // the mouse acts for the player box it last clicked
 };
 FrontEnd g_fe;
 
@@ -101,6 +116,67 @@ struct Pick {
 constexpr std::array<Pick, kMaxLocals> kPicks{{{0x00, 0x01}, {0x07, 0x01}, {0x10, 0x01}, {0x0A, 0x01}, {0x0F, 0x01}, {0x08, 0x00},
                                               {0x06, 0x00}, {0x0E, 0x00}, {0x03, 0x02}, {0x09, 0x02}, {0x0B, 0x02}, {0x16, 0x02}}};
 
+// The character cards in the page's order (the game's: small, medium, large, then Mii), with each one's weight
+// class (0 small, 1 medium, 2 large). The Mii card (0xFF) is shown; picking Miis comes later.
+struct Card {
+    uint32_t character, weight;
+};
+constexpr std::array<Card, 25> kCards{{{0x06, 0}, {0x0C, 0}, {0x01, 0}, {0x04, 0}, {0x08, 0}, {0x0D, 0}, {0x0E, 0}, {0x05, 0},
+                                       {0x00, 1}, {0x07, 1}, {0x10, 1}, {0x0F, 1}, {0x0A, 1}, {0x11, 1}, {0x12, 1}, {0x14, 1},
+                                       {0x0B, 2}, {0x02, 2}, {0x09, 2}, {0x03, 2}, {0x13, 2}, {0x17, 2}, {0x16, 2}, {0x15, 2},
+                                       {0xFF, 1}}};
+constexpr uint32_t kCardRows = 5;
+// A weight class's vehicle in slot 0-11 (6 karts, then 6 bikes): the game's ids run S, M, L by model.
+uint32_t VehicleId(uint32_t weight, uint32_t slot) { return slot < 6 ? slot * 3 + weight : 0x12 + (slot - 6) * 3 + weight; }
+uint32_t PortVehicle(uint32_t port) { return VehicleId(kCards[g_fe.card[port]].weight, g_fe.slot[port]); }
+
+void ToCharacters() {
+    g_fe.screen = 1;
+    g_fe.stage = {};
+    g_fe.allDone = 0;
+    g_fe.mousePort = static_cast<uint32_t>(std::countr_zero(g_fe.joined | (1u << 31)));
+    RT_LOGF("eight-view", "front end: characters and vehicles (%u players)%c", static_cast<uint32_t>(std::popcount(g_fe.joined)), 10);
+}
+// A step of port p on Characters & Vehicles.
+void CharsStep(uint32_t port, uint16_t now) {
+    uint32_t& c = g_fe.card[port];
+    uint32_t& st = g_fe.stage[port];
+    if (st == 0) {
+        if ((now & PAD_BUTTON_UP) != 0 && c % kCardRows > 0) --c;
+        if ((now & PAD_BUTTON_DOWN) != 0 && c % kCardRows + 1 < kCardRows && c + 1 < kCards.size()) ++c;
+        if ((now & PAD_BUTTON_LEFT) != 0 && c >= kCardRows) c -= kCardRows;
+        if ((now & PAD_BUTTON_RIGHT) != 0 && c + kCardRows < kCards.size()) c += kCardRows;
+        if ((now & PAD_BUTTON_A) != 0 && kCards[c].character != 0xFF) {
+            st = 1;
+        } else if ((now & PAD_BUTTON_B) != 0) {
+            g_fe.screen = 0; // back to the lobby
+        }
+    } else if (st == 1) {
+        if ((now & PAD_BUTTON_LEFT) != 0) g_fe.slot[port] = (g_fe.slot[port] + 11) % 12;
+        if ((now & PAD_BUTTON_RIGHT) != 0) g_fe.slot[port] = (g_fe.slot[port] + 1) % 12;
+        if ((now & PAD_BUTTON_A) != 0) st = 2;
+        if ((now & PAD_BUTTON_B) != 0) st = 0;
+    } else if ((now & PAD_BUTTON_B) != 0) {
+        st = 1;
+    }
+}
+bool AllDone() {
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        if ((g_fe.joined >> p & 1u) != 0 && g_fe.stage[p] != 2) {
+            return false;
+        }
+    }
+    return g_fe.joined != 0;
+}
+
+// Clicks from the page (front_end_page.cpp, the mouse), taken in the pad read.
+struct Click {
+    int kind;      // front_end::kClick*
+    uint32_t index;
+};
+std::mutex g_clickMutex;
+std::vector<Click> g_clicks;
+
 void WriteScenario() {
     const mkw::Racedata racedata = mkw::Racedata::Get();
     if (!racedata.Valid()) {
@@ -108,10 +184,20 @@ void WriteScenario() {
     }
     const mkw::RaceScenario menu = racedata.Menu();
     const uint32_t locals = std::min<uint32_t>(g_fe.players, kNativeLocals);
+    // Racer r is the r-th joined port's player (their character and vehicle), the CPUs after them the boot list's.
+    uint32_t ports = g_fe.joined;
     for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
         const mkw::ScenarioPlayer racer = menu.Player(r);
-        racer.CharacterId().Set(kPicks[r].character);
-        racer.KartId().Set(kPicks[r].kart);
+        const bool player = r < g_fe.players && ports != 0;
+        const uint32_t port = player ? static_cast<uint32_t>(std::countr_zero(ports)) : 0u;
+        if (player) {
+            ports &= ports - 1;
+            racer.CharacterId().Set(kCards[g_fe.card[port]].character);
+            racer.KartId().Set(PortVehicle(port));
+        } else {
+            racer.CharacterId().Set(kPicks[r].character);
+            racer.KartId().Set(kPicks[r].kart);
+        }
         // Players 1-4 local; players 5-N race as CPU entries their pads take over (as the pick pages leave them).
         racer.PlayerType().Set(r < locals ? mkw::ScenarioPlayer::kTypeLocal : mkw::ScenarioPlayer::kTypeCpu);
         racer.Team().Set(g_fe.teams ? r % 2 : 0);
@@ -276,7 +362,57 @@ bool LobbyPress(uint32_t port, uint16_t now) {
         g_fe.refused = 90;
         return false;
     }
-    return start;
+    if (start) {
+        ToCharacters();
+    }
+    return false;
+}
+
+void TakeClicks() {
+    std::vector<Click> clicks;
+    {
+        const std::lock_guard<std::mutex> lock(g_clickMutex);
+        clicks.swap(g_clicks);
+    }
+    for (const Click& c : clicks) {
+        const uint32_t port = g_fe.mousePort;
+        switch (c.kind) {
+        case front_end::kClickMode: g_fe.focus = g_fe.mode = c.index; break;
+        case front_end::kClickRuleLeft:
+        case front_end::kClickRuleRight:
+            g_fe.focus = c.index;
+            Change(c.kind == front_end::kClickRuleRight ? 1 : -1);
+            break;
+        case front_end::kClickScreens: g_fe.focus = 9; Change(1); break;
+        case front_end::kClickStart:
+            if (JoinedCount() < 2) {
+                g_fe.refused = 90;
+            } else {
+                ToCharacters();
+            }
+            break;
+        case front_end::kClickCard:
+            if (port < PAD_MAX_CONTROLLERS && g_fe.stage[port] != 2 && kCards[c.index].character != 0xFF) {
+                g_fe.card[port] = c.index;
+                g_fe.stage[port] = 1;
+            }
+            break;
+        case front_end::kClickBox: g_fe.mousePort = c.index; break;
+        case front_end::kClickVehicleLeft:
+        case front_end::kClickVehicleRight:
+            g_fe.mousePort = c.index;
+            if (g_fe.stage[c.index] == 1) {
+                g_fe.slot[c.index] = (g_fe.slot[c.index] + (c.kind == front_end::kClickVehicleRight ? 1 : 11)) % 12;
+            }
+            break;
+        case front_end::kClickVehicle:
+            g_fe.mousePort = c.index;
+            g_fe.stage[c.index] = g_fe.stage[c.index] == 1 ? 2 : g_fe.stage[c.index] == 2 ? 1 : 0;
+            break;
+        case front_end::kClickBack: g_fe.screen = 0; break;
+        default: break;
+        }
+    }
 }
 
 bool RaceEnded() {
@@ -445,6 +581,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                         NowSeconds() - g_fe.endAt, 10);
             }
             g_fe.racing = false;
+            g_fe.screen = 0;
         }
         ++g_fe.pageFrames;
         HideGamePages();
@@ -464,8 +601,13 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             if (now == 0 || g_fe.pageFrames <= 30) {
                 continue;
             }
-            press |= LobbyPress(p, now);
+            if (g_fe.screen == 0) {
+                press |= LobbyPress(p, now);
+            } else if ((g_fe.joined >> p & 1u) != 0) {
+                CharsStep(p, now);
+            }
         }
+        TakeClicks();
         if (g_fe.refused > 0) {
             --g_fe.refused;
         }
@@ -475,8 +617,25 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             statuses[p].stickX = statuses[p].stickY = statuses[p].substickX = statuses[p].substickY = 0;
             statuses[p].triggerL = statuses[p].triggerR = 0;
         }
-        const bool test = g_fe.testStart > 0 && g_fe.visits == 1 && g_fe.pageFrames == g_fe.testStart;
-        if ((press && g_fe.pageFrames > 30) || test || g_fe.startWanted) {
+        // Test: on to Characters & Vehicles with a mix of stages (as mockup 2), a picture, then everyone done.
+        if (g_fe.testStart > 0 && g_fe.visits == 1) {
+            if (g_fe.pageFrames == g_fe.testStart) {
+                ToCharacters();
+                for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+                    g_fe.stage[p] = p % 3 == 0 ? 2 : p % 3 == 1 ? 1 : 0;
+                    g_fe.slot[p] = p % 12;
+                }
+            }
+            if (g_fe.pageFrames == g_fe.testStart + 45 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+                FrameCaptureNamed("fe-chars");
+            }
+            if (g_fe.pageFrames == g_fe.testStart + 50) {
+                g_fe.stage.fill(2);
+            }
+        }
+        g_fe.allDone = g_fe.screen == 1 && AllDone() ? g_fe.allDone + 1 : 0;
+        (void)press;
+        if (g_fe.allDone >= 40 || g_fe.startWanted) {
             g_fe.startWanted = false;
             if (ctx != nullptr) {
                 StartRace(ctx);
@@ -543,6 +702,15 @@ uint32_t Focus() { return g_fe.focus; }
 uint32_t Mode() { return g_fe.mode; }
 std::array<uint32_t, 5> Rules() { return {g_fe.cls, g_fe.cpu, g_fe.items, g_fe.races, g_fe.courses}; }
 bool Refused() { return g_fe.refused > 0; }
+uint32_t Screen() { return g_fe.screen; }
+uint32_t CardOf(uint32_t port) { return g_fe.card[port]; }
+uint32_t StageOf(uint32_t port) { return g_fe.stage[port]; }
+uint32_t VehicleOf(uint32_t port) { return PortVehicle(port); }
+uint32_t MousePort() { return g_fe.mousePort; }
+void Clicked(int kind, uint32_t index) {
+    const std::lock_guard<std::mutex> lock(g_clickMutex);
+    g_clicks.push_back({kind, index});
+}
 // Player p's TV (0 or 1): Screen Settings' even split, in order of the joined ports.
 uint32_t Tv(uint32_t port) {
     const uint32_t rank = static_cast<uint32_t>(std::popcount(g_fe.joined & ((1u << port) - 1u)));

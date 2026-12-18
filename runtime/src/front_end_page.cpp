@@ -10,8 +10,11 @@
 #include <RmlUi/Core.h>
 #endif
 
+#include <aurora/aurora.h>
 #include <dolphin/pad.h>
 #include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_video.h>
 
 #include "hle/input/pad_hle.h"
 
@@ -20,6 +23,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 
 namespace front_end {
@@ -35,6 +39,16 @@ uint32_t Mode();
 std::array<uint32_t, 5> Rules();
 bool Refused();
 uint32_t Tv(uint32_t port);
+uint32_t Screen();
+uint32_t CardOf(uint32_t port);
+uint32_t StageOf(uint32_t port);
+uint32_t VehicleOf(uint32_t port);
+uint32_t MousePort();
+enum : int {
+    kClickMode, kClickRuleLeft, kClickRuleRight, kClickScreens, kClickStart, kClickCard, kClickBox,
+    kClickVehicleLeft, kClickVehicleRight, kClickVehicle, kClickBack
+};
+void Clicked(int kind, uint32_t index);
 } // namespace front_end
 
 namespace front_end_art {
@@ -84,10 +98,37 @@ div, img { position: absolute; box-sizing: border-box; }
 .rule { left: 860dp; width: 980dp; height: 54dp; }
 .rule .label { left: 24dp; top: 0dp; line-height: 54dp; color: #c8c8c8; }
 .rule .value { left: 680dp; width: 160dp; top: 0dp; line-height: 54dp; text-align: center; }
-.rule .arrow { top: 5dp; width: 14dp; height: 44dp; image-color: #ffdc28;
+.rule .hit { top: 0dp; width: 40dp; height: 54dp; }
+.rule .arrow { left: 13dp; top: 5dp; width: 14dp; height: 44dp; image-color: #ffdc28;
                decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl); }
 .rule .arrow.right { decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl flip-horizontal); }
 .focus { border: 4dp #ffc828; }
+#lobby, #chars { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
+#page.on-lobby #chars, #page.on-chars #lobby { display: none; }
+.card { width: 356dp; height: 72dp; color: #cdcdcd; }
+.card img { left: 10dp; top: 4dp; width: 64dp; height: 64dp; }
+.card .name { left: 82dp; top: 0dp; line-height: 72dp; }
+.card.lit { color: #ffffff; border-width: 3dp; }
+.cur { width: 28dp; height: 28dp; border-radius: 14dp; border: 3dp #ffffff; font-size: 26dp; line-height: 24dp;
+       text-align: center; display: none; }
+.cur.two { width: 38dp; font-size: 24dp; }
+.box { width: 300dp; height: 150dp; border-width: 3dp; display: none; }
+.box.in { display: block; }
+.box .badge { left: 7dp; top: 9dp; width: 32dp; height: 32dp; border-radius: 16dp; border: 3dp #ffffff; font-size: 30dp;
+              line-height: 27dp; text-align: center; }
+.box .badge.two { width: 44dp; font-size: 28dp; }
+.box .who { left: 46dp; top: 0dp; line-height: 54dp; }
+.box.choosing .who { color: #aaaaaa; }
+.box img.face { left: 12dp; top: 62dp; width: 80dp; height: 80dp; }
+.box img.ride { left: 127dp; top: 70dp; width: 118dp; height: 61dp; }
+.box .hit { top: 68dp; width: 40dp; height: 64dp; }
+.box .arrow { left: 13dp; top: 10dp; width: 14dp; height: 44dp;
+              decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl); }
+.box .arrow.right { decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl flip-horizontal); }
+.box .done { left: 225dp; top: 117dp; width: 70dp; height: 25dp;
+             decorator: image(game://Scene/UI/MenuMulti.szs/button/timg/tt_ok_button.tpl); }
+.box.choosing img.ride, .box.choosing .hit, .box .done, .box.done-stage .hit { display: none; }
+.box.done-stage .done { display: block; }
 .mode.focus { border-radius: 18dp; }
 )RCSS";
 
@@ -101,6 +142,26 @@ const char* const kRuleValues[5][6] = {{"50cc", "100cc", "150cc", "Mirror"},
                                        {"1", "2", "4", "8", "16", "32"},
                                        {"Choose", "In order", "Random"}};
 
+// The cards (menu_front_end.part.h kCards, the same order): the game's 64x64 icon and the name.
+struct CardArt {
+    const char* code;
+    const char* name;
+};
+constexpr CardArt kCardArt[25] = {
+    {"baby_mario", "Baby Mario"}, {"baby_luigi", "Baby Luigi"}, {"baby_peach", "Baby Peach"}, {"baby_daisy", "Baby Daisy"},
+    {"kinopio", "Toad"},          {"kinopico", "Toadette"},     {"noko", "Koopa Troopa"},     {"karon", "Dry Bones"},
+    {"mario", "Mario"},           {"luigi", "Luigi"},           {"peach", "Peach"},           {"daisy", "Daisy"},
+    {"yoshi", "Yoshi"},           {"catherine", "Birdo"},       {"didy", "Diddy Kong"},       {"koopa_jr", "Bowser Jr."},
+    {"wario", "Wario"},           {"waluigi", "Waluigi"},       {"donky", "Donkey Kong"},     {"koopa", "Bowser"},
+    {"teresa", "King Boo"},       {"roseta", "Rosalina"},       {"funky", "Funky Kong"},      {"hone_koopa", "Dry Bowser"},
+    {"mii_suit_a", "Mii"}};
+// A vehicle id's picture (the game's model names, StaticR.rel's table: ids 0x00-0x11 karts, 0x12-0x23 bikes).
+std::string VehicleArt(uint32_t id) {
+    static constexpr const char* kModels[18] = {"sdf", "mdf", "ldf", "sa", "ma", "la", "sb", "mb", "lb",
+                                                "sc",  "mc",  "lc",  "sd", "md", "ld", "se", "me", "le"};
+    return std::string("game://Scene/UI/MenuSingle.szs/control/timg/st_") + kModels[id % 18] + (id < 18 ? "_kart.tpl" : "_bike.tpl");
+}
+
 std::string Hex(const uint8_t* c, double k, const char* alpha) {
     char out[16];
     std::snprintf(out, sizeof(out), "#%02x%02x%02x%s", static_cast<int>(c[0] * k), static_cast<int>(c[1] * k), static_cast<int>(c[2] * k), alpha);
@@ -109,15 +170,19 @@ std::string Hex(const uint8_t* c, double k, const char* alpha) {
 
 std::string LobbyRml() {
     std::string css = kStyle, body;
-    char buf[640];
+    char buf[1024];
     for (int p = 0; p < 12; ++p) {
         const uint8_t* c = kColours[p];
         const bool dark = p == 0 || p == 9 || p == 10;
+        const std::string full = Hex(c, 1, ""), top = Hex(c, 0.55, "d7"), bottom = Hex(c, 0.18, "d7");
+        const char* ink = dark ? "#141414" : "#ffffff";
         std::snprintf(buf, sizeof(buf),
-                      ".pad.in.p%d { border-color: %s; decorator: vertical-gradient(%s %s); }\n"
-                      ".pad.p%d .badge { background-color: %s; color: %s; }\n",
-                      p + 1, Hex(c, 1, "").c_str(), Hex(c, 0.55, "d7").c_str(), Hex(c, 0.18, "d7").c_str(), p + 1,
-                      Hex(c, 1, "").c_str(), dark ? "#141414" : "#ffffff");
+                      ".pad.in.p%d, .card.lit.p%d, .box.done-stage.p%d { border-color: %s; decorator: vertical-gradient(%s %s); }\n"
+                      ".box.p%d { border-color: %s; }\n"
+                      ".pad.p%d .badge, .box.p%d .badge, .cur.p%d { background-color: %s; color: %s; }\n"
+                      ".box.p%d .arrow { image-color: %s; }\n",
+                      p + 1, p + 1, p + 1, full.c_str(), top.c_str(), bottom.c_str(), p + 1, full.c_str(), p + 1, p + 1, p + 1,
+                      full.c_str(), ink, p + 1, full.c_str());
         css += buf;
         std::snprintf(buf, sizeof(buf),
                       "<div class=\"pad plate p%d\" id=\"pad%d\" style=\"left: %ddp; top: %ddp;\">"
@@ -143,14 +208,38 @@ std::string LobbyRml() {
     for (int i = 0; i < 5; ++i) {
         std::snprintf(buf, sizeof(buf),
                       "<div class=\"rule plate\" id=\"f%d\" style=\"top: %ddp;\"><div class=\"label\">%s</div>"
-                      "<div class=\"arrow\" style=\"left: 633dp;\"></div><div class=\"value\" id=\"v%d\"></div>"
-                      "<div class=\"arrow right\" style=\"left: 873dp;\"></div></div>\n",
-                      4 + i, 540 + i * 62, kRuleNames[i], i);
+                      "<div class=\"hit\" id=\"rl%d\" style=\"left: 620dp;\"><div class=\"arrow\"></div></div>"
+                      "<div class=\"value\" id=\"v%d\"></div>"
+                      "<div class=\"hit\" id=\"rr%d\" style=\"left: 860dp;\"><div class=\"arrow right\"></div></div></div>\n",
+                      4 + i, 540 + i * 62, kRuleNames[i], 4 + i, i, 4 + i);
         body += buf;
     }
+    // Characters & Vehicles (mockup 2): the 25 cards (5 x 5, by weight down the columns), the cursors' badges, and
+    // a box per player (6 x 2).
+    std::string chars;
+    for (int i = 0; i < 25; ++i) {
+        std::snprintf(buf, sizeof(buf),
+                      "<div class=\"card plate\" id=\"card%d\" style=\"left: %ddp; top: %ddp;\">"
+                      "<img src=\"game://Scene/UI/MenuMulti.szs/button/timg/tt_%s_64x64.tpl\"/><div class=\"name\">%s</div></div>\n",
+                      i, 50 + (i / 5) * 366, 150 + (i % 5) * 82, kCardArt[i].code, kCardArt[i].name);
+        chars += buf;
+    }
+    for (int p = 0; p < 12; ++p) {
+        std::snprintf(buf, sizeof(buf), "<div class=\"cur p%d%s\" id=\"cur%d\">%d</div>\n", p + 1, p >= 9 ? " two" : "", p, p + 1);
+        chars += buf;
+        std::snprintf(buf, sizeof(buf),
+                      "<div class=\"box plate p%d\" id=\"box%d\" style=\"left: %ddp; top: %ddp;\">"
+                      "<div class=\"badge%s\">%d</div><div class=\"who\" id=\"who%d\"></div>"
+                      "<img class=\"face\" id=\"face%d\" src=\"\"/><img class=\"ride\" id=\"ride%d\" src=\"\"/>"
+                      "<div class=\"hit\" id=\"vl%d\" style=\"left: 94dp;\"><div class=\"arrow\"></div></div>"
+                      "<div class=\"hit\" id=\"vr%d\" style=\"left: 242dp;\"><div class=\"arrow right\"></div></div>"
+                      "<div class=\"done\"></div></div>\n",
+                      p + 1, p, 35 + (p % 6) * 310, 578 + (p / 6) * 160, p >= 9 ? " two" : "", p + 1, p, p, p, p, p);
+        chars += buf;
+    }
     return "<rml><head><style>" + css +
-           "</style></head><body><div id=\"page\">"
-           "<div id=\"title\">Lobby</div>" +
+           "</style></head><body><div id=\"page\" class=\"on-lobby\">"
+           "<div id=\"title\">Lobby</div><div id=\"chars\">" + chars + "</div><div id=\"lobby\">" +
            body +
            "<div id=\"info\"></div>"
            "<div class=\"plate\" id=\"f9\" style=\"left: 70dp; top: 692dp; width: 748dp; height: 68dp;\">"
@@ -159,11 +248,75 @@ std::string LobbyRml() {
            "<div id=\"f10\" style=\"left: 232dp; top: 780dp; width: 400dp; height: 141dp; "
            "decorator: image(game://Scene/UI/MenuMulti.szs/button/timg/tt_ok_button.tpl);\">"
            "<div style=\"left: 0dp; width: 400dp; line-height: 141dp; text-align: center; font-size: 64dp;\">Start</div></div>"
-           "<div id=\"hint\">A: join.  Pick a mode, check the rules, then Start.</div>"
+           "</div><div id=\"hint\"></div>"
            "</div></body></rml>";
 }
 
 Rml::ElementDocument* g_doc = nullptr;
+
+// The mouse's clicks: the clicked element (or the nearest one above it with an id we know) to front_end::Clicked.
+bool IdNumber(const Rml::String& id, const char* prefix, uint32_t& out) {
+    const size_t n = std::strlen(prefix);
+    if (id.size() <= n || id.compare(0, n, prefix) != 0) {
+        return false;
+    }
+    char* end = nullptr;
+    out = static_cast<uint32_t>(std::strtoul(id.c_str() + n, &end, 10));
+    return end != nullptr && *end == 0;
+}
+class ClickListener final : public Rml::EventListener {
+public:
+    void ProcessEvent(Rml::Event& event) override {
+        for (Rml::Element* e = event.GetTargetElement(); e != nullptr; e = e->GetParentNode()) {
+            const Rml::String& id = e->GetId();
+            uint32_t n = 0;
+            if (IdNumber(id, "rl", n)) return front_end::Clicked(front_end::kClickRuleLeft, n);
+            if (IdNumber(id, "rr", n)) return front_end::Clicked(front_end::kClickRuleRight, n);
+            if (IdNumber(id, "vl", n)) return front_end::Clicked(front_end::kClickVehicleLeft, n);
+            if (IdNumber(id, "vr", n)) return front_end::Clicked(front_end::kClickVehicleRight, n);
+            if (IdNumber(id, "ride", n) || IdNumber(id, "face", n)) return front_end::Clicked(front_end::kClickVehicle, n);
+            if (IdNumber(id, "box", n)) return front_end::Clicked(front_end::kClickBox, n);
+            if (IdNumber(id, "card", n)) return front_end::Clicked(front_end::kClickCard, n);
+            if (IdNumber(id, "f", n)) {
+                if (n <= 3) return front_end::Clicked(front_end::kClickMode, n);
+                if (n == 9) return front_end::Clicked(front_end::kClickScreens, n);
+                if (n == 10) return front_end::Clicked(front_end::kClickStart, n);
+                return;
+            }
+        }
+    }
+};
+ClickListener g_clicks;
+
+// The mouse to RmlUi (aurora feeds it nothing): its place in the context's pixels, and the left button.
+void FeedMouse(Rml::Context* context) {
+    SDL_Window* window = aurora_get_window();
+    int ww = 0, wh = 0;
+    if (window == nullptr || !SDL_GetWindowSize(window, &ww, &wh) || ww <= 0 || wh <= 0) {
+        return;
+    }
+    float mx = 0, my = 0;
+    const SDL_MouseButtonFlags buttons = SDL_GetMouseState(&mx, &my);
+    const Rml::Vector2i dims = context->GetDimensions();
+    const int x = static_cast<int>(mx * static_cast<float>(dims.x) / static_cast<float>(ww));
+    const int y = static_cast<int>(my * static_cast<float>(dims.y) / static_cast<float>(wh));
+    static int s_x = -1, s_y = -1;
+    static bool s_down = false;
+    if (x != s_x || y != s_y) {
+        s_x = x;
+        s_y = y;
+        context->ProcessMouseMove(x, y, 0);
+    }
+    const bool down = (buttons & SDL_BUTTON_LMASK) != 0;
+    if (down != s_down) {
+        s_down = down;
+        if (down) {
+            context->ProcessMouseButtonDown(0, 0);
+        } else {
+            context->ProcessMouseButtonUp(0, 0);
+        }
+    }
+}
 
 void SetText(const char* id, const std::string& text) {
     if (Rml::Element* e = g_doc->GetElementById(id); e != nullptr && e->GetInnerRML() != text) {
@@ -209,8 +362,10 @@ bool DrawRml(bool active) {
         if (g_doc == nullptr) {
             return false;
         }
+        g_doc->AddEventListener(Rml::EventId::Click, &g_clicks);
         g_doc->Show();
     }
+    FeedMouse(context);
     // dp = the mockup's pixels: the window's height over 1080.
     const float height = static_cast<float>(context->GetDimensions().y);
     if (height > 0.0f) {
@@ -249,6 +404,59 @@ bool DrawRml(bool active) {
         }
     }
     SetClass("f10", "off", count < 2);
+
+    const bool chars = front_end::Screen() == 1;
+    SetClass("page", "on-lobby", !chars);
+    SetClass("page", "on-chars", chars);
+    SetText("title", chars ? "Characters &amp; Vehicles" : "Lobby");
+    SetText("hint", chars ? "Pick a character, then a vehicle.  Everyone at once." : "A: join.  Pick a mode, check the rules, then Start.");
+    if (chars) {
+        // Cards: lit in the first player's colour whose cursor is on it; each cursor's badge at its card's right end.
+        std::array<int, 25> first{};
+        std::array<int, 25> onCard{};
+        first.fill(-1);
+        for (uint32_t p = 0; p < 12; ++p) {
+            const std::string n = std::to_string(p);
+            const bool in = (joined >> p & 1u) != 0;
+            Rml::Element* cur = g_doc->GetElementById("cur" + n);
+            const uint32_t card = front_end::CardOf(p);
+            const bool shown = in && front_end::StageOf(p) == 0;
+            if (cur != nullptr) {
+                cur->SetProperty("display", shown ? "block" : "none");
+                if (shown) {
+                    const int k = onCard[card]++;
+                    const int x = 50 + static_cast<int>(card / 5) * 366 + 356 - 36 - (k % 4) * 32;
+                    const int y = 150 + static_cast<int>(card % 5) * 82 + 4 + (k / 4) * 32;
+                    cur->SetProperty("left", std::to_string(x) + "dp");
+                    cur->SetProperty("top", std::to_string(y) + "dp");
+                }
+            }
+            if (in && first[card] < 0) {
+                first[card] = static_cast<int>(p);
+            }
+            // The player's box.
+            const uint32_t stage = front_end::StageOf(p);
+            std::string boxClass = "box plate p" + std::to_string(p + 1);
+            if (in) boxClass += " in";
+            if (stage == 0) boxClass += " choosing";
+            if (stage == 2) boxClass += " done-stage";
+            if (Rml::Element* box = g_doc->GetElementById("box" + n); box != nullptr && box->GetClassNames() != boxClass) {
+                box->SetClassNames(boxClass);
+            }
+            if (in) {
+                SetText(("who" + n).c_str(), stage == 0 ? "Choosing" : kCardArt[card].name);
+                SetSrc("face" + n, std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[card].code + "_64x64.tpl");
+                SetSrc("ride" + n, VehicleArt(front_end::VehicleOf(p)));
+            }
+        }
+        for (uint32_t i = 0; i < 25; ++i) {
+            std::string cls = "card plate";
+            if (first[i] >= 0) cls += " lit p" + std::to_string(first[i] + 1);
+            if (Rml::Element* card = g_doc->GetElementById("card" + std::to_string(i)); card != nullptr && card->GetClassNames() != cls) {
+                card->SetClassNames(cls);
+            }
+        }
+    }
     return true;
 }
 #endif

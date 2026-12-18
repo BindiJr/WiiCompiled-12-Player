@@ -34,6 +34,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <mutex>
 
 #include <SDL3/SDL_timer.h>
 #include <bit>
