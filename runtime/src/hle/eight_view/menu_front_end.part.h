@@ -223,6 +223,42 @@ std::string RootName(uint32_t control) {
     return name;
 }
 bool KeptPage(uint32_t id) { return std::find(kKeepPages.begin(), kKeepPages.end(), id) != kKeepPages.end(); }
+// Diagnostic (doc 102 phase 1, the font question): the font objects of a page's text panes, once per page. A pane
+// whose +0xE4 points at an object whose +0x10 is an RFNT / RFNU file is a TextBox drawing with that ResFont.
+void LogPaneFonts(uint32_t pane, uint32_t depth, std::string& out) {
+    if (!IsGuestPointer(pane) || depth > 12) {
+        return;
+    }
+    char name[17] = {};
+    for (uint32_t i = 0; i < 16; ++i) {
+        name[i] = static_cast<char>(Memory::Read8(pane + 0xBC + i));
+    }
+    const uint32_t font = Memory::Read32(pane + 0xE4);
+    if (IsGuestPointer(font)) {
+        const uint32_t vt = Memory::Read32(font), file = Memory::Read32(font + 0x10);
+        const uint32_t magic = IsGuestPointer(file) ? Memory::Read32(file) : 0;
+        if (magic == 0x52464E54u || magic == 0x52464E55u) {
+            // FINF at +0x10: the glyph block (TGLP) pointer at FINF+0x10 (relocated), cell w/h its first bytes.
+            const uint32_t tglp = Memory::Read32(file + 0x10 + 0x10);
+            const uint32_t cw = IsGuestPointer(tglp) ? Memory::Read8(tglp) : 0, ch = IsGuestPointer(tglp) ? Memory::Read8(tglp + 1) : 0;
+            const uint32_t sheets = IsGuestPointer(tglp) ? Memory::Read16(tglp + 8) : 0;
+            char line[160];
+            std::snprintf(line, sizeof(line), " %s: font %08X vt %08X file %08X cells %ux%u sheets %u;", name, font, vt, file, cw, ch, sheets);
+            out += line;
+        } else if (IsGuestPointer(vt) && vt >= 0x80200000u && vt < 0x80500000u) {
+            char line[120];
+            std::snprintf(line, sizeof(line), " %s: font? %08X vt %08X (+0x10 %08X);", name, font, vt, file);
+            out += line;
+        }
+    }
+    const uint32_t count = Memory::Read32(pane + 0x10);
+    uint32_t node = Memory::Read32(pane + 0x14);
+    for (uint32_t i = 0; i < count && i < 64 && IsGuestPointer(node) && node != pane + 0x14; ++i) {
+        LogPaneFonts(node - 4, depth + 1, out);
+        node = Memory::Read32(node);
+    }
+}
+
 void HideGamePages() {
     static std::vector<uint32_t> s_logged;
     const uint32_t section = mkw::SectionMgr::Get().Section().Address();
@@ -255,6 +291,16 @@ void HideGamePages() {
             if (log) {
                 names += (keep ? " [" : " ") + (name.empty() ? std::string("?") : name) + (keep ? "]" : "");
             }
+        }
+        if (log && keepPage) {
+            std::string fonts;
+            for (uint32_t i = 0; i < count; ++i) {
+                const uint32_t control = Memory::Read32(data + i * 4);
+                if (IsGuestPointer(control)) {
+                    LogPaneFonts(Memory::Read32(control + 0xBC), 0, fonts);
+                }
+            }
+            RT_LOGF("front-end", "fonts on page %u:%s%c", Memory::Read32(page + 4), fonts.c_str(), 10);
         }
         if (log) {
             s_logged.push_back(page);
