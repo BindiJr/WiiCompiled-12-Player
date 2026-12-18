@@ -61,18 +61,19 @@ body { width: 100%; height: 100%; font-family: "Kart"; font-size: 53dp; color: #
 #page { position: absolute; left: 50%; top: 50%; width: 1920dp; height: 1080dp; margin-left: -960dp; margin-top: -540dp; }
 div, img { position: absolute; box-sizing: border-box; }
 #title { left: 95dp; top: 44dp; font-family: "KartPlain"; font-size: 64dp; color: #7a7a7a; }
-#hint { right: 100dp; top: 930dp; font-size: 40dp; }
+#hint { right: 100dp; top: 930dp; font-size: 40dp; white-space: pre; }
 .plate { decorator: vertical-gradient(#222228d7 #0c0c0ed7); border: 2dp #50505a; }
 .pad { width: 178dp; height: 150dp; }
 .pad img.pad-art { left: 45dp; top: 20dp; width: 88dp; height: 88dp; display: none; }
-.pad .badge { left: 7dp; top: 7dp; width: 30dp; height: 30dp; border-radius: 15dp; border: 3dp #ffffff; font-size: 38dp;
-              line-height: 26dp; text-align: center; display: none; }
+.pad .badge { left: 7dp; top: 7dp; width: 32dp; height: 32dp; border-radius: 16dp; border: 3dp #ffffff; font-size: 30dp;
+              line-height: 27dp; text-align: center; display: none; }
+.pad .badge.two { font-size: 25dp; letter-spacing: -2dp; }
 .pad .tv { right: 10dp; bottom: 6dp; font-size: 36dp; display: none; }
 .pad .press { left: 0dp; width: 178dp; top: 52dp; text-align: center; color: #8c8c8c; }
 .pad.in img.pad-art, .pad.in .badge, .pad.in .tv { display: block; }
 .pad.in .press { display: none; }
 .pad.in { border-width: 3dp; }
-#info { left: 70dp; top: 632dp; }
+#info { left: 70dp; top: 632dp; white-space: pre; }
 #info.refused { color: #ff5a46; }
 #f10.off { opacity: 0.45; }
 .mode { width: 480dp; height: 170dp; decorator: ninepatch(glass-outer, glass-inner); }
@@ -121,8 +122,8 @@ std::string LobbyRml() {
         std::snprintf(buf, sizeof(buf),
                       "<div class=\"pad plate p%d\" id=\"pad%d\" style=\"left: %ddp; top: %ddp;\">"
                       "<img class=\"pad-art\" id=\"art%d\" src=\"game://Scene/UI/MenuMulti.szs/pad_recognize/timg/tt_gccon_body.tpl\"/>"
-                      "<div class=\"badge\">%d</div><div class=\"tv\" id=\"tv%d\"></div><div class=\"press\">Press A</div></div>\n",
-                      p + 1, p, 70 + (p % 4) * 190, 150 + (p / 4) * 162, p, p + 1, p);
+                      "<div class=\"badge%s\">%d</div><div class=\"tv\" id=\"tv%d\"></div><div class=\"press\">Press A</div></div>\n",
+                      p + 1, p, 70 + (p % 4) * 190, 150 + (p / 4) * 162, p, p >= 9 ? " two" : "", p + 1, p);
         body += buf;
     }
     constexpr const char* kIcons[4] = {nullptr, "button/timg/fm_team_color_flag_red_00", "button/timg/st_battle_icon_balloon",
