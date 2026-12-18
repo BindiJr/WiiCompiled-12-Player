@@ -37,6 +37,8 @@ foreach ($k in $exes.Keys) { '{0,-6} {1} {2}' -f $k, (Get-FileHash $exes[$k] -Al
 $configs = [ordered]@{}
 foreach ($k in $exes.Keys) { $configs[$k] = if ($k -eq 'base') { @{} } else { @{ EXE = $exes[$k] } } }
 $eight = @{ MKW_EIGHT_VIEW = '1'; MKW_EIGHT_VIEW_PADS = '1'; MKW_EIGHT_VIEW_PADS_CPU = '1'; MKW_FRAMERATE = '60'; MKW_BOOT_SECTION = '27' }
+# Outside --headless the game ignores test switches (the screen counts, the boot section) unless allowed.
+if ($GameArgs -and $GameArgs -notmatch '--headless') { $eight.MKW_ALLOW_TEST_SWITCHES = '1' }
 $twelve = $eight.Clone(); $twelve.MKW_TWELVE_VIEW = '1'
 foreach ($job in @(@{ Name = '8'; Env = $eight }, @{ Name = '12'; Env = $twelve })) {
     $dir = Join-Path $OutRoot $job.Name
