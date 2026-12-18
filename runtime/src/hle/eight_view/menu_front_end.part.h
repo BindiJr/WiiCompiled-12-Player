@@ -207,10 +207,10 @@ bool RaceEnded() {
     return IsGuestPointer(raceinfo) && Memory::Read32(raceinfo + 0x28) >= 4;
 }
 // The game's pages under ours: every control of every page on the section's stack is hidden, but the backdrop's
-// (root panes named in kKeep: the menus' background and the top and bottom bands), so our page sits on the game's
-// own backdrop. Each frame while our page is up (a page re-shows its controls as it animates). The first time each
-// page is seen, its controls' root panes are logged by name.
-constexpr std::array<const char*, 4> kKeep{"bg", "obi_top", "obi_bottom", "MenuBG"};
+// (pages in kKeepPages: the menus' background and the top and bottom bands), so our page sits on the game's own
+// backdrop. Each frame while our page is up (a page re-shows its controls as it animates). The first time each page
+// is seen, its controls are logged (their root panes are all "RootPane", so pages are told apart by id).
+constexpr std::array<uint32_t, 2> kKeepPages{92, 94};
 std::string RootName(uint32_t control) {
     const uint32_t root = Memory::Read32(control + 0xBC);
     if (!IsGuestPointer(root)) {
@@ -222,14 +222,7 @@ std::string RootName(uint32_t control) {
     }
     return name;
 }
-bool Kept(const std::string& name) {
-    for (const char* k : kKeep) {
-        if (name.rfind(k, 0) == 0) {
-            return true;
-        }
-    }
-    return false;
-}
+bool KeptPage(uint32_t id) { return std::find(kKeepPages.begin(), kKeepPages.end(), id) != kKeepPages.end(); }
 void HideGamePages() {
     static std::vector<uint32_t> s_logged;
     const uint32_t section = mkw::SectionMgr::Get().Section().Address();
@@ -247,6 +240,7 @@ void HideGamePages() {
             continue;
         }
         const bool log = std::find(s_logged.begin(), s_logged.end(), page) == s_logged.end();
+        const bool keepPage = KeptPage(Memory::Read32(page + 4));
         std::string names;
         for (uint32_t i = 0; i < count; ++i) {
             const uint32_t control = Memory::Read32(data + i * 4);
@@ -254,7 +248,7 @@ void HideGamePages() {
                 continue;
             }
             const std::string name = RootName(control);
-            const bool keep = Kept(name);
+            const bool keep = keepPage;
             if (!keep) {
                 mkw::ui::UIControl(control).Hidden().Set(1);
             }

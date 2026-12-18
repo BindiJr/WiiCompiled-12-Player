@@ -40,7 +40,7 @@ constexpr const char* kLobby = R"RML(
 <head>
 <style>
 body { width: 100%; height: 100%; font-family: "Segoe UI"; font-size: 2.78vh; color: #ffffff;
-       background-color: #0a0c14e0; }
+       background-color: #00000000; }
 #title { position: absolute; left: 6%; top: 6%; font-size: 4.81vh; font-weight: bold; color: #00e6ff;
          font-effect: outline(0.28vh #000000); }
 #rows { position: absolute; left: 30%; top: 22%; width: 40%; }
