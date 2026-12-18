@@ -222,6 +222,14 @@ $cases = @(
        Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 8; Timeout = 400
        Expect = @('screen count: test: A on One Screen', 'screen count: One Screen; the page is VS / Battle again', 'menu-boot\] course picked')
        Forbid = @('Dual display canvas on', 'screen settings: shown') }
+    # Doc 102 phase 0, our own front end (MKW_FRONT_END=1): from our page (section 0x54, the game's pages get no input)
+    # the race starts with everything set by us, then back through the results to our page. FE8: 8 on one TV, Quit.
+    @{ Name = 'FE12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)'
+       Expect = @('front end: start: 12 players, 2 TVs', 'Dual display canvas on', 'front end: back on our page') }
+    @{ Name = 'FE8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
+       Expect = @('front end: start: 8 players, 1 TV', 'front end: test: Quit') ; Forbid = @('Dual display canvas on') }
     @{ Name = 'TEAM12'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '12' }
        Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
        Expect = @('\[menu-boot\] page 114: A \(Team Race\)', 'menu: solo testing: player 12 joins',

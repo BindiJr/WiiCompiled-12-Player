@@ -173,7 +173,69 @@ The fallback is a switch, `MKW_FRONT_END` (then a settings row), off by default 
 | **4. The rest** | Drift / manual (the game's drift page as a row), Mii picking; optional results page of ours. Time trial and GP stay on the game's menus. | 1 week+ | |
 
 **What it saves us:**
-- **Menu time.** Not measured yet (phase 0 measures it): the game's multiplayer menus are about 9 pages, each with a slide-in and slide-out. Our MB cases reach the character select in about 21 s and the courses in 35 s from boot (doc 40 history, T5/T6), mostly that walk. Ours is 3 pages with no waits between players.
+- **Menu time.** Measured in phase 0 (§6): about 48 s at 12 players and 25 s at 8, against the game's menus walked as fast as they allow. Before that: the game's multiplayer menus are about 9 pages, each with a slide-in and slide-out. Our MB cases reach the character select in about 21 s and the courses in 35 s from boot (doc 40 history, T5/T6), mostly that walk. Ours is 3 pages with no waits between players.
 - **Fitting work.** No more players 5-12 boxes built by hand into pages made for 4 (doc 92 and its parts, about 11,300 lines, 150 commits). New features land in our layout in minutes, not in a hook per page. The 12-player event setup (doc 40's L rows) becomes rows in the lobby.
 
 **What it costs:** some players will find a menu that isn't quite the game's (the user's own caveat); the game's menus stay one switch away. And during phases 1-3 there are two menus to keep working. After the user's verdict on phase 1, we decide whether the game-page fitting work stops.
+
+## 6. Phase 0 spike (Dec 18, 2026): it works
+
+**Verdict: the hand-off and the return both work.** From our page, a VS race starts with 12 players on 2 TVs, 8 on one TV, or 12 in two teams, with no game menu page in between, and the game comes back to our page after the results and after a Quit. Branch `w/front-end-0`. Everything sits behind `MKW_FRONT_END=1`, which is off by default.
+
+**How it goes.** `menu_front_end.part.h` (in `eight_view_menu.cpp`), the page `front_end_page.cpp`:
+- **Our page:** the multiplayer menu section (0x54) is our page. The game's pages under it get no input: our pad read clears every port's buttons and sticks while 0x54 is up. The page is a rough ImGui window drawn by the settings overlay, with sliders for players and TVs, a teams box, the course number and Start. Player 1's A or Start also starts.
+- **Start sets** (this is §1.4's list, now proven enough for a race):
+  - the menu scenario (Racedata +0xC10):
+    - 12 racers' characters and karts;
+    - their types: players 1-4 local; players 5-N as the CPU entries their pads take over, as the pick pages leave them;
+    - teams (r % 2);
+    - course, 150cc, VS, CPU hard, items, race 0, 3 laps, the teams flag;
+  - the player count as the main menu's pick (`EightViewFrontEndSetPlayers`, main_menu.part.h: `g_menuPlayers`, `g_twelvePick`);
+  - players 5-N registered (`g_extrasRegistered`);
+  - How many screens? (`g_count.choice`) and Screen Settings (`g_screenSettings`, an even split in player order);
+  - SectionPad slots 1-4: the GameCube port's id, current and new, and the port's controller attached to the slot's holder (as boot_race.cpp's `AttachFirstGcnController`, for slots 1-4).
+  - The race section resets the holders, so the attach runs again every frame of our race. Without that, slot 1 dropped out and the results page never took A.
+- **The section change:** `SectionMgr::SetNextSection` (0x23, or 0x27 with teams) then `RequestSceneChange(0, 0xFF)`. `Menu::ChangeSectionById` can't be used: it takes the page's button and crashed with none.
+- **The way back:** a hook on `SetNextSection` (PAL 0x80635A3C). Out of a race we started, any section that isn't a race section goes to 0x54 instead. The results' Next Race asked 0x4B and got 0x54. A Quit is the same path.
+- **What isn't set:** the race needs nothing else. The pick stores (`Picks`) stay empty, so `WritePicksToMenuScenario` leaves our racers alone. `EightViewCpuPicksAtRaceSetup` didn't change them in these runs.
+
+**Times** (this PC, an early figure; Mark later). Each is the time from entering the menu section (0x54) to the race's countdown (race stage 1). The game's path is the menu boot's pilot (`MKW_MENU_BOOT=race`), which presses as soon as each page takes input, so a person is slower:
+
+| | Game's menus | Ours | Saved |
+|---|---|---|---|
+| 12 players, 2 TVs (teams in the game's run) | 52.6 s | 4.5 s | 48 s |
+| 8 players, 1 TV | 29.3 s | 4.3 s | 25 s |
+
+- Ours is the section load (1.4-1.6 s) plus the race's own opening.
+- The game's path also passes section 0x1A (1.7 s) before the race; ours skips it.
+- **Coming back:**
+  - after a race: 11.5 s from the race's end to our page. That is the game's own results, which the test walks with an A every 1.5 s, and it is no faster than before: only the last section changes;
+  - after a Quit: 0.5 s.
+- The game's own return goes to the next race's menus (0x4B, then the course pick); we didn't time it.
+- `MKW_TEST_SECTION_TIMES=1` logs these times, with the front end on or off.
+
+**Checks:**
+- **FE12:** 12 players, 2 TVs, through the results back to our page.
+- **FE8:** 8 players, 1 TV, Quit back to our page.
+- **Teams:** a 12-player team race to 0x27 and back ran too, but has no check case.
+- Captures are in the conductor's notes folder (`front-end-0/`). The frame captures don't include the ImGui overlay, so frames on 0x54 show the game's page underneath (Controller Registration after the return).
+
+**Not proven:**
+- **The pause page's own Quit button.** The test calls the same section change directly; the hook catches any section asked.
+- **A person with real pads on the page.** ImGui's mouse works, and player 1's A or Start starts. The game's page under ours still draws.
+- **Players 5-12's own picks:** they race their default characters.
+
+**RmlUi:** not turned on.
+- aurora's CMake fetches its RmlUi fork from GitHub at configure time, which our offline builds can't do.
+- To turn it on:
+  - vendor that tarball, and FreeType if its build asks for it, under `Dependencies`;
+  - drop the `AURORA_ENABLE_RMLUI OFF` line in `runtime/CMakeLists.txt`;
+  - call aurora's RmlUi init and draw where the overlay draws;
+  - check it on our GX path.
+- About a day, and it is phase 1's first step.
+
+**Next (phase 1):**
+- a page that hides the game's page under it (or a section with no pages);
+- the picks of players 5-12 written to the CPU entries (`Picks`);
+- licence rules and unlocks;
+- the pause and Quit path tried by hand.

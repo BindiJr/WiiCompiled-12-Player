@@ -1,0 +1,335 @@
+// Part of eight_view_menu.cpp: our own front end, phase 0 spike (docs/8-player/102-own-front-end-study.md). Included
+// once from eight_view_menu.cpp, last. Not a standalone header.
+//
+// MKW_FRONT_END=1 (off by default; off, nothing here runs): the multiplayer menu section (0x54) is our page. The
+// game's pages there get no input (their presses are taken here), and the race is started from here, with every
+// value the race reads set by us instead of the game's pages:
+//   - the menu scenario (Racedata +0xC10): 12 racers, types (players 1-4 local, 5-N the CPU entries players 5-12
+//     race as, as the pick pages leave them), characters, karts, teams; course, class, mode, CPU, items;
+//   - the player count (main menu's pick: EightViewFrontEndSetPlayers), players 5-N registered (g_extrasRegistered);
+//   - the screens: How many screens? (g_count.choice) and Screen Settings (g_screenSettings: even split);
+//   - SectionPad slots 1-4 (current and new id, the GameCube port's) and their controller holders;
+// then SetNextSection + RequestSceneChange, as the game's own last page does (Menu::ChangeSectionById).
+// Coming back: SectionMgr::SetNextSection from a race section to any section but a race one goes to 0x54 instead
+// (the end of the series, the next race's course pick, Quit from pause), and the page is ours again.
+//
+// The page itself (rough, phase 0): an ImGui window (front_end::Draw from the settings overlay) with the player
+// count, TVs, teams, course and Start; player 1's A or Start starts too. Test switch MKW_TEST_FRONT_END=<frames>:
+// Start after that many frames on the page; MKW_TEST_FRONT_END_BACK=end|quit: after the race ends, A presses on
+// port 1 every 1.5 s through the game's results (end), or Quit as the pause page's Quit does (quit, 5 s in).
+// MKW_FRONT_END_PLAYERS (2-12, default 12), MKW_FRONT_END_TVS (1-2, default 2 at 9+ players), MKW_FRONT_END_TEAMS=1.
+void EightViewFrontEndSetPlayers(uint32_t players); // main_menu.part.h
+namespace front_end {
+void Start(); // below (the page's Start)
+}
+namespace {
+
+constexpr uint32_t kSectionMultiMenus = 0x54;
+constexpr uint32_t kFirstRaceSection = 0x18, kLastRaceSection = 0x2B; // (GP, TT, VS 0x20-0x23, team VS, battle 0x28-0x2B)
+constexpr uint32_t kSectionVs4 = 0x23, kSectionTeamVs4 = 0x27;
+constexpr uint32_t kSectionPadSlots = 0x34; // SectionMgr +0x34: 4 slots of 16 bytes {current id, new id, status, holder}
+
+struct FrontEnd {
+    int on = -1;          // MKW_FRONT_END (-1 not read yet)
+    uint32_t players = 12, tvs = 2, course = 0x08;
+    bool teams = false;
+    bool onPage = false;  // section 0x54 is up: our page
+    bool racing = false;  // we started the race (the way back is ours)
+    bool leaving = false; // started: the menu section is still up until the race's loads
+    bool startWanted = false;
+    uint32_t pageFrames = 0, raceFrames = 0, endFrames = 0;
+    uint16_t lastPort1 = 0xFFFF;
+    uint32_t testStart = 0; // MKW_TEST_FRONT_END: frames on the page, then Start
+    int testBack = 0;       // 1 end, 2 quit
+    bool quitDone = false;
+    double pageShownAt = 0, startAt = 0;
+    uint32_t visits = 0;
+    double endAt = 0;     // the race ended (or the test's Quit)
+};
+FrontEnd g_fe;
+
+uint32_t EnvU(const char* name, uint32_t fallback) {
+    const char* v = EnvSwitches::Get(name);
+    return v != nullptr && *v != 0 ? static_cast<uint32_t>(std::strtoul(v, nullptr, 0)) : fallback;
+}
+bool FrontEndOn() {
+    if (g_fe.on < 0) {
+        const char* v = EnvSwitches::Get("MKW_FRONT_END");
+        g_fe.on = v != nullptr && std::strcmp(v, "1") == 0 ? 1 : 0;
+        if (g_fe.on == 1) {
+            g_fe.players = std::clamp<uint32_t>(EnvU("MKW_FRONT_END_PLAYERS", 12), 2, kMaxLocals);
+            g_fe.tvs = std::clamp<uint32_t>(EnvU("MKW_FRONT_END_TVS", g_fe.players > kEightLocals ? 2 : 1), 1, 2);
+            g_fe.teams = EnvU("MKW_FRONT_END_TEAMS", 0) != 0;
+            g_fe.course = EnvU("MKW_FRONT_END_COURSE", 0x08);
+            g_fe.testStart = EnvU("MKW_TEST_FRONT_END", 0);
+            const char* back = EnvSwitches::Get("MKW_TEST_FRONT_END_BACK");
+            g_fe.testBack = back == nullptr ? 0 : std::strcmp(back, "quit") == 0 ? 2 : 1;
+            RT_LOGF("eight-view", "front end: on (%u players, %u TV%s%s)%c", g_fe.players, g_fe.tvs, g_fe.tvs > 1 ? "s" : "",
+                    g_fe.teams ? ", teams" : "", 10);
+        }
+    }
+    return g_fe.on == 1;
+}
+double NowSeconds() { return static_cast<double>(SDL_GetTicks()) / 1000.0; }
+
+uint32_t CurrentSection() {
+    const mkw::SectionMgr mgr = mkw::SectionMgr::Get();
+    const uint32_t section = mgr.Valid() ? mgr.Section().Address() : 0u;
+    return IsGuestPointer(section) ? Memory::Read32(section) : 0xFFFFFFFFu;
+}
+bool IsRaceSection(uint32_t id) { return id >= kFirstRaceSection && id <= kLastRaceSection; }
+
+// Characters and karts for players 1-12 (the boot races' list: a standard kart of each one's weight class).
+struct Pick {
+    uint32_t character, kart;
+};
+constexpr std::array<Pick, kMaxLocals> kPicks{{{0x00, 0x01}, {0x07, 0x01}, {0x10, 0x01}, {0x0A, 0x01}, {0x0F, 0x01}, {0x08, 0x00},
+                                              {0x06, 0x00}, {0x0E, 0x00}, {0x03, 0x02}, {0x09, 0x02}, {0x0B, 0x02}, {0x16, 0x02}}};
+
+void WriteScenario() {
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    if (!racedata.Valid()) {
+        return;
+    }
+    const mkw::RaceScenario menu = racedata.Menu();
+    const uint32_t locals = std::min<uint32_t>(g_fe.players, kNativeLocals);
+    for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+        const mkw::ScenarioPlayer racer = menu.Player(r);
+        racer.CharacterId().Set(kPicks[r].character);
+        racer.KartId().Set(kPicks[r].kart);
+        // Players 1-4 local; players 5-N race as CPU entries their pads take over (as the pick pages leave them).
+        racer.PlayerType().Set(r < locals ? mkw::ScenarioPlayer::kTypeLocal : mkw::ScenarioPlayer::kTypeCpu);
+        racer.Team().Set(g_fe.teams ? r % 2 : 0);
+    }
+    const mkw::Settings settings = menu.Settings();
+    settings.CourseId().Set(g_fe.course);
+    settings.EngineClass().Set(2); // 150cc
+    settings.GameMode().Set(mkw::Settings::kGameModeVs);
+    settings.GameType().Set(0);
+    settings.BattleType().Set(0);
+    settings.CpuMode().Set(2);
+    settings.ItemMode().Set(0);
+    settings.RaceNumber().Set(0);
+    settings.LapCount().Set(3);
+    settings.ModeFlags().Set(g_fe.teams ? mkw::Settings::kModeFlagTeams : 0u);
+}
+
+// SectionPad slots 1-4 as Controller Registration leaves them: the GameCube port's id, current and new, and the
+// port's controller in the slot's holder (Input::Manager::ConnectController's attach, boot_race.cpp). The holders
+// are reset when a section starts, so this runs every frame of our race (as boot_race.cpp's SectionPad::Update).
+void SetPadSlots(CpuContext* ctx) {
+    const uint32_t mgr = Memory::Read32(MKW_ADDR(kSectionMgrInstance));
+    const uint32_t input = Memory::Read32(MKW_ADDR(kInputManagerInstance));
+    if (!IsGuestPointer(mgr) || !IsGuestPointer(input)) {
+        return;
+    }
+    const uint32_t locals = std::min<uint32_t>(g_fe.players, kNativeLocals);
+    const CpuContext saved = *ctx;
+    for (uint32_t slot = 0; slot < locals; ++slot) {
+        const uint32_t id = (slot + 1) << 8 | 0x24; // a GameCube pad on port slot + 1
+        const uint32_t holder = input + 4 + slot * 236, controller = input + 0x3BA0 + slot * 176;
+        if (Memory::Read32(holder + 8) != controller) {
+            ctx->gpr[3] = holder;
+            ctx->gpr[4] = controller;
+            ctx->gpr[5] = 0;
+            MKW_GUEST_FUNC(80521554)(ctx); // RealControllerHolder::SetController
+            Memory::Write32(holder + 12, Memory::Read32(holder + 4));
+            ctx->gpr[3] = holder + 200;
+            ctx->gpr[4] = Memory::Read32(holder + 4);
+            MKW_GUEST_FUNC(80522364)(ctx);
+        }
+        if (Memory::Read32(mgr + kSectionPadSlots + 4 + slot * 16) != id) {
+            ctx->gpr[3] = mgr + kSectionPadSlots;
+            ctx->gpr[4] = slot;
+            ctx->gpr[5] = id;
+            MKW_GUEST_FUNC(8061B490)(ctx); // SectionPad::SetID
+        }
+        Memory::Write32(mgr + kSectionPadSlots + 4 + slot * 16 + 4, id); // (the new id too: the holder is handed out)
+    }
+    *ctx = saved;
+}
+
+void SetMenuState() {
+    EightViewFrontEndSetPlayers(g_fe.players);
+    for (uint32_t i = 0; i < kExtraLocals; ++i) {
+        g_extrasRegistered[i] = kNativeLocals + i < g_fe.players;
+    }
+    g_count.choice = g_fe.tvs >= 2 ? static_cast<int32_t>(kTwoScreensButton) : static_cast<int32_t>(1 - kTwoScreensButton);
+    g_count.mode = false;
+    g_screenSettings.chosen = g_fe.tvs >= 2;
+    for (uint32_t p = 0; p < kMaxLocals; ++p) {
+        g_screenSettings.display[p] = p < (g_fe.players + 1) / 2 ? 0 : 1; // an even split, in order
+    }
+}
+
+// SectionMgr::SetNextSection(mgr, section, animation) then RequestSceneChange(mgr, delay, fade colour), as
+// Menu::ChangeSectionById does with its button's delay (that needs a button; we have none).
+void ChangeSection(CpuContext* ctx, uint32_t section) {
+    const uint32_t mgr = Memory::Read32(MKW_ADDR(kSectionMgrInstance));
+    if (!IsGuestPointer(mgr)) {
+        return;
+    }
+    const CpuContext saved = *ctx;
+    ctx->gpr[3] = mgr;
+    ctx->gpr[4] = section;
+    ctx->gpr[5] = 0;
+    MKW_GUEST_FUNC(80635A3C)(ctx); // (the original, not our hook below)
+    ctx->gpr[3] = mgr;
+    ctx->gpr[4] = 0;
+    ctx->gpr[5] = 0xFF;
+    MKW_GUEST_FUNC(80635AC8)(ctx);
+    *ctx = saved;
+}
+
+void StartRace(CpuContext* ctx) {
+    WriteScenario();
+    SetMenuState();
+    SetPadSlots(ctx);
+    const uint32_t section = g_fe.teams ? kSectionTeamVs4 : kSectionVs4;
+    g_fe.startAt = NowSeconds();
+    RT_LOGF("eight-view", "front end: start: %u players, %u TV%s%s, course 0x%02X, section 0x%02X (%.2f s on our page)%c",
+            g_fe.players, g_fe.tvs, g_fe.tvs > 1 ? "s" : "", g_fe.teams ? ", teams" : "", g_fe.course, section,
+            g_fe.startAt - g_fe.pageShownAt, 10);
+    g_fe.racing = true;
+    g_fe.leaving = true;
+    g_fe.onPage = false;
+    g_fe.raceFrames = 0;
+    g_fe.endFrames = 0;
+    g_fe.quitDone = false;
+    ChangeSection(ctx, section);
+}
+
+bool RaceEnded() {
+    // Raceinfo's stage (+0x28): 4 the race is over for everyone (the results).
+    const uint32_t raceinfo = Memory::Read32(MKW_ADDR(kRaceinfoInstance));
+    return IsGuestPointer(raceinfo) && Memory::Read32(raceinfo + 0x28) >= 4;
+}
+// Test switch MKW_TEST_SECTION_TIMES=1 (front end on or off): the wall time at each section change and race stage,
+// for timing the game's menus against ours (doc 102 phase 0).
+void LogSectionTimes(uint32_t section) {
+    static const bool on = EnvSwitches::Get("MKW_TEST_SECTION_TIMES") != nullptr;
+    if (!on) {
+        return;
+    }
+    static uint32_t lastSection = 0xFFFFFFFFu, lastStage = 0xFFFFFFFFu;
+    static const double t0 = NowSeconds();
+    const uint32_t raceinfo = Memory::Read32(MKW_ADDR(kRaceinfoInstance));
+    const uint32_t stage = IsRaceSection(section) && IsGuestPointer(raceinfo) ? Memory::Read32(raceinfo + 0x28) : 0xFFFFFFFFu;
+    if (section != lastSection || stage != lastStage) {
+        RT_LOGF("eight-view", "section times: %.2f s: section 0x%02X, race stage %d%c", NowSeconds() - t0, section,
+                stage == 0xFFFFFFFFu ? -1 : static_cast<int>(stage), 10);
+        lastSection = section;
+        lastStage = stage;
+    }
+}
+} // namespace
+
+// The pad read (menu_texts.part.h EightViewRouteRead, last): our page's input, taken from the game's pages.
+void EightViewFrontEndRead(PADStatus* statuses) {
+    LogSectionTimes(CurrentSection());
+    if (!FrontEndOn()) {
+        return;
+    }
+    const uint32_t section = CurrentSection();
+    CpuContext* ctx = TryGetCpuContext();
+    if (g_fe.testStart > 0) {
+        // Test: ports 1-N (up to 4) read as connected, as the menu boot's port 1 (headless has no pads there).
+        for (uint32_t p = 0; p < std::min<uint32_t>(g_fe.players, kNativeLocals); ++p) {
+            statuses[p].err = PAD_ERR_NONE;
+        }
+    }
+    if (g_fe.leaving) {
+        if (section != kSectionMultiMenus) {
+            g_fe.leaving = false;
+        } else {
+            for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+                statuses[p].button = 0;
+            }
+            return;
+        }
+    }
+    if (section == kSectionMultiMenus) {
+        if (!g_fe.onPage) {
+            g_fe.onPage = true;
+            g_fe.pageFrames = 0;
+            g_fe.pageShownAt = NowSeconds();
+            ++g_fe.visits;
+            RT_LOGF("eight-view", "front end: our page (visit %u)%s%c", g_fe.visits,
+                    g_fe.racing ? ", back from the race" : "", 10);
+            if (g_fe.racing && g_fe.endFrames > 0) {
+                RT_LOGF("eight-view", "front end: back on our page %.2f s after the race ended (or Quit)%c",
+                        NowSeconds() - g_fe.endAt, 10);
+            }
+            g_fe.racing = false;
+        }
+        ++g_fe.pageFrames;
+        const uint16_t port1 = statuses[0].err == PAD_ERR_NONE ? statuses[0].button : 0;
+        const bool press = (port1 & (PAD_BUTTON_A | PAD_BUTTON_START)) != 0 && (g_fe.lastPort1 & (PAD_BUTTON_A | PAD_BUTTON_START)) == 0;
+        g_fe.lastPort1 = port1;
+        // The game's pages underneath get nothing (our page has the input).
+        for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+            statuses[p].button = 0;
+            statuses[p].stickX = statuses[p].stickY = statuses[p].substickX = statuses[p].substickY = 0;
+            statuses[p].triggerL = statuses[p].triggerR = 0;
+        }
+        const bool test = g_fe.testStart > 0 && g_fe.visits == 1 && g_fe.pageFrames == g_fe.testStart;
+        if ((press && g_fe.pageFrames > 30) || test || g_fe.startWanted) {
+            g_fe.startWanted = false;
+            if (ctx != nullptr) {
+                StartRace(ctx);
+            }
+        }
+        return;
+    }
+    g_fe.onPage = false;
+    if (!g_fe.racing || !IsRaceSection(section)) {
+        return;
+    }
+    ++g_fe.raceFrames;
+    if (ctx != nullptr) {
+        SetPadSlots(ctx);
+    }
+    if (RaceEnded()) {
+        if (g_fe.endFrames++ == 0) {
+            g_fe.endAt = NowSeconds();
+        }
+    }
+    // Test: through the results with A (the game's own way out), or Quit as the pause page's Quit.
+    if (g_fe.testBack == 1 && g_fe.endFrames > 0 && g_fe.endFrames % 90 == 0) {
+        statuses[0].err = PAD_ERR_NONE;
+        statuses[0].button |= PAD_BUTTON_A;
+    }
+    if (g_fe.testBack == 2 && !g_fe.quitDone && g_fe.raceFrames == 300 && ctx != nullptr) {
+        g_fe.quitDone = true;
+        RT_LOGF("eight-view", "front end: test: Quit (as the pause page's Quit: the menus' section)%c", 10);
+        g_fe.endFrames = 1;
+        g_fe.endAt = NowSeconds();
+        ChangeSection(ctx, kSectionMultiMenus);
+    }
+}
+
+// SectionMgr::SetNextSection(mgr, section, animation): out of a race we started, back to our page.
+extern "C" void SectionMgr_SetNextSection_80635a3c(CpuContext* ctx) {
+    if (FrontEndOn()) {
+        const uint32_t from = CurrentSection();
+        const uint32_t to = ctx->gpr[4];
+        if (g_fe.racing && IsRaceSection(from) && !IsRaceSection(to) && to != kSectionMultiMenus) {
+            RT_LOGF("eight-view", "front end: section 0x%02X -> 0x%02X asked; our page (0x%02X) instead%c", from, to,
+                    kSectionMultiMenus, 10);
+            ctx->gpr[4] = kSectionMultiMenus;
+        } else {
+            RT_LOGF("eight-view", "front end: section 0x%02X -> 0x%02X%c", from, to, 10);
+        }
+    }
+    MKW_GUEST_NEXT(80635A3C)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80635A3C, SectionMgr_SetNextSection_80635a3c, "SectionMgr_SetNextSection_80635a3c");
+
+namespace front_end {
+bool Active() { return FrontEndOn() && g_fe.onPage; }
+void Start() { g_fe.startWanted = true; }
+uint32_t& Players() { return g_fe.players; }
+uint32_t& Tvs() { return g_fe.tvs; }
+bool& Teams() { return g_fe.teams; }
+uint32_t& Course() { return g_fe.course; }
+} // namespace front_end
