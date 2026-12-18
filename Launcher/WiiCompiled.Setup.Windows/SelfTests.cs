@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
-using Tomlyn;
 using WiiCompiled.Setup.Common;
 
 namespace WiiCompiled.Setup.Windows;
@@ -77,9 +76,13 @@ internal static partial class SelfTests
             RuntimeConfiguration.SetRetroRewindRoot, RuntimeConfiguration.RemoveRetroRewindRootIfOwned),
             failures);
         Test("Runtime configuration key matching", TestRuntimeConfigurationKeyMatching, failures);
+        Test("Unreadable runtime configuration", TestUnreadableRuntimeConfiguration, failures);
+        Test("Damaged disc image failure", TestDamagedDiscImageFailure, failures);
+        Test("Cancel kills orphaned descendants", TestCancelKillsOrphanedDescendants, failures);
         Test("Runtime configuration quoted keys", TestRuntimeConfigurationQuotedKeys, failures);
         Test("Install location validation", TestInstallLocationValidation, failures);
         Test("Command line contract", TestCommandLineContract, failures);
+        Test("Version probe on an unsupported host", TestVersionProbeOnUnsupportedHost, failures);
         Test("Portable root discovery", TestPortableRootDiscovery, failures);
         Test("Portable install validation failure leaves no marker",
             TestPortableValidationFailureLeavesNoMarker, failures);
@@ -91,6 +94,10 @@ internal static partial class SelfTests
         Test("Portable move retries a failed cleanup", TestPortableMoveRetriesFailedCleanup, failures);
         Test("Install transaction rollback", TestInstallTransactionRollback, failures);
         Test("Install move transient-lock policy", TestInstallMoveTransientLockPolicy, failures);
+        Test("Literal build script path", TestLiteralBuildScriptPath, failures);
+        Test("Blocked compiler launch detection", TestBlockedLaunchDetection, failures);
+        Test("Build retries", TestBuildRetries, failures);
+        Test("App Control block detection", TestAppControlBlockDetection, failures);
         Test("Install scratch recovery", TestInstallScratchRecovery, failures);
         Test("Shortcut cleanup is best effort", TestShortcutCleanupIsBestEffort, failures);
         Test("Portable uninstall leaves the account's shortcuts", TestPortableUninstallKeepsShortcuts, failures);
@@ -408,6 +415,91 @@ internal static partial class SelfTests
     /// TOML keys are case-sensitive and the runtime compares them exactly, so the host must match
     /// case too, or it silently writes a key the runtime never reads.
     /// </summary>
+    private static void TestUnreadableRuntimeConfiguration()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "mkwc-config-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var config = Path.Combine(directory, RuntimeConfiguration.ConfigFileName);
+            var zeros = new byte[64];
+            File.WriteAllBytes(config, zeros);
+            var dvdRoot = Path.Combine(directory, "DATA");
+            RuntimeConfiguration.SetDvdRoot(config, dvdRoot);
+            if (RuntimeConfiguration.GetPath(config, "dvd_root") != Path.GetFullPath(dvdRoot))
+                throw new Exception("A zero-filled configuration was not replaced.");
+            if (!File.ReadAllBytes(config + ".corrupt").SequenceEqual(zeros))
+                throw new Exception("The unreadable configuration was not kept aside.");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static void TestDamagedDiscImageFailure()
+    {
+        var image = Path.Combine(Path.GetTempPath(), "games", "Mario Kart Wii.rvz");
+        const string esc = "\u001b";
+        var damaged = NodToolFailure.Create("nodtool could not read this disc image.",
+            $"{esc}[32m INFO{esc}[0m Loading {image}\n" +
+            "Failed: Reading partition header 0:2: Invalid Zstandard frame header\n" +
+            "Caused by: Invalid Zstandard frame header", image);
+        if (damaged.Message != NodToolFailure.DamagedImageMessage ||
+            InstallFailureCodes.For(damaged) != InstallFailureCodes.DamagedDiscImage)
+            throw new Exception("A decompression failure was not reported as a damaged image: " + damaged.Message);
+        var detail = damaged.InnerException?.Message ?? "";
+        if (!detail.Contains("Invalid Zstandard frame header", StringComparison.Ordinal) ||
+            detail.Contains(esc, StringComparison.Ordinal) || detail.Contains(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase))
+            throw new Exception("The damaged-image detail is wrong: " + detail);
+
+        var truncated = NodToolFailure.Create("Game extraction failed.",
+            "Failed: Reading block for sector 4096: failed to fill whole buffer", image);
+        if (!NodToolFailure.IsDamagedImage(truncated))
+            throw new Exception("A truncated image was not reported as damaged.");
+
+        var unsupported = NodToolFailure.Create("nodtool could not read this disc image.",
+            $"{esc}[32m INFO{esc}[0m Loading {image}\nFailed: disc format error: Unknown disc format", image);
+        if (NodToolFailure.IsDamagedImage(unsupported) || InstallFailureCodes.For(unsupported) is not null ||
+            unsupported.Message != "nodtool could not read this disc image. Failed: disc format error: Unknown disc format")
+            throw new Exception("An unknown format was misreported: " + unsupported.Message);
+
+        var compressedName = Path.Combine(Path.GetTempPath(), "games", "Mario Kart Wii (compressed).rvz");
+        var denied = NodToolFailure.Create("nodtool could not read this disc image.",
+            $"Failed: Opening {compressedName}\nCaused by: Access is denied. (os error 5)", compressedName);
+        if (NodToolFailure.IsDamagedImage(denied))
+            throw new Exception("A file name was taken for damage: " + denied.Message);
+
+        var relative = Path.Combine("compressed", "game.rvz");
+        var relativeDenied = NodToolFailure.Create("nodtool could not read this disc image.",
+            $"Failed: Opening {relative}\nCaused by: Access is denied. (os error 5)", relative);
+        if (NodToolFailure.IsDamagedImage(relativeDenied))
+            throw new Exception("A relative path was taken for damage: " + relativeDenied.Message);
+
+        var hashMismatch = NodToolFailure.Create("nodtool could not read this disc image.",
+            "Failed: disc format error: WIA/RVZ hash mismatch: expected abc, got def", image);
+        if (!NodToolFailure.IsDamagedImage(hashMismatch))
+            throw new Exception("An RVZ hash mismatch was not reported as damaged.");
+    }
+
+    /// <summary>
+    /// cmd exits at once and leaves ping holding the output pipe, out of reach of a process-tree
+    /// kill. Cancelling must still end the run instead of waiting for the orphan forever.
+    /// </summary>
+    private static void TestCancelKillsOrphanedDescendants()
+    {
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        // The first ping holds cmd for a second, so the orphan starts after cmd is in its job.
+        var ping = Path.Combine(Environment.SystemDirectory, "PING.EXE");
+        var run = ProcessRunner.RunAsync(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+            ["/c", ping, "-n", "2", "127.0.0.1", ">nul", "&", "start", "/b", ping, "-n", "20", "127.0.0.1"],
+            null, cancel.Token);
+        if (!run.ContinueWith(_ => { }).Wait(TimeSpan.FromSeconds(12)))
+            throw new Exception("Cancelling left an orphaned child holding the run open.");
+        if (!run.IsCanceled)
+            throw new Exception("The orphaned child was not cancelled: " + run.Status);
+    }
+
     private static void TestRuntimeConfigurationKeyMatching()
     {
         var root = Path.Combine(Path.GetTempPath(), "mkwc-tomlcase-" + Guid.NewGuid().ToString("N"));
@@ -485,14 +577,11 @@ internal static partial class SelfTests
 
             const string broken = "[paths]\r\ndvd_root = 1\r\ndvd_root = 2\r\n";
             File.WriteAllText(config, broken);
-            try
-            {
-                RuntimeConfiguration.SetDvdRoot(config, owned);
-                throw new Exception("An unparseable config was rewritten.");
-            }
-            catch (TomlException) { }
-            if (File.ReadAllText(config) != broken)
-                throw new Exception("An unparseable config was modified.");
+            RuntimeConfiguration.SetDvdRoot(config, owned);
+            if (RuntimeConfiguration.GetResolvedPath(config, "dvd_root") != fullOwned)
+                throw new Exception("An unparseable config was not replaced.");
+            if (File.ReadAllText(config + ".corrupt") != broken)
+                throw new Exception("An unparseable config was not kept aside unchanged.");
         }
         finally
         {
@@ -617,6 +706,43 @@ internal static partial class SelfTests
         Rejects("The removed configuration read verb", "--get-config");
         Rejects("The removed configuration write verb", "--set-config", "--install-dir", "fixed");
         Rejects("A bare setting assignment", "--check-products", "video.show_fps=true");
+    }
+
+    /// <summary>
+    /// Wheel Wizard probes --version before it trusts a downloaded setup, so the probe must answer
+    /// even where the setup itself refuses to run.
+    /// </summary>
+    private static void TestVersionProbeOnUnsupportedHost()
+    {
+        var hostChecks = 0;
+        void Unsupported()
+        {
+            hostChecks++;
+            throw new PlatformNotSupportedException("unsupported host");
+        }
+
+        (int Code, string Out, string Error) Invoke(params string[] args)
+        {
+            var (originalOut, originalError) = (Console.Out, Console.Error);
+            var (output, error) = (new StringWriter(), new StringWriter());
+            Console.SetOut(output);
+            Console.SetError(error);
+            try { return (Program.Run(args, Unsupported), output.ToString(), error.ToString()); }
+            finally
+            {
+                Console.SetOut(originalOut);
+                Console.SetError(originalError);
+            }
+        }
+
+        var version = Invoke("--version");
+        if (version.Code != 0 || version.Out.Trim() != ProductInfo.Version)
+            throw new Exception($"--version failed on an unsupported host: {version.Code} {version.Error.Trim()}");
+
+        var install = Invoke("--silent", "--game", "g.iso", "--install-dir",
+            Path.Combine(Path.GetTempPath(), "mkwc-unsupported-" + Guid.NewGuid().ToString("N")));
+        if (install.Code == 0 || hostChecks == 0 || !install.Error.Contains("unsupported host"))
+            throw new Exception("An install ran on an unsupported host.");
     }
 
     /// <summary>
@@ -1156,6 +1282,153 @@ internal static partial class SelfTests
         finally
         {
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static void TestLiteralBuildScriptPath() => WithTempDirectory("build-path", root =>
+    {
+        var sibling = InstalledLayout.Workspace(Path.Combine(root, "E"));
+        Directory.CreateDirectory(sibling);
+        File.WriteAllText(Path.Combine(sibling, "LocalBuild.ps1"), "throw 'wrong workspace'");
+        var install = Path.Combine(root, "[Emulators]");
+        var workspace = InstalledLayout.Workspace(install);
+        Directory.CreateDirectory(workspace);
+        File.WriteAllText(Path.Combine(workspace, "LocalBuild.ps1"), """
+            param($Workspace, $Toolkit, $Profile, $OutputDirectory, $X86CpuProfile, [switch]$ForceCleanBuild)
+            if ($PSScriptRoot -ne $Workspace -or !$ForceCleanBuild) { throw 'wrong build arguments' }
+            [IO.File]::WriteAllBytes((Join-Path $OutputDirectory 'WiiCompiled.exe'), [byte[]]::new(65536))
+            [IO.File]::WriteAllText((Join-Path $OutputDirectory 'local-build.json'), '{}')
+            """);
+        var output = Directory.CreateDirectory(Path.Combine(install, "O'Brien & $test")).FullName;
+        var service = new LocalBuildService(new DelegatingInstallReporter(_ => { }));
+        service.BuildAsync(install, BuildProfile.Base, output, RetroWfcPayloadMode.NotApplicable,
+            null, null, CancellationToken.None, forceCleanBuild: true).GetAwaiter().GetResult();
+    });
+
+    private static void TestBlockedLaunchDetection()
+    {
+        // Lines from setup logs where security software kept the compiler or linker from starting.
+        if (!LocalBuildService.IsBlockedLaunch("ninja: fatal: CreateProcess: Access is denied."))
+            throw new Exception("A refused ninja launch was not detected.");
+        if (!LocalBuildService.IsBlockedLaunch(
+                @"C:\Users\u\AppData\Roaming\CT-MKWII\Recomp\Install\Toolkit\llvm-mingw\bin\clang-22: Permission denied "))
+            throw new Exception("A refused clang launch was not detected.");
+        // CMake reports a refused Ninja launch with libuv's bare error text, and PowerShell a refused CMake.
+        if (!LocalBuildService.IsBlockedLaunch("operation not permitted"))
+            throw new Exception("A refused Ninja launch was not detected.");
+        if (!LocalBuildService.IsBlockedLaunch("This command cannot be run due to the error: Access is denied."))
+            throw new Exception("A refused CMake launch was not detected.");
+        if (LocalBuildService.IsBlockedLaunch(@"C:\work\shard.cpp:12:3: error: use of undeclared identifier 'x'"))
+            throw new Exception("A compile error was taken for a refused launch.");
+        if (LocalBuildService.IsBlockedLaunch("rm: cannot remove 'out': Permission denied"))
+            throw new Exception("An unrelated permission error was taken for a refused compiler launch.");
+
+        var blocked = false;
+        foreach (var line in new[]
+                 {
+                     "MKWCBUILD:ATTEMPT 1 of 3", "ninja: fatal: CreateProcess: Access is denied.",
+                     "MKWCBUILD:ATTEMPT 2 of 3", @"C:\work\shard.cpp:1:1: error: x"
+                 })
+            blocked = LocalBuildService.UpdateLaunchBlocked(blocked, line);
+        if (blocked)
+            throw new Exception("A blocked launch in an earlier attempt explained a later compile error.");
+        if (!LocalBuildService.UpdateLaunchBlocked(
+                LocalBuildService.UpdateLaunchBlocked(false, "ninja: fatal: CreateProcess: Access is denied."),
+                "ninja: build stopped: subcommand failed."))
+            throw new Exception("A blocked launch was forgotten before its attempt ended.");
+    }
+
+    /// <summary>
+    /// A blocked launch is retried once without cleaning, so completed work survives; only another kind
+    /// of failure falls back to a clean build.
+    /// </summary>
+    private static void TestBuildRetries()
+    {
+        List<bool> Run(bool forceClean, params Exception?[] outcomes)
+        {
+            var calls = new List<bool>();
+            ProductRepairService.BuildWithRetriesAsync(forceClean, _ => { }, clean =>
+            {
+                calls.Add(clean);
+                var outcome = outcomes[calls.Count - 1];
+                return outcome is null ? Task.CompletedTask : Task.FromException(outcome);
+            }).GetAwaiter().GetResult();
+            return calls;
+        }
+        static string Describe(List<bool> calls) => string.Join(",", calls);
+        var blocked = new BuildLaunchBlockedException("blocked");
+        var failed = new InvalidOperationException("failed");
+
+        if (Describe(Run(false, blocked, null)) != "False,False")
+            throw new Exception("A blocked launch was not retried without cleaning.");
+        if (Describe(Run(true, blocked, null)) != "True,False")
+            throw new Exception("A blocked launch after a forced clean start discarded the completed work again.");
+        if (Describe(Run(false, blocked, failed, null)) != "False,False,True")
+            throw new Exception("An ordinary failure after a blocked launch did not fall back to a clean build.");
+        if (Describe(Run(false, failed, blocked, null)) != "False,True,False")
+            throw new Exception("A blocked launch during the clean fallback was not retried.");
+        try
+        {
+            Run(false, blocked, failed, blocked, null);
+            throw new Exception("A second blocked launch in one operation was retried.");
+        }
+        catch (BuildLaunchBlockedException) { }
+        if (Describe(Run(false, failed, null)) != "False,True")
+            throw new Exception("An ordinary failure did not fall back to a clean build.");
+        try
+        {
+            Run(false, blocked, blocked, null);
+            throw new Exception("A launch blocked twice was retried again.");
+        }
+        catch (BuildLaunchBlockedException) { }
+        try
+        {
+            Run(true, failed, null);
+            throw new Exception("A forced clean build was retried after an ordinary failure.");
+        }
+        catch (InvalidOperationException ex) when (ex.Message == "failed") { }
+        try
+        {
+            Run(false, new AppControlBlockedException("app control"), null);
+            throw new Exception("A build blocked by App Control was retried.");
+        }
+        catch (AppControlBlockedException) { }
+    }
+
+    private static void TestAppControlBlockDetection()
+    {
+        if (!LocalBuildService.IsAppControlBlock(new System.ComponentModel.Win32Exception(4551)))
+            throw new Exception("An App Control policy refusal was not recognized.");
+        // Malicious/unwanted verdicts and reputation-service outages must not advise turning protection off.
+        foreach (var code in new[] { 2, 5, 193, 4550, 4552, 4556, 4557, 4559, 4560, 4580, 4581, 4582, 4583 })
+            if (LocalBuildService.IsAppControlBlock(new System.ComponentModel.Win32Exception(code)))
+                throw new Exception($"Start failure {code} was taken for an App Control refusal.");
+        if (LocalBuildService.IsAppControlBlock(new InvalidOperationException("4551")))
+            throw new Exception("A non-Win32 failure was taken for an App Control refusal.");
+
+        var toolkit = Path.Combine(Path.GetTempPath(), "mkwc-appcontrol-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            if (LocalBuildService.FindAppControlBlockedTool(toolkit) is not null)
+                throw new Exception("A toolkit without tools reported an App Control block.");
+            // A file Windows cannot start at all is an ordinary start failure, not a policy refusal.
+            Directory.CreateDirectory(Path.Combine(toolkit, "Ninja"));
+            File.WriteAllText(Path.Combine(toolkit, "Ninja", "ninja.exe"), "not an executable");
+            if (LocalBuildService.FindAppControlBlockedTool(toolkit) is not null)
+                throw new Exception("An invalid executable was reported as an App Control block.");
+            var bin = Path.Combine(toolkit, "llvm-mingw", "bin");
+            Directory.CreateDirectory(bin);
+            foreach (var name in new[] { "clang-22.exe", "clang-format.exe", "clang-scan-deps.exe", "clang-.exe" })
+                File.WriteAllText(Path.Combine(bin, name), "");
+            var compilers = LocalBuildService.AppControlProbePaths(toolkit)
+                .Where(path => Path.GetFileName(path).StartsWith("clang-", StringComparison.Ordinal)).ToList();
+            if (compilers.Count != 1 || Path.GetFileName(compilers[0]) != "clang-22.exe")
+                throw new Exception("The probe did not pick exactly the real clang compiler: " +
+                                    string.Join(", ", compilers.Select(Path.GetFileName)));
+        }
+        finally
+        {
+            if (Directory.Exists(toolkit)) Directory.Delete(toolkit, recursive: true);
         }
     }
 
