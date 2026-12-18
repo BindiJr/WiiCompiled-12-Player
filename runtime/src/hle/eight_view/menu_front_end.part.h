@@ -177,6 +177,19 @@ struct Click {
 std::mutex g_clickMutex;
 std::vector<Click> g_clicks;
 
+// The racers' characters and vehicles (character/vehicle, hex), for the log: the menu's at Start, the race's once
+// it runs (the picks players 5-12 race with, after the game's race setup).
+std::string RacerList(const mkw::RaceScenario& scenario) {
+    std::string out;
+    char item[16];
+    for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+        const mkw::ScenarioPlayer racer = scenario.Player(r);
+        std::snprintf(item, sizeof(item), " %02X/%02X%s", racer.CharacterId().Get(), racer.KartId().Get(), racer.IsCpu() ? "c" : "");
+        out += item;
+    }
+    return out;
+}
+
 void WriteScenario() {
     const mkw::Racedata racedata = mkw::Racedata::Get();
     if (!racedata.Valid()) {
@@ -293,6 +306,9 @@ void StartRace(CpuContext* ctx) {
     SetPadSlots(ctx);
     const uint32_t section = g_fe.mode >= 2 ? kSectionBattle4 : g_fe.teams ? kSectionTeamVs4 : kSectionVs4;
     g_fe.startAt = NowSeconds();
+    if (const mkw::Racedata racedata = mkw::Racedata::Get(); racedata.Valid()) {
+        RT_LOGF("eight-view", "front end: menu racers:%s%c", RacerList(racedata.Menu()).c_str(), 10);
+    }
     RT_LOGF("eight-view", "front end: start: %u players, %u TV%s%s, course 0x%02X, section 0x%02X (%.2f s on our page)%c",
             g_fe.players, g_fe.tvs, g_fe.tvs > 1 ? "s" : "", g_fe.teams ? ", teams" : "", g_fe.course, section,
             g_fe.startAt - g_fe.pageShownAt, 10);
@@ -648,6 +664,11 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         return;
     }
     ++g_fe.raceFrames;
+    if (g_fe.raceFrames == 120) {
+        if (const mkw::Racedata racedata = mkw::Racedata::Get(); racedata.Valid()) {
+            RT_LOGF("eight-view", "front end: race racers:%s%c", RacerList(racedata.Race()).c_str(), 10);
+        }
+    }
     if (g_fe.testStart > 0 && g_fe.raceFrames == 420 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
         FrameCaptureNamed("fe-race");
     }

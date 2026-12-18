@@ -116,7 +116,8 @@ div, img { position: absolute; box-sizing: border-box; }
 .box.in { display: block; }
 .box .badge { left: 7dp; top: 9dp; width: 32dp; height: 32dp; border-radius: 16dp; border: 3dp #ffffff; font-size: 30dp;
               line-height: 27dp; text-align: center; }
-.box .badge.two { width: 44dp; font-size: 28dp; }
+.box .badge.two { width: 48dp; font-size: 28dp; }
+.box.two .who { left: 62dp; }
 .box .who { left: 46dp; top: 0dp; line-height: 54dp; }
 .box.choosing .who { color: #aaaaaa; }
 .box img.face { left: 12dp; top: 62dp; width: 80dp; height: 80dp; }
@@ -228,13 +229,13 @@ std::string LobbyRml() {
         std::snprintf(buf, sizeof(buf), "<div class=\"cur p%d%s\" id=\"cur%d\">%d</div>\n", p + 1, p >= 9 ? " two" : "", p, p + 1);
         chars += buf;
         std::snprintf(buf, sizeof(buf),
-                      "<div class=\"box plate p%d\" id=\"box%d\" style=\"left: %ddp; top: %ddp;\">"
+                      "<div class=\"box plate p%d%s\" id=\"box%d\" style=\"left: %ddp; top: %ddp;\">"
                       "<div class=\"badge%s\">%d</div><div class=\"who\" id=\"who%d\"></div>"
                       "<img class=\"face\" id=\"face%d\" src=\"\"/><img class=\"ride\" id=\"ride%d\" src=\"\"/>"
                       "<div class=\"hit\" id=\"vl%d\" style=\"left: 94dp;\"><div class=\"arrow\"></div></div>"
                       "<div class=\"hit\" id=\"vr%d\" style=\"left: 242dp;\"><div class=\"arrow right\"></div></div>"
                       "<div class=\"done\"></div></div>\n",
-                      p + 1, p, 35 + (p % 6) * 310, 578 + (p / 6) * 160, p >= 9 ? " two" : "", p + 1, p, p, p, p, p);
+                      p + 1, p >= 9 ? " two" : "", p, 35 + (p % 6) * 310, 578 + (p / 6) * 160, p >= 9 ? " two" : "", p + 1, p, p, p, p, p);
         chars += buf;
     }
     return "<rml><head><style>" + css +
@@ -436,7 +437,7 @@ bool DrawRml(bool active) {
             }
             // The player's box.
             const uint32_t stage = front_end::StageOf(p);
-            std::string boxClass = "box plate p" + std::to_string(p + 1);
+            std::string boxClass = "box plate p" + std::to_string(p + 1) + (p >= 9 ? " two" : "");
             if (in) boxClass += " in";
             if (stage == 0) boxClass += " choosing";
             if (stage == 2) boxClass += " done-stage";
