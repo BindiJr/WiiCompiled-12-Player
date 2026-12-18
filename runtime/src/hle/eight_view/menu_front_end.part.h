@@ -44,6 +44,7 @@ struct FrontEnd {
     bool quitDone = false;
     double pageShownAt = 0, startAt = 0;
     uint32_t visits = 0;
+    double endAt = 0;     // the race ended (or the test's Quit)
 };
 FrontEnd g_fe;
 
@@ -203,10 +204,29 @@ bool RaceEnded() {
     const uint32_t raceinfo = Memory::Read32(MKW_ADDR(kRaceinfoInstance));
     return IsGuestPointer(raceinfo) && Memory::Read32(raceinfo + 0x28) >= 4;
 }
+// Test switch MKW_TEST_SECTION_TIMES=1 (front end on or off): the wall time at each section change and race stage,
+// for timing the game's menus against ours (doc 102 phase 0).
+void LogSectionTimes(uint32_t section) {
+    static const bool on = EnvSwitches::Get("MKW_TEST_SECTION_TIMES") != nullptr;
+    if (!on) {
+        return;
+    }
+    static uint32_t lastSection = 0xFFFFFFFFu, lastStage = 0xFFFFFFFFu;
+    static const double t0 = NowSeconds();
+    const uint32_t raceinfo = Memory::Read32(MKW_ADDR(kRaceinfoInstance));
+    const uint32_t stage = IsRaceSection(section) && IsGuestPointer(raceinfo) ? Memory::Read32(raceinfo + 0x28) : 0xFFFFFFFFu;
+    if (section != lastSection || stage != lastStage) {
+        RT_LOGF("eight-view", "section times: %.2f s: section 0x%02X, race stage %d%c", NowSeconds() - t0, section,
+                stage == 0xFFFFFFFFu ? -1 : static_cast<int>(stage), 10);
+        lastSection = section;
+        lastStage = stage;
+    }
+}
 } // namespace
 
 // The pad read (menu_texts.part.h EightViewRouteRead, last): our page's input, taken from the game's pages.
 void EightViewFrontEndRead(PADStatus* statuses) {
+    LogSectionTimes(CurrentSection());
     if (!FrontEndOn()) {
         return;
     }
@@ -237,8 +257,8 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             RT_LOGF("eight-view", "front end: our page (visit %u)%s%c", g_fe.visits,
                     g_fe.racing ? ", back from the race" : "", 10);
             if (g_fe.racing && g_fe.endFrames > 0) {
-                RT_LOGF("eight-view", "front end: back on our page %.2f s after the race ended%c",
-                        static_cast<double>(g_fe.endFrames) / 60.0, 10);
+                RT_LOGF("eight-view", "front end: back on our page %.2f s after the race ended (or Quit)%c",
+                        NowSeconds() - g_fe.endAt, 10);
             }
             g_fe.racing = false;
         }
@@ -270,7 +290,9 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         SetPadSlots(ctx);
     }
     if (RaceEnded()) {
-        ++g_fe.endFrames;
+        if (g_fe.endFrames++ == 0) {
+            g_fe.endAt = NowSeconds();
+        }
     }
     // Test: through the results with A (the game's own way out), or Quit as the pause page's Quit.
     if (g_fe.testBack == 1 && g_fe.endFrames > 0 && g_fe.endFrames % 90 == 0) {
@@ -281,6 +303,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         g_fe.quitDone = true;
         RT_LOGF("eight-view", "front end: test: Quit (as the pause page's Quit: the menus' section)%c", 10);
         g_fe.endFrames = 1;
+        g_fe.endAt = NowSeconds();
         ChangeSection(ctx, kSectionMultiMenus);
     }
 }
