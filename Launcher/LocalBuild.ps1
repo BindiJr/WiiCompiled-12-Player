@@ -79,7 +79,7 @@ function Get-MkwPhysicalMemoryGiB {
     <#
     Installed RAM in whole GiB. ComputerInfo asks the kernel directly (GlobalMemoryStatusEx);
     WMI is only the fallback because its service can be disabled or broken. Without either,
-    8 GiB keeps the job counts moderate.
+    4 GiB keeps the job counts safe on a small machine.
     #>
     try {
         Add-Type -AssemblyName Microsoft.VisualBasic
@@ -88,8 +88,8 @@ function Get-MkwPhysicalMemoryGiB {
         try {
             $bytes = (Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory
         } catch {
-            Write-Host "MKWCBUILD: Installed memory could not be read; assuming 8 GiB."
-            return 8
+            Write-Host "MKWCBUILD: Installed memory could not be read; assuming 4 GiB."
+            return 4
         }
     }
     return [math]::Max(1, [math]::Floor($bytes / 1GB))
