@@ -65,7 +65,9 @@ Set-StrictMode -Version 3.0
 # shared with launcher/Prepare-NativePrebuilt.ps1 so the precompiled aurora/third-party
 # archives and the objects compiled here can never be produced with different settings.
 # See NativeBuildFlags.ps1; Build-Installer.ps1 stages it beside this script.
-. (Join-Path $PSScriptRoot 'NativeBuildFlags.ps1')
+$originalLocation = $PWD.Path
+Set-Location -LiteralPath $PSScriptRoot
+try { . .\NativeBuildFlags.ps1 } finally { Set-Location -LiteralPath $originalLocation }
 
 function Write-MkwBuildStep([string]$StepId, [string]$Message) {
     <#
@@ -157,6 +159,7 @@ if (-not [string]::IsNullOrWhiteSpace($RetroRewindPackageDirectory) -and
     $RetroRewindPackageDirectory.StartsWith($realWorkspace + '\', [StringComparison]::OrdinalIgnoreCase)) {
     $RetroRewindPackageDirectory = $Workspace + $RetroRewindPackageDirectory.Substring($realWorkspace.Length)
 }
+$toolchain = Get-MkwBuildSafePath $Toolkit 'toolchain' 'CMake\bin\cmake.exe'
 # Which translator: an explicit -Translator, else one published from translator\ source (the workspace's own,
 # or -TranslatorSource), else the toolkit's bundled one. The translate steps' provenance records the binary,
 # so a different translator re-runs translation by itself.
@@ -229,12 +232,11 @@ if (-not [string]::IsNullOrWhiteSpace($Translator)) {
         $translatorOrigin = "source $TranslatorSource (hash $translatorSourceSha, built now)"
     }
 } else {
-    $translator = Join-Path $Toolkit 'Translator\Translator.Cli.exe'
+    $translator = Join-Path $toolchain 'Translator\Translator.Cli.exe'
     $translatorOrigin = 'toolkit (bundled)'
 }
 # A translator step takes 3-19 s on 16 threads; past this it has hung, and failing lets the clean retry run.
 $translatorTimeoutSeconds = 1800
-$toolchain = Get-MkwBuildSafePath $Toolkit 'toolchain' 'CMake\bin\cmake.exe'
 $cmake = Join-Path $toolchain 'CMake\bin\cmake.exe'
 $ninja = Join-Path $toolchain 'Ninja\ninja.exe'
 $toolchainBin = Join-Path $toolchain 'llvm-mingw\bin'
@@ -360,7 +362,7 @@ try {
     }
     $env:PATH = Get-MkwToolchainPath $toolchain
     Remove-Item Env:DOTNET_ROOT -ErrorAction SilentlyContinue
-    Push-Location $Workspace
+    Set-Location -LiteralPath $Workspace
     try {
         # This script is the single owner of every cache-reuse decision: it is what would misbuild.
         # The caller only supplies the identities to compare recorded provenance against.
@@ -850,7 +852,7 @@ try {
             Publish-BuiltProduct 'WiiCompiled' $OutputDirectory 'base'
         }
         Write-Host "MKWCBUILD:OUTPUT=$OutputDirectory"
-    } finally { Pop-Location }
+    } finally { Set-Location -LiteralPath $originalLocation }
 } finally {
     $env:PATH = $oldPath
     if ($null -ne $oldDotnet) { $env:DOTNET_ROOT = $oldDotnet }
