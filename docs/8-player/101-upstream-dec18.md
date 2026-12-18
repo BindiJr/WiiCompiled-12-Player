@@ -22,11 +22,14 @@ out: our pointer moves to our own aurora branch instead).
 **Fixes (aurora `w/u4`):** 7e16cfe staging overflow / lost device / Dawn threading (d8c5c5e), 44278b9 final uniform
 block reserve (c85fa21), f023e7e draw-space stub and hardware errors (508e15b), 9b2242e out-of-range su texmaps
 (ebea419), e220f75 retire the swapchain before a rebuild (4fdbe02), 1cc8ffc recreate the surface before a rebuild
-(7412808), 2183f3b shown flag per window (e341630).
+(7412808).
 
 **Speedups:** Wiicompiled 46ac571 (paired FMA, flat PSQ, GX worker spin 50 → 15 µs in 128-pause batches,
-`PublishTail`, optional x86-64-v4 shards) as e619ef7 with f061e91 (e96b226); aurora ded04df (FIFO, texture staging,
-headless present) as 2a8bbf3.
+`PublishTail`, optional x86-64-v4 shards) as e619ef7 with f061e91 (e96b226).
+
+**Not taken after timing: aurora ded04df** (FIFO, texture staging, headless present) and with it 2183f3b (it only
+resets the shown flag ded04df adds for its headless present). Both were picked (2a8bbf3, e341630), timed, and reverted
+on aurora `w/u4` (2dd3fac, 00f6fb4); the aurora tree is now the fixes' tree (7412808). Why: see Timing.
 
 **Ours on the branch:** 697e0ab hook fingerprint rows for the five `os_exit.cpp` hooks (0x801A3CEC, 0x801A856C,
 0x801A8688, 0x801A8858, 0x801ADF60); 0a35983 PGO profile trained on w/u4; 3fa8849 and a918987 Time-Builds options
@@ -54,13 +57,13 @@ changes.
   mirror shutdown and pad-cache stop. Our device lock (`AURORA_DEVICE_LOCK`, implicit device synchronization) already
   covered upstream's Dawn threading fix, so theirs was not added twice. Our render-size budget stays beside
   upstream's `drop_surface`.
-- **Aurora ded04df: both.** Every op is encoded (upstream) with our recording profiler scopes; uniform mapping keeps
+- **Aurora ded04df (picked, then reverted; how it was combined, for a later round):** Every op is encoded (upstream) with our recording profiler scopes; uniform mapping keeps
   our scratch path for blocks that fit but uses `map_uninitialized`. In the command processor, upstream's staged
   arrays (`stage_array`) sit beside our geometry cache and pending indices. The FIFO keeps our frame-time profiling,
   calling `process_to(published)`.
-- **Order:** 2183f3b uses `g_windowShown`, which ded04df adds, so on our branch it comes after ded04df (e341630).
-  `w/u4` main commit f39d8c0 points at the fixes-only aurora before that reorder (70d171c, which does not compile);
-  later commits point at e341630.
+- **Order:** 2183f3b uses `g_windowShown`, which ded04df adds. `w/u4` main commit f39d8c0 points at a fixes-only
+  aurora with 2183f3b but no ded04df (70d171c, which does not compile); later commits point at the reordered chain,
+  and c47d5a3 at the reverts (00f6fb4).
 - **x86-64-v4:** the option is there (`-TranslatedX86CpuProfile v4`), the default stays `inherit` (v3). The event PC
   (Mark, Ryzen 7 5700X3D, Zen 3) has no AVX-512, so v4 shards would not run there.
 - **Overlaps with our open work:** our dirty rows (doc 98, unmerged) touch the same worker loop as upstream's
@@ -78,6 +81,13 @@ On w/u4 at 17a87b1 (the code that is now ed796af; only the hook table and the au
   common tick (race 3069 / 3069 / 6414 ticks, battle 3073 / 3113 / 11494).
 - Visual-Check against MergePlay: all six steps identical.
 - The timing job on Mark built ed796af and its checks passed.
+- **After ded04df was reverted** (4f2a31c, aurora 00f6fb4, built on Mark): M8 and M12 pass with check mode
+  (layout hash and vertex state copy); hook fingerprint table passes; SimDiff race on = off over 2811 ticks, and
+  against MergePlay every racer's state is identical on every complete common tick (on 3054, on2 3091, off 6425; the
+  only differing line is a run's last, cut off mid-write). GX tests were not rerun: the aurora tree is the fixes'
+  tree (7412808) that the wc build used, and this PC was in use.
+- **Timing after the revert** (Mark, shown window, 12 screens, 3 runs): GX worker CPU 6.59 ms against base 6.94 /
+  base second copy 6.97 (-0.36 ms, as wc); game busy 8.61 / 8.60 / 8.58 (8.60) against 8.64 and 8.67.
 
 ## Timing
 
@@ -143,9 +153,11 @@ The same builds with the window shown (`TIME_GAME_ARGS='--race-players=4 --race-
   -0.26 / -0.29 ms.** At 12 screens the GX worker goes from 7.0 to 9.6 ms of the 16.7 ms frame, closer to being the
   limit, for no game-thread gain. Idle falls by 1.4 / 2.3 ms while busy and the end wait together fall by only
   0.3 ms, so the game thread spends about 1.4 / 2.0 ms a frame somewhere these counters don't name (probably waiting
-  on the GX worker's FIFO); that was not followed up. By the upstream-first rule ours measures better here: the
-  conductor's call is whether to keep ded04df (its headless present skip is a fair win for test runs) or hold it,
-  keeping the fixes.
+  on the GX worker's FIFO); that was not followed up.
+- **Decision (user, Dec 18): ded04df not taken.** Upstream first, unless ours measures better: here ours does (the
+  same game thread with 1.6-2.6 ms less GX worker CPU, the thread that comes closest to the frame budget at 12
+  screens). Everything else in U4 stays, including 46ac571 + f061e91. Worth another look if upstream reworks it, or
+  for its headless present skip alone (cheaper test runs).
 - The base's first 8-screen render-worker number (8.66) is one slow run; base2 (6.83) is the same exe.
 
 ## Not tested
