@@ -1479,11 +1479,11 @@ LONG ReportFatalSehAndExit(EXCEPTION_POINTERS* info) {
     }
 #endif
     if (faultStack.empty()) {
-        DumpHostStackTrace();
-    } else {
-        std::fputs(faultStack.c_str(), stderr);
-        std::fflush(stderr);
+        faultStack = FormatHostStackTrace(1);
     }
+    std::fputs(faultStack.c_str(), stderr);
+    std::fflush(stderr);
+
     {
         const std::filesystem::path dumpPath = GetRunLogDirectory() / "crash.dmp";
         const HANDLE file = CreateFileW(dumpPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
