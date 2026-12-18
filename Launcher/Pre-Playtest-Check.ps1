@@ -237,14 +237,14 @@ $cases = @(
     # (the menu boot, 4 players); run with MKW_CHECK_SHOWN=1, MKW_CHECK_WINDOW=1920x1080, MKW_CHECK_SCREEN_ON=reached
     # and MKW_CAPTURE_DIR for a picture of the screen. REFCHARS12: the character select with 12 players.
     @{ Name = 'REFCONNECT'; Env = $short + @{ MKW_MENU_BOOT = 'connect'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
-    @{ Name = 'REFVSB'; Env = $short + @{ MKW_MENU_BOOT = 'page:vsbattle'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
-    @{ Name = 'REFMODE'; Env = $short + @{ MKW_MENU_BOOT = 'page:mode'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
+    @{ Name = 'REFVSB'; Env = $short + @{ MKW_MENU_BOOT = 'vsbattle'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
+    @{ Name = 'REFMODE'; Env = $short + @{ MKW_MENU_BOOT = 'mode'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
     @{ Name = 'REFRULES'; Env = $short + @{ MKW_MENU_BOOT = 'rules'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
     @{ Name = 'REFCHARS'; Env = $short + @{ MKW_MENU_BOOT = 'characters'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
     @{ Name = 'REFKARTS'; Env = $short + @{ MKW_MENU_BOOT = 'karts'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
-    @{ Name = 'REFDRIFT'; Env = $short + @{ MKW_MENU_BOOT = 'page:drift'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
+    @{ Name = 'REFDRIFT'; Env = $short + @{ MKW_MENU_BOOT = 'drift'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
     @{ Name = 'REFCUPS'; Env = $short + @{ MKW_MENU_BOOT = 'cups'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
-    @{ Name = 'REFCOURSES'; Env = $short + @{ MKW_MENU_BOOT = 'page:courses'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
+    @{ Name = 'REFCOURSES'; Env = $short + @{ MKW_MENU_BOOT = 'courses'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
     @{ Name = 'REFCHARS12'; Env = $short + @{ MKW_MENU_BOOT = 'characters'; MKW_TEST_MENU_PLAYERS = '12' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = '\[menu-boot\] reached' }
     @{ Name = 'FE8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
