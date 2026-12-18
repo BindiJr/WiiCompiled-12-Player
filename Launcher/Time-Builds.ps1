@@ -6,10 +6,14 @@
 #   .\Launcher\Remote-Build.ps1 -Name w-mytask -Script Time-Builds.ps1 -Env @{ TIME_BASE_DIR = 'C:\mkw\test\main' } -TimeoutMinutes 120
 # More builds in the same alternating runs: TIME_EXTRA_DIRS = 'name=C:\mkw\test\a;name2=C:\mkw\test\b' (or -ExtraDirs),
 # each timed as its own configuration between new and base2.
+# TIME_GAME_ARGS (or -GameArgs) replaces the game's arguments, e.g. '--race-players=4 --race-cpu' for a shown window:
+# since aurora ded04df a --headless window skips acquire, blit and present, so builds on both sides of it only
+# compare fairly with the window shown.
 param(
     [Parameter(Mandatory = $true)][string]$ExeDir,
     [string]$BaseDir = $env:TIME_BASE_DIR,
     [string]$ExtraDirs = $env:TIME_EXTRA_DIRS,
+    [string]$GameArgs = $env:TIME_GAME_ARGS,
     [int]$Runs = 3,
     [int]$Seconds = 80,
     [string]$OutRoot = ''
@@ -36,7 +40,9 @@ $eight = @{ MKW_EIGHT_VIEW = '1'; MKW_EIGHT_VIEW_PADS = '1'; MKW_EIGHT_VIEW_PADS
 $twelve = $eight.Clone(); $twelve.MKW_TWELVE_VIEW = '1'
 foreach ($job in @(@{ Name = '8'; Env = $eight }, @{ Name = '12'; Env = $twelve })) {
     $dir = Join-Path $OutRoot $job.Name
-    & (Join-Path $PSScriptRoot 'Bench-Race.ps1') -Exe $exes.base -Configs $configs -BaseEnv $job.Env -Runs $Runs -Seconds $Seconds -OutDir $dir
+    $bench = @{ Exe = $exes.base; Configs = $configs; BaseEnv = $job.Env; Runs = $Runs; Seconds = $Seconds; OutDir = $dir }
+    if ($GameArgs) { $bench.GameArgs = @($GameArgs -split '\s+' | Where-Object { $_ }) }
+    & (Join-Path $PSScriptRoot 'Bench-Race.ps1') @bench
     "== $($job.Name) screens: runs.csv"
     if (Test-Path (Join-Path $dir 'runs.csv')) { Get-Content (Join-Path $dir 'runs.csv') }
     "== $($job.Name) screens: summary.csv"
