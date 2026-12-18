@@ -206,6 +206,70 @@ bool RaceEnded() {
     const uint32_t raceinfo = Memory::Read32(MKW_ADDR(kRaceinfoInstance));
     return IsGuestPointer(raceinfo) && Memory::Read32(raceinfo + 0x28) >= 4;
 }
+// The game's pages under ours: every control of every page on the section's stack is hidden, but the backdrop's
+// (root panes named in kKeep: the menus' background and the top and bottom bands), so our page sits on the game's
+// own backdrop. Each frame while our page is up (a page re-shows its controls as it animates). The first time each
+// page is seen, its controls' root panes are logged by name.
+constexpr std::array<const char*, 4> kKeep{"bg", "obi_top", "obi_bottom", "MenuBG"};
+std::string RootName(uint32_t control) {
+    const uint32_t root = Memory::Read32(control + 0xBC);
+    if (!IsGuestPointer(root)) {
+        return {};
+    }
+    char name[17] = {};
+    for (uint32_t i = 0; i < 16; ++i) {
+        name[i] = static_cast<char>(Memory::Read8(root + 0xBC + i));
+    }
+    return name;
+}
+bool Kept(const std::string& name) {
+    for (const char* k : kKeep) {
+        if (name.rfind(k, 0) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+void HideGamePages() {
+    static std::vector<uint32_t> s_logged;
+    const uint32_t section = mkw::SectionMgr::Get().Section().Address();
+    if (!IsGuestPointer(section)) {
+        return;
+    }
+    const uint32_t depth = Memory::Read32(section + 892);
+    for (uint32_t d = 0; d < depth && d < 10; ++d) {
+        const uint32_t page = Memory::Read32(section + 852 + d * 4);
+        if (!IsGuestPointer(page)) {
+            continue;
+        }
+        const uint32_t data = Memory::Read32(page + 36), count = Memory::Read32(page + 36 + 0x10);
+        if (!IsGuestPointer(data) || count > 256) {
+            continue;
+        }
+        const bool log = std::find(s_logged.begin(), s_logged.end(), page) == s_logged.end();
+        std::string names;
+        for (uint32_t i = 0; i < count; ++i) {
+            const uint32_t control = Memory::Read32(data + i * 4);
+            if (!IsGuestPointer(control)) {
+                continue;
+            }
+            const std::string name = RootName(control);
+            const bool keep = Kept(name);
+            if (!keep) {
+                mkw::ui::UIControl(control).Hidden().Set(1);
+            }
+            if (log) {
+                names += (keep ? " [" : " ") + (name.empty() ? std::string("?") : name) + (keep ? "]" : "");
+            }
+        }
+        if (log) {
+            s_logged.push_back(page);
+            RT_LOGF("front-end", "game page %u under ours (stack %u): %u controls:%s (in [] kept)%c", Memory::Read32(page + 4), d,
+                    count, names.c_str(), 10);
+        }
+    }
+}
+
 // Test switch MKW_TEST_SECTION_TIMES=1 (front end on or off): the wall time at each section change and race stage,
 // for timing the game's menus against ours (doc 102 phase 0).
 void LogSectionTimes(uint32_t section) {
@@ -265,6 +329,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             g_fe.racing = false;
         }
         ++g_fe.pageFrames;
+        HideGamePages();
         const uint16_t port1 = statuses[0].err == PAD_ERR_NONE ? statuses[0].button : 0;
         const uint16_t fresh = static_cast<uint16_t>(port1 & ~g_fe.lastPort1);
         g_fe.lastPort1 = port1;

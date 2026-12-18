@@ -25,6 +25,10 @@ uint32_t& Course();
 uint32_t Row();
 } // namespace front_end
 
+namespace front_end_art {
+void Register(); // front_end_art.cpp
+}
+
 namespace settings_overlay::front_end_page {
 namespace {
 
@@ -47,11 +51,20 @@ body { width: 100%; height: 100%; font-family: "Segoe UI"; font-size: 2.78vh; co
 .label { display: inline-block; width: 50%; }
 .value { display: inline-block; width: 50%; text-align: right; }
 #start { text-align: center; font-size: 3.52vh; font-weight: bold; height: 7.96vh; line-height: 7.96vh; margin-top: 2.78vh; }
+#art { position: absolute; left: 6%; top: 22%; width: 20%; }
+#art img { display: block; height: 9vh; margin-bottom: 1vh; }
 #hint { position: absolute; left: 6%; bottom: 5%; font-size: 2.04vh; color: #aaaaaa; }
 </style>
 </head>
 <body>
 <div id="title">VS Race</div>
+<div id="art">
+  <img src="game://Scene/UI/MenuMulti.szs/button/timg/tt_mario_64x64.tpl"/>
+  <img src="game://Scene/UI/MenuMulti.szs/button/timg/tt_luigi_64x64.tpl"/>
+  <img src="game://Scene/UI/MenuSingle.szs/control/timg/st_mdf_kart.tpl"/>
+  <img src="game://Scene/UI/MenuMulti.szs/button/timg/tt_cup_icon_kinoko_00.tpl"/>
+  <img src="game://Scene/UI/MenuMulti.szs/button/timg/st_battle_icon_balloon.tpl"/>
+</div>
 <div id="rows">
   <div class="row" id="r0"><span class="label">Players</span><span class="value" id="v0"></span></div>
   <div class="row" id="r1"><span class="label">TVs</span><span class="value" id="v1"></span></div>
@@ -100,6 +113,7 @@ bool DrawRml(bool active) {
     }
     if (g_doc == nullptr) {
         LoadFont();
+        front_end_art::Register();
         g_doc = aurora::rmlui::get_context()->LoadDocumentFromMemory(kLobby);
         if (g_doc == nullptr) {
             return false;
