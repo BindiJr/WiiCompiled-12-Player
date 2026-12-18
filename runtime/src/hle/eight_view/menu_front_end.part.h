@@ -1,4 +1,4 @@
-// Part of eight_view_menu.cpp: our own front end (phase 1 , docs/8-player/102-own-front-end-study.md). Included
+// Part of eight_view_menu.cpp: our own front end (phase 1, docs/8-player/102-own-front-end-study.md). Included
 // once from eight_view_menu.cpp, last. Not a standalone header.
 //
 // MKW_FRONT_END=1 (off by default; off, nothing here runs): the multiplayer menu section (0x54) is our page. The
