@@ -45,6 +45,8 @@ struct FrontEnd {
     double pageShownAt = 0, startAt = 0;
     uint32_t visits = 0;
     double endAt = 0;     // the race ended (or the test's Quit)
+    uint32_t row = 0;     // the page's row player 1's d-pad is on (0 players, 1 TVs, 2 teams, 3 course, 4 Start)
+    uint16_t lastDpad = 0;
 };
 FrontEnd g_fe;
 
@@ -264,8 +266,27 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         }
         ++g_fe.pageFrames;
         const uint16_t port1 = statuses[0].err == PAD_ERR_NONE ? statuses[0].button : 0;
-        const bool press = (port1 & (PAD_BUTTON_A | PAD_BUTTON_START)) != 0 && (g_fe.lastPort1 & (PAD_BUTTON_A | PAD_BUTTON_START)) == 0;
+        const uint16_t fresh = static_cast<uint16_t>(port1 & ~g_fe.lastPort1);
         g_fe.lastPort1 = port1;
+        // Player 1's d-pad: up / down the rows, left / right the row's value; A or Start on Start (any row for now).
+        constexpr uint32_t kRows = 5;
+        if ((fresh & PAD_BUTTON_UP) != 0) {
+            g_fe.row = (g_fe.row + kRows - 1) % kRows;
+        }
+        if ((fresh & PAD_BUTTON_DOWN) != 0) {
+            g_fe.row = (g_fe.row + 1) % kRows;
+        }
+        const int step = (fresh & PAD_BUTTON_RIGHT) != 0 ? 1 : (fresh & PAD_BUTTON_LEFT) != 0 ? -1 : 0;
+        if (step != 0) {
+            switch (g_fe.row) {
+            case 0: g_fe.players = std::clamp<uint32_t>(g_fe.players + step, 2, kMaxLocals); break;
+            case 1: g_fe.tvs = g_fe.tvs == 1 ? 2 : 1; break;
+            case 2: g_fe.teams = !g_fe.teams; break;
+            case 3: g_fe.course = (g_fe.course + 0x20 + step) % 0x20; break;
+            default: break;
+            }
+        }
+        const bool press = (fresh & (PAD_BUTTON_A | PAD_BUTTON_START)) != 0;
         // The game's pages underneath get nothing (our page has the input).
         for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
             statuses[p].button = 0;
@@ -332,4 +353,5 @@ uint32_t& Players() { return g_fe.players; }
 uint32_t& Tvs() { return g_fe.tvs; }
 bool& Teams() { return g_fe.teams; }
 uint32_t& Course() { return g_fe.course; }
+uint32_t Row() { return g_fe.row; }
 } // namespace front_end
