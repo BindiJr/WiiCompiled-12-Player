@@ -6,14 +6,14 @@ using WiiCompiled.Setup.Common;
 
 internal static class Program
 {
-    private static int Main(string[] args)
+    private static int Main(string[] args) => Run(args, PlatformChecks.EnsureSupportedHost);
+
+    internal static int Run(string[] args, Action ensureSupportedHost)
     {
         var progressJson = CommandLine.WantsProgressJson(args);
 
         try
         {
-            PlatformChecks.EnsureSupportedHost();
-
             if (args.Length == 0 && GetConsoleProcessList(new uint[1], 1) == 1)
             {
                 // Started by a double-click. Upstream WiiCompiled is installed through Wheel Wizard,
@@ -45,6 +45,9 @@ internal static class Program
 
             if (command.Mode == AppMode.Help)
                 return ConsoleCommands.Help();
+
+            // Version and help stay available so callers can identify the setup on any host.
+            ensureSupportedHost();
 
             if (command.Mode == AppMode.SelfTest)
                 return SelfTests.Run();
