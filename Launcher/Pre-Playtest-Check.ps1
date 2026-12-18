@@ -483,7 +483,10 @@ function Start-Case($case, $slot) {
     $t0 = Get-Date
     $caseArgs = @($case.Args)
     # MKW_CHECK_SHOWN=1: the game's window shown (no --headless), e.g. for MKW_CHECK_SCREEN_ON's screen pictures.
-    if ($checkShown) { $caseArgs = @($caseArgs | Where-Object { $_ -ne '--headless' }) }
+    if ($checkShown) {
+        $caseArgs = @($caseArgs | Where-Object { $_ -ne '--headless' })
+        $caseEnv['MKW_ALLOW_TEST_SWITCHES'] = '1' # test switches count outside --headless only with this
+    }
     # A VS course for VS cases; a battle arena (0x20-0x29) for battle cases (boot_race.cpp takes --race= with --race-battle).
     $isBattle = [bool]($caseArgs -match '^--race-battle')
     $isArena = $Course -and ([Convert]::ToInt32(($Course -replace '^0x', ''), 16) -ge 0x20)
