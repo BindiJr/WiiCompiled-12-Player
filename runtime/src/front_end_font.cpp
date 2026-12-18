@@ -186,9 +186,10 @@ struct Fonts {
         });
     }
     const Brfnt* Main() const { return list[1] && list[1]->ok ? list[1].get() : nullptr; }
-    // The font and glyph for a character: rodan's, else kart_kanji's, else kart_kanji's missing-glyph mark.
+    // The font and glyph for a character: kart_kanji's (the whole ASCII range: one font in a word, so digits keep
+    // one size and spacing), else rodan's, else kart_kanji's missing-glyph mark.
     std::pair<uint32_t, uint16_t> Find(char32_t c) const {
-        for (uint32_t i = 0; i < list.size(); ++i) {
+        for (const uint32_t i : {1u, 0u}) {
             if (list[i] && list[i]->ok) {
                 if (const auto g = list[i]->Glyph(c)) return {i, *g};
             }
