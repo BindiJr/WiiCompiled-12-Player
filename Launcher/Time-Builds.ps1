@@ -14,6 +14,8 @@ param(
     [string]$BaseDir = $env:TIME_BASE_DIR,
     [string]$ExtraDirs = $env:TIME_EXTRA_DIRS,
     [string]$GameArgs = $env:TIME_GAME_ARGS,
+    # which screen counts to time: '8,12' (default), '12' or '8' (TIME_SCREENS)
+    [string]$Screens = $(if ($env:TIME_SCREENS) { $env:TIME_SCREENS } else { '8,12' }),
     [int]$Runs = 3,
     [int]$Seconds = 80,
     [string]$OutRoot = ''
@@ -40,7 +42,8 @@ $eight = @{ MKW_EIGHT_VIEW = '1'; MKW_EIGHT_VIEW_PADS = '1'; MKW_EIGHT_VIEW_PADS
 # Outside --headless the game ignores test switches (the screen counts, the boot section) unless allowed.
 if ($GameArgs -and $GameArgs -notmatch '--headless') { $eight.MKW_ALLOW_TEST_SWITCHES = '1' }
 $twelve = $eight.Clone(); $twelve.MKW_TWELVE_VIEW = '1'
-foreach ($job in @(@{ Name = '8'; Env = $eight }, @{ Name = '12'; Env = $twelve })) {
+$wanted = @($Screens -split '[,; ]+' | Where-Object { $_ })
+foreach ($job in @(@{ Name = '8'; Env = $eight }, @{ Name = '12'; Env = $twelve } | Where-Object { $wanted -contains $_.Name })) {
     $dir = Join-Path $OutRoot $job.Name
     $bench = @{ Exe = $exes.base; Configs = $configs; BaseEnv = $job.Env; Runs = $Runs; Seconds = $Seconds; OutDir = $dir }
     if ($GameArgs) { $bench.GameArgs = @($GameArgs -split '\s+' | Where-Object { $_ }) }
