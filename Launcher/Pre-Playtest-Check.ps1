@@ -520,7 +520,29 @@ function Save-ScreenPictures($s) {
         $path = Join-Path $dir "screen-$($s.Case.Name)-$($i + 1).png"
         try {
             Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+            if (-not ('MkwWin' -as [type])) {
+                Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class MkwWin {
+    [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
+    [StructLayout(LayoutKind.Sequential)] public struct P { public int X, Y; }
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out R r);
+    [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref P p);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+}
+'@
+            }
+            # the game window's client area (the whole screen if it has no window)
             $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $s.Proc.Refresh()
+            $h = $s.Proc.MainWindowHandle
+            if ($h -ne [IntPtr]::Zero) {
+                [void][MkwWin]::SetForegroundWindow($h); Start-Sleep -Milliseconds 300
+                $r = New-Object MkwWin+R; $p = New-Object MkwWin+P
+                if ([MkwWin]::GetClientRect($h, [ref]$r) -and [MkwWin]::ClientToScreen($h, [ref]$p) -and $r.Rt -gt 0) {
+                    $b = New-Object System.Drawing.Rectangle $p.X, $p.Y, $r.Rt, $r.B
+                }
+            }
             $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
             $g = [System.Drawing.Graphics]::FromImage($bmp)
             $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
