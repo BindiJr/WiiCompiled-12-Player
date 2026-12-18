@@ -66,6 +66,7 @@
 #include "gx_guest_write.h"
 #include "memory.h"
 #include "system_bridge.h"
+#include "os_exit.h"
 #include "ppc_runtime.h"
 #include "aurora_events.h"
 #include "wiimote_host.h"
@@ -1658,6 +1659,7 @@ int RuntimeMain(int argc, char** argv) {
     RaiseWindowsProcessPriority(); // after the transcript so its line is in the log
     StartCorePlacement();
 #endif
+    RememberLaunchArguments(argc, argv);
     std::signal(SIGABRT, AbortSignalHandler);
     // Install exit/terminate handlers to ensure we get crash info
     std::atexit(AtExitHandler);
