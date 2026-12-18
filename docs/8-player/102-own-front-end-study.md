@@ -1,0 +1,179 @@
+# 102. Our own front end: a design study
+
+**Study, Dec 18, 2026. No game code.** The user's idea: replace the game's menus with an interface of our own, and let the game engine only run the races. When a race or a cup ends, the players come back to our interface. The user's words, roughly: the game's menus hold us back, they take forever, and fitting 12 players and sizing everything is a pain.
+
+The user's conditions:
+- no lazy, generic AI-looking UI;
+- the base game's look, made to work better;
+- keyboard and mouse, and controllers;
+- character and kart select should feel largely the same as the game's, with sensible scaling.
+
+**Mockups** (they hold the game's own art, so they are kept outside the repo):
+- `<conductor notes>/own-frontend-study/`
+- working copy: `D:\mariokart_8_player\frontend-study\out\`
+
+The files:
+- `1-lobby.png`
+- `2-characters-vehicles-12p.png`
+- `3-courses.png`
+- `4-flow.png`
+
+They were made by `D:\mariokart_8_player\frontend-study\mock.py`. The textures were decoded by `tpl.py` there from the disc's `Scene/UI/*.szs`.
+
+**Verdict.** It is feasible, and it can look like the game: almost everything the user sees on a pick page is the game's own textures, which we can load. The engine side is small:
+- **Hand-off:** fill Racedata and ask SectionMgr for a race section, which the boot races already do.
+- **Return:** catch the game's own request to go back to a menu section.
+
+The real work is our UI itself: about 4-6 weeks to VS and battle at the current quality bar. The real risk is all the state our 12-player menu hooks set today, which the race side reads; section 1.4 lists it. Start with a 3-day spike (phase 0) that proves the hand-off and the return before anything is designed for real.
+
+## 1. Feasibility
+
+### 1.1 Starting a race from our own state
+
+The boot races already do this, at start-up (`runtime/src/hle/boot_race.cpp`):
+- `SetUpMenuScenario` writes the menu scenario (Racedata +0xC10): the players, characters, karts, teams, engine class, game mode, battle type and course;
+- the boot section is a race section: VS for 1-4 local players at 0x20-0x23 (M8 and M12 use 0x23), team VS at 0x24-0x27, battle at 0x28-0x2B (B8 uses 0x2B);
+- port 1's controller is attached to SectionPad slot 0.
+
+`Racedata::InitRace` then copies the menu scenario into the race scenario. The 8- and 12-player code reads the rest from a short list (section 1.4).
+
+**Mid-game** it is the same scenario write, then the game's own section change:
+- `SectionMgr::SetNextSection` (PAL 0x80635A3C) and `RequestSceneChange` (0x80635AC8);
+- that is what `Menu::ChangeSectionById` (0x80837E40) ends in when the game's last menu page starts a race.
+
+So the front end only does what the game's own last menu page does, with values it picked itself.
+
+Every mode:
+- **VS, team VS, balloon and coin battle:** they differ only by scenario fields and section, all already written by the boot races and the B / C cases.
+- **"Cups":** multiplayer VS has no GP, only a race count (the VS rules row "Races"). The game keeps the series (race number, points) in its scenario across races. Between races its leaderboard either goes straight to the next race (courses in order or random) or back to the course select, which is a menu page, so ours (section 1.2). GP and time trial are one-player modes (section 1.3).
+- **12 players and two TVs:** the race side takes them from the same few values as today (section 1.4).
+
+### 1.2 Coming back out
+
+The game leaves a race in three ways, and each one asks SectionMgr for a menu section:
+- the end of the series: the leaderboard and "Quit";
+- "Next race" with courses set to Choose;
+- Quit from pause.
+
+A hook on `SetNextSection` sees that request while the front end is on. Then:
+- **The game's menu section still loads, but its pages don't.** The section's first page is swapped for an empty one, a page of our own with no controls. The game's 3D backdrop (the waving flag), its menu music and its background keep running, and our UI draws on top. This is the cheapest way to get the game's look and sound for free.
+- **The front end picks its page from why we came back:** the series ended, the next race needs a course, or someone quit.
+
+The other ways to wait (staying in the race section, or a section of our own) lose the backdrop and the music for no gain.
+
+### 1.3 What we lose or have to keep
+
+| Thing | Plan |
+|---|---|
+| Licence and save data | Keep the game's title screen and licence select. They load the save, and the front end starts after them (phase 1). Read the licence where `boot_menu.cpp` already does (SaveManager PAL 0x809BD748; current licence +0x36, licences from +0x38, 0x93F0 each). |
+| VS rules | Ours write the same licence fields the rules page writes (licence +0x9128 + row × 16 + mode × 4), so the game's menus and ours agree, and the fallback (section 5) still works. |
+| Unlocks (characters, karts) | Read from the licence. Locked ones are shown greyed, as the game does. Not looked up yet: the unlock bitfields' offsets (phase 1). |
+| Miis | A Mii character is the licence's Mii, as now. Name balloons use character names with more than one local player anyway (boot_race.cpp, GlobalContext +0x124). Mii picking (which Mii) can stay a later item. |
+| Time trial, ghosts, GP, online, the Channel | **Not ours.** One player, ghosts, saves and the award ceremony: the game's menus stay for them, as now. The lobby's mode list can hand off to the game's own single-player menu section. |
+| Cup flow between races | The game's own (series state in its scenario). We only own the course pick between races. |
+| Results, leaderboards, team totals | **Keep the game's.** They are race-section pages, already fitted to 12 (doc 38, 67; the team totals 6-slot fix). No reason to redo them now. A results page of our own is a phase 4 option, after the export work. |
+| Music | Kept: the front end sits in the game's menu section, so its music plays. |
+| UI sounds | Ours must call the game's sound player (Page::PlaySound, 0x80602CF8, needs a page: our empty page is one). |
+
+### 1.4 What the race side reads from today's menus
+
+Grepping for the menu globals the race code uses:
+
+| Value | Set today by |
+|---|---|
+| `EightViewMenuPlayers` / `EightViewMenuTwelvePlayers` | the player count; the connect page |
+| `EightViewMenuScreenChoice` | the screen per player: Screen Settings (`g_screenSettings.display`); How many screens? |
+| `EightViewMenuPicked` | players 5-12's picks; the pick pages |
+| team picks | the team page (`g_team`) |
+| SectionPad slots 1-4, extra pads 5-12 | Controller Registration (`g_connect`) |
+
+They all become plain values the front end sets. This is the part phase 0 must prove: every one of them set without the game's pages, for 12 players on two TVs.
+
+## 2. What the front end is drawn with
+
+| Option | Look | Input | Work |
+|---|---|---|---|
+| **The game's own pages** (today) | the game's | the game's, per page | what we are leaving: every page fitted by hand (doc 92: 15 `menu_*` parts, about 11,300 lines, 150 commits) |
+| **ImGui** (F10 overlay) | a tool's: flat panels, system font | mouse and keyboard; pads only as navigation | quick, but it is the "generic" look the user ruled out |
+| **RmlUi** (HTML/CSS, in aurora) | anything we design; images, nine-slices, transforms, animations | mouse and keyboard built in; pads ours (section 3) | **recommended** |
+
+RmlUi:
+- It is already in our aurora (`aurora-main/lib/rmlui*`, `include/aurora/rmlui.hpp`: context, input, UI scale, a glass filter). Upstream built it for end-user UI.
+- It is off in our build: `runtime/CMakeLists.txt:297` forces `AURORA_ENABLE_RMLUI` OFF.
+- It draws on top of the game's frame (`record_frame`, overlay), so the game's backdrop shows through.
+
+**The game's art in our UI: yes.** The menu archives hold the game's own textures, and the mockups use them:
+- `tpl.py` decodes them; a C++ version is about 200 lines;
+- they are read at runtime from the player's own disc, as the game reads them, so nothing Nintendo ships with us.
+
+What is there:
+- every character's 64 × 64 icon (`button/timg/tt_<name>_64x64`);
+- every kart and bike picture (`st_<s|m|l><a-e|df>_<kart|bike>`, 96 × 50);
+- the 8 cup icons (128 × 128) and the battle icons (balloon, coin, flags);
+- the glass frame (`tt_glass_waku_180`) and the OK button;
+- the controller pictures (GameCube, Classic, Wii Wheel, Remote);
+- the arrows (`tt_yajirushi_type1`);
+- the title and band art.
+
+The plates in the mockups copy the character select's striped bars. The game's font is in `Font.szs`; RmlUi can take its glyph sheets through its font-engine interface, so the text looks like the game's. The mockups use a stand-in rounded bold font.
+
+**What is not there as a picture:**
+- **Big character portraits.** The game's character select shows 3D models. On cards, the 64 × 64 icon at 1× is sharp (mockup 2).
+- **Course pictures.** The course select plays each course's preview movie (THP, Motion JPEG frames). Showing it means a THP decoder (small: JPEG frames plus audio we can skip), or a still frame taken from it once.
+
+**3D models: yes, by the game's own model controls, later.** Our empty page is a real game page, so it can hold the game's VehicleModelControl and driver model controls. We already build these for players 5-8 on the vehicle select (`menu_kart_select.part.h`, `BuildKartControls`). They draw in the game's 3D layer under our UI, wherever our layout asks. That is phase 3. Phase 1 ships with icons.
+
+## 3. Input: one focus model
+
+- **Every player has their own cursor on a shared page**, as the pick pages do today: their colour, their number. Several cursors can sit on one card; the mockup shows numbered tabs on the card's end.
+- **Pads:** each player's PADStatus each frame, from the read our shared pages already use (`EightViewSharedPagesRead`, all 12). The cursor and the A / B / stick edges are ours. The repeat logic is already written for Screen Settings (`menu_screen_panels.part.h`, `PlayerInput`).
+- **Keyboard and mouse:**
+  - The mouse is the organiser's tool: it hovers and clicks, and it acts for the player whose box it last clicked (mockup 2: "acts for 3"). That covers "this kid's controller died, pick for them".
+  - The keyboard is player 1 by default, or the clicked player.
+  - RmlUi takes both from aurora's input events.
+- **The controller bridge** (8bbc5f0) delivers ordinary controllers, so it needs nothing.
+- **Carrying over our recent work:**
+  - Screen Settings and How many screens? carry over as data (`g_screenSettings.display`, the TV count) and as rules (over the limit allowed, OK waits, "that's me" rumble).
+  - Their drawing doesn't: it lived on the game's pages. In the lobby, How many screens? becomes a rule row, and Screen Settings a plate that opens the panels view: the same design, drawn by us.
+  - Controller Registration becomes the lobby's 12 pads: press A to join, as now.
+
+## 4. Look (the mockups)
+
+All three use the base game's page frame:
+- the white title bar and the page title;
+- the striped dark backdrop with the waving flag;
+- the bottom band with Back and the instruction text.
+
+The cards are the game's striped plates; the art is the game's. One text size everywhere: 28 px caps (doc 85). Cards are sized to fit the longest text, and the sizes are marked in cyan on each picture.
+
+1. **Lobby** (`1-lobby.png`):
+   - **Left:** the 12 controller slots (pad 178 × 150), each with its player colour, the controller's own picture, and the TV it goes to; empty slots read "Press A". Under them, the player and TV count, the Screen Settings plate, and Start.
+   - **Right:** the four modes as glass plates (480 × 170) with the game's icons, and the rules (class, CPU, items, races, courses), each with arrows, in place: no separate rules page.
+2. **Characters & Vehicles** (`2-characters-vehicles-12p.png`), one page instead of three:
+   - all 25 characters at once in a 5 × 5 grid of the game's bars (card 356 × 72: icon at 1×, name at 28 px). No scrolling;
+   - twelve player boxes (300 × 150), the game's vehicle box per player: the name, the character, and the vehicle picture with arrows while choosing, OK when done;
+   - a player picks a character, then a vehicle, in their own box. Fast players never wait for slow ones, and nobody waits on a page change. That is the "largely the same, better" the user asked for.
+3. **Courses** (`3-courses.png`):
+   - the 8 cups in one row (cup card 196 × 150);
+   - the cup's four courses as the game's course bars (820 × 92), with the other players' votes on them;
+   - the course's preview (the game's movie, section 2), "Race 1 of 4", and the rules strip.
+   - Player 1 picks, the others vote, Y is random. The game's own rule (Choose / In order / Random) still decides.
+4. **The flow** (`4-flow.png`): ours (lobby, picks, courses), then the game's (race, results), and back: to Courses for the next race, to the Lobby at the end or after Quit.
+
+## 5. Plan
+
+The fallback is a switch, `MKW_FRONT_END` (then a settings row), off by default until the user's playtest says otherwise. With it off, the game's menus and every fitting we have run untouched, so nothing in the event build is at risk while this grows.
+
+| Phase | What | Size | Risks |
+|---|---|---|---|
+| **0. Spike** | RmlUi on in our build. From a running menu section: scenario + SetNextSection, so 12 players race on two TVs with no game pages. Catch the return, land on an empty page with a test panel. Measure: title to race start through the game's menus vs ours. | 3 days | The section-1.4 state; SectionPad for players 1-4 without Controller Registration; RmlUi's draw on aurora's GX path (upstream's, untested here). |
+| **1. VS** | The lobby (join, rules, screens), characters and vehicles (icons), courses (cups, choose, vote, random), race, back. Licence rules written back; unlocks read. New check cases. | 2-3 weeks | Font (brfnt in RmlUi); the THP preview (still frame first); the game's sounds from our page. |
+| **2. Teams and battle** | Team VS (team pick in the player box), balloon and coin, arenas. | 1 week | Team state (`g_team`) now set by us; balloon and coin team rules. |
+| **3. Polish** | The game's 3D models behind the boxes; animations (cards sliding, the OK flash); the mouse in full; Screen Settings' panels view. | 1-2 weeks | Model controls on a page they weren't built for; their memory (bank code, as players 5-12's). |
+| **4. The rest** | Drift / manual (the game's drift page as a row), Mii picking; optional results page of ours. Time trial and GP stay on the game's menus. | 1 week+ | |
+
+**What it saves us:**
+- **Menu time.** Not measured yet (phase 0 measures it): the game's multiplayer menus are about 9 pages, each with a slide-in and slide-out. Our MB cases reach the character select in about 21 s and the courses in 35 s from boot (doc 40 history, T5/T6), mostly that walk. Ours is 3 pages with no waits between players.
+- **Fitting work.** No more players 5-12 boxes built by hand into pages made for 4 (doc 92 and its parts, about 11,300 lines, 150 commits). New features land in our layout in minutes, not in a hook per page. The 12-player event setup (doc 40's L rows) becomes rows in the lobby.
+
+**What it costs:** some players will find a menu that isn't quite the game's (the user's own caveat); the game's menus stay one switch away. And during phases 1-3 there are two menus to keep working. After the user's verdict on phase 1, we decide whether the game-page fitting work stops.

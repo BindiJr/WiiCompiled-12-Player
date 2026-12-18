@@ -115,6 +115,7 @@ not reused or renumbered.
 | [97](97-p1-leftovers.md) | P1's leftovers: condition-register fields and the lock hooks | Both timed on Mark: at most 0.03 to 0.05 ms each, so neither pays; the whole sound path measured for the first time (0.6 to 0.8 ms) | measured Dec 13, 2026; closed |
 | [98](98-upstream-dec13.md) | Upstream round U3 | #468, #471, #473 (+f130b0a), #474, #475 taken; the upstream-first calls (dispatch sites theirs, GX worker ours); timing and bit-exact checks | built Dec 13, 2026 |
 | [99](99-countdown-placement.md) | Where the race-start countdown sits at every screen count (B16) | Captures at 15 layouts: centred at 1-12 players on one display; side-by-side 2-player and two-display layouts were off and are fixed; two displays now take one display's HUD sizes (user: "Match one display") | fixed Dec 13, 2026 |
+| [102](102-own-front-end-study.md) | Our own front end: the game runs only the races (study) | Feasible: the hand-off is the boot races' scenario write plus SectionMgr, the return is a hook on SetNextSection; RmlUi (already in aurora) with the game's own textures; per-player cursors plus mouse; 4 mockups; phases with a 3-day spike first | study Dec 18, 2026 |
 
 Other files here: `aurora-buffer-sizes.patch` and `aurora-render-worker-busy.patch` (aurora patches kept for
 reference), `51-mod-support-poc/` (proof-of-concept scripts for doc 51), no `images/` folder: game screenshots are kept out of the repo since Dec 10, 2026 (docs name the picture that was there).
