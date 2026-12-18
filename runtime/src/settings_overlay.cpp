@@ -3009,6 +3009,10 @@ void ReleaseControllers() noexcept {
 
 
 
+namespace front_end_page {
+void Draw() noexcept; // front_end_page.cpp
+}
+
 void Draw() noexcept {
     // ImGui is only touched on this thread; the render worker replays a frozen copy.
     static bool s_firstFrameLogged = false;
@@ -3033,6 +3037,7 @@ void Draw() noexcept {
     DrawFpsOverlay();
     if (!StartupScreenVisible()) {
         DrawSoloTestingBanner();
+        front_end_page::Draw(); // doc 102: our own front end's page (MKW_FRONT_END=1 only)
     }
     DrawProblemReportNotice();
     UpdateNotice::DrawToast(!StartupScreenVisible());

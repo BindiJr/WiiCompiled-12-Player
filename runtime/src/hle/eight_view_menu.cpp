@@ -34,6 +34,8 @@
 #include <cstring>
 #include <vector>
 
+#include <SDL3/SDL_timer.h>
+
 uint32_t EightViewMenuPlayers(); // eight_view_mode.cpp: the main menu's 2-8 Players pick (0 = none)
 uint32_t EightViewMenuTwelvePlayers(); // eight_view_mode.cpp: a 9-12 Players pick (0 = none; menus then run as 8)
 void EightViewMenuModelsB(bool on);        // below: players 5-8's model manager in or out
@@ -269,3 +271,4 @@ void PlaceGrid(uint32_t page) {
 #include "eight_view/menu_screen_settings.part.h"
 #include "eight_view/menu_screen_count.part.h"
 #include "eight_view/menu_screen_panels.part.h"
+#include "eight_view/menu_front_end.part.h"

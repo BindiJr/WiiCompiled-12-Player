@@ -569,6 +569,13 @@ extern "C" void MainMenu_OnBackPress_808516ac(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x808516AC, MainMenu_OnBackPress_808516ac, "MainMenu_OnBackPress_808516ac");
 
+// Our own front end (doc 102, menu_front_end.part.h): the player count as if picked on the main menu.
+void EightViewFrontEndSetPlayers(uint32_t players) {
+    g_menuPlayers = players > kEightLocals ? kEightLocals : players > kNativeLocals ? players : 0u;
+    g_twelvePick = players > kEightLocals ? players : 0u;
+    g_lastExtraButton = -1;
+}
+
 // The 9-12 Players pick (9-12; 0 = none): the main menu's, else the test pick MKW_TEST_MENU_PLAYERS=9..12.
 // The menus run as an 8-player game meanwhile (EightViewMenuPlayers() is 8).
 uint32_t EightViewMenuTwelvePlayers() {

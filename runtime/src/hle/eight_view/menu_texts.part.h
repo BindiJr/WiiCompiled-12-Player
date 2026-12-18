@@ -290,7 +290,9 @@ void TradeInRead(PADStatus* statuses, std::array<bool, PAD_MAX_CONTROLLERS>& a, 
 }
 } // namespace
 
+void EightViewFrontEndRead(PADStatus* statuses); // menu_front_end.part.h (doc 102: our page takes the input)
 void EightViewRouteRead(PADStatus* statuses) {
+    EightViewFrontEndRead(statuses);
     uint32_t filled = 0;
     const uint32_t joined = JoinedPorts(filled);
     // Nobody is player 1 yet (no joined player, not the connect page): the start-up screens before the
