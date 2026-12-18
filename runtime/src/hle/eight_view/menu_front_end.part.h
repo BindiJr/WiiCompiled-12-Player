@@ -19,6 +19,7 @@
 // port 1 every 1.5 s through the game's results (end), or Quit as the pause page's Quit does (quit, 5 s in).
 // MKW_FRONT_END_PLAYERS (2-12, default 12), MKW_FRONT_END_TVS (1-2, default 2 at 9+ players), MKW_FRONT_END_TEAMS=1.
 void EightViewFrontEndSetPlayers(uint32_t players); // main_menu.part.h
+void FrameCaptureNamed(const char* name);           // frame_capture.cpp
 namespace front_end {
 void Start(); // below (the page's Start)
 }
@@ -370,6 +371,11 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         }
         ++g_fe.pageFrames;
         HideGamePages();
+        // Test captures (MKW_TEST_FRONT_END with MKW_CAPTURE_DIR): our page, before the start and when back.
+        if (g_fe.testStart > 0 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr &&
+            g_fe.pageFrames == (g_fe.visits == 1 ? std::max<uint32_t>(g_fe.testStart, 12) - 10 : 2u)) {
+            FrameCaptureNamed(g_fe.visits == 1 ? "fe-page" : "fe-page-back");
+        }
         const uint16_t port1 = statuses[0].err == PAD_ERR_NONE ? statuses[0].button : 0;
         const uint16_t fresh = static_cast<uint16_t>(port1 & ~g_fe.lastPort1);
         g_fe.lastPort1 = port1;
@@ -412,6 +418,9 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         return;
     }
     ++g_fe.raceFrames;
+    if (g_fe.testStart > 0 && g_fe.raceFrames == 420 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+        FrameCaptureNamed("fe-race");
+    }
     if (ctx != nullptr) {
         SetPadSlots(ctx);
     }
