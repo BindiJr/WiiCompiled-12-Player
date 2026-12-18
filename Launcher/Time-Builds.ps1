@@ -16,7 +16,7 @@ param(
     [string]$GameArgs = $env:TIME_GAME_ARGS,
     # which screen counts to time: '8,12' (default), '12' or '8' (TIME_SCREENS)
     [string]$Screens = $(if ($env:TIME_SCREENS) { $env:TIME_SCREENS } else { '8,12' }),
-    [int]$Runs = 3,
+    [int]$Runs = $(if ($env:TIME_RUNS) { [int]$env:TIME_RUNS } else { 3 }),   # alternating runs per build (TIME_RUNS)
     [int]$Seconds = 80,
     [string]$OutRoot = ''
 )
