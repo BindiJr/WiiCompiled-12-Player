@@ -1,0 +1,310 @@
+// Our own front end (docs/8-player/102-own-front-end-study.md): RmlUi's text in the game's own font. The menus draw
+// with the fonts in the disc's Scene/UI/Font.szs, not the Wii system font: a text pane's font is the layout's
+// tt_kart_font_rodan_ntlg_pro_b.brfnt (capitals, digits and a few marks, 30 glyphs), and the rest comes from
+// kart_kanji_font.brfnt (850 glyphs, the whole ASCII range and more), drawn in the same rounded bold face. This
+// engine does the same: rodan first, kart_kanji for what rodan lacks, the font's own missing-glyph mark after that.
+//
+// Glyph sheets are IA4: intensity is the white fill against the black outline, alpha the coverage. They become
+// RGBA textures (served to RmlUi as "gamefont://<font>/<sheet>") with colour = intensity * alpha (premultiplied), so
+// the text colour multiplies the fill and the outline stays black, as the game's panes draw them with a white and a
+// black colour. Every family name gets this face; sizes scale the glyph cells (font-size = the line's cell height).
+//
+// The engine is handed to aurora before RmlUi starts (aurora::rmlui::set_font_engine, from a static initializer)
+// and does nothing until a page asks for text: the fonts are read from the disc then.
+#ifdef AURORA_ENABLE_RMLUI
+#include "runtime_log.h"
+
+#include <aurora/rmlui.hpp>
+#include <RmlUi/Core.h>
+#include <RmlUi/Core/FontEngineInterface.h>
+#include <RmlUi/Core/MeshUtilities.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace front_end_art {
+std::vector<uint8_t> ReadFile(const std::string& archive, std::string_view path); // front_end_art.cpp
+}
+
+namespace front_end_font {
+namespace {
+
+uint32_t Be32(const std::vector<uint8_t>& b, size_t at) {
+    return at + 4 <= b.size() ? (uint32_t(b[at]) << 24 | uint32_t(b[at + 1]) << 16 | uint32_t(b[at + 2]) << 8 | b[at + 3]) : 0;
+}
+uint16_t Be16(const std::vector<uint8_t>& b, size_t at) { return at + 2 <= b.size() ? static_cast<uint16_t>(b[at] << 8 | b[at + 1]) : 0; }
+
+struct Width {
+    int8_t left = 0;
+    uint8_t glyph = 0;
+    int8_t advance = 0;
+};
+
+// One brfnt: its glyph grid, widths, character map and decoded sheets.
+struct Brfnt {
+    std::string name;
+    bool ok = false;
+    int lineFeed = 0, ascent = 0, cellW = 0, cellH = 0, baseline = 0;
+    int cols = 0, rows = 0, sheetW = 0, sheetH = 0;
+    uint16_t missing = 0;
+    std::vector<Width> widths; // by glyph index
+    std::map<char32_t, uint16_t> map;
+    std::vector<std::vector<uint8_t>> sheets; // RGBA, premultiplied (colour = intensity * alpha)
+
+    std::optional<uint16_t> Glyph(char32_t c) const {
+        const auto it = map.find(c);
+        return it == map.end() ? std::nullopt : std::optional<uint16_t>(it->second);
+    }
+};
+
+std::unique_ptr<Brfnt> LoadBrfnt(const char* name) {
+    auto f = std::make_unique<Brfnt>();
+    f->name = name;
+    const std::vector<uint8_t> d = front_end_art::ReadFile("/Scene/UI/Font.szs", name);
+    if (d.size() < 16 || Be32(d, 0) != 0x52464E54u) {
+        RT_LOGF("front-end", "font: %s not read%c", name, 10);
+        return f;
+    }
+    size_t p = Be16(d, 12);
+    const uint16_t sections = Be16(d, 14);
+    int sheetFormat = -1;
+    uint32_t sheetSize = 0, sheetCount = 0, sheetData = 0;
+    for (uint16_t s = 0; s < sections && p + 8 <= d.size(); ++s) {
+        const uint32_t magic = Be32(d, p), size = Be32(d, p + 4);
+        const size_t q = p + 8;
+        if (magic == 0x46494E46u) { // FINF
+            f->lineFeed = static_cast<int8_t>(d[q + 1]);
+            f->missing = Be16(d, q + 2);
+            f->ascent = d.size() > q + 22 ? d[q + 22] : 0;
+        } else if (magic == 0x54474C50u) { // TGLP
+            f->cellW = d[q];
+            f->cellH = d[q + 1];
+            f->baseline = static_cast<int8_t>(d[q + 2]);
+            sheetSize = Be32(d, q + 4);
+            sheetCount = Be16(d, q + 8);
+            sheetFormat = Be16(d, q + 10);
+            f->cols = Be16(d, q + 12);
+            f->rows = Be16(d, q + 14);
+            f->sheetW = Be16(d, q + 16);
+            f->sheetH = Be16(d, q + 18);
+            sheetData = Be32(d, q + 20);
+        } else if (magic == 0x43574448u) { // CWDH
+            const uint16_t first = Be16(d, q), last = Be16(d, q + 2);
+            if (f->widths.size() <= last) {
+                f->widths.resize(size_t(last) + 1);
+            }
+            for (uint32_t i = first; i <= last && q + 8 + (i - first) * 3 + 3 <= d.size(); ++i) {
+                const size_t w = q + 8 + (i - first) * 3;
+                f->widths[i] = {static_cast<int8_t>(d[w]), d[w + 1], static_cast<int8_t>(d[w + 2])};
+            }
+        } else if (magic == 0x434D4150u) { // CMAP
+            const uint16_t first = Be16(d, q), last = Be16(d, q + 2), type = Be16(d, q + 4);
+            if (type == 0) {
+                const uint16_t offset = Be16(d, q + 12);
+                for (uint32_t c = first; c <= last; ++c) f->map[c] = static_cast<uint16_t>(offset + c - first);
+            } else if (type == 1) {
+                for (uint32_t c = first; c <= last; ++c) {
+                    const uint16_t g = Be16(d, q + 12 + (c - first) * 2);
+                    if (g != 0xFFFF) f->map[c] = g;
+                }
+            } else if (type == 2) {
+                const uint16_t count = Be16(d, q + 12);
+                for (uint32_t i = 0; i < count; ++i) f->map[Be16(d, q + 14 + i * 4)] = Be16(d, q + 16 + i * 4);
+            }
+        }
+        if (size == 0) break;
+        p += size;
+    }
+    if (sheetFormat != 2 || f->sheetW == 0 || f->sheetH == 0 || size_t(sheetData) + size_t(sheetSize) * sheetCount > d.size()) {
+        RT_LOGF("front-end", "font: %s: sheets not IA4 or cut short (format %d)%c", name, sheetFormat, 10);
+        return f;
+    }
+    // IA4 tiles of 8x4: one byte a texel, alpha in the high nibble.
+    for (uint32_t s = 0; s < sheetCount; ++s) {
+        std::vector<uint8_t> rgba(size_t(f->sheetW) * f->sheetH * 4, 0);
+        size_t at = sheetData + size_t(s) * sheetSize;
+        for (int by = 0; by < f->sheetH; by += 4) {
+            for (int bx = 0; bx < f->sheetW; bx += 8) {
+                for (int i = 0; i < 32; ++i, ++at) {
+                    const uint8_t v = d[at];
+                    const uint32_t a = (v >> 4) * 17u, i8 = (v & 15) * 17u;
+                    const uint8_t c = static_cast<uint8_t>(i8 * a / 255u);
+                    uint8_t* px = &rgba[(size_t(by + i / 8) * f->sheetW + bx + i % 8) * 4];
+                    px[0] = px[1] = px[2] = c;
+                    px[3] = static_cast<uint8_t>(a);
+                }
+            }
+        }
+        f->sheets.push_back(std::move(rgba));
+    }
+    f->ok = true;
+    RT_LOGF("front-end", "font: %s: %zu glyphs, cells %dx%d, %u sheets%c", name, f->map.size(), f->cellW, f->cellH, sheetCount, 10);
+    return f;
+}
+
+struct Fonts {
+    bool tried = false;
+    std::array<std::unique_ptr<Brfnt>, 2> list; // rodan first, then kart_kanji (the face's metrics)
+    void Load() {
+        if (tried) return;
+        tried = true;
+        list[0] = LoadBrfnt("tt_kart_font_rodan_ntlg_pro_b.brfnt");
+        list[1] = LoadBrfnt("kart_kanji_font.brfnt");
+        aurora::rmlui::register_texture_provider("gamefont", [this](std::string_view source) -> std::optional<aurora::rmlui::RuntimeTexture> {
+            // gamefont://<font index>/<sheet>
+            const size_t at = source.find("://");
+            if (at == std::string_view::npos || source.size() < at + 6) return std::nullopt;
+            const uint32_t fi = static_cast<uint32_t>(source[at + 3] - '0');
+            const uint32_t si = static_cast<uint32_t>(std::strtoul(std::string(source.substr(at + 5)).c_str(), nullptr, 10));
+            if (fi >= list.size() || !list[fi] || !list[fi]->ok || si >= list[fi]->sheets.size()) return std::nullopt;
+            const Brfnt& f = *list[fi];
+            return aurora::rmlui::RuntimeTexture{
+                .width = static_cast<uint32_t>(f.sheetW),
+                .height = static_cast<uint32_t>(f.sheetH),
+                .rgba8 = std::span<const std::byte>(reinterpret_cast<const std::byte*>(f.sheets[si].data()), f.sheets[si].size()),
+                .premultipliedAlpha = true,
+                .generateMipmaps = true,
+            };
+        });
+    }
+    const Brfnt* Main() const { return list[1] && list[1]->ok ? list[1].get() : nullptr; }
+    // The font and glyph for a character: rodan's, else kart_kanji's, else kart_kanji's missing-glyph mark.
+    std::pair<uint32_t, uint16_t> Find(char32_t c) const {
+        for (uint32_t i = 0; i < list.size(); ++i) {
+            if (list[i] && list[i]->ok) {
+                if (const auto g = list[i]->Glyph(c)) return {i, *g};
+            }
+        }
+        return {1, Main() != nullptr ? Main()->missing : 0};
+    }
+};
+
+struct Face {
+    int size = 0;
+    float scale = 1.0f;
+    Rml::FontMetrics metrics{};
+};
+
+class Engine final : public Rml::FontEngineInterface {
+public:
+    bool LoadFontFace(const Rml::String&, int, bool, Rml::Style::FontWeight) override { return true; }
+    bool LoadFontFace(const Rml::String&, int, const Rml::String&, Rml::Style::FontStyle, Rml::Style::FontWeight, bool) override {
+        return true;
+    }
+    bool LoadFontFace(Rml::Span<const Rml::byte>, int, const Rml::String&, Rml::Style::FontStyle, Rml::Style::FontWeight, bool) override {
+        return true;
+    }
+
+    Rml::FontFaceHandle GetFontFaceHandle(const Rml::String&, Rml::Style::FontStyle, Rml::Style::FontWeight, int size) override {
+        fonts_.Load();
+        const Brfnt* main = fonts_.Main();
+        if (main == nullptr || size <= 0) {
+            return 0;
+        }
+        auto& face = faces_[size];
+        if (!face) {
+            face = std::make_unique<Face>();
+            face->size = size;
+            face->scale = static_cast<float>(size) / static_cast<float>(main->cellH);
+            const float s = face->scale;
+            face->metrics.size = size;
+            face->metrics.ascent = static_cast<float>(main->baseline) * s;
+            face->metrics.descent = static_cast<float>(main->cellH - main->baseline) * s;
+            face->metrics.line_spacing = static_cast<float>(main->lineFeed) * s;
+            face->metrics.x_height = static_cast<float>(main->baseline) * 0.55f * s;
+            face->metrics.underline_position = 2.0f * s;
+            face->metrics.underline_thickness = std::max(1.0f, 2.0f * s);
+            face->metrics.has_ellipsis = false;
+        }
+        return reinterpret_cast<Rml::FontFaceHandle>(face.get());
+    }
+
+    Rml::FontEffectsHandle PrepareFontEffects(Rml::FontFaceHandle, const Rml::FontEffectList&) override { return 0; }
+
+    const Rml::FontMetrics& GetFontMetrics(Rml::FontFaceHandle handle) override {
+        static const Rml::FontMetrics none{};
+        return handle != 0 ? reinterpret_cast<Face*>(handle)->metrics : none;
+    }
+
+    int GetStringWidth(Rml::FontFaceHandle handle, Rml::StringView string, const Rml::TextShapingContext& shaping,
+                       Rml::Character) override {
+        if (handle == 0) return 0;
+        const Face& face = *reinterpret_cast<Face*>(handle);
+        float x = 0.0f;
+        for (auto it = Rml::StringIteratorU8(string); it; ++it) {
+            const auto [fi, g] = fonts_.Find(static_cast<char32_t>(*it));
+            x += Advance(fi, g) * face.scale + shaping.letter_spacing;
+        }
+        return static_cast<int>(std::lround(x));
+    }
+
+    int GenerateString(Rml::RenderManager& render, Rml::FontFaceHandle handle, Rml::FontEffectsHandle, Rml::StringView string,
+                       Rml::Vector2f position, Rml::ColourbPremultiplied colour, float opacity, const Rml::TextShapingContext& shaping,
+                       Rml::TexturedMeshList& meshes) override {
+        if (handle == 0) return 0;
+        const Face& face = *reinterpret_cast<Face*>(handle);
+        const Rml::ColourbPremultiplied tint = colour.ToNonPremultiplied().ToPremultiplied(opacity);
+        // One mesh per sheet in use.
+        std::map<std::pair<uint32_t, uint32_t>, size_t> meshFor;
+        float x = position.x;
+        for (auto it = Rml::StringIteratorU8(string); it; ++it) {
+            const auto [fi, g] = fonts_.Find(static_cast<char32_t>(*it));
+            const Brfnt* f = fonts_.list[fi].get();
+            if (f != nullptr && f->ok && f->cols > 0 && f->rows > 0) {
+                const int perSheet = f->cols * f->rows;
+                const uint32_t sheet = g / perSheet, cell = g % perSheet;
+                const int cx = static_cast<int>(cell % f->cols) * (f->cellW + 1), cy = static_cast<int>(cell / f->cols) * (f->cellH + 1);
+                const Width w = g < f->widths.size() ? f->widths[g] : Width{};
+                if (sheet < f->sheets.size() && w.glyph > 0) {
+                    const auto key = std::make_pair(fi, sheet);
+                    auto found = meshFor.find(key);
+                    if (found == meshFor.end()) {
+                        Rml::TexturedMesh m;
+                        m.texture = render.LoadTexture("gamefont://" + std::to_string(fi) + "/" + std::to_string(sheet));
+                        meshes.push_back(std::move(m));
+                        found = meshFor.emplace(key, meshes.size() - 1).first;
+                    }
+                    // The glyph's cell, from its left edge for its width, with the cell's baseline on ours.
+                    const float s = face.scale;
+                    const Rml::Vector2f origin(x + static_cast<float>(w.left) * s, position.y - static_cast<float>(f->baseline) * s);
+                    const Rml::Vector2f size(static_cast<float>(w.glyph) * s, static_cast<float>(f->cellH) * s);
+                    const float sw = static_cast<float>(f->sheetW), sh = static_cast<float>(f->sheetH);
+                    Rml::MeshUtilities::GenerateQuad(meshes[found->second].mesh, origin, size, tint, Rml::Vector2f(cx / sw, cy / sh),
+                                                     Rml::Vector2f((cx + w.glyph) / sw, (cy + f->cellH) / sh));
+                }
+            }
+            x += Advance(fi, g) * face.scale + shaping.letter_spacing;
+        }
+        return static_cast<int>(std::lround(x - position.x));
+    }
+
+    int GetVersion(Rml::FontFaceHandle) override { return 1; }
+    void ReleaseFontResources() override {}
+
+private:
+    float Advance(uint32_t fi, uint16_t g) const {
+        const Brfnt* f = fonts_.list[fi].get();
+        return f != nullptr && g < f->widths.size() ? static_cast<float>(f->widths[g].advance) : 0.0f;
+    }
+
+    Fonts fonts_;
+    std::map<int, std::unique_ptr<Face>> faces_;
+};
+
+Engine g_engine;
+// Handed to aurora before it starts RmlUi (main runs after static initialisers); nothing loads until a page asks.
+const bool g_registered = (aurora::rmlui::set_font_engine(&g_engine), true);
+
+} // namespace
+bool Registered() { return g_registered; }
+} // namespace front_end_font
+#endif

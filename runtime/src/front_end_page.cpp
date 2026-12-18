@@ -28,6 +28,9 @@ uint32_t Row();
 namespace front_end_art {
 void Register(); // front_end_art.cpp
 }
+namespace front_end_font {
+bool Registered(); // front_end_font.cpp: the game's font is RmlUi's (keeps that file linked)
+}
 
 namespace settings_overlay::front_end_page {
 namespace {
@@ -39,9 +42,9 @@ constexpr const char* kLobby = R"RML(
 <rml>
 <head>
 <style>
-body { width: 100%; height: 100%; font-family: "Segoe UI"; font-size: 2.78vh; color: #ffffff;
+body { width: 100%; height: 100%; font-family: "Kart"; font-size: 4.4vh; color: #ffffff;
        background-color: #00000000; }
-#title { position: absolute; left: 6%; top: 6%; font-size: 4.81vh; font-weight: bold; color: #00e6ff;
+#title { position: absolute; left: 6%; top: 6%; font-size: 5.6vh; color: #00e6ff;
          font-effect: outline(0.28vh #000000); }
 #rows { position: absolute; left: 30%; top: 22%; width: 40%; }
 .row { display: block; height: 6.48vh; margin-bottom: 1.3vh; padding: 0 2.59vh; line-height: 6.48vh;
@@ -50,10 +53,10 @@ body { width: 100%; height: 100%; font-family: "Segoe UI"; font-size: 2.78vh; co
 .row.lit { decorator: vertical-gradient(#8c6e16 #2d240a); border-color: #ffc828; color: #ffffff; }
 .label { display: inline-block; width: 50%; }
 .value { display: inline-block; width: 50%; text-align: right; }
-#start { text-align: center; font-size: 3.52vh; font-weight: bold; height: 7.96vh; line-height: 7.96vh; margin-top: 2.78vh; }
+#start { text-align: center; font-size: 5vh; height: 7.96vh; line-height: 7.96vh; margin-top: 2.78vh; }
 #art { position: absolute; left: 6%; top: 22%; width: 20%; }
 #art img { display: block; height: 9vh; margin-bottom: 1vh; }
-#hint { position: absolute; left: 6%; bottom: 5%; font-size: 2.04vh; color: #aaaaaa; }
+#hint { position: absolute; left: 6%; bottom: 5%; font-size: 3vh; color: #ffffff; }
 </style>
 </head>
 <body>
@@ -78,21 +81,6 @@ body { width: 100%; height: 100%; font-family: "Segoe UI"; font-size: 2.78vh; co
 )RML";
 
 Rml::ElementDocument* g_doc = nullptr;
-bool g_fontTried = false;
-
-void LoadFont() {
-    if (g_fontTried) {
-        return;
-    }
-    g_fontTried = true;
-    // Milestone 1 only: Windows' own Segoe UI, read where it is (nothing shipped). The game's font comes next.
-    std::string windir = "C:\\Windows";
-    if (const char* w = std::getenv("WINDIR")) {
-        windir = w;
-    }
-    Rml::LoadFontFace(windir + "\\Fonts\\segoeui.ttf");
-    Rml::LoadFontFace(windir + "\\Fonts\\segoeuib.ttf");
-}
 
 void SetText(const char* id, const std::string& text) {
     if (Rml::Element* e = g_doc->GetElementById(id); e != nullptr && e->GetInnerRML() != text) {
@@ -112,8 +100,8 @@ bool DrawRml(bool active) {
         return true;
     }
     if (g_doc == nullptr) {
-        LoadFont();
         front_end_art::Register();
+        (void)front_end_font::Registered();
         g_doc = aurora::rmlui::get_context()->LoadDocumentFromMemory(kLobby);
         if (g_doc == nullptr) {
             return false;

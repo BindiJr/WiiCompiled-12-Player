@@ -255,6 +255,16 @@ const Bytes* Archive(const std::string& discPath) {
 
 } // namespace
 
+// A file inside a disc archive: ReadFile("/Scene/UI/Font.szs", "kart_kanji_font.brfnt"), or empty.
+std::vector<uint8_t> ReadFile(const std::string& archive, std::string_view path) {
+    const Bytes* bytes = Archive(archive);
+    if (bytes == nullptr || bytes->empty()) {
+        return {};
+    }
+    auto file = U8Find(*bytes, path);
+    return file ? std::move(*file) : Bytes{};
+}
+
 // "game://Scene/UI/MenuMulti.szs/button/timg/tt_mario_64x64.tpl" -> the decoded texture (straight alpha), or null.
 const Image* Load(std::string_view source) {
     if (const auto it = g_images.find(source); it != g_images.end()) {
