@@ -101,6 +101,8 @@ add_test(NAME mkw_memory_access_tests COMMAND mkw_memory_access_tests)
 set_tests_properties(mkw_memory_access_tests PROPERTIES TIMEOUT 60)
 add_test(NAME mkw_memory_access_wrap_unmapped_tests COMMAND mkw_memory_access_tests wrap-unmapped)
 set_tests_properties(mkw_memory_access_wrap_unmapped_tests PROPERTIES TIMEOUT 60)
+add_test(NAME mkw_memory_access_null_guard_tests COMMAND mkw_memory_access_tests null-guard)
+set_tests_properties(mkw_memory_access_null_guard_tests PROPERTIES TIMEOUT 60)
 
 add_executable(mkw_nand_save_tests "${MKW_TEST_RUNTIME_DIR}/tests/nand_save_tests.cpp")
 target_include_directories(mkw_nand_save_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
@@ -209,6 +211,11 @@ if(WIN32)
     target_link_libraries(mkw_hook_fingerprint_tests PRIVATE advapi32)
 endif()
 add_test(NAME mkw_hook_fingerprint_tests COMMAND mkw_hook_fingerprint_tests)
+
+add_executable(mkw_dvd_contract_tests "${MKW_TEST_RUNTIME_DIR}/tests/dvd_contract_tests.cpp")
+target_include_directories(mkw_dvd_contract_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
+target_compile_features(mkw_dvd_contract_tests PRIVATE cxx_std_17)
+add_test(NAME mkw_dvd_contract_tests COMMAND mkw_dvd_contract_tests)
 
 add_executable(mkw_runtime_config_io_tests "${MKW_TEST_RUNTIME_DIR}/tests/runtime_config_io_tests.cpp")
 target_include_directories(mkw_runtime_config_io_tests PRIVATE
@@ -541,6 +548,11 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|X86_64)$")
     target_compile_features(mkw_cpu_baseline_v2_compile PRIVATE cxx_std_17)
     target_compile_definitions(mkw_cpu_baseline_v2_compile PRIVATE MKW_X86_CPU_PROFILE_V2=1)
     target_compile_options(mkw_cpu_baseline_v2_compile PRIVATE -march=x86-64-v2 -w)
+    add_library(mkw_cpu_baseline_v4_compile OBJECT
+        "${MKW_TEST_RUNTIME_DIR}/src/host_cpu_baseline.cpp")
+    target_compile_features(mkw_cpu_baseline_v4_compile PRIVATE cxx_std_17)
+    target_compile_definitions(mkw_cpu_baseline_v4_compile PRIVATE MKW_X86_CPU_PROFILE_V4=1)
+    target_compile_options(mkw_cpu_baseline_v4_compile PRIVATE -w)
 endif()
 
 if(MKW_PLATFORM_MACOS)

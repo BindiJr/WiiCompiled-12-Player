@@ -227,7 +227,7 @@ internal static class ConsoleCommands
         {
             // The caller reads stdout as a protocol, so the failure has to arrive as the terminal
             // result line; the exception detail belongs on stderr and in the setup log.
-            ndjson.Failure(ex.Message);
+            ndjson.Failure(ex.Message, InstallFailureCodes.For(ex));
             Console.Error.WriteLine(ex);
             return 1;
         }
@@ -346,7 +346,8 @@ internal static class ConsoleCommands
         }
         catch (Exception ex) when (ndjson is not null)
         {
-            ndjson.Failure(ex is OperationCanceledException ? "Operation canceled." : ex.Message);
+            ndjson.Failure(ex is OperationCanceledException ? "Operation canceled." : ex.Message,
+                ToolkitIntegrity.IsFailure(ex) ? InstallFailureCodes.ToolkitIntegrity : InstallFailureCodes.For(ex));
             Console.Error.WriteLine(ex);
             return 1;
         }

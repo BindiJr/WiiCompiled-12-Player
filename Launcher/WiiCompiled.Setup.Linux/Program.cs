@@ -70,7 +70,8 @@ internal static class Program
         catch (Exception ex)
         {
             Console.Error.WriteLine($"error: {ex.Message}");
-            (reporter as NdjsonInstallReporter)?.Failure(ex.Message);
+            if (ex.InnerException is { } cause) Console.Error.WriteLine($"cause: {cause.Message}");
+            (reporter as NdjsonInstallReporter)?.Failure(ex.Message, InstallFailureCodes.For(ex));
             return 1;
         }
     }
@@ -104,7 +105,7 @@ internal static class Program
         var assetsDir = Path.Combine(workspace, "Assets");
 
         reporter.Progress(InstallStages.Validate, "Checking prerequisites", 1);
-        using var assetsLease = DiscTool.OpenAssets(assetsDir);
+        using var assetsLease = await DiscTool.WaitForAssetsAsync(assetsDir, reporter, token);
         ProjectManifest release;
         if (flags.TryGetValue("game", out var isoPath) && !string.IsNullOrEmpty(isoPath))
         {
@@ -218,6 +219,9 @@ internal static class Program
         }
         else
         {
+            // Checked before the record goes, so a refused build leaves current products recognised.
+            if (OperatingSystem.IsLinux())
+                EnsureLocalBuildSpace(workspace);
             ProductCurrencyProbe.DeleteRecord(ProvenancePath, reporter);
             await BuildRunner.RunAsync(
                 workspace, profile, installDir, baseInstallDir,
@@ -375,6 +379,21 @@ internal static class Program
 
     private static string RetroWfcPayloadCacheDir => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WiiCompiled", "retro-wfc-payload");
+
+    /// <summary>
+    /// Running out of space halfway through the compile leaves a broken build, so refuse it up front with the
+    /// same allowance and message as the Windows setup. A rebuild reuses (or first deletes) the space the
+    /// previous build's generated/ and native-build/ folders already hold.
+    /// </summary>
+    private static void EnsureLocalBuildSpace(string workspace)
+    {
+        const long localBuildAllowance = 14L * 1024 * 1024 * 1024;
+        const long safetyAllowance = 2L * 1024 * 1024 * 1024;
+        var reusable = FileSystemUtilities.DirectorySize(Path.Combine(workspace, "generated")) +
+                       FileSystemUtilities.DirectorySize(Path.Combine(workspace, "native-build"));
+        var required = Math.Max(safetyAllowance, localBuildAllowance + safetyAllowance - reusable);
+        FileSystemUtilities.EnsureFreeSpace(workspace, required, "Local recompilation");
+    }
 
     /// <summary>
     /// Earlier setups cached the payload in the workspace's generated/ folder, so an offline
