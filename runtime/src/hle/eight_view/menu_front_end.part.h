@@ -1,4 +1,4 @@
-// Part of eight_view_menu.cpp: our own front end, phase 0 spike (docs/8-player/102-own-front-end-study.md). Included
+// Part of eight_view_menu.cpp: our own front end (phase 1 , docs/8-player/102-own-front-end-study.md). Included
 // once from eight_view_menu.cpp, last. Not a standalone header.
 //
 // MKW_FRONT_END=1 (off by default; off, nothing here runs): the multiplayer menu section (0x54) is our page. The
@@ -13,11 +13,20 @@
 // Coming back: SectionMgr::SetNextSection from a race section to any section but a race one goes to 0x54 instead
 // (the end of the series, the next race's course pick, Quit from pause), and the page is ours again.
 //
-// The page (front_end_page.cpp, RmlUi): the lobby of doc 102 mockup 1. A on a controller joins it (B leaves); any
-// joined player moves the one cursor over the modes, the rules, Screen Settings (left / right: one or two TVs) and
-// Start (or presses Start). Test switch MKW_TEST_FRONT_END=<frames>: players 1-N in, Start after that many frames on
-// the page; MKW_TEST_FRONT_END_BACK=end|quit: after the race ends, A presses on
-// port 1 every 1.5 s through the game's results (end), or Quit as the pause page's Quit does (quit, 5 s in).
+// The page (front_end_page.cpp, RmlUi), doc 102's mockups:
+//   1. the lobby: A on a controller joins (B leaves); any joined player moves the one cursor over the modes, the
+//      rules, Screen Settings (left / right: one or two TVs) and Start;
+//   2. Characters & Vehicles: everyone at once, each with a cursor on the cards, then a vehicle; when all are done,
+//   3. Courses (Courses: Choose): player 1 (the first joined port) picks cup and course, the others vote with A,
+//      Y picks at random; In order / Random skip it. The race count (Races) makes a series: the points are zeroed
+//      at its first race and kept after; after each finished race our page comes back on Courses (or the next race
+//      starts by itself), and at the series' end or after a Quit, on the lobby.
+// The mouse acts for the last-clicked player box (player 1 on the other pages).
+// Test switch MKW_TEST_FRONT_END=<frames>: players 1-N in, on to the picks after that many frames on the lobby
+// (a mix of stages, then all done), the course page, then the course of MKW_FRONT_END_COURSE; with
+// MKW_CAPTURE_DIR, pictures of each page (fe-page, fe-chars, fe-courses), the race and the way back.
+// MKW_TEST_FRONT_END_BACK=end|quit: after the race ends, A presses on port 1 every 1.5 s through the game's results
+// (end), or Quit as the pause page's Quit does (quit, 5 s in).
 // MKW_FRONT_END_PLAYERS (2-12, default 12), MKW_FRONT_END_TVS (1-2, default 2 at 9+ players), MKW_FRONT_END_TEAMS=1.
 void EightViewFrontEndSetPlayers(uint32_t players); // main_menu.part.h
 void FrameCaptureNamed(const char* name);           // frame_capture.cpp
@@ -27,7 +36,7 @@ void Start(); // below (the page's Start)
 // or the player box's port).
 enum : int {
     kClickMode, kClickRuleLeft, kClickRuleRight, kClickScreens, kClickStart, kClickCard, kClickBox,
-    kClickVehicleLeft, kClickVehicleRight, kClickVehicle, kClickBack
+    kClickVehicleLeft, kClickVehicleRight, kClickVehicle, kClickBack, kClickCup, kClickCourse
 };
 void Clicked(int kind, uint32_t index);
 } // namespace front_end
@@ -74,6 +83,15 @@ struct FrontEnd {
     std::array<uint32_t, PAD_MAX_CONTROLLERS> slot{};
     uint32_t allDone = 0;   // frames everyone has been done (the race starts after a moment)
     uint32_t mousePort = 0; // the mouse acts for the player box it last clicked
+    // Courses (doc 102 mockup 3): player 1 (the first joined port) picks the cup and course; everyone else's A votes.
+    uint32_t cup = 0, courseRow = 0;
+    std::array<uint32_t, PAD_MAX_CONTROLLERS> voteRow{};
+    std::array<int32_t, PAD_MAX_CONTROLLERS> vote{};
+    uint32_t screenFrames = 0;
+    // The series: races started in it (0 = none yet: the next start zeroes the points), why we came back.
+    uint32_t seriesRaces = 0;
+    int backReason = 0; // 1 the race finished (results), 2 left before the end (Quit from pause)
+    bool nextNow = false; // courses in order / random: the next race starts from our page by itself
 };
 FrontEnd g_fe;
 
@@ -127,6 +145,17 @@ constexpr std::array<Card, 25> kCards{{{0x06, 0}, {0x0C, 0}, {0x01, 0}, {0x04, 0
                                        {0xFF, 1}}};
 constexpr uint32_t kCardRows = 5;
 // A weight class's vehicle in slot 0-11 (6 karts, then 6 bikes): the game's ids run S, M, L by model.
+// The cups' courses (the game's course ids), in the game's cup order; races in a series by the Races row.
+constexpr std::array<std::array<uint32_t, 4>, 8> kCups{{{0x08, 0x01, 0x02, 0x04},
+                                                       {0x00, 0x05, 0x06, 0x07},
+                                                       {0x09, 0x0F, 0x0B, 0x03},
+                                                       {0x0E, 0x0A, 0x0C, 0x0D},
+                                                       {0x10, 0x14, 0x19, 0x1A},
+                                                       {0x1B, 0x1F, 0x17, 0x12},
+                                                       {0x15, 0x1E, 0x1D, 0x11},
+                                                       {0x18, 0x16, 0x13, 0x1C}}};
+constexpr std::array<uint32_t, 6> kRaceCounts{1, 2, 4, 8, 16, 32};
+uint32_t SeriesLength() { return kRaceCounts[g_fe.races % kRaceCounts.size()]; }
 uint32_t VehicleId(uint32_t weight, uint32_t slot) { return slot < 6 ? slot * 3 + weight : 0x12 + (slot - 6) * 3 + weight; }
 uint32_t PortVehicle(uint32_t port) { return VehicleId(kCards[g_fe.card[port]].weight, g_fe.slot[port]); }
 
@@ -167,6 +196,59 @@ bool AllDone() {
         }
     }
     return g_fe.joined != 0;
+}
+
+// Courses (mockup 3). The picker is player 1: the first joined port.
+uint32_t Picker() { return static_cast<uint32_t>(std::countr_zero(g_fe.joined | (1u << 31))); }
+void ToCourses() {
+    g_fe.screen = 2;
+    g_fe.screenFrames = 0;
+    g_fe.vote.fill(-1);
+    RT_LOGF("eight-view", "front end: courses (race %u of %u)%c", g_fe.seriesRaces + 1, SeriesLength(), 10);
+}
+// The next race's course when the Courses row isn't Choose: in the cups' order, or at random.
+uint32_t AutoCourse() {
+    if (g_fe.courses == 1) {
+        const uint32_t i = g_fe.seriesRaces % 32;
+        return kCups[i / 4][i % 4];
+    }
+    const uint32_t i = static_cast<uint32_t>(SDL_GetTicks() * 2654435761ull >> 7) % 32;
+    return kCups[i / 4][i % 4];
+}
+// What follows the picks, or a finished race with more to come: Courses (Choose), or the next race at once.
+void AfterPicks() {
+    if (g_fe.courses == 0) {
+        ToCourses();
+    } else {
+        g_fe.course = AutoCourse();
+        g_fe.startWanted = true;
+    }
+}
+void CoursesStep(uint32_t port, uint16_t now) {
+    if (port == Picker()) {
+        if ((now & PAD_BUTTON_LEFT) != 0) { g_fe.cup = (g_fe.cup + 7) % 8; g_fe.courseRow = 0; g_fe.vote.fill(-1); }
+        if ((now & PAD_BUTTON_RIGHT) != 0) { g_fe.cup = (g_fe.cup + 1) % 8; g_fe.courseRow = 0; g_fe.vote.fill(-1); }
+        if ((now & PAD_BUTTON_UP) != 0) g_fe.courseRow = (g_fe.courseRow + 3) % 4;
+        if ((now & PAD_BUTTON_DOWN) != 0) g_fe.courseRow = (g_fe.courseRow + 1) % 4;
+        if ((now & PAD_BUTTON_Y) != 0) {
+            g_fe.cup = static_cast<uint32_t>(SDL_GetTicks() / 7) % 8;
+            g_fe.courseRow = static_cast<uint32_t>(SDL_GetTicks() / 3) % 4;
+            now |= PAD_BUTTON_A;
+        }
+        if ((now & PAD_BUTTON_A) != 0) {
+            g_fe.course = kCups[g_fe.cup][g_fe.courseRow];
+            g_fe.startWanted = true;
+        }
+        if ((now & PAD_BUTTON_B) != 0 && g_fe.seriesRaces == 0) {
+            g_fe.screen = 1; // back to Characters & Vehicles, everyone on their vehicle again
+            for (uint32_t& st : g_fe.stage) st = st == 2 ? 1 : st;
+        }
+        return;
+    }
+    uint32_t& row = g_fe.voteRow[port];
+    if ((now & PAD_BUTTON_UP) != 0) row = (row + 3) % 4;
+    if ((now & PAD_BUTTON_DOWN) != 0) row = (row + 1) % 4;
+    if ((now & PAD_BUTTON_A) != 0) g_fe.vote[port] = g_fe.vote[port] == static_cast<int32_t>(row) ? -1 : static_cast<int32_t>(row);
 }
 
 // Clicks from the page (front_end_page.cpp, the mouse), taken in the pad read.
@@ -225,7 +307,16 @@ void WriteScenario() {
     settings.BattleType().Set(battle ? g_fe.mode - 2 : 0);
     settings.CpuMode().Set(g_fe.cpu);
     settings.ItemMode().Set(g_fe.items);
-    settings.RaceNumber().Set(0);
+    // The series (doc 102 1.1): the game keeps the points in the menu scenario's racers (+0xD8 the points before the
+    // race, +0xDA after: GPVSLeaderboardTotal reads them); its first race starts them at 0, the next ones keep them.
+    settings.RaceNumber().Set(static_cast<uint8_t>(std::min<uint32_t>(g_fe.seriesRaces, 255)));
+    if (g_fe.seriesRaces == 0) {
+        for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+            const uint32_t racer = menu.Player(r).Address();
+            Memory::Write16(racer + 0xD8, 0);
+            Memory::Write16(racer + 0xDA, 0);
+        }
+    }
     settings.LapCount().Set(3);
     settings.ModeFlags().Set((g_fe.teams ? mkw::Settings::kModeFlagTeams : 0u) |
                              (!battle && g_fe.cls == 3 ? mkw::Settings::kModeFlagMirror : 0u));
@@ -305,13 +396,14 @@ void StartRace(CpuContext* ctx) {
     SetMenuState();
     SetPadSlots(ctx);
     const uint32_t section = g_fe.mode >= 2 ? kSectionBattle4 : g_fe.teams ? kSectionTeamVs4 : kSectionVs4;
+    ++g_fe.seriesRaces;
     g_fe.startAt = NowSeconds();
     if (const mkw::Racedata racedata = mkw::Racedata::Get(); racedata.Valid()) {
         RT_LOGF("eight-view", "front end: menu racers:%s%c", RacerList(racedata.Menu()).c_str(), 10);
     }
-    RT_LOGF("eight-view", "front end: start: %u players, %u TV%s%s, course 0x%02X, section 0x%02X (%.2f s on our page)%c",
+    RT_LOGF("eight-view", "front end: start: %u players, %u TV%s%s, course 0x%02X, section 0x%02X, race %u of %u (%.2f s on our page)%c",
             g_fe.players, g_fe.tvs, g_fe.tvs > 1 ? "s" : "", g_fe.teams ? ", teams" : "", g_fe.course, section,
-            g_fe.startAt - g_fe.pageShownAt, 10);
+            g_fe.seriesRaces, SeriesLength(), g_fe.startAt - g_fe.pageShownAt, 10);
     g_fe.racing = true;
     g_fe.leaving = true;
     g_fe.onPage = false;
@@ -426,6 +518,12 @@ void TakeClicks() {
             g_fe.stage[c.index] = g_fe.stage[c.index] == 1 ? 2 : g_fe.stage[c.index] == 2 ? 1 : 0;
             break;
         case front_end::kClickBack: g_fe.screen = 0; break;
+        case front_end::kClickCup: g_fe.cup = c.index % 8; g_fe.courseRow = 0; g_fe.vote.fill(-1); break;
+        case front_end::kClickCourse:
+            g_fe.courseRow = c.index % 4;
+            g_fe.course = kCups[g_fe.cup][g_fe.courseRow];
+            g_fe.startWanted = true;
+            break;
         default: break;
         }
     }
@@ -596,8 +694,20 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 RT_LOGF("eight-view", "front end: back on our page %.2f s after the race ended (or Quit)%c",
                         NowSeconds() - g_fe.endAt, 10);
             }
-            g_fe.racing = false;
+            // Back from a race: the next one (Courses, or straight on), or the Lobby at the series' end or after a Quit.
             g_fe.screen = 0;
+            if (g_fe.racing && g_fe.backReason == 1 && g_fe.seriesRaces < SeriesLength()) {
+                if (g_fe.courses == 0) {
+                    ToCourses();
+                } else {
+                    g_fe.nextNow = true;
+                }
+            } else if (g_fe.racing) {
+                RT_LOGF("eight-view", "front end: %s; the lobby%c", g_fe.backReason == 1 ? "the series is over" : "quit", 10);
+                g_fe.seriesRaces = 0;
+            }
+            g_fe.racing = false;
+            g_fe.backReason = 0;
         }
         ++g_fe.pageFrames;
         HideGamePages();
@@ -620,7 +730,11 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             if (g_fe.screen == 0) {
                 press |= LobbyPress(p, now);
             } else if ((g_fe.joined >> p & 1u) != 0) {
-                CharsStep(p, now);
+                if (g_fe.screen == 1) {
+                    CharsStep(p, now);
+                } else {
+                    CoursesStep(p, now);
+                }
             }
         }
         TakeClicks();
@@ -650,8 +764,25 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             }
         }
         g_fe.allDone = g_fe.screen == 1 && AllDone() ? g_fe.allDone + 1 : 0;
+        if (g_fe.allDone == 40) {
+            AfterPicks();
+        }
+        ++g_fe.screenFrames;
+        // Test: the course page (Choose), a picture, then the test's course.
+        if (g_fe.testStart > 0 && g_fe.screen == 2 && g_fe.seriesRaces == 0) {
+            if (g_fe.screenFrames == 30 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+                FrameCaptureNamed("fe-courses");
+            }
+            if (g_fe.screenFrames == 40) {
+                g_fe.startWanted = true; // (g_fe.course: MKW_FRONT_END_COURSE)
+            }
+        }
+        if (g_fe.nextNow && g_fe.pageFrames == 20) {
+            g_fe.nextNow = false;
+            AfterPicks();
+        }
         (void)press;
-        if (g_fe.allDone >= 40 || g_fe.startWanted) {
+        if (g_fe.startWanted) {
             g_fe.startWanted = false;
             if (ctx != nullptr) {
                 StartRace(ctx);
@@ -700,8 +831,9 @@ extern "C" void SectionMgr_SetNextSection_80635a3c(CpuContext* ctx) {
         const uint32_t from = CurrentSection();
         const uint32_t to = ctx->gpr[4];
         if (g_fe.racing && IsRaceSection(from) && !IsRaceSection(to) && to != kSectionMultiMenus) {
-            RT_LOGF("eight-view", "front end: section 0x%02X -> 0x%02X asked; our page (0x%02X) instead%c", from, to,
-                    kSectionMultiMenus, 10);
+            g_fe.backReason = RaceEnded() ? 1 : 2;
+            RT_LOGF("eight-view", "front end: section 0x%02X -> 0x%02X asked (%s); our page (0x%02X) instead%c", from, to,
+                    g_fe.backReason == 1 ? "race over" : "left mid-race", kSectionMultiMenus, 10);
             ctx->gpr[4] = kSectionMultiMenus;
         } else {
             RT_LOGF("eight-view", "front end: section 0x%02X -> 0x%02X%c", from, to, 10);
@@ -728,6 +860,13 @@ uint32_t CardOf(uint32_t port) { return g_fe.card[port]; }
 uint32_t StageOf(uint32_t port) { return g_fe.stage[port]; }
 uint32_t VehicleOf(uint32_t port) { return PortVehicle(port); }
 uint32_t MousePort() { return g_fe.mousePort; }
+uint32_t Cup() { return g_fe.cup; }
+uint32_t CourseRow() { return g_fe.courseRow; }
+uint32_t CupCourse(uint32_t cup, uint32_t row) { return kCups[cup % 8][row % 4]; }
+int32_t VoteOf(uint32_t port) { return g_fe.vote[port]; }
+uint32_t PickerPort() { return Picker(); }
+uint32_t SeriesRace() { return g_fe.seriesRaces + 1; }
+uint32_t SeriesRaces() { return SeriesLength(); }
 void Clicked(int kind, uint32_t index) {
     const std::lock_guard<std::mutex> lock(g_clickMutex);
     g_clicks.push_back({kind, index});

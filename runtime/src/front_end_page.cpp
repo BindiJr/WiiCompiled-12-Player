@@ -44,9 +44,16 @@ uint32_t CardOf(uint32_t port);
 uint32_t StageOf(uint32_t port);
 uint32_t VehicleOf(uint32_t port);
 uint32_t MousePort();
+uint32_t Cup();
+uint32_t CourseRow();
+uint32_t CupCourse(uint32_t cup, uint32_t row);
+int32_t VoteOf(uint32_t port);
+uint32_t PickerPort();
+uint32_t SeriesRace();
+uint32_t SeriesRaces();
 enum : int {
     kClickMode, kClickRuleLeft, kClickRuleRight, kClickScreens, kClickStart, kClickCard, kClickBox,
-    kClickVehicleLeft, kClickVehicleRight, kClickVehicle, kClickBack
+    kClickVehicleLeft, kClickVehicleRight, kClickVehicle, kClickBack, kClickCup, kClickCourse
 };
 void Clicked(int kind, uint32_t index);
 } // namespace front_end
@@ -104,11 +111,32 @@ div, img { position: absolute; box-sizing: border-box; }
 .rule .arrow.right { decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl flip-horizontal); }
 .focus { border: 4dp #ffc828; }
 #lobby, #chars { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
-#page.on-lobby #chars, #page.on-chars #lobby { display: none; }
+#lobby, #chars, #courses { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; display: none; }
+#page.on-lobby #lobby, #page.on-chars #chars, #page.on-courses #courses { display: block; }
+.cup { top: 150dp; width: 196dp; height: 150dp; color: #bebebe; }
+.cup img { left: 55dp; top: 19dp; width: 86dp; height: 86dp; }
+.cup .name { left: 0dp; width: 196dp; top: 96dp; line-height: 54dp; text-align: center; }
+.cup.lit { color: #ffffff; border: 3dp #ffc828; decorator: vertical-gradient(#8c6e16d7 #2d240ad7); }
+.cup.lit img { left: 48dp; top: 12dp; width: 100dp; height: 100dp; }
+.course { left: 90dp; width: 820dp; height: 92dp; color: #c8c8c8; }
+.course .name { left: 30dp; top: 0dp; line-height: 92dp; }
+.course.lit { color: #ffffff; }
+.vote { top: 31dp; width: 30dp; height: 30dp; border-radius: 15dp; border: 3dp #ffffff; font-size: 26dp; line-height: 25dp;
+        text-align: center; display: none; }
+.vote.two { width: 40dp; font-size: 24dp; }
+#preview { left: 940dp; top: 320dp; width: 900dp; height: 432dp; decorator: ninepatch(glass-outer, glass-inner); }
+#preview .inner { left: 10dp; top: 10dp; width: 880dp; height: 412dp; }
+#preview img { left: 350dp; top: 76dp; width: 180dp; height: 180dp; }
+#preview .strip { left: 10dp; top: 358dp; width: 880dp; height: 64dp; background-color: #00000096; }
+#preview .strip .name { left: 24dp; top: 0dp; line-height: 64dp; }
+#preview .strip .race { right: 24dp; top: 0dp; line-height: 64dp; color: #ffdc3c; }
+.fact { top: 776dp; width: 276dp; height: 56dp; line-height: 56dp; text-align: center; }
 .card { width: 356dp; height: 72dp; color: #cdcdcd; }
 .card img { left: 10dp; top: 4dp; width: 64dp; height: 64dp; }
 .card .name { left: 82dp; top: 0dp; line-height: 72dp; }
 .card.lit { color: #ffffff; border-width: 3dp; }
+.course.lit.p1, .course.lit.p2, .course.lit.p3, .course.lit.p4, .course.lit.p5, .course.lit.p6, .course.lit.p7, .course.lit.p8,
+.course.lit.p9, .course.lit.p10, .course.lit.p11, .course.lit.p12 { border-width: 3dp; }
 .cur { width: 28dp; height: 28dp; border-radius: 14dp; border: 3dp #ffffff; font-size: 26dp; line-height: 24dp;
        text-align: center; display: none; }
 .cur.two { width: 38dp; font-size: 24dp; }
@@ -156,6 +184,25 @@ constexpr CardArt kCardArt[25] = {
     {"wario", "Wario"},           {"waluigi", "Waluigi"},       {"donky", "Donkey Kong"},     {"koopa", "Bowser"},
     {"teresa", "King Boo"},       {"roseta", "Rosalina"},       {"funky", "Funky Kong"},      {"hone_koopa", "Dry Bowser"},
     {"mii_suit_a", "Mii"}};
+// The cups (menu_front_end.part.h kCups' order): the game's cup icon and the name; the courses' names by id.
+struct CupArt {
+    const char* code;
+    const char* name;
+};
+constexpr CupArt kCupArt[8] = {{"kinoko", "Mushroom"}, {"flower", "Flower"}, {"star", "Star"},     {"oukan", "Special"},
+                               {"koura", "Shell"},     {"banana", "Banana"}, {"konoha", "Leaf"}, {"thunder", "Lightning"}};
+const char* CourseName(uint32_t id) {
+    static constexpr const char* kNames[32] = {
+        "Mario Circuit",    "Moo Moo Meadows",    "Mushroom Gorge",      "Grumble Volcano",     "Toad's Factory",
+        "Coconut Mall",     "DK Summit",          "Wario's Gold Mine",   "Luigi Circuit",       "Daisy Circuit",
+        "Moonview Highway", "Maple Treeway",      "Bowser's Castle",     "Rainbow Road",        "Dry Dry Ruins",
+        "Koopa Cape",       "GCN Peach Beach",    "GCN Mario Circuit",   "GCN Waluigi Stadium", "GCN DK Mountain",
+        "DS Yoshi Falls",   "DS Desert Hills",    "DS Peach Gardens",    "DS Delfino Square",   "SNES Mario Circuit 3",
+        "SNES Ghost Valley 2", "N64 Mario Raceway", "N64 Sherbet Land",  "N64 Bowser's Castle", "N64 DK's Jungle Parkway",
+        "GBA Bowser Castle 3", "GBA Shy Guy Beach"};
+    return id < 32 ? kNames[id] : "";
+}
+
 // A vehicle id's picture (the game's model names, StaticR.rel's table: ids 0x00-0x11 karts, 0x12-0x23 bikes).
 std::string VehicleArt(uint32_t id) {
     static constexpr const char* kModels[18] = {"sdf", "mdf", "ldf", "sa", "ma", "la", "sb", "mb", "lb",
@@ -178,12 +225,12 @@ std::string LobbyRml() {
         const std::string full = Hex(c, 1, ""), top = Hex(c, 0.55, "d7"), bottom = Hex(c, 0.18, "d7");
         const char* ink = dark ? "#141414" : "#ffffff";
         std::snprintf(buf, sizeof(buf),
-                      ".pad.in.p%d, .card.lit.p%d, .box.done-stage.p%d { border-color: %s; decorator: vertical-gradient(%s %s); }\n"
+                      ".pad.in.p%d, .card.lit.p%d, .box.done-stage.p%d, .course.lit.p%d { border-color: %s; decorator: vertical-gradient(%s %s); }\n"
                       ".box.p%d { border-color: %s; }\n"
-                      ".pad.p%d .badge, .box.p%d .badge, .cur.p%d { background-color: %s; color: %s; }\n"
+                      ".pad.p%d .badge, .box.p%d .badge, .cur.p%d, .vote.p%d { background-color: %s; color: %s; }\n"
                       ".box.p%d .arrow { image-color: %s; }\n",
-                      p + 1, p + 1, p + 1, full.c_str(), top.c_str(), bottom.c_str(), p + 1, full.c_str(), p + 1, p + 1, p + 1,
-                      full.c_str(), ink, p + 1, full.c_str());
+                      p + 1, p + 1, p + 1, p + 1, full.c_str(), top.c_str(), bottom.c_str(), p + 1, full.c_str(), p + 1, p + 1, p + 1,
+                      p + 1, full.c_str(), ink, p + 1, full.c_str());
         css += buf;
         std::snprintf(buf, sizeof(buf),
                       "<div class=\"pad plate p%d\" id=\"pad%d\" style=\"left: %ddp; top: %ddp;\">"
@@ -238,9 +285,34 @@ std::string LobbyRml() {
                       p + 1, p >= 9 ? " two" : "", p, 35 + (p % 6) * 310, 578 + (p / 6) * 160, p >= 9 ? " two" : "", p + 1, p, p, p, p, p);
         chars += buf;
     }
+    // Courses (mockup 3): the 8 cups, the cup's 4 courses with the votes, the preview, the race's facts.
+    std::string courses;
+    for (int i = 0; i < 8; ++i) {
+        std::snprintf(buf, sizeof(buf),
+                      "<div class=\"cup plate\" id=\"cup%d\" style=\"left: %ddp;\">"
+                      "<img src=\"game://Scene/UI/MenuMulti.szs/button/timg/tt_cup_icon_%s_00.tpl\"/><div class=\"name\">%s</div></div>\n",
+                      i, 127 + i * 210, kCupArt[i].code, kCupArt[i].name);
+        courses += buf;
+    }
+    for (int r = 0; r < 4; ++r) {
+        std::snprintf(buf, sizeof(buf), "<div class=\"course plate\" id=\"course%d\" style=\"top: %ddp;\"><div class=\"name\" id=\"cn%d\"></div></div>\n",
+                      r, 330 + r * 106, r);
+        courses += buf;
+    }
+    for (int p = 0; p < 12; ++p) {
+        std::snprintf(buf, sizeof(buf), "<div class=\"vote p%d%s\" id=\"vote%d\">%d</div>\n", p + 1, p >= 9 ? " two" : "", p, p + 1);
+        courses += buf;
+    }
+    courses += "<div id=\"preview\"><div class=\"inner plate\"></div><img id=\"pcup\" src=\"\"/>"
+               "<div class=\"strip\"><div class=\"name\" id=\"pname\"></div><div class=\"race\" id=\"prace\"></div></div></div>";
+    for (int i = 0; i < 6; ++i) {
+        std::snprintf(buf, sizeof(buf), "<div class=\"fact plate\" id=\"fact%d\" style=\"left: %ddp;\"></div>", i, 90 + i * 290);
+        courses += buf;
+    }
     return "<rml><head><style>" + css +
            "</style></head><body><div id=\"page\" class=\"on-lobby\">"
-           "<div id=\"title\">Lobby</div><div id=\"chars\">" + chars + "</div><div id=\"lobby\">" +
+           "<div id=\"title\">Lobby</div><div id=\"chars\">" + chars + "</div><div id=\"courses\">" + courses +
+           "</div><div id=\"lobby\">" +
            body +
            "<div id=\"info\"></div>"
            "<div class=\"plate\" id=\"f9\" style=\"left: 70dp; top: 692dp; width: 748dp; height: 68dp;\">"
@@ -278,6 +350,8 @@ public:
             if (IdNumber(id, "ride", n) || IdNumber(id, "face", n)) return front_end::Clicked(front_end::kClickVehicle, n);
             if (IdNumber(id, "box", n)) return front_end::Clicked(front_end::kClickBox, n);
             if (IdNumber(id, "card", n)) return front_end::Clicked(front_end::kClickCard, n);
+            if (IdNumber(id, "cup", n)) return front_end::Clicked(front_end::kClickCup, n);
+            if (IdNumber(id, "course", n)) return front_end::Clicked(front_end::kClickCourse, n);
             if (IdNumber(id, "f", n)) {
                 if (n <= 3) return front_end::Clicked(front_end::kClickMode, n);
                 if (n == 9) return front_end::Clicked(front_end::kClickScreens, n);
@@ -406,11 +480,56 @@ bool DrawRml(bool active) {
     }
     SetClass("f10", "off", count < 2);
 
-    const bool chars = front_end::Screen() == 1;
-    SetClass("page", "on-lobby", !chars);
-    SetClass("page", "on-chars", chars);
-    SetText("title", chars ? "Characters &amp; Vehicles" : "Lobby");
-    SetText("hint", chars ? "Pick a character, then a vehicle.  Everyone at once." : "A: join.  Pick a mode, check the rules, then Start.");
+    const uint32_t screen = front_end::Screen();
+    const bool chars = screen == 1;
+    SetClass("page", "on-lobby", screen == 0);
+    SetClass("page", "on-chars", screen == 1);
+    SetClass("page", "on-courses", screen == 2);
+    SetText("title", screen == 1 ? "Characters &amp; Vehicles" : screen == 2 ? "Courses" : "Lobby");
+    SetText("hint", screen == 1   ? "Pick a character, then a vehicle.  Everyone at once."
+                    : screen == 2 ? "Player 1 picks.  Everyone else: A to vote.  Random: Y."
+                                  : "A: join.  Pick a mode, check the rules, then Start.");
+    if (screen == 2) {
+        const uint32_t cup = front_end::Cup(), row = front_end::CourseRow(), picker = front_end::PickerPort();
+        for (uint32_t i = 0; i < 8; ++i) {
+            SetClass("cup" + std::to_string(i), "lit", i == cup);
+        }
+        std::array<int, 4> votes{};
+        for (uint32_t r = 0; r < 4; ++r) {
+            SetText(("cn" + std::to_string(r)).c_str(), CourseName(front_end::CupCourse(cup, r)));
+            const std::string cls = r == row ? "course plate lit p" + std::to_string(picker + 1) : "course plate";
+            if (Rml::Element* e = g_doc->GetElementById("course" + std::to_string(r)); e != nullptr && e->GetClassNames() != cls) {
+                e->SetClassNames(cls);
+            }
+        }
+        for (uint32_t p = 0; p < 12; ++p) {
+            Rml::Element* v = g_doc->GetElementById("vote" + std::to_string(p));
+            const int32_t r = (joined >> p & 1u) != 0 ? front_end::VoteOf(p) : -1;
+            if (v == nullptr) continue;
+            v->SetProperty("display", r >= 0 ? "block" : "none");
+            if (r >= 0) {
+                const int k = votes[static_cast<uint32_t>(r)]++;
+                v->SetProperty("left", std::to_string(90 + 820 - 50 - k * 38) + "dp");
+                v->SetProperty("top", std::to_string(330 + r * 106 + 31) + "dp");
+            }
+        }
+        SetSrc("pcup", std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_cup_icon_") + kCupArt[cup].code + "_00.tpl");
+        SetText("pname", CourseName(front_end::CupCourse(cup, row)));
+        char race[32];
+        std::snprintf(race, sizeof(race), "Race %u of %u", front_end::SeriesRace(), front_end::SeriesRaces());
+        SetText("prace", race);
+        static constexpr const char* kModeShort[4] = {"VS", "Team VS", "Balloon", "Coin Runners"};
+        char facts[6][32];
+        std::snprintf(facts[0], 32, "%s", kRuleValues[0][rules[0]]);
+        std::snprintf(facts[1], 32, "%s", kModeShort[front_end::Mode() % 4]);
+        std::snprintf(facts[2], 32, "Items: %s", kRuleValues[2][rules[2]]);
+        std::snprintf(facts[3], 32, "CPU: %s", kRuleValues[1][rules[1]]);
+        std::snprintf(facts[4], 32, "%u race%s", front_end::SeriesRaces(), front_end::SeriesRaces() == 1 ? "" : "s");
+        std::snprintf(facts[5], 32, "%s", two ? "Two TVs" : "One TV");
+        for (int i = 0; i < 6; ++i) {
+            SetText(("fact" + std::to_string(i)).c_str(), facts[i]);
+        }
+    }
     if (chars) {
         // Cards: lit in the first player's colour whose cursor is on it; each cursor's badge at its card's right end.
         std::array<int, 25> first{};
