@@ -10,6 +10,13 @@
 #include <RmlUi/Core.h>
 #endif
 
+#include <dolphin/pad.h>
+#include <SDL3/SDL_gamepad.h>
+
+#include "hle/input/pad_hle.h"
+
+#include <array>
+#include <bit>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -22,7 +29,12 @@ uint32_t& Players();
 uint32_t& Tvs();
 bool& Teams();
 uint32_t& Course();
-uint32_t Row();
+uint32_t Joined();
+uint32_t Focus();
+uint32_t Mode();
+std::array<uint32_t, 5> Rules();
+bool Refused();
+uint32_t Tv(uint32_t port);
 } // namespace front_end
 
 namespace front_end_art {
@@ -36,49 +48,119 @@ namespace settings_overlay::front_end_page {
 namespace {
 
 #ifdef AURORA_ENABLE_RMLUI
-// Phase 1, milestone 1: the lobby's rows as plates (doc 102 mockup 1's look: dark glass plates, the lit one gold).
-// The game's own art and font come in milestone 2.
-constexpr const char* kLobby = R"RML(
-<rml>
-<head>
-<style>
-body { width: 100%; height: 100%; font-family: "Kart"; font-size: 4.4vh; color: #ffffff;
-       background-color: #00000000; }
-#title { position: absolute; left: 6%; top: 6%; font-size: 5.6vh; color: #00e6ff;
-         font-effect: outline(0.28vh #000000); }
-#rows { position: absolute; left: 30%; top: 22%; width: 40%; }
-.row { display: block; height: 6.48vh; margin-bottom: 1.3vh; padding: 0 2.59vh; line-height: 6.48vh;
-       decorator: vertical-gradient(#22222a #0c0c0e); border: 0.19vh #6e6e78; border-radius: 0.93vh;
-       font-effect: outline(0.19vh #000000); color: #cdcdcd; }
-.row.lit { decorator: vertical-gradient(#8c6e16 #2d240a); border-color: #ffc828; color: #ffffff; }
-.label { display: inline-block; width: 50%; }
-.value { display: inline-block; width: 50%; text-align: right; }
-#start { text-align: center; font-size: 5vh; height: 7.96vh; line-height: 7.96vh; margin-top: 2.78vh; }
-#art { position: absolute; left: 6%; top: 22%; width: 20%; }
-#art img { display: block; height: 9vh; margin-bottom: 1vh; }
-#hint { position: absolute; left: 6%; bottom: 5%; font-size: 3vh; color: #ffffff; }
-</style>
-</head>
-<body>
-<div id="title">VS Race</div>
-<div id="art">
-  <img src="game://Scene/UI/MenuMulti.szs/button/timg/tt_mario_64x64.tpl"/>
-  <img src="game://Scene/UI/MenuMulti.szs/button/timg/tt_luigi_64x64.tpl"/>
-  <img src="game://Scene/UI/MenuSingle.szs/control/timg/st_mdf_kart.tpl"/>
-  <img src="game://Scene/UI/MenuMulti.szs/button/timg/tt_cup_icon_kinoko_00.tpl"/>
-  <img src="game://Scene/UI/MenuMulti.szs/button/timg/st_battle_icon_balloon.tpl"/>
-</div>
-<div id="rows">
-  <div class="row" id="r0"><span class="label">Players</span><span class="value" id="v0"></span></div>
-  <div class="row" id="r1"><span class="label">TVs</span><span class="value" id="v1"></span></div>
-  <div class="row" id="r2"><span class="label">Teams</span><span class="value" id="v2"></span></div>
-  <div class="row" id="r3"><span class="label">Course</span><span class="value" id="v3"></span></div>
-  <div class="row" id="start">Start</div>
-</div>
-<div id="hint">Player 1: up / down a row, left / right to change, A to start</div>
-</body>
-</rml>
-)RML";
+// The lobby, doc 102 mockup 1. Sizes are the mockup's pixels at 1920x1080, in dp: while the page is up aurora's UI
+// scale is the window's height / 1080, so the page is the mockup at any window size (centred, 16:9). The game's own
+// art from the disc (game://, front_end_art.cpp) and its own font (front_end_font.cpp); one text size (cap 28 px).
+constexpr const char* kStyle = R"RCSS(
+@spritesheet glass {
+  src: game://Scene/UI/MenuMulti.szs/button/timg/tt_glass_waku_180.tpl;
+  glass-outer: 0px 0px 160px 88px;
+  glass-inner: 24px 24px 112px 40px;
+}
+body { width: 100%; height: 100%; font-family: "Kart"; font-size: 53dp; color: #ffffff; background-color: #00000000; }
+#page { position: absolute; left: 50%; top: 50%; width: 1920dp; height: 1080dp; margin-left: -960dp; margin-top: -540dp; }
+div, img { position: absolute; box-sizing: border-box; }
+#title { left: 95dp; top: 44dp; font-family: "KartPlain"; font-size: 64dp; color: #7a7a7a; }
+#hint { right: 100dp; top: 930dp; font-size: 40dp; }
+.plate { decorator: vertical-gradient(#222228d7 #0c0c0ed7); border: 2dp #50505a; }
+.pad { width: 178dp; height: 150dp; }
+.pad img.pad-art { left: 45dp; top: 20dp; width: 88dp; height: 88dp; display: none; }
+.pad .badge { left: 7dp; top: 7dp; width: 30dp; height: 30dp; border-radius: 15dp; border: 3dp #ffffff; font-size: 38dp;
+              line-height: 26dp; text-align: center; display: none; }
+.pad .tv { right: 10dp; bottom: 6dp; font-size: 36dp; display: none; }
+.pad .press { left: 0dp; width: 178dp; top: 52dp; text-align: center; color: #8c8c8c; }
+.pad.in img.pad-art, .pad.in .badge, .pad.in .tv { display: block; }
+.pad.in .press { display: none; }
+.pad.in { border-width: 3dp; }
+#info { left: 70dp; top: 632dp; }
+#info.refused { color: #ff5a46; }
+#f10.off { opacity: 0.45; }
+.mode { width: 480dp; height: 170dp; decorator: ninepatch(glass-outer, glass-inner); }
+.mode.picked { image-color: #ffd24a; }
+.mode .name { left: 200dp; top: 0dp; line-height: 170dp; }
+.mode img { width: 110dp; height: 110dp; left: 55dp; top: 30dp; }
+.mode img.duo { width: 64dp; height: 64dp; top: 53dp; }
+.rule { left: 860dp; width: 980dp; height: 54dp; }
+.rule .label { left: 24dp; top: 0dp; line-height: 54dp; color: #c8c8c8; }
+.rule .value { left: 680dp; width: 160dp; top: 0dp; line-height: 54dp; text-align: center; }
+.rule .arrow { top: 5dp; width: 14dp; height: 44dp; image-color: #ffdc28;
+               decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl); }
+.rule .arrow.right { decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl flip-horizontal); }
+.focus { border: 4dp #ffc828; }
+.mode.focus { border-radius: 18dp; }
+)RCSS";
+
+constexpr uint8_t kColours[12][3] = {{235, 215, 30}, {40, 120, 255}, {235, 40, 40},  {40, 200, 70},   {150, 80, 230}, {255, 140, 20},
+                                     {20, 190, 180}, {255, 90, 190}, {150, 95, 50},  {160, 230, 30}, {235, 235, 235}, {70, 70, 70}};
+constexpr const char* kModeNames[4] = {"VS Race", "Team VS", "Balloon Battle", "Coin Runners"};
+constexpr const char* kRuleNames[5] = {"Class", "CPU", "Items", "Races", "Courses"};
+const char* const kRuleValues[5][6] = {{"50cc", "100cc", "150cc", "Mirror"},
+                                       {"Easy", "Normal", "Hard"},
+                                       {"Balanced", "Frantic", "Strategic", "None"},
+                                       {"1", "2", "4", "8", "16", "32"},
+                                       {"Choose", "In order", "Random"}};
+
+std::string Hex(const uint8_t* c, double k, const char* alpha) {
+    char out[16];
+    std::snprintf(out, sizeof(out), "#%02x%02x%02x%s", static_cast<int>(c[0] * k), static_cast<int>(c[1] * k), static_cast<int>(c[2] * k), alpha);
+    return out;
+}
+
+std::string LobbyRml() {
+    std::string css = kStyle, body;
+    char buf[640];
+    for (int p = 0; p < 12; ++p) {
+        const uint8_t* c = kColours[p];
+        const bool dark = p == 0 || p == 9 || p == 10;
+        std::snprintf(buf, sizeof(buf),
+                      ".pad.in.p%d { border-color: %s; decorator: vertical-gradient(%s %s); }\n"
+                      ".pad.p%d .badge { background-color: %s; color: %s; }\n",
+                      p + 1, Hex(c, 1, "").c_str(), Hex(c, 0.55, "d7").c_str(), Hex(c, 0.18, "d7").c_str(), p + 1,
+                      Hex(c, 1, "").c_str(), dark ? "#141414" : "#ffffff");
+        css += buf;
+        std::snprintf(buf, sizeof(buf),
+                      "<div class=\"pad plate p%d\" id=\"pad%d\" style=\"left: %ddp; top: %ddp;\">"
+                      "<img class=\"pad-art\" id=\"art%d\" src=\"game://Scene/UI/MenuMulti.szs/pad_recognize/timg/tt_gccon_body.tpl\"/>"
+                      "<div class=\"badge\">%d</div><div class=\"tv\" id=\"tv%d\"></div><div class=\"press\">Press A</div></div>\n",
+                      p + 1, p, 70 + (p % 4) * 190, 150 + (p / 4) * 162, p, p + 1, p);
+        body += buf;
+    }
+    constexpr const char* kIcons[4] = {nullptr, "button/timg/fm_team_color_flag_red_00", "button/timg/st_battle_icon_balloon",
+                                       "button/timg/st_battle_icon_coin"};
+    for (int i = 0; i < 4; ++i) {
+        std::string icon;
+        if (kIcons[i] == nullptr) {
+            icon = "<img class=\"duo\" style=\"left: 48dp;\" src=\"game://Scene/UI/MenuMulti.szs/button/timg/tt_mario_64x64.tpl\"/>"
+                   "<img class=\"duo\" style=\"left: 108dp;\" src=\"game://Scene/UI/MenuMulti.szs/button/timg/tt_luigi_64x64.tpl\"/>";
+        } else {
+            icon = std::string("<img src=\"game://Scene/UI/MenuMulti.szs/") + kIcons[i] + ".tpl\"/>";
+        }
+        std::snprintf(buf, sizeof(buf), "<div class=\"mode\" id=\"f%d\" style=\"left: %ddp; top: %ddp;\">%s<div class=\"name\">%s</div></div>\n",
+                      i, 860 + (i % 2) * 500, 150 + (i / 2) * 190, icon.c_str(), kModeNames[i]);
+        body += buf;
+    }
+    for (int i = 0; i < 5; ++i) {
+        std::snprintf(buf, sizeof(buf),
+                      "<div class=\"rule plate\" id=\"f%d\" style=\"top: %ddp;\"><div class=\"label\">%s</div>"
+                      "<div class=\"arrow\" style=\"left: 633dp;\"></div><div class=\"value\" id=\"v%d\"></div>"
+                      "<div class=\"arrow right\" style=\"left: 873dp;\"></div></div>\n",
+                      4 + i, 540 + i * 62, kRuleNames[i], i);
+        body += buf;
+    }
+    return "<rml><head><style>" + css +
+           "</style></head><body><div id=\"page\">"
+           "<div id=\"title\">Lobby</div>" +
+           body +
+           "<div id=\"info\"></div>"
+           "<div class=\"plate\" id=\"f9\" style=\"left: 70dp; top: 692dp; width: 748dp; height: 68dp;\">"
+           "<div class=\"label\" style=\"left: 24dp; line-height: 68dp;\">Screen Settings</div>"
+           "<div class=\"label\" style=\"right: 24dp; line-height: 68dp; color: #ffdc3c;\">X</div></div>"
+           "<div id=\"f10\" style=\"left: 232dp; top: 780dp; width: 400dp; height: 141dp; "
+           "decorator: image(game://Scene/UI/MenuMulti.szs/button/timg/tt_ok_button.tpl);\">"
+           "<div style=\"left: 0dp; width: 400dp; line-height: 141dp; text-align: center; font-size: 64dp;\">Start</div></div>"
+           "<div id=\"hint\">A: join.  Pick a mode, check the rules, then Start.</div>"
+           "</div></body></rml>";
+}
 
 Rml::ElementDocument* g_doc = nullptr;
 
@@ -86,6 +168,24 @@ void SetText(const char* id, const std::string& text) {
     if (Rml::Element* e = g_doc->GetElementById(id); e != nullptr && e->GetInnerRML() != text) {
         e->SetInnerRML(text);
     }
+}
+void SetClass(const std::string& id, const char* cls, bool on) {
+    if (Rml::Element* e = g_doc->GetElementById(id); e != nullptr && e->IsClassSet(cls) != on) {
+        e->SetClass(cls, on);
+    }
+}
+void SetSrc(const std::string& id, const std::string& src) {
+    if (Rml::Element* e = g_doc->GetElementById(id); e != nullptr && e->GetAttribute<Rml::String>("src", "") != src) {
+        e->SetAttribute("src", src);
+    }
+}
+
+// The pad picture for a port: the GameCube pad for GameCube pads, the keyboard and the bridge pads with none;
+// the Classic Controller for any other gamepad.
+const char* PadArt(uint32_t port) {
+    const s32 index = PADGetIndexForPort(port);
+    SDL_Gamepad* gamepad = index >= 0 ? PADGetSDLGamepadForIndex(static_cast<u32>(index)) : nullptr;
+    return gamepad == nullptr || PAD_HLE_IsGameCubePad(gamepad) ? "tt_gccon_body" : "tt_clacon_body";
 }
 
 bool DrawRml(bool active) {
@@ -96,30 +196,58 @@ bool DrawRml(bool active) {
         if (g_doc != nullptr) {
             g_doc->Close(); // (closed, aurora skips RmlUi's pass again)
             g_doc = nullptr;
+            aurora::rmlui::set_ui_scale(0.0f);
         }
         return true;
     }
+    Rml::Context* context = aurora::rmlui::get_context();
     if (g_doc == nullptr) {
         front_end_art::Register();
         (void)front_end_font::Registered();
-        g_doc = aurora::rmlui::get_context()->LoadDocumentFromMemory(kLobby);
+        g_doc = context->LoadDocumentFromMemory(LobbyRml());
         if (g_doc == nullptr) {
             return false;
         }
         g_doc->Show();
     }
-    char course[16];
-    std::snprintf(course, sizeof(course), "0x%02X", front_end::Course());
-    SetText("v0", std::to_string(front_end::Players()));
-    SetText("v1", front_end::Tvs() >= 2 ? "Two" : "One");
-    SetText("v2", front_end::Teams() ? "Red vs Blue" : "Off");
-    SetText("v3", course);
-    const char* rows[] = {"r0", "r1", "r2", "r3", "start"};
-    for (uint32_t i = 0; i < 5; ++i) {
-        if (Rml::Element* e = g_doc->GetElementById(rows[i])) {
-            e->SetClass("lit", i == front_end::Row());
+    // dp = the mockup's pixels: the window's height over 1080.
+    const float height = static_cast<float>(context->GetDimensions().y);
+    if (height > 0.0f) {
+        aurora::rmlui::set_ui_scale(height / 1080.0f);
+    }
+    const uint32_t joined = front_end::Joined();
+    const uint32_t count = static_cast<uint32_t>(std::popcount(joined));
+    const bool two = front_end::Tvs() >= 2;
+    for (uint32_t p = 0; p < 12; ++p) {
+        const std::string n = std::to_string(p);
+        const bool in = (joined >> p & 1u) != 0;
+        SetClass("pad" + n, "in", in);
+        if (in) {
+            SetSrc("art" + n, std::string("game://Scene/UI/MenuMulti.szs/pad_recognize/timg/") + PadArt(p) + ".tpl");
+            SetText(("tv" + n).c_str(), two ? "TV " + std::to_string(front_end::Tv(p) + 1) : "");
         }
     }
+    char info[96];
+    if (front_end::Refused()) {
+        std::snprintf(info, sizeof(info), "2 players or more to start.");
+    } else if (two) {
+        std::snprintf(info, sizeof(info), "%u player%s.  Two TVs: %u + %u.", count, count == 1 ? "" : "s", (count + 1) / 2, count / 2);
+    } else {
+        std::snprintf(info, sizeof(info), "%u player%s.  One TV.", count, count == 1 ? "" : "s");
+    }
+    SetText("info", info);
+    SetClass("info", "refused", front_end::Refused());
+    const std::array<uint32_t, 5> rules = front_end::Rules();
+    for (uint32_t i = 0; i < 5; ++i) {
+        SetText(("v" + std::to_string(i)).c_str(), kRuleValues[i][rules[i]]);
+    }
+    for (uint32_t f = 0; f <= 10; ++f) {
+        SetClass("f" + std::to_string(f), "focus", f == front_end::Focus());
+        if (f <= 3) {
+            SetClass("f" + std::to_string(f), "picked", f == front_end::Mode());
+        }
+    }
+    SetClass("f10", "off", count < 2);
     return true;
 }
 #endif
@@ -131,10 +259,7 @@ void DrawImGui() {
     ImGui::SetNextWindowSize(size, ImGuiCond_Always);
     ImGui::SetNextWindowBgAlpha(0.92f);
     if (ImGui::Begin("Front end (doc 102)", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize)) {
-        int players = static_cast<int>(front_end::Players());
-        if (ImGui::SliderInt("Players", &players, 2, 12)) {
-            front_end::Players() = static_cast<uint32_t>(players);
-        }
+        ImGui::Text("Players in: %d (A on a controller joins, B leaves)", std::popcount(front_end::Joined()));
         int tvs = static_cast<int>(front_end::Tvs());
         if (ImGui::SliderInt("TVs", &tvs, 1, 2)) {
             front_end::Tvs() = static_cast<uint32_t>(tvs);

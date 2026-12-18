@@ -36,6 +36,7 @@
 #include <vector>
 
 #include <SDL3/SDL_timer.h>
+#include <bit>
 
 uint32_t EightViewMenuPlayers(); // eight_view_mode.cpp: the main menu's 2-8 Players pick (0 = none)
 uint32_t EightViewMenuTwelvePlayers(); // eight_view_mode.cpp: a 9-12 Players pick (0 = none; menus then run as 8)

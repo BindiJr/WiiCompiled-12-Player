@@ -8,6 +8,7 @@
 // RGBA textures (served to RmlUi as "gamefont://<font>/<sheet>") with colour = intensity * alpha (premultiplied), so
 // the text colour multiplies the fill and the outline stays black, as the game's panes draw them with a white and a
 // black colour. Every family name gets this face; sizes scale the glyph cells (font-size = the line's cell height).
+// A family named "KartPlain" draws the outline in the text colour too, as the bands' titles are drawn (one grey).
 //
 // The engine is handed to aurora before RmlUi starts (aurora::rmlui::set_font_engine, from a static initializer)
 // and does nothing until a page asks for text: the fonts are read from the disc then.
@@ -59,6 +60,7 @@ struct Brfnt {
     std::vector<Width> widths; // by glyph index
     std::map<char32_t, uint16_t> map;
     std::vector<std::vector<uint8_t>> sheets; // RGBA, premultiplied (colour = intensity * alpha)
+    std::vector<std::vector<uint8_t>> plain;  // the same, colour = alpha (the outline in the text colour)
 
     std::optional<uint16_t> Glyph(char32_t c) const {
         const auto it = map.find(c);
@@ -138,13 +140,18 @@ std::unique_ptr<Brfnt> LoadBrfnt(const char* name) {
                     const uint8_t v = d[at];
                     const uint32_t a = (v >> 4) * 17u, i8 = (v & 15) * 17u;
                     const uint8_t c = static_cast<uint8_t>(i8 * a / 255u);
-                    uint8_t* px = &rgba[(size_t(by + i / 8) * f->sheetW + bx + i % 8) * 4];
-                    px[0] = px[1] = px[2] = c;
-                    px[3] = static_cast<uint8_t>(a);
+                    const size_t o = (size_t(by + i / 8) * f->sheetW + bx + i % 8) * 4;
+                    rgba[o] = rgba[o + 1] = rgba[o + 2] = c;
+                    rgba[o + 3] = static_cast<uint8_t>(a);
                 }
             }
         }
+        std::vector<uint8_t> plain = rgba;
+        for (size_t o = 0; o < plain.size(); o += 4) {
+            plain[o] = plain[o + 1] = plain[o + 2] = plain[o + 3];
+        }
         f->sheets.push_back(std::move(rgba));
+        f->plain.push_back(std::move(plain));
     }
     f->ok = true;
     RT_LOGF("front-end", "font: %s: %zu glyphs, cells %dx%d, %u sheets%c", name, f->map.size(), f->cellW, f->cellH, sheetCount, 10);
@@ -160,17 +167,19 @@ struct Fonts {
         list[0] = LoadBrfnt("tt_kart_font_rodan_ntlg_pro_b.brfnt");
         list[1] = LoadBrfnt("kart_kanji_font.brfnt");
         aurora::rmlui::register_texture_provider("gamefont", [this](std::string_view source) -> std::optional<aurora::rmlui::RuntimeTexture> {
-            // gamefont://<font index>/<sheet>
+            // gamefont://<font index>/<sheet>, or gamefont://<font index>/p<sheet> for the plain one
             const size_t at = source.find("://");
             if (at == std::string_view::npos || source.size() < at + 6) return std::nullopt;
             const uint32_t fi = static_cast<uint32_t>(source[at + 3] - '0');
-            const uint32_t si = static_cast<uint32_t>(std::strtoul(std::string(source.substr(at + 5)).c_str(), nullptr, 10));
+            const bool plain = source[at + 5] == 'p';
+            const uint32_t si = static_cast<uint32_t>(std::strtoul(std::string(source.substr(at + (plain ? 6 : 5))).c_str(), nullptr, 10));
             if (fi >= list.size() || !list[fi] || !list[fi]->ok || si >= list[fi]->sheets.size()) return std::nullopt;
             const Brfnt& f = *list[fi];
+            const std::vector<uint8_t>& pixels = plain ? f.plain[si] : f.sheets[si];
             return aurora::rmlui::RuntimeTexture{
                 .width = static_cast<uint32_t>(f.sheetW),
                 .height = static_cast<uint32_t>(f.sheetH),
-                .rgba8 = std::span<const std::byte>(reinterpret_cast<const std::byte*>(f.sheets[si].data()), f.sheets[si].size()),
+                .rgba8 = std::span<const std::byte>(reinterpret_cast<const std::byte*>(pixels.data()), pixels.size()),
                 .premultipliedAlpha = true,
                 .generateMipmaps = true,
             };
@@ -190,6 +199,7 @@ struct Fonts {
 
 struct Face {
     int size = 0;
+    bool plain = false;
     float scale = 1.0f;
     Rml::FontMetrics metrics{};
 };
@@ -204,16 +214,18 @@ public:
         return true;
     }
 
-    Rml::FontFaceHandle GetFontFaceHandle(const Rml::String&, Rml::Style::FontStyle, Rml::Style::FontWeight, int size) override {
+    Rml::FontFaceHandle GetFontFaceHandle(const Rml::String& family, Rml::Style::FontStyle, Rml::Style::FontWeight, int size) override {
         fonts_.Load();
         const Brfnt* main = fonts_.Main();
         if (main == nullptr || size <= 0) {
             return 0;
         }
-        auto& face = faces_[size];
+        const bool plain = family == "kartplain" || family == "KartPlain";
+        auto& face = faces_[size * 2 + (plain ? 1 : 0)];
         if (!face) {
             face = std::make_unique<Face>();
             face->size = size;
+            face->plain = plain;
             face->scale = static_cast<float>(size) / static_cast<float>(main->cellH);
             const float s = face->scale;
             face->metrics.size = size;
@@ -269,7 +281,7 @@ public:
                     auto found = meshFor.find(key);
                     if (found == meshFor.end()) {
                         Rml::TexturedMesh m;
-                        m.texture = render.LoadTexture("gamefont://" + std::to_string(fi) + "/" + std::to_string(sheet));
+                        m.texture = render.LoadTexture("gamefont://" + std::to_string(fi) + (face.plain ? "/p" : "/") + std::to_string(sheet));
                         meshes.push_back(std::move(m));
                         found = meshFor.emplace(key, meshes.size() - 1).first;
                     }
