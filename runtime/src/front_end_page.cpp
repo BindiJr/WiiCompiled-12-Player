@@ -99,12 +99,12 @@ div, img { position: absolute; box-sizing: border-box; }
 #f10.off { opacity: 0.45; }
 .mode { width: 480dp; height: 170dp; decorator: ninepatch(glass-outer, glass-inner); }
 .mode.picked { image-color: #ffd24a; }
-.mode .name { left: 200dp; top: 0dp; line-height: 170dp; }
-.mode img { width: 110dp; height: 110dp; left: 55dp; top: 30dp; }
+.mode .name { left: 178dp; top: 0dp; line-height: 170dp; }
+.mode img { width: 110dp; height: 110dp; left: 45dp; top: 30dp; }
 .mode img.duo { width: 64dp; height: 64dp; top: 53dp; }
 .rule { left: 860dp; width: 980dp; height: 54dp; }
 .rule .label { left: 24dp; top: 0dp; line-height: 54dp; color: #c8c8c8; }
-.rule .value { left: 680dp; width: 160dp; top: 0dp; line-height: 54dp; text-align: center; }
+.rule .value { left: 640dp; width: 240dp; top: 0dp; line-height: 54dp; text-align: center; }
 .rule .hit { top: 0dp; width: 40dp; height: 54dp; }
 .rule .arrow { left: 13dp; top: 5dp; width: 14dp; height: 44dp; image-color: #ffdc28;
                decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl); }
@@ -133,7 +133,7 @@ div, img { position: absolute; box-sizing: border-box; }
 .fact { top: 776dp; width: 276dp; height: 56dp; line-height: 56dp; text-align: center; }
 .card { width: 356dp; height: 72dp; color: #cdcdcd; }
 .card img { left: 10dp; top: 4dp; width: 64dp; height: 64dp; }
-.card .name { left: 82dp; top: 0dp; line-height: 72dp; }
+.card .name { left: 80dp; top: 0dp; line-height: 72dp; font-size: 47dp; } /* the grid's one size: fits Koopa Troopa */
 .card.lit { color: #ffffff; border-width: 3dp; }
 .course.lit.p1, .course.lit.p2, .course.lit.p3, .course.lit.p4, .course.lit.p5, .course.lit.p6, .course.lit.p7, .course.lit.p8,
 .course.lit.p9, .course.lit.p10, .course.lit.p11, .course.lit.p12 { border-width: 3dp; }
@@ -256,9 +256,9 @@ std::string LobbyRml() {
     for (int i = 0; i < 5; ++i) {
         std::snprintf(buf, sizeof(buf),
                       "<div class=\"rule plate\" id=\"f%d\" style=\"top: %ddp;\"><div class=\"label\">%s</div>"
-                      "<div class=\"hit\" id=\"rl%d\" style=\"left: 620dp;\"><div class=\"arrow\"></div></div>"
+                      "<div class=\"hit\" id=\"rl%d\" style=\"left: 596dp;\"><div class=\"arrow\"></div></div>"
                       "<div class=\"value\" id=\"v%d\"></div>"
-                      "<div class=\"hit\" id=\"rr%d\" style=\"left: 860dp;\"><div class=\"arrow right\"></div></div></div>\n",
+                      "<div class=\"hit\" id=\"rr%d\" style=\"left: 884dp;\"><div class=\"arrow right\"></div></div></div>\n",
                       4 + i, 540 + i * 62, kRuleNames[i], 4 + i, i, 4 + i);
         body += buf;
     }
