@@ -25,6 +25,10 @@ extern uint64_t g_presentedFrame;
 extern std::atomic<uint32_t> g_liveMsaaRequest;
 extern std::atomic<int> g_livePerPixelLightingRequest;
 
+// settings_overlay.cpp: a menu size in 1080p pixels, grown with the menu (upstream 83a385e scales the F10 menu
+// with the window: x2 at 4K).
+float Scaled(float size);
+
 // settings_widgets.cpp
 void PushMenuTextWrap();
 void Hint(const char* text);

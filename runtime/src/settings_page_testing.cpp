@@ -62,7 +62,7 @@ void DrawTestingSettings() {
         const uint32_t current = playerLocked ? static_cast<uint32_t>(std::atoi(playerEnv)) : saved;
         char preview[16];
         std::snprintf(preview, sizeof(preview), "Player %u", current >= 1 && current <= 12 ? current : 1u);
-        ImGui::SetNextItemWidth(140.0f);
+        ImGui::SetNextItemWidth(Scaled(140.0f));
         if (ImGui::BeginCombo("Drive as player", preview)) {
             for (const uint32_t p : kPlayers) {
                 char label[16];
@@ -91,18 +91,18 @@ void DrawTestingSettings() {
     // Debug: the HUD solver's margin, gap and lap size and each grid's element size, live (doc 40 T7).
     if (ImGui::TreeNode("HUD tuning (not saved)")) {
         EightViewHudTuning* t = EightViewHudTune();
-        ImGui::SetNextItemWidth(220.0f);
+        ImGui::SetNextItemWidth(Scaled(220.0f));
         ImGui::SliderFloat("Margin (share of cell height)", &t->marginShare, 0.0f, 0.2f, "%.3f");
-        ImGui::SetNextItemWidth(220.0f);
+        ImGui::SetNextItemWidth(Scaled(220.0f));
         ImGui::SliderFloat("Least margin (units)", &t->marginMin, 0.0f, 30.0f, "%.1f");
-        ImGui::SetNextItemWidth(220.0f);
+        ImGui::SetNextItemWidth(Scaled(220.0f));
         ImGui::SliderFloat("Gap (share of cell height)", &t->gapShare, 0.0f, 0.1f, "%.3f");
-        ImGui::SetNextItemWidth(220.0f);
+        ImGui::SetNextItemWidth(Scaled(220.0f));
         ImGui::SliderFloat("Lap size (of the place)", &t->lapRel, 0.5f, 1.2f, "%.2f");
         for (uint32_t i = 0; i < EightViewHudTuning::kGrids; ++i) {
             char label[48];
             std::snprintf(label, sizeof(label), "Element, %u-screen grid##%u", t->gridScreens[i], i);
-            ImGui::SetNextItemWidth(220.0f);
+            ImGui::SetNextItemWidth(Scaled(220.0f));
             ImGui::SliderFloat(label, &t->element[i], 0.3f, 1.2f, "%.2f");
         }
         if (ImGui::Button("Copy values")) {
