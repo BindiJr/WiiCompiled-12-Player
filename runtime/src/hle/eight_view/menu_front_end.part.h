@@ -1034,7 +1034,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             };
             static constexpr TestPress kPresses[] = {
                 {0, 40, 0, PAD_BUTTON_DOWN}, {0, 48, 1, PAD_BUTTON_RIGHT}, {0, 52, 1, PAD_BUTTON_LEFT}, {0, 56, 0, PAD_BUTTON_UP},
-                {1, 5, 2, PAD_BUTTON_RIGHT}, {1, 8, 3, PAD_BUTTON_LEFT}, {1, 12, 2, PAD_BUTTON_DOWN}, {1, 16, 3, PAD_BUTTON_A},
+                {1, 5, 2, PAD_BUTTON_RIGHT}, {1, 4, 3, PAD_BUTTON_LEFT}, {1, 12, 2, PAD_BUTTON_DOWN}, {1, 9, 3, PAD_BUTTON_A},
                 {1, 20, 2, PAD_BUTTON_A}, {1, 28, 2, PAD_BUTTON_RIGHT}, {1, 36, 2, PAD_BUTTON_A}, {1, 44, 2, PAD_BUTTON_A},
                 {2, 5, 1, PAD_BUTTON_UP}, {2, 10, 1, PAD_BUTTON_A}};
             const uint32_t at = g_fe.screen == 0 ? g_fe.pageFrames : g_fe.screen == 1 ? g_fe.pageFrames - g_fe.testStart : g_fe.screenFrames;
