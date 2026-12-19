@@ -269,9 +269,12 @@ std::array<int, 3> HiGlyph(Brfnt& f, int s, uint16_t g, uint32_t sheet, int cx, 
         if (x < 0 || y < 0 || x >= f.sheetW || y >= f.sheetH) return 0.0f;
         return src[(size_t(y) * f.sheetW + x) * 4 + c] / 255.0f;
     };
+    // The edges: the glyph's outer edge where its coverage is half; the fill's edge further out (a third), as the
+    // game's bilinear draw of the fill against its outline makes it look: a chunkier fill, a thinner outline (the
+    // user, Dec 19: "base game text is ever so slightly more chunky").
     const float h = 0.75f / static_cast<float>(s);
-    auto sharpen = [h](float v) {
-        const float t = std::clamp((v - (0.5f - h)) / (2.0f * h), 0.0f, 1.0f);
+    auto sharpen = [h](float v, float centre) {
+        const float t = std::clamp((v - (centre - h)) / (2.0f * h), 0.0f, 1.0f);
         return t * t * (3.0f - 2.0f * t);
     };
     for (int y = 0; y < dh; ++y) {
@@ -287,7 +290,7 @@ std::array<int, 3> HiGlyph(Brfnt& f, int s, uint16_t g, uint32_t sheet, int cx, 
                 const int c = k == 0 ? 3 : 0; // (the coverage: alpha; the fill: the premultiplied intensity)
                 const float top = at(ix, iy, c) * (1 - tx) + at(ix + 1, iy, c) * tx;
                 const float bottom = at(ix, iy + 1, c) * (1 - tx) + at(ix + 1, iy + 1, c) * tx;
-                v[k] = sharpen(top * (1 - ty) + bottom * ty);
+                v[k] = sharpen(top * (1 - ty) + bottom * ty, k == 0 ? 0.5f : 0.32f);
             }
             v[1] = std::min(v[1], v[0]);
             const uint8_t a = static_cast<uint8_t>(std::lround(v[0] * 255.0f)), fill = static_cast<uint8_t>(std::lround(v[1] * 255.0f));
