@@ -216,7 +216,7 @@ struct Style {
     const char* family;
     Rml::Colourb top, bottom, outline;
 };
-constexpr std::array<Style, 5> kStyles{{
+const std::array<Style, 5> kStyles{{
     {"kartlit", {255, 255, 246}, {250, 214, 120}, {58, 38, 8}},     // a lit button: cream to gold, brown outline
     {"kartdim", {168, 158, 138}, {138, 128, 108}, {28, 24, 16}},    // an unlit one
     {"kartwhite", {255, 255, 255}, {236, 236, 236}, {16, 16, 16}},  // names, tags, the band's message
