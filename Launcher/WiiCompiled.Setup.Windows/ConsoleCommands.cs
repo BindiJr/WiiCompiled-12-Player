@@ -406,7 +406,7 @@ internal static class ConsoleCommands
             new ProductState(ProductStatus.Absent, "Retro Rewind is not installed."));
 
     private static ProductsReport BuildReport(Installation installation,
-        RetroRewindCompileInputs? canonical, string? canonicalError,
+        RetroRewindCompileInputs? canonical, ProductState? canonicalError,
         bool? cachedRetroWfcPayloadMatches)
     {
         var toolkitFingerprint = installation.ResolveToolkitFingerprint();
