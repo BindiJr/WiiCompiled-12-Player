@@ -428,3 +428,18 @@ Rough cost, each step showing on its own:
 
 The 12-player cost of the hybrid is the models: 12 karts with drivers on one page is the race's model count at
 menu size. Show the karts of the players picking right now, or 4 at a time in turn, and measure before showing all 12.
+
+### 8.5 Building the hybrid: step 1 (Dec 19, 2026)
+
+- **The flag.** Section 0x54's layers are pages 92 (BackModel), 94, 127 (ModelRenderer) and 97. BackModel's
+  BackGroundModelControl asks for no model (-1) until the game's Multiplayer page picks VS or Battle
+  (`Pages::MultiPlayer::OnExternalButtonSelect`: `BackGroundModelControl::RequestModel` 2 for VS, 3 for battle). Our
+  page makes the same call on each visit (`ShowBackModel`), and the control's own update brings the flag in.
+  `MKW_TEST_FRONT_END_BACK_MODEL=<id>` forces a model.
+- **The slant**, for the user's pick (`MKW_FRONT_END_LOOK=slant`, off by default). The lobby's rules stack turns
+  -1.5 degrees, the two player columns turn 1.2 degrees towards the cards, the course rows turn -2 degrees and step 22
+  dp right a row, and the race panel turns 2.5 degrees. The buttons stay square, as the game's do.
+- **Fixed:** the focused course's name drew twice (its light copy grew around the text element). The focus now
+  animates the row, with no light copy.
+- Clips (the game, ours with the flag, ours slanted): `notes\front-end-1\step1-lobby.mp4`, `step1-characters.mp4`,
+  `step1-courses.mp4`.
