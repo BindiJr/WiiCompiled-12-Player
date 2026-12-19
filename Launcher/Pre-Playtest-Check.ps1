@@ -79,8 +79,12 @@ if ($switches.ContainsKey('MKW_CHECK_WINDOW')) {
 # and Save-ScreenPictures.
 $checkShown = $switches['MKW_CHECK_SHOWN'] -eq '1'
 $screenOn = "$($switches['MKW_CHECK_SCREEN_ON'])"
+# MKW_CHECK_SCREEN_BURST=<count>,<ms>: instead of one picture 1 s after each pattern, <count> pictures <ms> apart from
+# the moment it shows (a frame strip: screen-<case>-<n>-<k>.png).
+$screenBurst = @("$($switches['MKW_CHECK_SCREEN_BURST'])" -split ',' | Where-Object { $_ } | ForEach-Object { [int]$_ })
 $switches.Remove('MKW_CHECK_SHOWN')
 $switches.Remove('MKW_CHECK_SCREEN_ON')
+$switches.Remove('MKW_CHECK_SCREEN_BURST')
 if ($switches.ContainsKey('MKW_CHECK_COURSE')) {
     if (-not $Course) { $Course = $switches['MKW_CHECK_COURSE'] }
     $switches.Remove('MKW_CHECK_COURSE')
@@ -520,7 +524,7 @@ function Save-ScreenPictures($s) {
         if ($s.Grabbed.ContainsKey($i)) { continue }
         if (-not $s.GrabAt.ContainsKey($i)) {
             if ($null -eq $text) { $text = Get-Content -LiteralPath $s.Log -Raw }
-            if ($text -match $patterns[$i]) { $s.GrabAt[$i] = (Get-Date).AddSeconds(1) }
+            if ($text -match $patterns[$i]) { $s.GrabAt[$i] = (Get-Date).AddSeconds($(if ($screenBurst.Count -ge 2) { 0 } else { 1 })) }
             continue
         }
         if ((Get-Date) -lt $s.GrabAt[$i]) { continue }
@@ -552,6 +556,26 @@ public static class MkwWin {
                 if ([MkwWin]::GetClientRect($h, [ref]$r) -and [MkwWin]::ClientToScreen($h, [ref]$p) -and $r.Rt -gt 0) {
                     $b = New-Object System.Drawing.Rectangle $p.X, $p.Y, $r.Rt, $r.B
                 }
+            }
+            if ($screenBurst.Count -ge 2) {
+                # the strip: grabbed into memory first (a PNG save takes longer than the gap), then saved
+                $shots = New-Object System.Collections.ArrayList
+                $clock = [System.Diagnostics.Stopwatch]::StartNew()
+                for ($k = 0; $k -lt $screenBurst[0]; $k++) {
+                    while ($clock.ElapsedMilliseconds -lt $k * $screenBurst[1]) { Start-Sleep -Milliseconds 2 }
+                    $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+                    $g = [System.Drawing.Graphics]::FromImage($bmp)
+                    $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+                    $g.Dispose()
+                    [void]$shots.Add(@($clock.ElapsedMilliseconds, $bmp))
+                }
+                for ($k = 0; $k -lt $shots.Count; $k++) {
+                    $one = Join-Path $dir ("screen-$($s.Case.Name)-$($i + 1)-{0:D3}-{1}ms.png" -f $k, $shots[$k][0])
+                    $shots[$k][1].Save($one, [System.Drawing.Imaging.ImageFormat]::Png)
+                    $shots[$k][1].Dispose()
+                }
+                Write-Host "  screen pictures: $($shots.Count) from $path"
+                continue
             }
             $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
             $g = [System.Drawing.Graphics]::FromImage($bmp)

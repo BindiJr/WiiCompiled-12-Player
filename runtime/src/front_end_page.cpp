@@ -14,6 +14,7 @@
 #include <dolphin/pad.h>
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_video.h>
 
 #include "hle/input/pad_hle.h"
@@ -26,6 +27,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace front_end {
 bool Active();
@@ -568,12 +570,228 @@ void DrawCourses(uint32_t joined, bool two) {
     SetText("pfacts", text);
 }
 
+
+// ---- The game's menu animations (its BRLAN files, frontend-study/x/MenuMulti/button/anim) ----------------------
+// Keyframes as the game has them (frame, value, slope; NW4R's hermite curves), at 60 frames a second:
+//  - select (common_w004_menu_free_to_select / w006_chara_free_to_select, 4 frames): the button grows from 0.9 to
+//    1 in 3 frames, and its light (text_light_01 / chara_light_01, a bright copy of its text or picture) flashes:
+//    stretched 1.849 wide and 0.603 tall, back to 1 over 29 frames while it fades from 255 to 0 in 25;
+//  - ok (text_light_01_ok, 31 frames): the same grow and light when a button is chosen, and the text's own pulse
+//    (text_light_02_select: 1.054 wide at frame 5, 1.012 at 11, 1 at 30; 0.852 tall at 1, back to 1 at 30);
+//  - the focused button's loop (fuchi_check_loop, 200 frames): the light and the grow again at frame 100;
+//  - the page in (fade_in, 11 frames).
+// Each is a light element (a copy of the button, drawn over it, no plate) and the button's own transform.
+struct Key {
+    float frame, value, slope;
+};
+float Curve(const Key* keys, size_t n, float f) {
+    if (f <= keys[0].frame) return keys[0].value;
+    for (size_t i = 0; i + 1 < n; ++i) {
+        const Key& a = keys[i];
+        const Key& b = keys[i + 1];
+        if (f > b.frame) continue;
+        const float span = b.frame - a.frame;
+        if (span <= 0.0f) return b.value;
+        const float t = (f - a.frame) / span, t2 = t * t, t3 = t2 * t;
+        return (2 * t3 - 3 * t2 + 1) * a.value + (-2 * t3 + 3 * t2) * b.value + (t3 - 2 * t2 + t) * a.slope * span +
+               (t3 - t2) * b.slope * span;
+    }
+    return keys[n - 1].value;
+}
+constexpr Key kGrow[] = {{0, 0.9f, 0.033f}, {3, 1.0f, 0.033f}};
+constexpr Key kLightW[] = {{0, 1, 0}, {1, 1.849f, 0.441f}, {1, 1.849f, 0.027f}, {30, 1, -0.029f}};
+constexpr Key kLightH[] = {{0, 1, -0.397f}, {1, 0.603f, -0.397f}, {1, 0.603f, 0.027f}, {30, 1, 0}};
+constexpr Key kLightAlpha[] = {{0, 255, -10.2f}, {25, 0, 0}};
+constexpr Key kPulseW[] = {{0, 1, 0}, {5, 1.054f, 0}, {11, 1.012f, -0.002f}, {30, 1, 0}};
+constexpr Key kPulseH[] = {{0, 1, -0.148f}, {1, 0.852f, -0.397f}, {1, 0.852f, 0.014f}, {21, 0.993f, 0.001f}, {30, 1, 0}};
+constexpr float kPageInFrames = 11;
+template <size_t N> float Curve(const Key (&keys)[N], float f) { return Curve(keys, N, f); }
+
+enum AnimKind { kAnimSelect, kAnimOk, kAnimPageIn };
+struct Anim {
+    Rml::Element* target = nullptr;
+    Rml::Element* light = nullptr;
+    AnimKind kind = kAnimSelect;
+    float start = 0;
+    float slide = 0; // the page in: from this many dp to the side
+};
+std::vector<Anim> g_anims;
+float NowFrames() { return static_cast<float>(SDL_GetTicks()) * 0.06f; }
+
+void EndAnim(Anim& a) {
+    if (a.light != nullptr && a.light->GetParentNode() != nullptr) {
+        a.light->GetParentNode()->RemoveChild(a.light);
+    }
+    a.light = nullptr;
+    if (a.target != nullptr) {
+        a.target->RemoveProperty("transform");
+        if (a.kind == kAnimPageIn) a.target->RemoveProperty("opacity");
+    }
+}
+void Animate(const std::string& id, AnimKind kind, float slide = 0) {
+    Rml::Element* target = g_doc != nullptr ? g_doc->GetElementById(id) : nullptr;
+    if (target == nullptr) {
+        return;
+    }
+    for (Anim& a : g_anims) { // a new one on the same button replaces the one playing
+        if (a.target == target) {
+            EndAnim(a);
+            a.target = nullptr;
+        }
+    }
+    std::erase_if(g_anims, [](const Anim& a) { return a.target == nullptr; });
+    Anim a{target, nullptr, kind, NowFrames(), slide};
+    // (No light for the focus frame, a plate only, or a player's row, whose parts have ids of their own.)
+    const bool light = id != "fr" && id.rfind("row", 0) != 0;
+    if (kind != kAnimPageIn && light && target->GetParentNode() != nullptr) {
+        // The light: a copy of the button without its plate, over it, letting the mouse through.
+        Rml::ElementPtr copy = target->Clone();
+        copy->SetId("");
+        copy->SetProperty("decorator", "none");
+        copy->SetProperty("border-width", "0dp");
+        copy->SetProperty("background-color", "#00000000");
+        copy->SetProperty("font-family", "KartWhite");
+        copy->SetProperty("pointer-events", "none");
+        copy->SetProperty("opacity", "0");
+        a.light = target->GetParentNode()->AppendChild(std::move(copy));
+    }
+    g_anims.push_back(a);
+}
+void StepAnims() {
+    const float now = NowFrames();
+    char buf[64];
+    for (Anim& a : g_anims) {
+        const float f = now - a.start;
+        float sx = 1, sy = 1;
+        bool done = false;
+        if (a.kind == kAnimPageIn) {
+            const float t = std::min(f / kPageInFrames, 1.0f);
+            std::snprintf(buf, sizeof(buf), "%.3f", t);
+            a.target->SetProperty("opacity", buf);
+            std::snprintf(buf, sizeof(buf), "translateX(%.1fdp)", a.slide * (1.0f - t) * (1.0f - t));
+            a.target->SetProperty("transform", buf);
+            done = f >= kPageInFrames;
+        } else {
+            sx = sy = Curve(kGrow, f);
+            if (a.kind == kAnimOk) {
+                sx *= Curve(kPulseW, f);
+                sy *= Curve(kPulseH, f);
+            }
+            std::snprintf(buf, sizeof(buf), "scale(%.4f, %.4f)", sx, sy);
+            a.target->SetProperty("transform", buf);
+            if (a.light != nullptr) {
+                std::snprintf(buf, sizeof(buf), "scale(%.4f, %.4f)", Curve(kLightW, f), Curve(kLightH, f));
+                a.light->SetProperty("transform", buf);
+                std::snprintf(buf, sizeof(buf), "%.3f", Curve(kLightAlpha, f) / 255.0f);
+                a.light->SetProperty("opacity", buf);
+            }
+            done = f >= 30;
+        }
+        if (done) {
+            EndAnim(a);
+            a.target = nullptr;
+        }
+    }
+    std::erase_if(g_anims, [](const Anim& a) { return a.target == nullptr; });
+}
+
+// What changed since the last frame, and the game's animation for it.
+struct Seen {
+    int screen = -1;
+    std::string focusId;
+    float focusAt = 0;
+    uint32_t loops = 0;
+    std::array<uint32_t, 12> card{}, stage{}, vehicle{}, drift{};
+    std::array<int32_t, 12> vote{};
+    uint32_t cup = 99, row = 99;
+};
+Seen g_seen;
+void Watch(uint32_t joined) {
+    const int screen = static_cast<int>(front_end::Screen());
+    const float now = NowFrames();
+    if (screen != g_seen.screen) {
+        // The page in: from the side it comes from (forward: the right; back: the left).
+        static const char* const kScreens[3] = {"lobby", "chars", "courses"};
+        if (g_seen.screen >= 0) {
+            Animate(kScreens[screen % 3], kAnimPageIn, screen > g_seen.screen ? 120.0f : -120.0f);
+        }
+        g_seen.screen = screen;
+        g_seen.focusId.clear();
+        for (uint32_t p = 0; p < 12; ++p) {
+            g_seen.card[p] = front_end::CardOf(p) % 25;
+            g_seen.stage[p] = front_end::StageOf(p);
+            g_seen.vehicle[p] = front_end::VehicleOf(p);
+            g_seen.drift[p] = front_end::DriftOf(p);
+            g_seen.vote[p] = front_end::VoteOf(p);
+        }
+        g_seen.cup = front_end::Cup() % 8;
+        g_seen.row = front_end::CourseRow() % 4;
+        return;
+    }
+    // The one focus (the lobby's row pick, the course): select when it moves, its loop's light every 200 frames.
+    std::string focusId;
+    if (screen == 0) {
+        const uint32_t focus = front_end::Focus();
+        const std::array<uint32_t, 5> rules = front_end::Rules();
+        const uint32_t picked[7] = {front_end::Mode(), rules[0], rules[1], rules[2], rules[4], 0, front_end::Tvs() >= 2 ? 1u : 0u};
+        focusId = focus == kRowStart ? "start" : focus == kRowRaces ? "races" : "o" + std::to_string(focus * 8 + picked[focus]);
+    } else if (screen == 2) {
+        focusId = "cn" + std::to_string(front_end::CourseRow() % 4);
+    }
+    if (focusId != g_seen.focusId) {
+        if (!focusId.empty() && !g_seen.focusId.empty()) {
+            Animate(focusId, kAnimSelect);
+            if (screen == 0) Animate("fr", kAnimSelect);
+        }
+        g_seen.focusId = focusId;
+        g_seen.focusAt = now;
+        g_seen.loops = 0;
+    } else if (!focusId.empty() && now - g_seen.focusAt >= 100.0f + 200.0f * static_cast<float>(g_seen.loops)) {
+        ++g_seen.loops;
+        Animate(focusId, kAnimSelect);
+    }
+    if (screen == 1) {
+        for (uint32_t p = 0; p < 12; ++p) {
+            if ((joined >> p & 1u) == 0) continue;
+            const std::string n = std::to_string(p);
+            const uint32_t card = front_end::CardOf(p) % 25, stage = front_end::StageOf(p);
+            const uint32_t vehicle = front_end::VehicleOf(p), drift = front_end::DriftOf(p);
+            if (card != g_seen.card[p] && stage == 0) Animate("card" + std::to_string(card), kAnimSelect); // the card light
+            if (stage > g_seen.stage[p]) { // a pick: its OK
+                Animate(stage == 1 ? "card" + std::to_string(card) : stage == 2 ? "ride" + n : stage == 3 ? "dt" + n : "row" + n, kAnimOk);
+                if (stage == 1) Animate("face" + n, kAnimOk);
+                if (stage == 3) Animate("row" + n, kAnimOk); // done: the player's plate lights
+            } else if (stage == 1 && vehicle != g_seen.vehicle[p]) {
+                Animate("ride" + n, kAnimSelect);
+            } else if (stage == 2 && drift != g_seen.drift[p]) {
+                Animate("dt" + n, kAnimSelect);
+            }
+            g_seen.card[p] = card;
+            g_seen.stage[p] = stage;
+            g_seen.vehicle[p] = vehicle;
+            g_seen.drift[p] = drift;
+        }
+    } else if (screen == 2) {
+        const uint32_t cup = front_end::Cup() % 8;
+        if (cup != g_seen.cup) Animate("cup" + std::to_string(cup), kAnimSelect);
+        g_seen.cup = cup;
+        g_seen.row = front_end::CourseRow() % 4;
+        for (uint32_t p = 0; p < 12; ++p) {
+            const int32_t v = front_end::VoteOf(p);
+            if (v != g_seen.vote[p] && v >= 0 && (joined >> p & 1u) != 0) Animate("vote" + std::to_string(p), kAnimOk);
+            g_seen.vote[p] = v;
+        }
+    }
+}
+
 bool DrawRml(bool active) {
     if (!aurora::rmlui::is_initialized()) {
         return false;
     }
     if (!active) {
         if (g_doc != nullptr) {
+            g_anims.clear();
+            g_seen = {};
             g_doc->Close(); // (closed, aurora skips RmlUi's pass again)
             g_doc = nullptr;
             aurora::rmlui::set_ui_scale(0.0f);
@@ -610,6 +828,8 @@ bool DrawRml(bool active) {
     } else {
         DrawCourses(joined, front_end::Tvs() >= 2);
     }
+    Watch(joined);
+    StepAnims();
     return true;
 }
 #endif
