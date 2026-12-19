@@ -313,7 +313,8 @@ bool DecodeJpeg(const uint8_t* data, size_t size, uint32_t w, uint32_t h, std::v
 }
 
 // ---- The movies ------------------------------------------------------------------------------------------------
-constexpr const char* kCups[kCupCount] = {"kinoko", "flower", "star", "special", "koura", "banana", "konoha", "thunder"};
+constexpr const char* kCups[kMovieCount] = {"kinoko", "flower", "star",    "special",    "koura",
+                                           "banana", "konoha", "thunder", "battle_wii", "battle_retro"};
 constexpr double kStep = 2.0 / 59.94; // every other frame: 30 fps
 
 struct Movie {
@@ -334,7 +335,7 @@ struct State {
     std::mutex mutex; // want, front, fresh, due
     std::mutex io;    // the files and the decoding (Open, Next)
     std::condition_variable wake;
-    std::array<Movie, kCupCount> movies;
+    std::array<Movie, kMovieCount> movies;
     uint32_t want = 0;
     bool stop = false;
     std::thread worker;
@@ -347,7 +348,7 @@ State& S() {
 
 bool Open(Movie& m, uint32_t cup) {
     if (m.opened || m.failed) return m.opened;
-    const std::string dvd = std::string("/thp/course/") + kCups[cup] + ".thp";
+    const std::string dvd = std::string(cup < kCupCount ? "/thp/course/" : "/thp/battle/") + kCups[cup] + ".thp";
     const char* host = DVDResolveHostPathForTest(dvd.c_str());
     if (host == nullptr || *host == 0) {
         m.failed = true;
@@ -423,7 +424,7 @@ void Work() {
     while (!s.stop) {
         const double now = std::chrono::duration<double>(Clock::now() - t0).count();
         double soonest = now + 0.1;
-        for (uint32_t cup = 0; cup < kCupCount; ++cup) {
+        for (uint32_t cup = 0; cup < kMovieCount; ++cup) {
             Movie& m = s.movies[cup];
             if ((s.want >> cup & 1u) == 0 || m.failed) continue;
             if (m.due > now) {
@@ -475,7 +476,7 @@ int CupOf(std::string_view source) {
     const size_t at = source.find("movie://");
     if (at == std::string_view::npos) return -1;
     const std::string_view name = source.substr(at + 8);
-    for (uint32_t cup = 0; cup < kCupCount; ++cup) {
+    for (uint32_t cup = 0; cup < kMovieCount; ++cup) {
         if (name.rfind(kCups[cup], 0) == 0) return static_cast<int>(cup);
     }
     return -1;
@@ -485,7 +486,7 @@ void Pump() {
 #ifdef AURORA_ENABLE_RMLUI
     State& s = S();
     const std::lock_guard lock(s.mutex);
-    for (uint32_t cup = 0; cup < kCupCount; ++cup) {
+    for (uint32_t cup = 0; cup < kMovieCount; ++cup) {
         Movie& m = s.movies[cup];
         if (!m.fresh) continue;
         m.fresh = false;
@@ -511,7 +512,7 @@ void Register() {
         if (cup < 0) return std::nullopt;
         State& s = S();
         // The first picture: the movie's first frame, decoded here once (3 ms); then the worker's.
-        static std::array<std::vector<uint8_t>, kCupCount> s_first;
+        static std::array<std::vector<uint8_t>, kMovieCount> s_first;
         Movie& m = s.movies[cup];
         {
             const std::lock_guard lock(s.mutex);

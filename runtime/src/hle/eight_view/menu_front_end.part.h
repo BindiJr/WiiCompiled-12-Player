@@ -366,8 +366,11 @@ bool AllDone() {
 
 // Courses (mockup 3). The picker is player 1: the first joined port.
 uint32_t Picker() { return static_cast<uint32_t>(std::countr_zero(g_fe.joined | (1u << 31))); }
+bool Battle();
+uint32_t Picks();
 void ToCourses() {
     g_fe.screen = 2;
+    for (uint32_t& at : g_fe.cursor) at %= Picks();
     g_fe.screenFrames = 0;
     g_fe.vote.fill(-1);
     g_fe.voteOrder.fill(0);
@@ -375,12 +378,15 @@ void ToCourses() {
     g_fe.drawn = -1;
     g_fe.roulette = g_fe.decided = false;
     g_fe.hop = g_fe.hops = g_fe.hopIn = g_fe.decideIn = 0;
-    RT_LOGF("eight-view", "front end: courses (race %u of %u)%c", g_fe.seriesRaces + 1, SeriesLength(), 10);
+    RT_LOGF("eight-view", "front end: %s (race %u of %u)%c", Battle() ? "arenas" : "courses", g_fe.seriesRaces + 1, SeriesLength(), 10);
 }
 // Battle (Balloon Battle, Coin Runners): no Class row (always 50cc, as BattleModeSelect), and the Courses row is the
-// arenas, Random or In Order (no Choose until there is an arena page; the game's battle offers no race course).
+// arenas: the vote on the arena page (the battle cups, Wii and Retro, 5 arenas each), Random or In Order.
 bool Battle() { return g_fe.mode >= 2; }
-uint32_t CoursesRule() { return Battle() && g_fe.courses == kCoursesChoose ? kCoursesRandom : g_fe.courses; }
+uint32_t CoursesRule() { return g_fe.courses; }
+// The course page's picks: the 32 courses (8 cups of 4), or in battle the 10 arenas (2 cups of 5, ids 0x20-0x29).
+uint32_t Picks() { return Battle() ? 10u : 32u; }
+uint32_t CourseAt(uint32_t i) { return Battle() ? kFirstArena + i % 10 : kCups[i % 32 / 4][i % 4]; }
 bool RowShown(uint32_t row) { return !(Battle() && row == kRowClass); }
 // The next race's course when the Courses row isn't Choose: in the cups' order, or at random (battle: the arenas).
 uint32_t AutoCourse() {
@@ -426,10 +432,10 @@ uint32_t HopFrames(uint32_t i, uint32_t n) {
 // A vote (cursor index); once everyone joined has voted, one vote is drawn (each a ticket, as the game's online
 // vote) and the roulette shows it: the light runs down the vote list twice and slows onto the drawn row.
 void CastVote(uint32_t port, uint32_t index) {
-    g_fe.vote[port] = static_cast<int32_t>(index % 32);
+    g_fe.vote[port] = static_cast<int32_t>(index % Picks());
     g_fe.voteOrder[port] = ++g_fe.votes;
     Sfx(kSndVote, port);
-    RT_LOGF("eight-view", "front end: vote: P%u %02X%c", port + 1, kCups[index % 32 / 4][index % 4], 10);
+    RT_LOGF("eight-view", "front end: vote: P%u %02X%c", port + 1, CourseAt(index % Picks()), 10);
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
         if ((g_fe.joined >> p & 1u) != 0 && g_fe.vote[p] < 0) {
             return;
@@ -464,7 +470,7 @@ void DecideStep() {
         return;
     }
     const uint32_t i = static_cast<uint32_t>(g_fe.vote[static_cast<uint32_t>(g_fe.drawn)]);
-    g_fe.course = kCups[i / 4][i % 4];
+    g_fe.course = CourseAt(i);
     g_fe.decided = true;
     g_fe.decideIn = 160; // (the row flashes, the preview shows the course)
     Sfx(kSndDecide, static_cast<uint32_t>(g_fe.drawn));
@@ -486,16 +492,22 @@ void CoursesStep(uint32_t port, uint16_t now) {
         return;
     }
     const uint32_t was = at;
-    if ((now & PAD_BUTTON_LEFT) != 0) at = at / 4 * 4 + (at + 3) % 4;
-    else if ((now & PAD_BUTTON_RIGHT) != 0) at = at / 4 * 4 + (at + 1) % 4;
-    if ((now & PAD_BUTTON_UP) != 0) at = (at + 28) % 32;
-    else if ((now & PAD_BUTTON_DOWN) != 0) at = (at + 4) % 32;
+    if (Battle()) { // (the arena page: a cup a column, its 5 arenas down it)
+        if ((now & (PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT)) != 0) at = (at + 5) % 10;
+        if ((now & PAD_BUTTON_UP) != 0) at = at / 5 * 5 + (at + 4) % 5;
+        else if ((now & PAD_BUTTON_DOWN) != 0) at = at / 5 * 5 + (at + 1) % 5;
+    } else {
+        if ((now & PAD_BUTTON_LEFT) != 0) at = at / 4 * 4 + (at + 3) % 4;
+        else if ((now & PAD_BUTTON_RIGHT) != 0) at = at / 4 * 4 + (at + 1) % 4;
+        if ((now & PAD_BUTTON_UP) != 0) at = (at + 28) % 32;
+        else if ((now & PAD_BUTTON_DOWN) != 0) at = (at + 4) % 32;
+    }
     if (at != was) {
         Sfx(kSndMove, port);
         return;
     }
     if ((now & PAD_BUTTON_Y) != 0) {
-        at = static_cast<uint32_t>((SDL_GetTicks() + port * 7919u) * 2654435761ull >> 11) % 32;
+        at = static_cast<uint32_t>((SDL_GetTicks() + port * 7919u) * 2654435761ull >> 11) % Picks();
         now |= PAD_BUTTON_A;
     }
     if ((now & PAD_BUTTON_A) != 0) {
@@ -772,8 +784,6 @@ void Change(int step) {
     }
     if (g_fe.focus == kRowRaces) { // the race count stops at its ends (as the game's Race Count arrows)
         v = static_cast<uint32_t>(std::clamp<int>(static_cast<int>(v) + step, 0, static_cast<int>(n) - 1));
-    } else if (g_fe.focus == kRowCourses && Battle()) { // (battle: Random and In Order)
-        v = CoursesRule() == kCoursesRandom ? kCoursesInOrder : kCoursesRandom;
     } else {
         v = (v + n + static_cast<uint32_t>(step + static_cast<int>(n))) % n;
     }
@@ -787,7 +797,7 @@ void PickOption(uint32_t row, uint32_t k) {
     }
     uint32_t n = 0;
     uint32_t& v = RowValue(row, n);
-    if (k < n && !(row == kRowCourses && Battle() && k == kCoursesChoose)) {
+    if (k < n) {
         v = k;
     }
 }
@@ -984,7 +994,9 @@ void TakeClicks(bool waiting) {
         case front_end::kClickCourse: { // a cup: its row; a course: the vote (for the player the mouse acts for)
             const uint32_t p = port < PAD_MAX_CONTROLLERS && (g_fe.joined >> port & 1u) != 0 ? port : Picker();
             if (p >= PAD_MAX_CONTROLLERS || g_fe.vote[p] >= 0 || g_fe.roulette) break;
-            const uint32_t to = c.kind == front_end::kClickCup ? c.index % 8 * 4 + g_fe.cursor[p] % 4 : c.index % 32;
+            const uint32_t to = c.kind != front_end::kClickCup ? c.index % Picks()
+                                : Battle()                     ? c.index % 2 * 5 + g_fe.cursor[p] % 5
+                                                               : c.index % 8 * 4 + g_fe.cursor[p] % 4;
             if (to != g_fe.cursor[p]) {
                 g_fe.cursor[p] = to;
                 Sfx(kSndMove, p);
@@ -1726,8 +1738,8 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 // MKW_TEST_FRONT_END_PILE=<course 0-31>: every cursor on that course (for a picture of a full tile).
                 static const int32_t s_pile = static_cast<int32_t>(EnvU("MKW_TEST_FRONT_END_PILE", 99));
                 for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) { // cursors about, a mix of votes (players 1, 2 not:
-                    g_fe.cursor[p] = (p * 11 + 5) % 32 / (p % 4 == 1 ? 2 : 1); // player 2 votes with the test's presses)
-                    if (s_pile >= 0 && s_pile < 32) g_fe.cursor[p] = static_cast<uint32_t>(s_pile);
+                    g_fe.cursor[p] = (p * 11 + 5) % Picks() / (p % 4 == 1 ? 2 : 1); // player 2 votes with the test's presses)
+                    if (s_pile >= 0 && static_cast<uint32_t>(s_pile) < Picks()) g_fe.cursor[p] = static_cast<uint32_t>(s_pile);
                     g_fe.vote[p] = p % 3 != 0 && p != 1 ? static_cast<int32_t>(g_fe.cursor[p]) : -1;
                     g_fe.voteOrder[p] = g_fe.vote[p] >= 0 ? ++g_fe.votes : 0;
                 }
