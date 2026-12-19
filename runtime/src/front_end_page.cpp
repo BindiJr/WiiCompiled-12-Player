@@ -126,7 +126,9 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
               decorator: image(game://Scene/UI/MenuMulti.szs/button/timg/tt_pattern_chek_alpha_nasi_32x32.tpl repeat),
                          vertical-gradient(#e02900eb #b02100eb); }
 .frame { border: 3dp #ffec3c; }
-.tag { width: 78dp; height: 34dp; border-radius: 6dp; border: 2dp #141414; text-align: center; font-size: 45.3dp; line-height: 30dp; }
+/* A player's tag: "P1" inside its plate with room above and below (its 30 dp inside; the font's capitals take about
+   0.7 of its size). */
+.tag { width: 78dp; height: 34dp; border-radius: 6dp; border: 2dp #141414; text-align: center; font-size: 36dp; line-height: 30dp; }
 .arrow { decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl); }
 .arrow.right { decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl flip-horizontal); }
 #lobby, #chars, #courses { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; display: none; }
@@ -175,13 +177,15 @@ img.model { width: 116dp; height: 116dp; }
 .player.tall .vehicle { left: 187dp; top: 67.65dp; }
 .player.tall .varr { left: 182dp; top: 76dp; }
 .player.tall .varr.right { left: 314dp; top: 76dp; }
-.player.tall .dbox { left: 230dp; top: 128dp; }
+.player.tall .dbox { left: 230dp; top: 126dp; }
 .player.tall .darr { left: 190dp; top: 128dp; }
 .player.tall .darr.right { left: 408dp; top: 128dp; }
-.dbox { left: 340dp; top: 66dp; width: 186dp; height: 40dp; text-align: center; }
-.dbox div { left: 0dp; right: 0dp; top: -8.35dp; line-height: 56.7dp; }
+/* The drift plate: its word inside it, centred top to bottom (a size it fits: the game's own Drift plates hold their
+   word with room above and below). */
+.dbox { left: 340dp; top: 64dp; width: 186dp; height: 44dp; text-align: center; }
+.dbox div { left: 0dp; right: 0dp; top: 0dp; height: 44dp; font-size: 40dp; line-height: 44dp; }
 .dbox.empty { border: 1dp #5a5a5a96; }
-.dbox .frame { left: -5dp; top: -5dp; width: 192dp; height: 46dp; display: none; }
+.dbox .frame { left: -5dp; top: -5dp; width: 192dp; height: 50dp; display: none; }
 .dbox.picking .frame { display: block; }
 /* Courses (doc 102 section 8.2): 8 cups as rows of 4 tiles, each its course's band of the cup's movie; the
    preview and the vote list on the right. */
@@ -693,7 +697,7 @@ void PlaceRow(const std::string& n, int left, int top, int height, bool picking,
     if (Rml::Element* e = g_doc->GetElementById("veh" + n)) e->SetProperty("font-size", "45.3dp");
     const BigRow plan = PlanBigRow(height);
     const int axis = plan.column + plan.width / 2, x0 = plan.column, w = plan.width;
-    constexpr int kName = 60, kArrowW = 49, kArrowH = 40, kPlateW = 186, kPlateH = 40, kLine = 40;
+    constexpr int kName = 60, kArrowW = 49, kArrowH = 40, kPlateW = 186, kPlateH = 44, kLine = 40;
     // (Text boxes span the column, centred; the font's line box sits 8 dp above a plate's top, as .dbox div's.)
     const auto text = [&](const char* piece, int top, int lineHeight) {
         SetBox(piece + n, x0, top, w, lineHeight);
@@ -713,8 +717,8 @@ void PlaceRow(const std::string& n, int left, int top, int height, bool picking,
         text("vn", y, kLine);
         y += kLine + gap;
         SetBox("db" + n, axis - kPlateW / 2, y);
-        SetBox("dl" + n, axis - kPlateW / 2 - 8 - kArrowW, y);
-        SetBox("dr" + n, axis + kPlateW / 2 + 8, y);
+        SetBox("dl" + n, axis - kPlateW / 2 - 8 - kArrowW, y + (kPlateH - kArrowH) / 2);
+        SetBox("dr" + n, axis + kPlateW / 2 + 8, y + (kPlateH - kArrowH) / 2);
         return;
     }
     // Compact: the vehicle's line is its picture then its name, the pair centred on the axis, the name flush against
@@ -723,7 +727,7 @@ void PlaceRow(const std::string& n, int left, int top, int height, bool picking,
     int kNameW = kNameMax;
     if (Rml::Element* e = g_doc->GetElementById("vn" + n)) {
         const float scale = aurora::rmlui::get_ui_scale() > 0.0f ? aurora::rmlui::get_ui_scale() : 1.0f;
-        const int measured = static_cast<int>(static_cast<float>(Rml::ElementUtilities::GetStringWidth(e, vehicle)) / scale + 0.5f);
+        const int measured = static_cast<int>(static_cast<float>(Rml::ElementUtilities::GetStringWidth(e, Rml::String(vehicle))) / scale + 0.5f);
         if (measured > 0) kNameW = std::min(measured, kNameMax);
     }
     const int arrows = picking ? kArrowW : 0;
@@ -740,8 +744,8 @@ void PlaceRow(const std::string& n, int left, int top, int height, bool picking,
     if (Rml::Element* e = g_doc->GetElementById("vn" + n)) e->SetProperty("text-align", "left");
     y += kRideH + gap;
     SetBox("db" + n, axis - kPlateW / 2, y);
-    SetBox("dl" + n, axis - kPlateW / 2 - 8 - kArrowW, y);
-    SetBox("dr" + n, axis + kPlateW / 2 + 8, y);
+    SetBox("dl" + n, axis - kPlateW / 2 - 8 - kArrowW, y + (kPlateH - kArrowH) / 2);
+    SetBox("dr" + n, axis + kPlateW / 2 + 8, y + (kPlateH - kArrowH) / 2);
 }
 
 void DrawChars(uint32_t joined) {
