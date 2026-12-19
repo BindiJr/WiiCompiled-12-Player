@@ -57,7 +57,7 @@ struct FrontEnd {
     uint32_t players = 12, tvs = 2, course = 0x08;
     bool teams = false;
     bool onPage = false;  // section 0x54 is up: our page
-    bool backModel = false; // the flag requested (ShowBackModel) on this visit
+    int32_t backModel = -1; // the background model asked for (ShowBackModel) on this visit
     bool racing = false;  // we started the race (the way back is ours)
     bool leaving = false; // started: the menu section is still up until the race's loads
     bool startWanted = false;
@@ -843,50 +843,27 @@ void HideGamePages() {
 // as the pick pages play them (PlayPickVoice: the character's, by its card). One sound id plays at most every
 // kSoundGap frames and one voice every kVoiceGap, so 12 players moving at once don't stack. The OK sound gets its
 // note by the order of picking (the game's pick pages, PickSoundNote). Logged with MKW_TEST_SOUNDLOG or the test.
-// The game's waving flag behind our page (doc 102 section 8.4): the game's pages show it with a
-// BackGroundModelControl, whose update asks the ModelRenderer page (127) for the section's background model and makes
-// it visible. Our page has no such control, so we do its update: the model is the one the section's BackModel page
-// (0x5C) asked for in its own control (+456; the requested id at +376, the current one at +372).
+// The game's waving flag behind our page (doc 102 section 8.4). Section 0x54's layers include the BackModel page
+// (0x5C), whose BackGroundModelControl (+456) shows the background model, but it asks for none (-1) until the
+// game's Multiplayer page picks VS or Battle (Pages::MultiPlayer::OnExternalButtonSelect: RequestModel 2 for VS, 3
+// for battle). We ask as it does, whenever the model wanted changes; the control's own update brings it in.
 void ShowBackModel(CpuContext* ctx) {
-    static bool s_logged = false;
-    const auto& section = mkw::SectionMgr::Get().Section();
-    const uint32_t back = section.Page(0x5C), renderer = section.Page(127);
-    if (!IsPage(back, 0x5C) || !IsPage(renderer, 127)) {
-        if (!s_logged) {
-            s_logged = true;
-            RT_LOGF("eight-view", "front end: no background model (BackModel page %08X, renderer %08X)%c", back, renderer, 10);
-        }
-        return;
-    }
-    int32_t model = static_cast<int32_t>(Memory::Read32(back + 456 + 376));
-    if (model < 0) {
-        model = static_cast<int32_t>(Memory::Read32(back + 456 + 372));
-    }
     static const int32_t s_test = static_cast<int32_t>(EnvU("MKW_TEST_FRONT_END_BACK_MODEL", 99));
-    if (!s_logged) {
-        s_logged = true;
-        RT_LOGF("eight-view", "front end: background model %d (the BackModel page's: requested %d, current %d)%s%c", model,
-                static_cast<int32_t>(Memory::Read32(back + 456 + 376)), static_cast<int32_t>(Memory::Read32(back + 456 + 372)),
-                s_test != 99 ? ", the test's instead" : "", 10);
-    }
-    if (s_test != 99) {
-        model = s_test;
-    }
-    if (model < 0) {
+    const int32_t want = s_test != 99 ? s_test : (g_fe.mode >= 2 ? 3 : 2);
+    if (g_fe.backModel == want) {
         return;
     }
-    const CpuContext saved = *ctx;
-    if (!g_fe.backModel) {
-        g_fe.backModel = true;
-        ctx->gpr[3] = renderer;
-        ctx->gpr[4] = static_cast<uint32_t>(model);
-        MKW_GUEST_FUNC(805F5984)(ctx); // ModelRenderer::RequestBackgroundModel
-        *ctx = saved;
+    const uint32_t back = mkw::SectionMgr::Get().Section().Page(0x5C);
+    if (!IsPage(back, 0x5C)) {
+        return;
     }
-    ctx->gpr[3] = renderer;
-    ctx->gpr[4] = 1;
-    MKW_GUEST_FUNC(805F5A30)(ctx); // ModelRenderer::SetBackgroundModelVisibility
+    g_fe.backModel = want;
+    const CpuContext saved = *ctx;
+    ctx->gpr[3] = back + 456;
+    ctx->gpr[4] = static_cast<uint32_t>(want);
+    MKW_GUEST_FUNC(805F2E84)(ctx); // BackGroundModelControl::RequestModel
     *ctx = saved;
+    RT_LOGF("eight-view", "front end: background model %d%c", want, 10);
 }
 
 void FlushSounds(CpuContext* ctx) {
@@ -1066,7 +1043,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
     if (section == kSectionMultiMenus) {
         if (!g_fe.onPage) {
             g_fe.onPage = true;
-            g_fe.backModel = false;
+            g_fe.backModel = -1;
             g_fe.pageFrames = 0;
             g_fe.pageShownAt = NowSeconds();
             ++g_fe.visits;
