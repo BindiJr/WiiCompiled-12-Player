@@ -92,7 +92,7 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .t-focus { font-family: "KartFocus"; }
 .large { font-size: 83.1dp; }
 #title { left: 94dp; top: 41.6dp; font-family: "KartTitle"; font-size: 64.2dp; line-height: 64.2dp; }
-#band { right: 100dp; top: 929.65dp; line-height: 56.7dp; }
+#band { right: 100dp; top: 929.65dp; line-height: 56.7dp; white-space: pre; }
 .glass { border: 2dp #808088; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); }
 .opt { border: 2dp #968c46; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); text-align: center; }
 .opt.picked { border: 3dp #ecc046; image-color: #bb7f004d;
@@ -138,7 +138,7 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .course div { left: 40dp; top: 4.45dp; line-height: 83.1dp; }
 #panel { left: 1240dp; top: 314dp; width: 620dp; height: 400dp; }
 #pcup { left: 225dp; top: 33dp; width: 170dp; height: 170dp; }
-#panel div { left: 0dp; right: 0dp; text-align: center; }
+#panel div { left: 0dp; right: 0dp; text-align: center; white-space: pre; }
 )RCSS";
 #undef STRIPES
 

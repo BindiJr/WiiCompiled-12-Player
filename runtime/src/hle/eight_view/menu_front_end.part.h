@@ -27,7 +27,7 @@
 // (a mix of stages, then all done), the course page, then the course of MKW_FRONT_END_COURSE; with
 // MKW_CAPTURE_DIR, pictures of each page (fe-page, fe-chars, fe-courses), the race and the way back.
 // MKW_TEST_FRONT_END_HOLD=<frames> (default 50): how long the test holds Characters & Vehicles (a mix of stages) and
-// Courses (a mix of votes) before moving on, for pictures of the shown window.
+// Courses (a mix of votes) before moving on, for pictures of the shown window (and the lobby that much longer past 50).
 // MKW_TEST_FRONT_END_BACK=end|quit: after the race ends, A presses on port 1 every 1.5 s through the game's results
 // (end), or Quit as the pause page's Quit does (quit, 5 s in).
 // MKW_FRONT_END_PLAYERS (2-12, default 12), MKW_FRONT_END_TVS (1-2, default 2 at 9+ players), MKW_FRONT_END_TEAMS=1.
@@ -120,6 +120,9 @@ bool FrontEndOn() {
             g_fe.teams = EnvU("MKW_FRONT_END_TEAMS", 0) != 0;
             g_fe.course = EnvU("MKW_FRONT_END_COURSE", 0x08);
             g_fe.testStart = EnvU("MKW_TEST_FRONT_END", 0);
+            if (g_fe.testStart > 0) { // (a longer hold holds the lobby longer too)
+                g_fe.testStart += std::max<uint32_t>(EnvU("MKW_TEST_FRONT_END_HOLD", 50), 50) - 50;
+            }
             const char* back = EnvSwitches::Get("MKW_TEST_FRONT_END_BACK");
             g_fe.testBack = back == nullptr ? 0 : std::strcmp(back, "quit") == 0 ? 2 : 1;
             RT_LOGF("eight-view", "front end: on (%u players, %u TV%s%s)%c", g_fe.players, g_fe.tvs, g_fe.tvs > 1 ? "s" : "",
