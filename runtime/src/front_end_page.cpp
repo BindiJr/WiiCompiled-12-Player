@@ -1041,7 +1041,7 @@ std::string StripesFor(const int lit[3], double shift) {
 }
 // Join's 12 boxes: a joined player's lit in their set (the frame, the scrolling stripes, the glow, the controller white,
 // the tag lit; joining flashes white copies of the controller and the frame for 8 frames, the game's entry_light); a
-// free one unlit (grey, the controller dark, the A to press, the tag dim), as the reconnect window's gone box.
+// free one unlit (grey, the controller dark, the A to press, no tag yet), as the reconnect window's gone box.
 void DrawJoinBoxes(uint32_t joined) {
     static uint32_t s_frame = 0, s_was = 0;
     static std::array<uint32_t, 12> s_joinedAt{};
@@ -1074,7 +1074,7 @@ void DrawJoinBoxes(uint32_t joined) {
         const double k = in ? 1.0 : 50.0 / 255.0;
         SetProp("jbt" + n, "background-color", HexRgb(static_cast<int>(c[0] * k), static_cast<int>(c[1] * k), static_cast<int>(c[2] * k)));
         SetProp("jbt" + n, "color", in ? std::string("#ffffff") : std::string("#323232"));
-        SetProp("jbt" + n, "opacity", in ? std::string("1") : std::string("0.627"));
+        SetClass("jbt" + n, "hide", !in); // (the tag once the player has pressed A: the user, Dec 19)
     }
     s_was = joined;
 }
