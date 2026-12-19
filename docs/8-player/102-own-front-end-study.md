@@ -469,3 +469,25 @@ menu size. Show the karts of the players picking right now, or 4 at a time in tu
 - **Checks:** FEDEMO now expects the votes and the draw. FEDEMO, FE8 and FE12 pass.
 - **Clips:** `notes\front-end-1\step2-courses-vs-game.mp4` (ours beside the game's Courses page),
   `step2-demo-full.mp4`, `step2-courses.png`, `step2-voted.png`.
+
+### 8.7 Step 3: the roulette, and the step 2 fixes (Dec 19, 2026)
+
+- **Roulette** (the game's online vote ending):
+  - When everyone has voted, one vote is drawn at random, one ticket each.
+  - After 40 frames on the full list, a gold light hops down the vote list twice and slows onto the drawn row. Each
+    wait is 0.045 + 0.32 * t^3 seconds (mockup 3's curve, at least 3 frames). Each hop plays sound 69
+    `SE_UI_CRS_ROULETTE`.
+  - Meanwhile the preview shows the lit row's course, and that course's tile gets the gold frame.
+  - On the stop it plays sound 70 `SE_UI_CRS_ROULETTE_DECIDE`. The row then flashes on the game's 50-frame
+    decision_color curve, the preview gets its gold frame, and the band shows "<course>!". The race starts 160
+    frames later.
+  - Nobody can move or take a vote back while it runs.
+- **Step 2 fixes:**
+  - The race line ("Race 1 of 4  150cc VS") is now in the title's filled style, ending at the preview's right edge.
+  - All 32 course names use one size: the largest at which the longest name fits, measured once laid out.
+  - Tags sit in a strip along the tile's top, above the name, so they never cover it. Past 4 on one tile, the first
+    3 show, then "+N".
+- **Test switch** `MKW_TEST_FRONT_END_PILE=<0-31>`: the FE test puts every cursor on that course.
+- **Checks:** FEDEMO (now expecting sounds 69 and 70 and the draw), FE8 and FE12 pass.
+- **Pictures and clips:** `notes\front-end-1\step3-pile12.png` (12 cursors on Toad's Factory) and
+  `step3-roulette.mp4`.
