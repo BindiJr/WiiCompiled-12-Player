@@ -3,12 +3,15 @@
 // (the disc path of the archive, then the file inside it) and gets the texture decoded from the disc as the game
 // would read it (the DVD layer's file, after MKW_MODS_DIR overlays): Yaz0, the U8 table, the TPL's first image.
 // Archives and textures are kept once read. Nothing here runs unless a front-end page asks.
+#include "env_switches.h"
 #include "runtime_log.h"
 
 #ifdef AURORA_ENABLE_RMLUI
 #include <aurora/rmlui.hpp>
 #endif
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -237,6 +240,105 @@ std::optional<Image> DecodeTpl(const Bytes& d) {
     return img;
 }
 
+const Bytes* Archive(const std::string& discPath);
+
+// "game://light-icon/<0-11>": player p's light icon, the one the connect screen's boxes and the race's reconnect window
+// show (hle/eight_view/reconnect.part.h MakeIndicatorGrids, M14), made the same way from the same pixels: the indicator
+// font's player-1 Wii Remote bars (glyphs 3-6, square lights; 7-10 its GameCube bars with MKW_LIGHT_ICONS=round), the
+// player's light pattern lit halfway to white in their colour, the frame in their colour, the rest the darkest bars'
+// pixels, and each pixel through the font's RGB5A3 as the game's glyph is. (A copy of that code, which runs on the
+// guest's font in memory: change both together.)
+struct Texel {
+    float r, g, b, a;
+};
+Texel FromRgb5a3(uint16_t v) {
+    if (v & 0x8000u) {
+        return {((v >> 10) & 31) * 255.0f / 31, ((v >> 5) & 31) * 255.0f / 31, (v & 31) * 255.0f / 31, 255.0f};
+    }
+    return {((v >> 8) & 15) * 17.0f, ((v >> 4) & 15) * 17.0f, (v & 15) * 17.0f, ((v >> 12) & 7) * 255.0f / 7};
+}
+uint16_t ToRgb5a3(const Texel& t) {
+    auto c = [](float v, int bits) {
+        return static_cast<uint32_t>(std::clamp(v, 0.0f, 255.0f) * static_cast<float>((1 << bits) - 1) / 255.0f + 0.5f);
+    };
+    return t.a >= 224.0f ? static_cast<uint16_t>(0x8000u | (c(t.r, 5) << 10) | (c(t.g, 5) << 5) | c(t.b, 5))
+                         : static_cast<uint16_t>((c(t.a, 3) << 12) | (c(t.r, 4) << 8) | (c(t.g, 4) << 4) | c(t.b, 4));
+}
+std::optional<Image> LightIcon(uint32_t player) {
+    static Bytes font; // indicator_font.brfnt
+    if (font.empty()) {
+        if (const Bytes* a = Archive("/Scene/UI/Font.szs"); a != nullptr && !a->empty()) {
+            if (auto f = U8Find(*a, "indicator_font.brfnt")) font = std::move(*f);
+        }
+    }
+    constexpr uint32_t kW = 89, kH = 50, kPerSheet = 11, kSheetW = 1024, kSheetSize = 0x20000;
+    const size_t tglp = 0x30;
+    if (font.size() < tglp + 32 || Be32(font, tglp) != 0x54474C50u || font[tglp + 8] != kW || font[tglp + 9] != kH ||
+        Be32(font, tglp + 12) != kSheetSize || Be16(font, tglp + 18) != 5) {
+        return std::nullopt;
+    }
+    const uint32_t sheets = Be32(font, tglp + 28);
+    auto read = [&](uint32_t glyph, uint32_t x, uint32_t y) {
+        const uint32_t sheet = sheets + (glyph / kPerSheet) * kSheetSize;
+        const uint32_t px = (glyph % kPerSheet) * (kW + 1) + x;
+        return FromRgb5a3(Be16(font, sheet + ((((y / 4) * (kSheetW / 4) + px / 4) * 16) + (y % 4) * 4 + px % 4) * 2));
+    };
+    static const bool s_round = [] {
+        const char* v = EnvSwitches::Get("MKW_LIGHT_ICONS");
+        return v != nullptr && std::strcmp(v, "round") == 0;
+    }();
+    const uint32_t first = s_round ? 7u : 3u;
+    auto lum = [](const Texel& t) { return t.r * 3 + t.g * 6 + t.b; };
+    // Colour A of players 1-12 (hle/eight_view/divider.part.h HudColourA).
+    constexpr int16_t kColour[12][3] = {{255, 255, 0},  {0, 111, 255},  {255, 0, 0},    {0, 186, 0},
+                                        {150, 70, 255}, {255, 130, 0},  {0, 190, 160},  {255, 80, 170},
+                                        {150, 90, 40},  {170, 240, 30}, {235, 235, 240}, {40, 40, 48}};
+    constexpr uint8_t kLightPattern[12] = {0x1, 0x3, 0x7, 0xF, 0x9, 0x5, 0xD, 0x6, 0xA, 0xB, 0xE, 0xC};
+    player %= 12;
+    float c[3] = {static_cast<float>(kColour[player][0]), static_cast<float>(kColour[player][1]), static_cast<float>(kColour[player][2])};
+    if (std::max({c[0], c[1], c[2]}) < 80.0f) {
+        c[0] = c[1] = 175.0f;
+        c[2] = 190.0f;
+    }
+    const float glow[3] = {(c[0] + 255.0f) / 2.0f, (c[1] + 255.0f) / 2.0f, (c[2] + 255.0f) / 2.0f};
+    Image img{kW, kH, Bytes(size_t(kW) * kH * 4, 0)};
+    for (uint32_t y = 0; y < kH; ++y) {
+        for (uint32_t x = 0; x < kW; ++x) {
+            Texel lit[4];
+            for (uint32_t l = 0; l < 4; ++l) lit[l] = read(first + l, x, y);
+            Texel unlit = lit[0];
+            for (uint32_t l = 1; l < 4; ++l) {
+                if (lum(lit[l]) < lum(unlit)) unlit = lit[l];
+            }
+            Texel t = unlit;
+            bool litPixel = false;
+            for (uint32_t k = 0; k < 4; ++k) {
+                if (((kLightPattern[player] >> k) & 1u) != 0 && std::abs(lum(lit[k]) - lum(unlit)) > 120.0f) {
+                    t = lit[k];
+                    litPixel = true;
+                }
+            }
+            const float mx = std::max({t.r, t.g, t.b}), mn = std::min({t.r, t.g, t.b});
+            const float sat = mx > 0.0f ? (mx - mn) / mx : 0.0f;
+            const float bright = mx / 255.0f;
+            if (litPixel) {
+                const float g = std::min(1.0f, bright * 1.25f);
+                t = {glow[0] * g, glow[1] * g, glow[2] * g, t.a};
+            } else if (sat >= 0.25f) { // the frame
+                const float g = std::min(1.0f, bright * 1.15f);
+                t = {c[0] * g, c[1] * g, c[2] * g, t.a};
+            }
+            const Texel q = FromRgb5a3(ToRgb5a3(t));
+            uint8_t* o = &img.rgba[(size_t(y) * kW + x) * 4];
+            o[0] = static_cast<uint8_t>(q.r + 0.5f);
+            o[1] = static_cast<uint8_t>(q.g + 0.5f);
+            o[2] = static_cast<uint8_t>(q.b + 0.5f);
+            o[3] = static_cast<uint8_t>(q.a + 0.5f);
+        }
+    }
+    return img;
+}
+
 std::map<std::string, std::shared_ptr<Bytes>, std::less<>> g_archives;
 std::map<std::string, std::shared_ptr<Image>, std::less<>> g_images;
 
@@ -279,7 +381,11 @@ const Image* Load(std::string_view source) {
         rest = rest.substr(0, rest.size() - 6);
     }
     const size_t cut = rest.find(".szs/");
-    if (cut != std::string_view::npos) {
+    if (rest.rfind("light-icon/", 0) == 0) {
+        if (auto icon = LightIcon(static_cast<uint32_t>(std::atoi(std::string(rest.substr(11)).c_str())))) {
+            image = std::make_shared<Image>(std::move(*icon));
+        }
+    } else if (cut != std::string_view::npos) {
         const std::string disc = "/" + std::string(rest.substr(0, cut + 4));
         const Bytes* archive = Archive(disc);
         if (archive != nullptr && !archive->empty()) {

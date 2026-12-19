@@ -279,8 +279,7 @@ img.model { width: 116dp; height: 116dp; }
 #pw-icon #pw-light { opacity: 0.5; }  /* (con_light: c1 alpha 128) */
 #pw-icon #pw-flash { left: -8.8dp; top: -43.5dp; width: 443.7dp; height: 443.7dp; opacity: 0; } /* con_light_01, 1.0957 */
 #pw-icon #pw-wflash { opacity: 0; } /* waku_light */
-#pw-bar { left: 114.2dp; top: 293.4dp; width: 198dp; height: 62dp; border: 3dp #0a0a0a; border-radius: 6dp; background-color: #1c1c1e; }
-.pw-cell { top: 9dp; width: 38dp; height: 38dp; border-radius: 3dp; background-color: #3a3a3e; }
+#pw-icon #pw-bar { left: 98.9dp; top: 260.4dp; width: 228.6dp; height: 128.4dp; } /* (the 89 x 50 glyph, centred where the bar was) */
 )RCSS";
 #undef STRIPES
 
@@ -412,12 +411,9 @@ std::string PadWindowRml() {
          "<img id=\"pw-wflash\" src=\"" + std::string(kArt) + "tt_gccon_waku.tpl#white\"/>"
          "<img id=\"pw-light\" src=\"" + std::string(kArt) + "tt_gccon_light.tpl\"/>"
          "<img id=\"pw-con\" src=\"" + std::string(kArt) + "tt_gccon_body.tpl\"/>"
-         "<img id=\"pw-flash\" src=\"" + std::string(kArt) + "tt_gccon_body.tpl#white\"/><div id=\"pw-bar\">";
-    for (int k = 0; k < 4; ++k) {
-        std::snprintf(buf, sizeof(buf), "<div class=\"pw-cell\" id=\"pw-c%d\" style=\"left: %ddp;\"></div>", k, 9 + k * 46);
-        r += buf;
-    }
-    return r + "</div></div></div></div>";
+         "<img id=\"pw-flash\" src=\"" + std::string(kArt) + "tt_gccon_body.tpl#white\"/>"
+         "<img id=\"pw-bar\" src=\"game://light-icon/0\"/>";
+    return r + "</div></div></div>";
 }
 
 std::string PageRml() {
@@ -873,11 +869,10 @@ void DrawPadWindow(bool step) { // (step: once a frame, the first TV's draw)
     prop("pw-flash", "opacity", o);
     std::snprintf(o, sizeof(o), "%.3f", flash * 200.0 / 255.0 * 194.0 / 255.0);
     prop("pw-wflash", "opacity", o);
-    constexpr uint8_t kLightPattern[12] = {0x1, 0x3, 0x7, 0xF, 0x9, 0x5, 0xD, 0x6, 0xA, 0xB, 0xE, 0xC};
-    const uint8_t* c = kColours[p];
-    for (int k = 0; k < 4; ++k) {
-        const bool on = ((kLightPattern[p] >> k) & 1) != 0;
-        prop(("pw-c" + std::to_string(k)).c_str(), "background-color", on ? hex((c[0] + 255) / 2, (c[1] + 255) / 2, (c[2] + 255) / 2) : std::string("#3a3a3e"));
+    // The light bar: the player's icon from the connect screen (front_end_art.cpp LightIcon, M14's icon).
+    if (Rml::Element* e = g_doc->GetElementById("pw-bar"); e != nullptr) {
+        const std::string src = "game://light-icon/" + std::to_string(p);
+        if (e->GetAttribute<Rml::String>("src", "") != src) e->SetAttribute("src", src);
     }
 }
 
