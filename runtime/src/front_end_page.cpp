@@ -641,8 +641,9 @@ void Animate(const std::string& id, AnimKind kind, float slide = 0) {
     }
     std::erase_if(g_anims, [](const Anim& a) { return a.target == nullptr; });
     Anim a{target, nullptr, kind, NowFrames(), slide};
-    // (No light for the focus frame, a plate only, or a player's row, whose parts have ids of their own.)
-    const bool light = id != "fr" && id.rfind("row", 0) != 0;
+    // (No light for the focus frame, a plate only, a player's row, whose parts have ids of their own, or a course row:
+    // grown as one piece, a light as wide as the row drew its name a second time, well off the first.)
+    const bool light = id != "fr" && id.rfind("row", 0) != 0 && id.rfind("course", 0) != 0;
     if (kind != kAnimPageIn && light && target->GetParentNode() != nullptr) {
         // The light: a copy of the button without its plate, over it, letting the mouse through.
         Rml::ElementPtr copy = target->Clone();
