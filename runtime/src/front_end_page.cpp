@@ -162,6 +162,7 @@ img.model { width: 116dp; height: 116dp; }
 /* MKW_FRONT_END_CARDS: the grid's small cards; a tall card's arrows and drift plate narrower; OK! on a done card. */
 .card.mini { width: 104dp; height: 112dp; }
 .card.mini img { left: 12dp; top: 16dp; width: 80dp; height: 80dp; }
+.player.card .tag { left: 3dp; top: 3dp; }
 .player.card .arrow { width: 34dp; height: 28dp; }
 .player.card .dbox { width: 150dp; }
 .player.card .dbox .frame { width: 156dp; }
