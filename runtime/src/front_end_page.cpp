@@ -397,9 +397,9 @@ std::string PageRml() {
                "<div class=\"t-lit\" id=\"pvname\"></div><div id=\"pfacts\"></div>";
     for (int k = 0; k < 12; ++k) {
         std::snprintf(buf, sizeof(buf),
-                      "<div class=\"vrow glass hide\" id=\"vr%d\" style=\"top: %ddp;\"><img id=\"vi%d\" src=\"\"/>%s"
-                      "<div class=\"vname t-white\" id=\"vn%d\"></div></div>\n",
-                      k, 380 + k * 40, k, Tag(("vt" + std::to_string(k)).c_str(), k + 1, 46, 0).c_str(), k);
+                      "<div class=\"vrow glass hide\" id=\"vote%d\" style=\"top: %ddp;\"><img id=\"vote-face%d\" src=\"\"/>%s"
+                      "<div class=\"vname t-white\" id=\"vote-name%d\"></div></div>\n",
+                      k, 380 + k * 40, k, Tag(("vote-tag" + std::to_string(k)).c_str(), k + 1, 46, 0).c_str(), k);
         courses += buf;
     }
     courses += "</div>";
@@ -728,21 +728,21 @@ void DrawCourses(uint32_t joined, bool two) {
     // 50 frames: bright, dim, bright).
     const float flash = 0.55f + 0.45f * std::cos(NowFrames() * 6.2831853f / 50.0f);
     for (uint32_t k = 0; k < 12; ++k) {
-        SetClass("vr" + N(k), "hide", k >= n);
+        SetClass("vote" + N(k), "hide", k >= n);
         if (k >= n) continue;
         const uint32_t p = order[k];
         const int32_t v = front_end::VoteOf(p);
         const bool lit = static_cast<int32_t>(k) == gold;
-        SetClasses("vr" + N(k), v < 0 ? std::string("vrow glass") : lit ? std::string("vrow gold") : "vrow pl p" + N(p + 1));
-        if (Rml::Element* row = g_doc->GetElementById("vr" + N(k))) {
+        SetClasses("vote" + N(k), v < 0 ? std::string("vrow glass") : lit ? std::string("vrow gold") : "vrow pl p" + N(p + 1));
+        if (Rml::Element* row = g_doc->GetElementById("vote" + N(k))) {
             const float opacity = decided && lit ? flash : 1.0f;
             if (std::fabs(row->GetProperty<float>("opacity") - opacity) > 0.01f) row->SetProperty("opacity", std::to_string(opacity));
         }
-        SetSrc("vi" + N(k), std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOf(p) % 25].code + "_64x64.tpl");
-        SetClasses("vt" + N(k), "tag p" + N(p + 1));
-        SetText("vt" + N(k), "P" + N(p + 1));
-        SetText("vn" + N(k), v >= 0 ? CourseName(front_end::CupCourse(static_cast<uint32_t>(v) / 4, static_cast<uint32_t>(v) % 4)) : "...");
-        SetClasses("vn" + N(k), v >= 0 ? (static_cast<int32_t>(k) == gold ? "vname t-lit" : "vname t-white") : "vname t-dim");
+        SetSrc("vote-face" + N(k), std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOf(p) % 25].code + "_64x64.tpl");
+        SetClasses("vote-tag" + N(k), "tag p" + N(p + 1));
+        SetText("vote-tag" + N(k), "P" + N(p + 1));
+        SetText("vote-name" + N(k), v >= 0 ? CourseName(front_end::CupCourse(static_cast<uint32_t>(v) / 4, static_cast<uint32_t>(v) % 4)) : "...");
+        SetClasses("vote-name" + N(k), v >= 0 ? (static_cast<int32_t>(k) == gold ? "vname t-lit" : "vname t-white") : "vname t-dim");
     }
     char text[96];
     SetText("band", decided ? std::string(CourseName(front_end::CupCourse(sc, sr))) + "!"

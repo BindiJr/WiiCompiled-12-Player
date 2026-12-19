@@ -125,6 +125,14 @@ void FrontEndModelsBeforeSection(uint32_t section) {
 
 } // namespace
 
+// The front end's models on, our page up, and not on Characters & Vehicles: RendererMenu::DrawModels' hook
+// (menu_models.part.h) draws none (about 1 ms a frame at 12).
+bool FrontEndModelsIdle() {
+    if (!FrontEndModels() || CurrentSection() != kSectionMultiMenus || g_fe.screen == 1) return false;
+    const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
+    return IsGuestPointer(mgr);
+}
+
 // Pages::ModelRenderer::OnInit(page) (USA 0x8063834C): on our page, with the front end's players and a count of 4
 // (see the top).
 extern "C" void ModelRenderer_OnInit_805f5230(CpuContext* ctx) {

@@ -624,7 +624,16 @@ extern "C" void MenuModelMgr_Draw_8059e4fc(CpuContext* ctx) {
 REGISTER_NATIVE_WRAPPER_AS(0x8059E4FC, MenuModelMgr_Draw_8059e4fc, "MenuModelMgr_Draw_8059e4fc");
 
 // RendererMenu::DrawModels(renderer) (USA 0x80595044): 4 more models into the 4 more textures.
+bool FrontEndModelsIdle(); // menu_front_end_models.part.h (included after this part)
 extern "C" void RendererMenu_DrawModels_8059ed68(CpuContext* ctx) {
+    if (FrontEndModelsIdle()) { // the front end off its Characters page: no driver models drawn (or copied)
+        const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
+        const uint8_t count = Memory::Read8(mgr + 33);
+        Memory::Write8(mgr + 33, 0);
+        MKW_GUEST_NEXT(8059ED68)(ctx);
+        Memory::Write8(mgr + 33, count);
+        return;
+    }
     if (Bank().in || !BankReady()) {
         MKW_GUEST_NEXT(8059ED68)(ctx);
         return;
