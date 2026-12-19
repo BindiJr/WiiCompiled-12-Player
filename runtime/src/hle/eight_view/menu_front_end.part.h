@@ -1214,9 +1214,9 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         // Test: the course page (Choose), a picture, then the test's course.
         if (g_fe.testStart > 0 && g_fe.screen == 2 && g_fe.seriesRaces == 0) {
             if (g_fe.screenFrames == 1) {
-                for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) { // cursors about, a mix of votes (player 1 not)
-                    g_fe.cursor[p] = (p * 11 + 5) % 32 / (p % 4 == 1 ? 2 : 1);
-                    g_fe.vote[p] = p % 3 != 0 ? static_cast<int32_t>(g_fe.cursor[p]) : -1;
+                for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) { // cursors about, a mix of votes (players 1, 2 not:
+                    g_fe.cursor[p] = (p * 11 + 5) % 32 / (p % 4 == 1 ? 2 : 1); // player 2 votes with the test's presses)
+                    g_fe.vote[p] = p % 3 != 0 && p != 1 ? static_cast<int32_t>(g_fe.cursor[p]) : -1;
                     g_fe.voteOrder[p] = g_fe.vote[p] >= 0 ? ++g_fe.votes : 0;
                 }
             }
