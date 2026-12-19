@@ -118,6 +118,8 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .t-white { font-family: "KartWhite"; }
 .t-focus { font-family: "KartFocus"; }
 .t-grey { font-family: "KartGrey"; }
+.t-ok { font-family: "KartOk"; }
+.t-revise { font-family: "KartRevise"; }
 .large { font-size: 83.1dp; }
 #title { left: 94dp; top: 41.6dp; font-family: "KartTitle"; font-size: 64.2dp; line-height: 64.2dp; }
 #back-shadow { left: 138dp; top: 946dp; width: 306dp; height: 72dp; border-radius: 14dp; background-color: #8e8e8e; }
@@ -172,12 +174,19 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .label div { left: 28dp; top: 0dp; line-height: 64dp; font-size: 75dp; }
 .row-opt { width: 344dp; height: 62dp; line-height: 58dp; }
 .row-opt.picked { line-height: 56dp; }
-#lstack .row-opt { width: 275dp; height: 70dp; line-height: 66dp; font-size: 70dp; }
-#lstack .row-opt.picked { line-height: 64dp; }
-#lstack .row-opt.grown { line-height: 84dp; }
+#lstack .row-opt { width: 275dp; height: 70dp; line-height: 62dp; font-size: 53dp; } /* (the game's: "Aggressive" 184 dp wide) */
+#lstack #races { font-size: 70dp; }
+/* The Rules page's boxes as the game's (measured): 4 dp dark olive frames, the unpicked ones letting more of the flag
+   through. */
+#lstack .opt { border: 4dp #574d00; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#10101299 #0c0c0e99); }
+#lstack .opt.picked { border: 4dp #574d00;
+                      decorator: image(game://Scene/UI/MenuMulti.szs/button/timg/tt_pattern_chek_alpha_nasi_32x32.tpl#ink repeat),
+                                 vertical-gradient(#9d0800 #9d4e00); }
+#lstack .row-opt.picked { line-height: 62dp; }
+#lstack .row-opt.grown, #lstack #races.grown { line-height: 82dp; border: 5dp #c8c800; } /* (the focused pick: the game's bright yellow frame) */
 .abox { width: 90dp; height: 50dp; border: 3dp #c8c8dc; background-color: #0c0c10e0; }
 .abox .arrow { left: 26dp; top: -1dp; width: 32dp; height: 46dp; image-color: #dcdcff; }
-#start { line-height: 112dp; text-align: center; font-size: 110dp; }
+#start { line-height: 112dp; text-align: center; font-size: 98dp; }
 #start.okb { line-height: 106dp; }
 #start.off { opacity: 0.45; }
 #page.rules .tile, #page.rules .jb { display: none; }
@@ -197,7 +206,7 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .jb .tag { left: 119.7dp; top: 283.6dp; width: 187dp; height: 82dp; border-radius: 14dp; border: 5dp #141414; font-size: 86dp; line-height: 72dp; }
 #page.join #lstack { display: none; }
 #page.rules #jstack { display: none; }
-#go { left: 1212dp; top: 372dp; width: 570dp; height: 152dp; line-height: 146dp; text-align: center; font-size: 120dp; }
+#go { left: 1212dp; top: 372dp; width: 570dp; height: 152dp; line-height: 146dp; text-align: center; font-size: 108dp; }
 #go.okb { line-height: 140dp; }
 #go.off { opacity: 0.45; }
 #rulesbtn { left: 1242dp; top: 562dp; width: 512dp; height: 134dp; line-height: 128dp; text-align: center; font-size: 75dp; }
@@ -556,7 +565,7 @@ std::string PageRml() {
                       y, kRowRaces, y + 10, kRowRaces, y + 10);
         lobby += buf;
         std::snprintf(buf, sizeof(buf),
-                      "<div class=\"rvb t-grey\" id=\"start\" style=\"left: 442dp; top: %ddp; width: 1036dp; height: %ddp;\">OK<div class=\"sd l\"></div><div class=\"sd r\"></div></div>\n"
+                      "<div class=\"rvb t-revise\" id=\"start\" style=\"left: 442dp; top: %ddp; width: 1036dp; height: %ddp;\">OK<div class=\"sd l\"></div><div class=\"sd r\"></div></div>\n"
                       "<div class=\"frame hide\" id=\"fr\"></div>\n",
                       kOkY, kOkH);
         lobby += buf;
@@ -564,8 +573,8 @@ std::string PageRml() {
     lobby += "</div>";
     lobby += "<div class=\"stack\" id=\"jstack\">"
              "<div class=\"t-lit\" id=\"rsum1\"></div><div class=\"t-white\" id=\"rsum2\"></div><div class=\"t-white\" id=\"rsum3\"></div>"
-             "<div class=\"rvb t-grey\" id=\"rulesbtn\">Change rules<div class=\"sd l\"></div><div class=\"sd r\"></div></div>"
-             "<div class=\"okb t-white\" id=\"go\">Go<div class=\"sd l\"></div><div class=\"sd r\"></div></div><div class=\"frame\" id=\"jfr\"></div></div>";
+             "<div class=\"rvb t-revise\" id=\"rulesbtn\">Change rules<div class=\"sd l\"></div><div class=\"sd r\"></div></div>"
+             "<div class=\"okb t-ok\" id=\"go\">Go<div class=\"sd l\"></div><div class=\"sd r\"></div></div><div class=\"frame\" id=\"jfr\"></div></div>";
     // Characters & Vehicles (mockup 2): the cards in the middle (5 x 5, pictures only), the players in rows down both
     // sides (odd left, even right): tag, character and name; the vehicle, then the drift, each a step with arrows.
     std::string chars;
@@ -1111,9 +1120,10 @@ void DrawLobby(uint32_t joined, uint32_t count) {
             // (the focused pick grown about its centre as the game's: 352 x 92 for 275 x 70)
             if (grown) SetBox(id, x - 38, y - 11, 351, 92);
             else SetBox(id, x, y, kOptW, 70);
-            FitText(id, grown ? 335 : 259, grown ? 86.0f : 70.0f);
+            FitText(id, grown ? 331 : 259, grown ? 67.0f : 53.0f);
         }
         if (r == kRowRaces) {
+            SetClass("races", "grown", focus == kRowRaces);
             if (focus == kRowRaces) SetBox("races", 965 - 38, y - 11, 491, 92);
             else SetBox("races", 965, y, 415, 70);
             SetBox("rl" + N(r), 647, y + 10);
@@ -1125,7 +1135,7 @@ void DrawLobby(uint32_t joined, uint32_t count) {
     std::snprintf(text, sizeof(text), "%s: %u", battle ? "Battles" : "Races", races);
     SetText("races", text);
     SetClass("races", "grown", focus == kRowRaces);
-    SetClasses("start", std::string(focus == kRowStart ? "okb t-white" : "rvb t-grey") + (count < 2 ? " off" : ""));
+    SetClasses("start", std::string(focus == kRowStart ? "okb t-ok" : "rvb t-revise") + (count < 2 ? " off" : ""));
     SetBox("start", 442, kRowY + static_cast<int>(slot) * kRowPitch + 4, 1036, kOkH);
     // Join: last time's rules in two lines, Go and Change rules, the frame on the one picked.
     const bool open = front_end::RulesOpen();
@@ -1148,8 +1158,8 @@ void DrawLobby(uint32_t joined, uint32_t count) {
         FitText("rsum3", 680, 41.0f);
         // (as the game's OK and Revise: the focused one the lit plate, the other dark with its text dim)
         const bool goFocus = front_end::JoinFocus() == 0;
-        SetClasses("go", std::string(goFocus ? "okb t-white" : "rvb t-grey") + (count < 2 ? " off" : ""));
-        SetClasses("rulesbtn", goFocus ? "rvb t-grey" : "okb t-white");
+        SetClasses("go", std::string(goFocus ? "okb t-ok" : "rvb t-revise") + (count < 2 ? " off" : ""));
+        SetClasses("rulesbtn", goFocus ? "rvb t-revise" : "okb t-ok");
         SetClass("jfr", "hide", true);
         SetText("band", front_end::Refused() ? "2 players or more to start." : "A: join.  Go, or change the rules.");
         return;

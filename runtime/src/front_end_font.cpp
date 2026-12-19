@@ -386,13 +386,15 @@ struct Style {
     const char* family;
     Rml::Colourb top, bottom, outline;
 };
-const std::array<Style, 6> kStyles{{
+const std::array<Style, 8> kStyles{{
     {"kartlit", {255, 255, 246}, {250, 214, 120}, {58, 38, 8}},     // a lit button: cream to gold, brown outline
     {"kartdim", {168, 158, 138}, {138, 128, 108}, {28, 24, 16}},    // an unlit one
     {"kartwhite", {255, 255, 255}, {236, 236, 236}, {16, 16, 16}},  // names, tags, the band's message
     {"kartfocus", {255, 246, 120}, {244, 206, 30}, {56, 38, 0}},    // the focused row's label
     {"karttitle", {104, 104, 110}, {104, 104, 110}, {250, 250, 250}}, // the page title on the white band
-    {"kartgrey", {160, 160, 158}, {140, 140, 138}, {20, 20, 20}}     // the game's unpicked option, Revise (measured)
+    {"kartgrey", {92, 92, 92}, {86, 86, 86}, {34, 25, 10}},        // the game's unpicked option (Rules page, measured)
+    {"kartok", {255, 255, 255}, {250, 250, 248}, {140, 105, 20}},  // its lit OK: white, a gold outline (measured)
+    {"kartrevise", {156, 156, 156}, {150, 150, 148}, {85, 64, 12}} // its unlit OK, Revise: grey, a bronze outline
 }};
 int StyleOf(const Rml::String& family) {
     Rml::String lower = family;
