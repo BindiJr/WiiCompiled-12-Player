@@ -90,7 +90,7 @@ void FrontEndKartsStep(CpuContext* ctx, uint32_t mgr) {
     if (!IsGuestPointer(karts) || page == 0) return;
     const CpuContext saved = *ctx;
     for (uint32_t p = 0; p < kMaxLocals; ++p) {
-        const uint32_t character = kCards[g_fe.card[p] % 25].character;
+        const uint32_t character = kCards[g_fe.card[p] % kCards.size()].character;
         if ((g_fe.joined >> p & 1u) == 0 || character >= kFirstMiiCharacter || g_feModel[p] != static_cast<int32_t>(character)) {
             continue;
         }
@@ -161,7 +161,7 @@ void FrontEndModelsStep(CpuContext* ctx) {
     if (!IsGuestPointer(drivers) || Memory::Read8(mgr + 33) == 0) return;
     LogFrontEndModels(mgr, drivers);
     for (uint32_t p = 0; p < kMaxLocals; ++p) {
-        const uint32_t character = kCards[g_fe.card[p] % 25].character;
+        const uint32_t character = kCards[g_fe.card[p] % kCards.size()].character;
         if ((g_fe.joined >> p & 1u) == 0 || character >= kFirstMiiCharacter || g_feModel[p] == static_cast<int32_t>(character)) {
             continue;
         }

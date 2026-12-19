@@ -249,6 +249,8 @@ struct CardArt {
     const char* code;
     const char* name;
 };
+// The cards shown: the first 24 (no Mii card: the user's call, Dec 19).
+constexpr int kCardCount = 24;
 constexpr CardArt kCardArt[25] = {
     {"baby_mario", "Baby Mario"}, {"baby_luigi", "Baby Luigi"}, {"baby_peach", "Baby Peach"}, {"baby_daisy", "Baby Daisy"},
     {"kinopio", "Toad"},          {"kinopico", "Toadette"},     {"noko", "Koopa Troopa"},     {"karon", "Dry Bones"},
@@ -385,7 +387,7 @@ std::string PageRml() {
     // Characters & Vehicles (mockup 2): the cards in the middle (5 x 5, pictures only), the players in rows down both
     // sides (odd left, even right): tag, character and name; the vehicle, then the drift, each a step with arrows.
     std::string chars;
-    for (int i = 0; i < 25; ++i) {
+    for (int i = 0; i < kCardCount; ++i) {
         std::snprintf(buf, sizeof(buf),
                       "<div class=\"card glass\" id=\"card%d\" style=\"left: %ddp; top: %ddp;\">"
                       "<img src=\"game://Scene/UI/MenuMulti.szs/button/timg/tt_%s_64x64.tpl\"/></div>\n",
@@ -799,11 +801,11 @@ void PlaceRow(const std::string& n, int left, int top, int height, bool picking,
     SetBox("dr" + n, axis + kPlateW / 2 + 8, y + (kPlateH - kArrowH) / 2);
 }
 
-// MKW_FRONT_END_CARDS's grid: 2 rows of 13 small cards (the cursor follows: front_end::SetCardColumns).
+// MKW_FRONT_END_CARDS's grid: 2 rows of 12 small cards (the cursor follows: front_end::SetCardColumns).
 struct Box4 {
     int x, y, w, h;
 };
-constexpr int kGridCols = 13, kMiniPitchX = 112, kMiniPitchY = 120;
+constexpr int kGridCols = 12, kMiniPitchX = 112, kMiniPitchY = 120;
 Box4 CardCell(uint32_t i, bool cards, int gridLeft) {
     if (!cards) return {620 + static_cast<int>(i % 5) * 138, 146 + static_cast<int>(i / 5) * 152, 128, 140};
     return {gridLeft + static_cast<int>(i % kGridCols) * kMiniPitchX, 146 + static_cast<int>(i / kGridCols) * kMiniPitchY, 104, 112};
@@ -872,7 +874,7 @@ void DrawChars(uint32_t joined) {
     const int perColumn = sides ? std::max(std::popcount(own), std::popcount(others)) : (std::popcount(own) + 1) / 2;
     const int bigH = g_perTv && perColumn >= 1 && perColumn <= (sides ? 5 : 3) ? (760 - (perColumn - 1) * 10) / perColumn : 0;
     // MKW_FRONT_END_CARDS=1 (the user's tall-cards idea, Dec 19): on a TV with 6 or fewer of its players, tall cards
-    // along the bottom and the grid above in 2 rows of 13, gone once nobody on the TV is choosing a character (the
+    // along the bottom and the grid above in 2 rows of 12, gone once nobody on the TV is choosing a character (the
     // cards then take the height); a done player's card narrower, with OK!; on two TVs the other TV's players on a
     // dimmed shelf at the right.
     static const bool cardsOn = EnvSwitches::Get("MKW_FRONT_END_CARDS") != nullptr;
@@ -922,7 +924,7 @@ void DrawChars(uint32_t joined) {
         SetClasses("oc" + N(p), std::string("chip pl p") + N(p + 1) + (front_end::StageOf(p) >= 3 ? " lit" : "") + (other ? "" : " hide"));
         if (other) {
             SetBox("oc" + N(p), 700 + chip++ * 196, 36);
-            SetSrc("ocf" + N(p), std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOf(p) % 25].code +
+            SetSrc("ocf" + N(p), std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOf(p) % kCardCount].code +
                                      "_64x64.tpl");
         }
     }
@@ -932,7 +934,7 @@ void DrawChars(uint32_t joined) {
     first.fill(-1);
     for (uint32_t p = 0; p < 12; ++p) {
         const bool in = (own >> p & 1u) != 0;
-        const uint32_t card = front_end::CardOf(p) % 25;
+        const uint32_t card = front_end::CardOf(p) % kCardCount;
         const uint32_t stage = front_end::StageOf(p);
         const bool choosing = in && stage == 0;
         const int k = choosing ? onCard[card]++ : 4;
@@ -1016,7 +1018,7 @@ void DrawChars(uint32_t joined) {
         FitText("who" + n, cards ? room : big ? plan.width - 8 : 560 - (tall ? 190 : 150) - 12, cards && far ? 45.3f : 56.7f);
         FitText("vn" + n, cards ? room : big ? (plan.stacked ? plan.width - 8 : 170) : 560 - (tall ? 190 : 150) - 12, 36.0f);
     }
-    for (uint32_t i = 0; i < 25; ++i) {
+    for (uint32_t i = 0; i < static_cast<uint32_t>(kCardCount); ++i) {
         const Box4 cell = CardCell(i, cards, gridLeft);
         SetBox("card" + N(i), cell.x, cell.y);
         SetClasses("card" + N(i), (first[i] >= 0 ? "card pl lit p" + N(static_cast<uint32_t>(first[i]) + 1) : std::string("card glass")) +
@@ -1137,7 +1139,7 @@ void DrawCourses(uint32_t joined, bool two) {
             const float opacity = decided && lit ? flash : 1.0f;
             if (std::fabs(row->GetProperty<float>("opacity") - opacity) > 0.01f) row->SetProperty("opacity", std::to_string(opacity));
         }
-        SetSrc("vote-face" + N(k), std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOf(p) % 25].code + "_64x64.tpl");
+        SetSrc("vote-face" + N(k), std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOf(p) % kCardCount].code + "_64x64.tpl");
         SetClasses("vote-tag" + N(k), "tag p" + N(p + 1));
         SetText("vote-tag" + N(k), "P" + N(p + 1));
         SetText("vote-name" + N(k), v >= 0 ? CourseName(front_end::CupCourse(static_cast<uint32_t>(v) / 4, static_cast<uint32_t>(v) % 4)) : "...");
@@ -1309,7 +1311,7 @@ void Watch(uint32_t joined) {
         g_seen.screen = screen;
         g_seen.focusId.clear();
         for (uint32_t p = 0; p < 12; ++p) {
-            g_seen.card[p] = front_end::CardOf(p) % 25;
+            g_seen.card[p] = front_end::CardOf(p) % kCardCount;
             g_seen.stage[p] = front_end::StageOf(p);
             g_seen.vehicle[p] = front_end::VehicleOf(p);
             g_seen.drift[p] = front_end::DriftOf(p);
@@ -1342,7 +1344,7 @@ void Watch(uint32_t joined) {
         for (uint32_t p = 0; p < 12; ++p) {
             if ((joined >> p & 1u) == 0) continue;
             const std::string n = std::to_string(p);
-            const uint32_t card = front_end::CardOf(p) % 25, stage = front_end::StageOf(p);
+            const uint32_t card = front_end::CardOf(p) % kCardCount, stage = front_end::StageOf(p);
             const uint32_t vehicle = front_end::VehicleOf(p), drift = front_end::DriftOf(p);
             if (card != g_seen.card[p] && stage == 0) Animate("card" + std::to_string(card), kAnimSelect); // the card light
             if (stage > g_seen.stage[p]) { // a pick: its OK

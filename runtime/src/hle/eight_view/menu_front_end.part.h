@@ -44,7 +44,7 @@ enum : int {
 };
 void Clicked(int kind, uint32_t index);
 uint32_t Tv(uint32_t port); // below
-// The page's character grid's columns on each TV (5: the 5 x 5 grid; 13: MKW_FRONT_END_CARDS's 2 rows), for the
+// The page's character grid's columns on each TV (5: the 5-wide grid; 12: MKW_FRONT_END_CARDS's 2 rows), for the
 // cursor's up, down, left and right to follow what is drawn.
 std::array<uint32_t, 2> g_cardColumns{5, 5};
 void SetCardColumns(uint32_t tv, uint32_t columns) { g_cardColumns[tv % 2] = columns; }
@@ -207,15 +207,14 @@ struct Pick {
 constexpr std::array<Pick, kMaxLocals> kPicks{{{0x00, 0x01}, {0x07, 0x01}, {0x10, 0x01}, {0x0A, 0x01}, {0x0F, 0x01}, {0x08, 0x00},
                                               {0x06, 0x00}, {0x0E, 0x00}, {0x03, 0x02}, {0x09, 0x02}, {0x0B, 0x02}, {0x16, 0x02}}};
 
-// The character cards in the page's order (the game's: small, medium, large, then Mii), with each one's weight
-// class (0 small, 1 medium, 2 large). The Mii card (0xFF) is shown; picking Miis comes later.
+// The character cards in the page's order (the game's: small, medium, large), with each one's weight class (0 small,
+// 1 medium, 2 large). No Mii card (the user's call, Dec 19: 24 cards, even rows).
 struct Card {
     uint32_t character, weight;
 };
-constexpr std::array<Card, 25> kCards{{{0x06, 0}, {0x0C, 0}, {0x01, 0}, {0x04, 0}, {0x08, 0}, {0x0D, 0}, {0x0E, 0}, {0x05, 0},
+constexpr std::array<Card, 24> kCards{{{0x06, 0}, {0x0C, 0}, {0x01, 0}, {0x04, 0}, {0x08, 0}, {0x0D, 0}, {0x0E, 0}, {0x05, 0},
                                        {0x00, 1}, {0x07, 1}, {0x10, 1}, {0x0F, 1}, {0x0A, 1}, {0x11, 1}, {0x12, 1}, {0x14, 1},
-                                       {0x0B, 2}, {0x02, 2}, {0x09, 2}, {0x03, 2}, {0x13, 2}, {0x17, 2}, {0x16, 2}, {0x15, 2},
-                                       {0xFF, 1}}};
+                                       {0x0B, 2}, {0x02, 2}, {0x09, 2}, {0x03, 2}, {0x13, 2}, {0x17, 2}, {0x16, 2}, {0x15, 2}}};
 constexpr uint32_t kCardRows = 5;
 // A weight class's vehicle in slot 0-11 (6 karts, then 6 bikes): the game's ids run S, M, L by model.
 // The cups' courses (the game's course ids), in the game's cup order; races in a series by the Races row.
@@ -246,7 +245,7 @@ void CharsStep(uint32_t port, uint16_t now) {
     const bool left = (now & PAD_BUTTON_LEFT) != 0, right = (now & PAD_BUTTON_RIGHT) != 0;
     const bool a = (now & PAD_BUTTON_A) != 0, b = (now & PAD_BUTTON_B) != 0;
     if (st == kStageCharacter) {
-        // The cards: across the rows of the page's grid (5 x 5, or 13 wide), the last row maybe shorter. Off an edge
+        // The cards: across the rows of the page's grid (5 wide, or 12), the last row maybe shorter. Off an edge
         // the cursor comes back on the other side, as the game's roster (its button navigation wraps both ways,
         // menu_character_select.part.h Neighbour).
         const uint32_t kCols = front_end::g_cardColumns[front_end::Tv(port) % 2], kN = static_cast<uint32_t>(kCards.size());
@@ -755,7 +754,9 @@ void TakeClicks() {
             break;
         case front_end::kClickStart: g_fe.focus = kRowStart; TryStart(port); break;
         case front_end::kClickCard:
-            if (port < PAD_MAX_CONTROLLERS && g_fe.stage[port] == kStageCharacter && kCards[c.index].character == 0xFF) {
+            if (c.index >= kCards.size()) {
+                break;
+            } else if (port < PAD_MAX_CONTROLLERS && g_fe.stage[port] == kStageCharacter && kCards[c.index].character == 0xFF) {
                 Sfx(kSndCant, port);
             } else if (port < PAD_MAX_CONTROLLERS && g_fe.stage[port] == kStageCharacter) {
                 g_fe.card[port] = c.index;
