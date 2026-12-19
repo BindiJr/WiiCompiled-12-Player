@@ -161,17 +161,30 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .abox .arrow { left: 26dp; top: -1dp; width: 32dp; height: 46dp; image-color: #dcdcff; }
 #start { line-height: 114dp; text-align: center; font-size: 110dp; }
 #start.off { opacity: 0.45; }
-#page.rules .tile { display: none; }
-/* Join (quick start): last time's rules, Go, Change rules; the rules rows only once opened. */
+#page.rules .tile, #page.rules .jb { display: none; }
+/* Join (quick start): the game's 12-box connect screen (Controller Registration with 12 players, M14): a box per player
+   in 4 x 3, each the reconnect window's box (w055: the frame, the stripes, the controller's glow, the controller) at
+   0.516, unlit until the player joins; on the right last time's rules, Go (the game's OK) and Change rules (Revise). */
+.jb { width: 426.3dp; height: 426.3dp; transform-origin: 0dp 0dp; transform: scale(0.516); }
+.jb img { left: 0dp; top: 0dp; width: 426.3dp; height: 426.3dp; }
+.jb .jb-in { left: 28.4dp; top: 28.4dp; width: 369.5dp; height: 369.5dp; }
+.jb .jb-con, .jb .jb-light { left: 10.7dp; top: -24dp; width: 405dp; height: 405dp; }
+.jb .jb-con { opacity: 0.627; }
+.jb .jb-light { opacity: 0.5; }
+.jb .jb-flash { left: -8.8dp; top: -43.5dp; width: 443.7dp; height: 443.7dp; opacity: 0; }
+.jb .jb-wflash { opacity: 0; }
+.jb .jb-a { left: 150dp; top: 120dp; width: 126dp; height: 126dp; }
+.jb.in .jb-a { display: none; }
+.jb .tag { left: 119.7dp; top: 283.6dp; width: 187dp; height: 82dp; border-radius: 14dp; border: 5dp #141414; font-size: 86dp; line-height: 72dp; }
 #page.join #lstack { display: none; }
 #page.rules #jstack { display: none; }
-#go { left: 1104dp; top: 360dp; width: 724dp; height: 300dp; line-height: 296dp; text-align: center; font-size: 140dp; }
+#go { left: 1212dp; top: 372dp; width: 570dp; height: 152dp; line-height: 148dp; text-align: center; font-size: 120dp; }
 #go.off { opacity: 0.45; }
-#rulesbtn { left: 92dp; top: 586dp; width: 600dp; text-align: center; }
-#rsum1 { left: 92dp; top: 360dp; width: 980dp; height: 96dp; line-height: 96dp; font-size: 83.1dp; }
-#rsum2, #rsum3 { left: 92dp; width: 980dp; height: 56dp; line-height: 56dp; font-size: 45.3dp; }
-#rsum2 { top: 456dp; }
-#rsum3 { top: 512dp; }
+#rulesbtn { left: 1242dp; top: 562dp; width: 512dp; height: 134dp; line-height: 130dp; text-align: center; font-size: 75dp; }
+#rsum1 { left: 1160dp; top: 168dp; width: 680dp; height: 84dp; line-height: 84dp; font-size: 75dp; }
+#rsum2, #rsum3 { left: 1160dp; width: 680dp; height: 50dp; line-height: 50dp; font-size: 41dp; }
+#rsum2 { top: 252dp; }
+#rsum3 { top: 302dp; }
 .card { width: 128dp; height: 140dp; }
 .card img { left: 16dp; top: 22dp; width: 96dp; height: 96dp; }
 .player { width: 560dp; height: 116dp; }
@@ -458,11 +471,16 @@ std::string PageRml() {
     // The lobby (mockup 1): the 12 controllers, then the rules rows (the game's Rules page), Races, Screens, Start.
     std::string lobby;
     for (int p = 0; p < 12; ++p) {
+        // (the game's 12-box connect screen at 1080 lines: columns 253 dp apart from 118, rows 216 apart from 168)
+        constexpr const char* kPr = "game://Scene/UI/MenuMulti.szs/pad_recognize/timg/";
         std::snprintf(buf, sizeof(buf),
-                      "<div class=\"tile glass out\" id=\"tile%d\" style=\"left: %ddp;\">"
-                      "<img class=\"pad\" id=\"art%d\" src=\"game://Scene/UI/MenuMulti.szs/pad_recognize/timg/tt_gccon_body.tpl\"/>"
-                      "<img class=\"a\" src=\"game://Scene/UI/Race.szs/game_image/timg/tt_remokon_new_a.tpl\"/>%s</div>\n",
-                      p, 60 + p * 152, p, Tag("", p + 1, 31, 7).c_str());
+                      "<div class=\"jb\" id=\"jb%d\" style=\"left: %ddp; top: %ddp;\"><div class=\"jb-in\" id=\"jbin%d\"></div>"
+                      "<img class=\"jb-waku\" id=\"jbw%d\" src=\"%stt_gccon_waku.tpl\"/><img class=\"jb-wflash\" id=\"jbwf%d\" src=\"%stt_gccon_waku.tpl#white\"/>"
+                      "<img class=\"jb-light\" id=\"jbl%d\" src=\"%stt_gccon_light.tpl\"/><img class=\"jb-con\" id=\"art%d\" src=\"%stt_gccon_body.tpl\"/>"
+                      "<img class=\"jb-flash\" id=\"jbf%d\" src=\"%stt_gccon_body.tpl#white\"/>"
+                      "<img class=\"jb-a\" src=\"game://Scene/UI/Race.szs/game_image/timg/tt_remokon_new_a.tpl\"/>"
+                      "<div class=\"tag\" id=\"jbt%d\">P%d</div></div>\n",
+                      p, 118 + (p % 4) * 253, 168 + (p / 4) * 216, p, p, kPr, p, kPr, p, kPr, p, kPr, p, kPr, p, p + 1);
         lobby += buf;
     }
     lobby += "<div class=\"stack\" id=\"lstack\">";
@@ -903,15 +921,102 @@ void DrawPadWindow(bool step) { // (step: once a frame, the first TV's draw)
     }
 }
 
+// A player's colour set in the game's w055 box (common_w055_message_connect_{yellow,blue,red,green}.brlan: waku,
+// borderline, con_light): players 1-4 the game's own, 5-12 their colour the same way.
+void PlayerSet(int p, int set[3][3]) {
+    constexpr int kSets[4][3][3] = {{{255, 206, 50}, {100, 100, 71}, {255, 255, 50}},
+                                    {{50, 100, 255}, {0, 71, 100}, {50, 50, 193}},
+                                    {{230, 0, 0}, {100, 0, 0}, {230, 50, 50}},
+                                    {{0, 255, 100}, {0, 100, 71}, {50, 255, 100}}};
+    if (p < 4) {
+        std::memcpy(set, kSets[p], sizeof(kSets[p]));
+        return;
+    }
+    const uint8_t* c = kColours[p % 12];
+    for (int k = 0; k < 3; ++k) {
+        set[0][k] = c[k];
+        set[1][k] = c[k] * 100 / 255;
+        set[2][k] = std::min(255, 50 + c[k] * 205 / 255);
+    }
+}
+std::string HexRgb(int r, int g, int b) {
+    char t[8];
+    std::snprintf(t, sizeof(t), "#%02x%02x%02x", std::clamp(r, 0, 255), std::clamp(g, 0, 255), std::clamp(b, 0, 255));
+    return t;
+}
+void SetProp(const std::string& id, const char* name, const std::string& value) {
+    if (Rml::Element* e = g_doc->GetElementById(id)) {
+        const std::string key = std::string("data-") + name;
+        if (e->GetAttribute<Rml::String>(key, "") != value) {
+            e->SetAttribute(key, value);
+            e->SetProperty(name, value);
+        }
+    }
+}
+// The stripes (w055 borderline: tt_pattern_chek_bokashi, lit 12 of its 32 rows, falling off over 5, dark the rest),
+// scrolled `shift` of a tile; for a box of `scale` (1 the reconnect window's).
+std::string StripesFor(const int lit[3], double shift) {
+    const double tile = 156.0 / 20.0 * 1080.0 / 456.0;
+    static const float kFall[] = {1.0f, 238 / 255.0f, 213 / 255.0f, 180 / 255.0f, 131 / 255.0f, 57 / 255.0f, 0.0f};
+    std::string g = "repeating-linear-gradient(180deg";
+    char t[64];
+    auto stop = [&](const std::string& c, double row) {
+        std::snprintf(t, sizeof(t), ", %s %.2fdp", c.c_str(), -shift * tile + tile * row / 32.0);
+        g += t;
+    };
+    const std::string l = HexRgb(lit[0], lit[1], lit[2]);
+    stop(l, 0.0);
+    stop(l, 11.5);
+    for (int k = 1; k < 7; ++k) stop(HexRgb(static_cast<int>(lit[0] * kFall[k]), static_cast<int>(lit[1] * kFall[k]), static_cast<int>(lit[2] * kFall[k])), 11.5 + k);
+    stop("#000000", 32.0);
+    stop(l, 32.0);
+    return g + ")";
+}
+// Join's 12 boxes: a joined player's lit in their set (the frame, the scrolling stripes, the glow, the controller white,
+// the tag lit; joining flashes white copies of the controller and the frame for 8 frames, the game's entry_light); a
+// free one unlit (grey, the controller dark, the A to press, the tag dim), as the reconnect window's gone box.
+void DrawJoinBoxes(uint32_t joined) {
+    static uint32_t s_frame = 0, s_was = 0;
+    static std::array<uint32_t, 12> s_joinedAt{};
+    ++s_frame;
+    const double shift = static_cast<double>(s_frame % 24) / 24.0;
+    for (int p = 0; p < 12; ++p) {
+        const std::string n = N(static_cast<uint32_t>(p));
+        const bool in = (joined >> p & 1u) != 0;
+        if (in && (s_was >> p & 1u) == 0) s_joinedAt[p] = s_frame;
+        SetClass("jb" + n, "in", in);
+        int set[3][3];
+        PlayerSet(p, set);
+        if (!in) {
+            const int grey[3][3] = {{128, 128, 136}, {40, 40, 44}, {60, 60, 64}};
+            std::memcpy(set, grey, sizeof(grey));
+        }
+        SetProp("jbw" + n, "image-color", HexRgb(set[0][0], set[0][1], set[0][2]));
+        SetProp("jbl" + n, "image-color", HexRgb(set[2][0], set[2][1], set[2][2]));
+        SetProp("jbin" + n, "decorator", StripesFor(set[1], in ? shift : 0.0));
+        SetSrc("art" + n, std::string("game://Scene/UI/MenuMulti.szs/pad_recognize/timg/") + (in ? PadArt(static_cast<uint32_t>(p)) : "tt_gccon_body") + ".tpl");
+        SetProp("art" + n, "image-color", in ? std::string("#ffffff") : std::string("#323232"));
+        const uint32_t since = s_frame - s_joinedAt[p];
+        const double flash = in && since < 8 ? 1.0 - since / 8.0 : 0.0;
+        char o[16];
+        std::snprintf(o, sizeof(o), "%.3f", flash * 248.0 / 255.0);
+        SetProp("jbf" + n, "opacity", o);
+        std::snprintf(o, sizeof(o), "%.3f", flash * 200.0 / 255.0 * 194.0 / 255.0);
+        SetProp("jbwf" + n, "opacity", o);
+        const uint8_t* c = kColours[p];
+        const double k = in ? 1.0 : 50.0 / 255.0;
+        SetProp("jbt" + n, "background-color", HexRgb(static_cast<int>(c[0] * k), static_cast<int>(c[1] * k), static_cast<int>(c[2] * k)));
+        SetProp("jbt" + n, "color", in ? std::string("#ffffff") : std::string("#323232"));
+        SetProp("jbt" + n, "opacity", in ? std::string("1") : std::string("0.627"));
+    }
+    s_was = joined;
+}
+
 void DrawLobby(uint32_t joined, uint32_t count) {
     char text[96];
     std::snprintf(text, sizeof(text), "Multiplayer (%uP)", count);
     SetText("title", front_end::RulesOpen() ? std::string("Rules") : std::string(text));
-    for (uint32_t p = 0; p < 12; ++p) {
-        const bool in = (joined >> p & 1u) != 0;
-        SetClasses("tile" + N(p), in ? "tile pl lit p" + N(p + 1) + " in" : std::string("tile glass out"));
-        SetSrc("art" + N(p), std::string("game://Scene/UI/MenuMulti.szs/pad_recognize/timg/") + (in ? PadArt(p) : "tt_gccon_body") + ".tpl");
-    }
+    DrawJoinBoxes(joined);
     const std::array<uint32_t, 5> rules = front_end::Rules(); // class, CPU, items, races, courses
     const uint32_t picked[7] = {front_end::Mode(), rules[0], rules[1], rules[2], rules[4], 0, front_end::Tvs() >= 2 ? 1u : 0u};
     const uint32_t focus = front_end::Focus();
@@ -969,12 +1074,14 @@ void DrawLobby(uint32_t joined, uint32_t count) {
         else more += rules[4] == 0 ? ",  courses voted" : rules[4] == 1 ? ",  random courses" : ",  courses in order";
         more += front_end::Tvs() >= 2 ? ",  two TVs" : ",  one TV";
         SetText("rsum3", more);
-        FitText("rsum1", 980, 83.1f);
-        FitText("rsum2", 980, 45.3f);
-        FitText("rsum3", 980, 45.3f);
-        SetClass("go", "off", count < 2);
-        if (front_end::JoinFocus() == 0) SetBox("jfr", 1104 - 3, 360 - 3, 724 + 6, 300 + 6);
-        else SetBox("jfr", 92 - 3, 586 - 3, 600 + 6, 68);
+        FitText("rsum1", 680, 75.0f);
+        FitText("rsum2", 680, 41.0f);
+        FitText("rsum3", 680, 41.0f);
+        // (as the game's OK and Revise: the focused one the lit plate, the other dark with its text dim)
+        const bool goFocus = front_end::JoinFocus() == 0;
+        SetClasses("go", std::string(goFocus ? "pl lit p1 t-lit" : "opt t-dim") + (count < 2 ? " off" : ""));
+        SetClasses("rulesbtn", goFocus ? "opt t-dim" : "pl lit p1 t-lit");
+        SetClass("jfr", "hide", true);
         SetText("band", front_end::Refused() ? "2 players or more to start." : "A: join.  Go, or change the rules.");
         return;
     }
