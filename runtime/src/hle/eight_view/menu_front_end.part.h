@@ -1199,8 +1199,9 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 {1, 5, 2, PAD_BUTTON_RIGHT}, {1, 4, 3, PAD_BUTTON_LEFT}, {1, 12, 2, PAD_BUTTON_DOWN}, {1, 9, 3, PAD_BUTTON_A},
                 {1, 20, 2, PAD_BUTTON_A}, {1, 28, 2, PAD_BUTTON_RIGHT}, {1, 36, 2, PAD_BUTTON_A}, {1, 44, 2, PAD_BUTTON_A},
                 {2, 5, 1, PAD_BUTTON_UP}, {2, 10, 1, PAD_BUTTON_A}};
-            // (Characters: the presses at the hold's end, so a longer hold leaves time for a shown window's pictures.)
-            const int64_t late = static_cast<int64_t>(TestHold()) - 50;
+            // (Characters: the presses at the hold's end, so a longer hold leaves time for a shown window's pictures;
+            // with a hold of 80 or more, 30 frames sooner, so the picture comes after the last press's OK bounce.)
+            const int64_t late = static_cast<int64_t>(TestHold()) - 50 - std::clamp<int64_t>(static_cast<int64_t>(TestHold()) - 50, 0, 30);
             const int64_t at = g_fe.screen == 0   ? g_fe.pageFrames
                                : g_fe.screen == 1 ? static_cast<int64_t>(g_fe.pageFrames) - g_fe.testStart - late
                                                   : g_fe.screenFrames;
