@@ -658,20 +658,24 @@ void PlaceRow(const std::string& n, int left, int top, int height) {
                 if (Rml::Element* e = g_doc->GetElementById(piece + n)) {
                     e->RemoveProperty("left");
                     e->RemoveProperty("top");
+                    e->RemoveProperty("width");
+                    e->RemoveProperty("height");
                 }
             }
         }
         return;
     }
     SetBox("row" + n, left, top, 560, height);
-    // The tall row's pieces (CSS .player.tall), moved right of a model up to 240 dp and centred in the height.
-    const int s = std::min(height - 12, 240), x = s + 24 - 190, y = (height - 222) / 2;
+    // The tall row's pieces (CSS .player.tall) right of the model's area (BigModel), centred in the height; the
+    // vehicle's picture half again as large, its arrows apart.
+    const int x = 90, y = std::max(0, (height - 245) / 2);
     const struct { const char* piece; int left, top; } kAt[] = {
-        {"who", 190, 12}, {"veh", 187, 67}, {"vl", 182, 76}, {"ride", 228, 73}, {"vr", 314, 76},
-        {"vn", 190, 124}, {"dl", 190, 170}, {"db", 230, 170}, {"dr", 408, 170}};
+        {"who", 190, 12}, {"veh", 187, 67}, {"vl", 182, 88}, {"vr", 374, 88},
+        {"vn", 190, 150}, {"dl", 190, 193}, {"db", 230, 193}, {"dr", 408, 193}};
     for (const auto& at : kAt) {
         SetBox(at.piece + n, at.left + x, at.top + y);
     }
+    SetBox("ride" + n, 236 + x, 76 + y, 132, 69);
 }
 
 void DrawChars(uint32_t joined) {
@@ -750,8 +754,10 @@ void DrawChars(uint32_t joined) {
             SetSrc("mdl" + n, source);
         }
         // Its place: in the row, where the face is (116 dp, or 170 in tall rows, or a big row's own size).
-        const int s = big ? std::min(bigH - 12, 240) : tall ? 170 : 116;
-        SetBox("mdl" + n, rowX + (big ? 8 : tall ? 6 : 44), rowY + (big ? (bigH - s) / 2 : tall ? 5 : 6), s, s);
+        // (A big row's: up to 360 dp, centred 145 dp in: the game's texture has wide empty sides, so the driver shows
+        // about the game's own size and its empty sides may pass the row's edge.)
+        const int s = big ? std::min(bigH - 12, 360) : tall ? 170 : 116;
+        SetBox("mdl" + n, rowX + (big ? 145 - s / 2 : tall ? 6 : 44), rowY + (big ? (bigH - s) / 2 : tall ? 5 : 6), s, s);
         SetText("vn" + n, VehicleName(front_end::VehicleOf(p)));
         SetClass("vn" + n, "hide", !big || stage == 0);
         SetClass("mdl" + n, "hide", model == 0);
@@ -769,7 +775,7 @@ void DrawChars(uint32_t joined) {
         SetText("dt" + n, stage < 2 ? "Drift" : front_end::DriftOf(p) == 0 ? "Modern" : "Classic");
         SetClasses("dt" + n, stage < 2 ? "t-dim" : "t-lit");
         // Text never past its box: the name and the vehicle's name shrink to fit the row's width.
-        const int textLeft = big ? s + 24 : tall ? 190 : 150;
+        const int textLeft = big ? 280 : tall ? 190 : 150;
         FitText("who" + n, 560 - textLeft - 12, 56.7f);
         FitText("vn" + n, 560 - textLeft - 12, 36.0f);
     }
