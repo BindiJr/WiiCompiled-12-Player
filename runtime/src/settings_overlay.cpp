@@ -2550,7 +2550,7 @@ void DrawRendererSection(double refreshRate, bool vsync) {
 
 } // namespace debug_overlay
 
-void DrawFpsOverlay() {
+void DrawFpsOverlay(float menuHeight) {
     AuroraPresentTiming presentTiming{};
     aurora_get_present_timing(&presentTiming);
     const uint32_t targetFps = kFrameInterpolationTargetFps[static_cast<size_t>(g_frameInterpolationMode)];
@@ -2567,7 +2567,7 @@ void DrawFpsOverlay() {
 
     const ImGuiIO& io = ImGui::GetIO();
     constexpr float kMargin = 10.0f;
-    const float top = g_topBarVisible ? ImGui::GetFrameHeight() + kMargin : kMargin;
+    const float top = menuHeight + kMargin;
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - kMargin, top), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
     ImGui::SetNextWindowBgAlpha(0.55f);
     constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_AlwaysAutoResize |
@@ -2621,14 +2621,14 @@ void DrawFpsOverlay() {
     ImGui::End();
 }
 
-void DrawShaderCompilationStatus() {
+void DrawShaderCompilationStatus(float menuHeight) {
     const uint32_t queuedPipelines = aurora_get_queued_pipeline_count();
     if (queuedPipelines == 0) {
         return;
     }
 
     constexpr float kMargin = 10.0f;
-    const float top = g_topBarVisible ? ImGui::GetFrameHeight() + kMargin : kMargin;
+    const float top = menuHeight + kMargin;
     ImGui::SetNextWindowPos(ImVec2(kMargin, top), ImGuiCond_Always);
     ImGui::SetNextWindowBgAlpha(0.55f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(7.0f, 4.0f));
@@ -2745,9 +2745,9 @@ void DrawRestartPrompt() {
     ImGui::EndPopup();
 }
 
-void DrawTopBar() {
+float DrawTopBar() {
     if (!g_topBarVisible) {
-        return;
+        return 0.0f;
     }
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -2770,7 +2770,7 @@ void DrawTopBar() {
         }
     }
     ImGui::End();
-    if (!ImGui::BeginMainMenuBar()) return;
+    if (!ImGui::BeginMainMenuBar()) return 0.0f;
     ImGui::SetWindowFontScale(MenuBarScale(viewport->Size.x));
 
     ImGui::TextUnformatted(RuntimeProduct::Active().displayName.data());
@@ -2837,7 +2837,9 @@ void DrawTopBar() {
     if (ImGui::MenuItem("X")) {
         g_exitPromptOpen = true;
     }
+    const float height = ImGui::GetWindowHeight();
     ImGui::EndMainMenuBar();
+    return height;
 }
 
 // Steam's desktop layout maps B to Escape on Valve controllers.
@@ -3043,17 +3045,14 @@ void Draw() noexcept {
         AudioBackend::Instance().SetStartupHold(false);
     }
     PipelinePopInLogTick();
-    if (!StartupScreenVisible()) {
-        DrawShaderCompilationStatus();
-    }
     DrawTvBoard();
-    DrawFpsOverlay();
     if (!StartupScreenVisible()) {
         DrawSoloTestingBanner();
         front_end_page::Draw(); // doc 102: our own front end's page (MKW_FRONT_END=1 only)
     }
     DrawProblemReportNotice();
     UpdateNotice::DrawToast(!StartupScreenVisible());
+    float menuHeight = 0.0f;
     if (g_topBarVisible || g_exitPromptOpen || g_restartPromptOpen || controller_mapping_wizard::IsActive() ||
         ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) {
         ImGuiIO& io = ImGui::GetIO();
@@ -3064,7 +3063,7 @@ void Draw() noexcept {
         ImGui::GetStyle().ScaleAllSizes(scale);
         io.FontGlobalScale *= scale;
         ImGui::PushFont(ImGui::GetFont());
-        DrawTopBar();
+        menuHeight = DrawTopBar();
         DrawExitPrompt();
         DrawRestartPrompt();
         controller_mapping_wizard::Draw();
@@ -3072,6 +3071,10 @@ void Draw() noexcept {
         ImGui::PopFont();
         ImGui::GetStyle() = originalStyle;
     }
+    if (!StartupScreenVisible()) {
+        DrawShaderCompilationStatus(menuHeight);
+    }
+    DrawFpsOverlay(menuHeight);
     ApplyInputBlockState();
     DrawStartupScreen();
 }
