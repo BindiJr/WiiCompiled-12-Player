@@ -405,12 +405,15 @@ std::string PageRml() {
                       "<div class=\"arrow varr right p%d\" id=\"vr%d\"></div>"
                       "<div class=\"dbox empty\" id=\"db%d\"><div class=\"t-dim\" id=\"dt%d\">Drift</div><div class=\"frame\"></div></div>"
                       "<div class=\"arrow darr p%d\" id=\"dl%d\"></div>"
-                      "<div class=\"arrow darr right p%d\" id=\"dr%d\"></div><div class=\"okstamp hide\" id=\"ok%d\">OK!</div></div>\n",
+                      "<div class=\"arrow darr right p%d\" id=\"dr%d\"></div></div>\n",
                       p + 1, p, p % 2 == 0 ? 30 : 1890 - 560, 146 + (p / 2) * 125, Tag("", p + 1, 4, 13).c_str(), p, p, p, p, p, p + 1, p,
-                      p + 1, p, p, p, p + 1, p, p + 1, p, p);
+                      p + 1, p, p, p, p + 1, p, p + 1, p);
         cols[p % 2] += buf;
-        std::snprintf(buf, sizeof(buf), "<img class=\"model hide\" id=\"mdl%d\" style=\"left: %ddp; top: %ddp;\" src=\"\"/>\n", p,
-                      (p % 2 == 0 ? 30 : 1890 - 560) + 44, 146 + (p / 2) * 125 + 6);
+        // (After the model: MKW_FRONT_END_CARDS's OK!, drawn over the driver's feet.)
+        std::snprintf(buf, sizeof(buf),
+                      "<img class=\"model hide\" id=\"mdl%d\" style=\"left: %ddp; top: %ddp;\" src=\"\"/>"
+                      "<div class=\"okstamp hide\" id=\"ok%d\">OK!</div>\n",
+                      p, (p % 2 == 0 ? 30 : 1890 - 560) + 44, 146 + (p / 2) * 125 + 6, p);
         models[p % 2] += buf;
     }
     chars += "<div class=\"stack\" id=\"lcol\">" + cols[0] + models[0] + "</div><div class=\"stack\" id=\"rcol\">" + cols[1] + models[1] +
@@ -836,7 +839,7 @@ Box4 PlaceCard(const std::string& n, const Box4& b, bool shelf) {
     SetBox("vl" + n, b.w / 2 - kRideW / 2 - 6 - kArrowW, rideTop + (kRideH - kArrowH) / 2);
     SetBox("vr" + n, b.w / 2 + kRideW / 2 + 6, rideTop + (kRideH - kArrowH) / 2);
     centre("who", 44, 60);
-    const int top = 106, bottom = rideTop - 6, s = std::max(64, std::min({bottom - top, b.w * 8 / 5, 440}));
+    const int top = 106, bottom = rideTop - 6, s = std::max(64, std::min({bottom - top, b.w * 2, 600}));
     return {b.x + b.w / 2 - s / 2, b.y + bottom - s, s, s};
 }
 
@@ -1007,7 +1010,7 @@ void DrawChars(uint32_t joined) {
         // OK! on a done player's card, at the driver's feet.
         const bool ok = cards && !far && stage >= 3;
         SetClass("ok" + n, "hide", !ok);
-        if (ok) SetBox("ok" + n, 0, modelBox.y - rowY + modelBox.h - 84, place[p].w, 80);
+        if (ok) SetBox("ok" + n, place[p].x, modelBox.y + modelBox.h - 84, place[p].w, 80);
         // Text never past its box: the name and the vehicle's name shrink to fit the row's width.
         const int room = cards ? place[p].w - 16 : 0;
         FitText("who" + n, cards ? room : big ? plan.width - 8 : 560 - (tall ? 190 : 150) - 12, cards && far ? 45.3f : 56.7f);
