@@ -40,6 +40,15 @@ uint32_t FrontEndModelHolder(uint32_t i) {
     return IsGuestPointer(holder) ? holder : 0u;
 }
 
+// MenuDriverModelMgr::TogglePlayerModel(drivers, slot, true): the slot is drawn (and copied to its texture), as the
+// game's DriverModelControl asks through Pages::ModelRenderer each frame.
+void ShowDriverModel(CpuContext* ctx, uint32_t drivers, uint32_t slot) {
+    ctx->gpr[3] = drivers;
+    ctx->gpr[4] = slot;
+    ctx->gpr[5] = 1;
+    MKW_GUEST_FUNC(80830C3C)(ctx);
+}
+
 // Each frame on our page: each joined player's model is their card's character (MenuDriverModel::SetPlayerCharacter,
 // what MenuModelMgr::RequestDriverModel ends in; players 5-12's in their bank's slots, as PutEarlierPicks does).
 void FrontEndModelsStep(CpuContext* ctx) {
@@ -59,6 +68,7 @@ void FrontEndModelsStep(CpuContext* ctx) {
             ctx->gpr[4] = p;
             ctx->gpr[5] = character;
             MKW_GUEST_FUNC(80830D00)(ctx); // MenuDriverModel::SetPlayerCharacter
+            ShowDriverModel(ctx, drivers, p);
             *ctx = saved;
         } else {
             const BankScope bank((p - kNativeLocals) / kNativeLocals);
@@ -69,6 +79,7 @@ void FrontEndModelsStep(CpuContext* ctx) {
             ctx->gpr[4] = s;
             ctx->gpr[5] = character;
             MKW_GUEST_FUNC(80830D00)(ctx); // MenuDriverModel::SetPlayerCharacter
+            ShowDriverModel(ctx, drivers, s);
             *ctx = saved;
             SwapDriverSlots();
         }
