@@ -660,7 +660,7 @@ struct BigRow {
 BigRow PlanBigRow(int height) {
     if (height >= 240) return {std::min(height - 12, 360), 140, 280, 268, true};
     const int model = std::min(height - 12, 200);
-    return {model, 100, 200, 348, false};
+    return {model, 90, 170, 380, false};
 }
 
 // A row's place; a big row (height > 0) also its height and its pieces' places (else the CSS's).
@@ -675,6 +675,7 @@ void PlaceRow(const std::string& n, int left, int top, int height) {
         e->RemoveProperty("height");
         e->RemoveProperty("text-align");
         e->RemoveAttribute("data-box");
+        if (e->GetId().rfind("veh", 0) == 0) e->RemoveProperty("font-size");
     };
     if (height <= 0) {
         if (row->GetLocalProperty("height") != nullptr) {
@@ -687,6 +688,8 @@ void PlaceRow(const std::string& n, int left, int top, int height) {
         return;
     }
     SetBox("row" + n, left, top, 560, height);
+    // ("Vehicle", before one is chosen: a step below the name, the game's second size.)
+    if (Rml::Element* e = g_doc->GetElementById("veh" + n)) e->SetProperty("font-size", "45.3dp");
     const BigRow plan = PlanBigRow(height);
     const int axis = plan.column + plan.width / 2, x0 = plan.column, w = plan.width;
     constexpr int kName = 60, kArrowW = 49, kArrowH = 40, kPlateW = 186, kPlateH = 40, kLine = 40;
@@ -714,7 +717,7 @@ void PlaceRow(const std::string& n, int left, int top, int height) {
         return;
     }
     // Compact: the vehicle's line is its picture (between its arrows) then its name, the pair centred on the axis.
-    constexpr int kRideW = 110, kRideH = 58, kNameW = 190;
+    constexpr int kRideW = 100, kRideH = 52, kNameW = 170;
     const int content = kName + kRideH + kPlateH, gap = std::max(2, (height - content) / 4);
     int y = gap;
     text("who", y, kName);
@@ -723,7 +726,7 @@ void PlaceRow(const std::string& n, int left, int top, int height) {
     SetBox("vl" + n, px, y + (kRideH - kArrowH) / 2);
     SetBox("ride" + n, px + kArrowW, y, kRideW, kRideH);
     SetBox("vr" + n, px + kArrowW + kRideW, y + (kRideH - kArrowH) / 2);
-    text("veh", y, 57);
+    text("veh", y + (kRideH - 57) / 2, 57);
     SetBox("vn" + n, px + 2 * kArrowW + kRideW + 8, y + (kRideH - kLine) / 2, kNameW, kLine);
     if (Rml::Element* e = g_doc->GetElementById("vn" + n)) e->SetProperty("text-align", "left");
     y += kRideH + gap;
@@ -846,7 +849,7 @@ void DrawChars(uint32_t joined) {
         SetClasses("dt" + n, stage < 2 ? "t-dim" : "t-lit");
         // Text never past its box: the name and the vehicle's name shrink to fit the row's width.
         FitText("who" + n, big ? plan.width - 8 : 560 - (tall ? 190 : 150) - 12, 56.7f);
-        FitText("vn" + n, big ? (plan.stacked ? plan.width - 8 : 190) : 560 - (tall ? 190 : 150) - 12, 36.0f);
+        FitText("vn" + n, big ? (plan.stacked ? plan.width - 8 : 170) : 560 - (tall ? 190 : 150) - 12, 36.0f);
     }
     for (uint32_t i = 0; i < 25; ++i) {
         SetClasses("card" + N(i), first[i] >= 0 ? "card pl lit p" + N(static_cast<uint32_t>(first[i]) + 1) : std::string("card glass"));
