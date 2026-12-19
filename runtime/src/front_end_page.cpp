@@ -208,6 +208,7 @@ img.model { width: 116dp; height: 116dp; }
 .ctile.gold { border: 4dp #ecc046; }
 .tag.locked { border: 3dp #ffffff; }
 .tag.more { background-color: #3c3c44; }
+.tag.mini { width: 50dp; height: 26dp; border-radius: 5dp; font-size: 27dp; line-height: 23dp; }
 #prev { left: 1380dp; top: 136dp; width: 480dp; height: 173dp; border: 3dp #808088; }
 #prev.gold { border: 4dp #ecc046; }
 #prev img { left: 0dp; top: 0dp; width: 474dp; height: 167dp; }
@@ -698,7 +699,9 @@ void FitText(const std::string& id, int room, float base) {
     if (width <= 0 || now <= 0.0f) return;
     const float scale = aurora::rmlui::get_ui_scale() > 0.0f ? aurora::rmlui::get_ui_scale() : 1.0f;
     const float widthDp = static_cast<float>(width) / scale, nowDp = now / scale;
-    const float want = std::min(base, nowDp * static_cast<float>(room) / widthDp);
+    // (5% spare: the font's outline and the measure's rounding; a text just past its box is drawn from its left edge,
+    // no longer centred.)
+    const float want = std::min(base, nowDp * static_cast<float>(room) * 0.95f / widthDp);
     if (std::fabs(want - nowDp) > 0.5f) {
         e->SetProperty("font-size", std::to_string(want) + "dp");
     }
@@ -940,11 +943,14 @@ void DrawChars(uint32_t joined) {
         const uint32_t stage = front_end::StageOf(p);
         const bool choosing = in && stage == 0;
         const int k = choosing ? onCard[card]++ : 4;
-        SetClass("ct" + N(p), "hide", k >= 4);
-        if (k < 4) {
+        // (A card's tags: up to 4 on the 5-wide grid; on the cards layout's small cards, smaller, 2 a line, up to 6:
+        // the TV's own players, all on one character if they like.)
+        SetClass("ct" + N(p), "hide", k >= (cards ? 6 : 4));
+        SetClass("ct" + N(p), "mini", cards);
+        if (k < (cards ? 6 : 4)) {
             if (first[card] < 0) first[card] = static_cast<int>(p);
             const Box4 cell = CardCell(card, cards, gridLeft);
-            if (cards) SetBox("ct" + N(p), cell.x - 6 + (k % 2) * 34, cell.y + 112 - 36 - (k / 2) * 30);
+            if (cards) SetBox("ct" + N(p), cell.x + (k % 2) * 52, cell.y + 112 - 30 - (k / 2) * 28);
             else SetBox("ct" + N(p), cell.x - 9 + (k % 2) * 68, cell.y + 101 - (k / 2) * 38);
         }
         // The player's row (MKW_FRONT_END_MODEL_LAYOUT=tall: 4 taller rows a side when 8 or fewer play).
