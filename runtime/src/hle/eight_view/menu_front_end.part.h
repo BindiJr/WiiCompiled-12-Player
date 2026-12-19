@@ -91,12 +91,16 @@ struct FrontEnd {
     uint32_t allDone = 0;   // frames everyone has been done (the race starts after a moment)
     uint32_t mousePort = 0; // the mouse acts for the player box it last clicked
     // Courses (doc 102 section 8.2): every player's cursor (cup * 4 + course) and vote (the same, -1 none), the
-    // vote's place in the order (1 first, 0 none), and the frames left until the drawn vote starts the race.
+    // vote's place in the order (1 first, 0 none). When all are in, the roulette: the port whose vote is drawn, the
+    // light's hops down the vote list (the game's online vote) and the frames to the next, then the frames left
+    // until the race starts.
     std::array<uint32_t, PAD_MAX_CONTROLLERS> cursor{};
     std::array<int32_t, PAD_MAX_CONTROLLERS> vote{};
     std::array<uint32_t, PAD_MAX_CONTROLLERS> voteOrder{};
-    uint32_t votes = 0, decideIn = 0;
-    int32_t drawn = -1; // the port whose vote was drawn
+    uint32_t votes = 0;
+    int32_t drawn = -1;
+    bool roulette = false, decided = false;
+    uint32_t voters = 0, hop = 0, hops = 0, hopIn = 0, decideIn = 0;
     uint32_t screenFrames = 0;
     // The series: races started in it (0 = none yet: the next start zeroes the points), why we came back.
     uint32_t seriesRaces = 0;
@@ -137,6 +141,8 @@ constexpr uint32_t kSndUdIn = 15;    // SE_UI_UD_IN: an up-down control (Race Co
 constexpr uint32_t kSndLeft = 17, kSndRight = 18; // SE_UI_UD_LEFT / RIGHT: UpDownControl::HandleLeft/RightPress
 constexpr uint32_t kSndJoin = 32;    // SE_UI_CTRL_ON: a controller joins (the connect screen)
 constexpr uint32_t kSndVote = 68;    // SE_UI_CRS_VOTE: a course vote (the online vote)
+constexpr uint32_t kSndHop = 69;     // SE_UI_CRS_ROULETTE: the online vote's light moving to the next vote
+constexpr uint32_t kSndDecide = 70;  // SE_UI_CRS_ROULETTE_DECIDE: the light stops on the drawn vote
 constexpr uint32_t kVoice = 0x10000; // | kind: the character's voice (PlayPickVoice: 0 character, 1 vehicle)
 // The minimum frames between two plays of one sound, and between two voices: with 12 players moving at once one
 // click stands for the frame's moves, and the voices don't pile up.
@@ -286,8 +292,9 @@ void ToCourses() {
     g_fe.vote.fill(-1);
     g_fe.voteOrder.fill(0);
     g_fe.votes = 0;
-    g_fe.decideIn = 0;
     g_fe.drawn = -1;
+    g_fe.roulette = g_fe.decided = false;
+    g_fe.hop = g_fe.hops = g_fe.hopIn = g_fe.decideIn = 0;
     RT_LOGF("eight-view", "front end: courses (race %u of %u)%c", g_fe.seriesRaces + 1, SeriesLength(), 10);
 }
 // The next race's course when the Courses row isn't Choose: in the cups' order, or at random.
@@ -308,7 +315,25 @@ void AfterPicks() {
         g_fe.startWanted = true;
     }
 }
-// A vote (cursor index); once everyone joined has voted, the draw comes (DecideStep).
+// The players who voted, in the order they voted (the vote list's rows, front_end_page.cpp DrawCourses).
+uint32_t VoteRows(uint32_t* rows) {
+    uint32_t n = 0;
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        if ((g_fe.joined >> p & 1u) != 0 && g_fe.vote[p] >= 0) rows[n++] = p;
+    }
+    std::sort(rows, rows + n, [](uint32_t a, uint32_t b) { return g_fe.voteOrder[a] < g_fe.voteOrder[b]; });
+    return n;
+}
+
+// The roulette's wait before hop i of n (frames): quick, then slowing to a stop (the mockup's curve, as the
+// game's stop_position animation slows).
+uint32_t HopFrames(uint32_t i, uint32_t n) {
+    const double t = n > 0 ? static_cast<double>(i) / n : 1.0;
+    return std::max<uint32_t>(3, static_cast<uint32_t>(60.0 * (0.045 + 0.32 * t * t * t) + 0.5));
+}
+
+// A vote (cursor index); once everyone joined has voted, one vote is drawn (each a ticket, as the game's online
+// vote) and the roulette shows it: the light runs down the vote list twice and slows onto the drawn row.
 void CastVote(uint32_t port, uint32_t index) {
     g_fe.vote[port] = static_cast<int32_t>(index % 32);
     g_fe.voteOrder[port] = ++g_fe.votes;
@@ -319,33 +344,45 @@ void CastVote(uint32_t port, uint32_t index) {
             return;
         }
     }
-    g_fe.decideIn = 90; // (a moment on the full list; the roulette comes here, doc 102 section 8.5 step 3)
+    uint32_t rows[PAD_MAX_CONTROLLERS];
+    const uint32_t n = VoteRows(rows);
+    const uint32_t win = static_cast<uint32_t>(SDL_GetTicks() * 2654435761ull >> 9) % n;
+    g_fe.drawn = static_cast<int32_t>(rows[win]);
+    g_fe.voters = n;
+    g_fe.roulette = true;
+    g_fe.hop = 0;
+    g_fe.hops = 2 * n + win; // (the light starts on the first row)
+    g_fe.hopIn = 40;         // (a moment on the full list first)
 }
 
-// Each frame on Courses: when the vote is in, one vote is drawn (each a ticket, as the game's online vote) and its
-// course starts.
+// Each frame on Courses: the roulette's hops (a sound each), the stop (the decide sound), then the race.
 void DecideStep() {
-    if (g_fe.decideIn == 0 || --g_fe.decideIn != 0) {
+    if (g_fe.decideIn != 0) {
+        if (--g_fe.decideIn == 0) {
+            g_fe.startWanted = true;
+        }
         return;
     }
-    uint32_t voters[PAD_MAX_CONTROLLERS], n = 0;
-    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-        if ((g_fe.joined >> p & 1u) != 0 && g_fe.vote[p] >= 0) voters[n++] = p;
-    }
-    if (n == 0) {
+    if (!g_fe.roulette || g_fe.decided || --g_fe.hopIn != 0) {
         return;
     }
-    const uint32_t p = voters[static_cast<uint32_t>(SDL_GetTicks() * 2654435761ull >> 9) % n];
-    const uint32_t i = static_cast<uint32_t>(g_fe.vote[p]);
-    g_fe.drawn = static_cast<int32_t>(p);
+    if (g_fe.hop < g_fe.hops) {
+        ++g_fe.hop;
+        Sfx(kSndHop, static_cast<uint32_t>(g_fe.drawn));
+        g_fe.hopIn = g_fe.hop < g_fe.hops ? HopFrames(g_fe.hop, g_fe.hops) : 30; // (the last row held, then the stop)
+        return;
+    }
+    const uint32_t i = static_cast<uint32_t>(g_fe.vote[static_cast<uint32_t>(g_fe.drawn)]);
     g_fe.course = kCups[i / 4][i % 4];
-    RT_LOGF("eight-view", "front end: the vote draws P%u's %02X (%u votes)%c", p + 1, g_fe.course, n, 10);
-    Sfx(kSndOk, p);
-    g_fe.startWanted = true;
+    g_fe.decided = true;
+    g_fe.decideIn = 160; // (the row flashes, the preview shows the course)
+    Sfx(kSndDecide, static_cast<uint32_t>(g_fe.drawn));
+    RT_LOGF("eight-view", "front end: the vote draws P%u's %02X (%u votes, %u hops)%c", g_fe.drawn + 1, g_fe.course, g_fe.voters,
+            g_fe.hops, 10);
 }
 
 void CoursesStep(uint32_t port, uint16_t now) {
-    if (g_fe.decideIn != 0) {
+    if (g_fe.roulette) {
         return; // (the vote is in)
     }
     uint32_t& at = g_fe.cursor[port];
@@ -763,7 +800,7 @@ void TakeClicks() {
         case front_end::kClickCup:
         case front_end::kClickCourse: { // a cup: its row; a course: the vote (for the player the mouse acts for)
             const uint32_t p = port < PAD_MAX_CONTROLLERS && (g_fe.joined >> port & 1u) != 0 ? port : Picker();
-            if (p >= PAD_MAX_CONTROLLERS || g_fe.vote[p] >= 0 || g_fe.decideIn != 0) break;
+            if (p >= PAD_MAX_CONTROLLERS || g_fe.vote[p] >= 0 || g_fe.roulette) break;
             const uint32_t to = c.kind == front_end::kClickCup ? c.index % 8 * 4 + g_fe.cursor[p] % 4 : c.index % 32;
             if (to != g_fe.cursor[p]) {
                 g_fe.cursor[p] = to;
@@ -1214,8 +1251,11 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         // Test: the course page (Choose), a picture, then the test's course.
         if (g_fe.testStart > 0 && g_fe.screen == 2 && g_fe.seriesRaces == 0) {
             if (g_fe.screenFrames == 1) {
+                // MKW_TEST_FRONT_END_PILE=<course 0-31>: every cursor on that course (for a picture of a full tile).
+                static const int32_t s_pile = static_cast<int32_t>(EnvU("MKW_TEST_FRONT_END_PILE", 99));
                 for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) { // cursors about, a mix of votes (players 1, 2 not:
                     g_fe.cursor[p] = (p * 11 + 5) % 32 / (p % 4 == 1 ? 2 : 1); // player 2 votes with the test's presses)
+                    if (s_pile >= 0 && s_pile < 32) g_fe.cursor[p] = static_cast<uint32_t>(s_pile);
                     g_fe.vote[p] = p % 3 != 0 && p != 1 ? static_cast<int32_t>(g_fe.cursor[p]) : -1;
                     g_fe.voteOrder[p] = g_fe.vote[p] >= 0 ? ++g_fe.votes : 0;
                 }
@@ -1314,8 +1354,12 @@ uint32_t VehicleOf(uint32_t port) { return PortVehicle(port); }
 uint32_t MousePort() { return g_fe.mousePort; }
 uint32_t CursorOf(uint32_t port) { return g_fe.cursor[port] % 32; }
 uint32_t VoteOrderOf(uint32_t port) { return g_fe.voteOrder[port]; }
-bool VoteIn() { return g_fe.decideIn != 0 || g_fe.drawn >= 0; }
+bool VoteIn() { return g_fe.roulette; }
 int32_t Drawn() { return g_fe.drawn; }
+bool Decided() { return g_fe.decided; }
+int32_t RouletteRow() { // the vote list's row under the light (-1 none)
+    return g_fe.roulette && g_fe.voters > 0 ? static_cast<int32_t>(g_fe.hop % g_fe.voters) : -1;
+}
 uint32_t CupCourse(uint32_t cup, uint32_t row) { return kCups[cup % 8][row % 4]; }
 int32_t VoteOf(uint32_t port) { return g_fe.vote[port]; }
 uint32_t PickerPort() { return Picker(); }

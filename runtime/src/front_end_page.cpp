@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -54,6 +55,8 @@ int32_t VoteOf(uint32_t port);
 uint32_t VoteOrderOf(uint32_t port);
 bool VoteIn();
 int32_t Drawn();
+int32_t RouletteRow();
+bool Decided();
 uint32_t PickerPort();
 uint32_t SeriesRace();
 uint32_t SeriesRaces();
@@ -158,16 +161,19 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .ctile .dim { left: 0dp; top: 0dp; width: 288dp; height: 80dp; background-color: #0a0a0e80; }
 .ctile.live .dim { display: none; }
 .ctile .cname { left: 0dp; width: 288dp; top: 36dp; height: 44dp; text-align: center; font-size: 45.3dp; line-height: 44dp; }
+.ctile.gold { border: 4dp #ecc046; }
 .tag.locked { border: 3dp #ffffff; }
+.tag.more { background-color: #3c3c44; }
 #prev { left: 1380dp; top: 136dp; width: 480dp; height: 173dp; border: 3dp #808088; }
 #prev.gold { border: 4dp #ecc046; }
 #prev img { left: 0dp; top: 0dp; width: 474dp; height: 167dp; }
 #pvname { left: 1380dp; width: 480dp; top: 314dp; text-align: center; line-height: 56.7dp; }
-#pfacts { left: 1380dp; width: 480dp; top: 41.6dp; text-align: right; white-space: pre; line-height: 64.2dp; }
+#pfacts { left: 1380dp; width: 480dp; top: 41.6dp; text-align: right; white-space: pre; font-family: "KartTitle"; font-size: 64.2dp; line-height: 64.2dp; }
 .vrow { left: 1380dp; width: 480dp; height: 38dp; }
 .vrow img { left: 6dp; top: 1dp; width: 34dp; height: 34dp; }
 .vrow .tag { left: 46dp; top: 0dp; }
 .vrow .vname { left: 134dp; width: 340dp; top: 0dp; font-size: 45.3dp; line-height: 36dp; }
+.vrow.gold { border: 3dp #ecc046; decorator: vertical-gradient(#c89a28f0 #8a6814f0); }
 .stack { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
 /* The slanted look (MKW_FRONT_END_LOOK=slant, doc 102 section 8.4): as the game's pages, whole stacks of buttons turn
    a few degrees and step over each other on the flag; the buttons themselves stay square. */
@@ -374,8 +380,12 @@ std::string PageRml() {
         const std::string id = "cur" + std::to_string(p);
         courses += Tag(id.c_str(), p + 1, 0, 0);
     }
+    for (int i = 0; i < 32; ++i) { // (more than 4 on a tile: 3 tags and "+N")
+        std::snprintf(buf, sizeof(buf), "<div class=\"tag more hide\" id=\"more%d\"></div>\n", i);
+        courses += buf;
+    }
     courses += "</div><div class=\"stack\" id=\"pstack\"><div id=\"prev\"><img id=\"pvimg\" src=\"movie://kinoko\" rect=\"0 0 400 144\"/></div>"
-               "<div class=\"t-lit\" id=\"pvname\"></div><div class=\"t-dim\" id=\"pfacts\"></div>";
+               "<div class=\"t-lit\" id=\"pvname\"></div><div id=\"pfacts\"></div>";
     for (int k = 0; k < 12; ++k) {
         std::snprintf(buf, sizeof(buf),
                       "<div class=\"vrow glass hide\" id=\"vr%d\" style=\"top: %ddp;\"><img id=\"vi%d\" src=\"\"/>%s"
@@ -596,25 +606,34 @@ void SetAttr(const std::string& id, const char* name, const std::string& value) 
     }
 }
 
-// A course name on its tile at the text's size, smaller only if it wouldn't fit (as the game's buttons fit theirs).
-void FitName(uint32_t i) {
-    static std::array<bool, 32> s_done{};
-    if (s_done[i]) return;
-    Rml::Element* e = g_doc->GetElementById("cn" + N(i));
-    if (e == nullptr || e->GetClientWidth() <= 0) return;
-    const int width = Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML());
-    if (width <= 0) return;
-    s_done[i] = true;
-    const float room = e->GetClientWidth() - 10.0f * (e->GetClientWidth() / 288.0f);
-    if (static_cast<float>(width) > room) {
-        e->SetProperty("font-size", std::to_string(45.3f * room / static_cast<float>(width)) + "dp");
+// The course names on their tiles: one size for all 32 (the grid's one text size), the largest at which the
+// longest fits; measured once the page has laid them out.
+void FitNames() {
+    static bool s_done = false;
+    if (s_done) return;
+    float scale = 1.0f;
+    for (uint32_t i = 0; i < 32; ++i) {
+        Rml::Element* e = g_doc->GetElementById("cn" + N(i));
+        if (e == nullptr || e->GetClientWidth() <= 0) return;
+        const int width = Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML());
+        if (width <= 0) return;
+        const float room = e->GetClientWidth() * (276.0f / 288.0f);
+        scale = std::min(scale, room / static_cast<float>(width));
+    }
+    s_done = true;
+    for (uint32_t i = 0; i < 32; ++i) {
+        g_doc->GetElementById("cn" + N(i))->SetProperty("font-size", std::to_string(45.3f * scale) + "dp");
     }
 }
+
+float NowFrames();
 
 void DrawCourses(uint32_t joined, bool two) {
     SetText("title", "Courses");
     const bool in = front_end::VoteIn();
     const int32_t drawn = front_end::Drawn();
+    const bool decided = front_end::Decided();
+    const int32_t gold = front_end::RouletteRow(); // the vote list's row under the roulette's light (-1 none)
     // Where each player is: their vote, else their cursor.
     std::array<int32_t, 12> at{};
     std::array<int, 32> count{};
@@ -623,44 +642,7 @@ void DrawCourses(uint32_t joined, bool two) {
         at[p] = (joined >> p & 1u) == 0 ? -1 : v >= 0 ? v : static_cast<int32_t>(front_end::CursorOf(p));
         if (at[p] >= 0) ++count[static_cast<uint32_t>(at[p])];
     }
-    // The preview: the drawn vote, else the course most players are on (the first such).
-    int32_t shown = drawn >= 0 && drawn < 12 ? front_end::VoteOf(static_cast<uint32_t>(drawn)) : -1;
-    if (shown < 0) {
-        shown = 0;
-        for (int i = 1; i < 32; ++i) shown = count[static_cast<uint32_t>(i)] > count[static_cast<uint32_t>(shown)] ? i : shown;
-    }
-    const uint32_t sc = static_cast<uint32_t>(shown) / 4, sr = static_cast<uint32_t>(shown) % 4;
-    uint32_t want = 1u << sc;
-    std::array<int, 32> placed{};
-    std::array<uint32_t, 32> last{};
-    for (uint32_t p = 0; p < 12; ++p) {
-        if (at[p] < 0) {
-            SetClass("cur" + N(p), "hide", true);
-            continue;
-        }
-        const uint32_t i = static_cast<uint32_t>(at[p]);
-        const int k = placed[i]++;
-        last[i] = p;
-        want |= in ? 0u : 1u << (i / 4);
-        const int rows = (count[i] + 3) / 4, pitch = rows <= 2 ? 28 : 22;
-        SetClasses("cur" + N(p), "tag p" + N(p + 1) + (front_end::VoteOf(p) >= 0 ? " locked" : ""));
-        SetBox("cur" + N(p), TileX(static_cast<int>(i / 4), static_cast<int>(i % 4)) + 3 + (k % 4) * 70,
-               TileY(static_cast<int>(i / 4)) + 3 + (k / 4) * pitch);
-    }
-    for (uint32_t i = 0; i < 32; ++i) {
-        FitName(i);
-        const bool here = placed[i] > 0 && !in;
-        const bool won = in && drawn >= 0 && i == static_cast<uint32_t>(shown);
-        SetClasses("course" + N(i), won ? std::string("ctile pl lit p") + N(static_cast<uint32_t>(drawn) + 1) + " live"
-                                    : here ? "ctile pl lit p" + N(last[i] + 1) + " live"
-                                           : std::string("ctile glass"));
-    }
-    front_end_movie::Want(want);
-    SetSrc("pvimg", std::string("movie://") + kMovies[sc]);
-    SetAttr("pvimg", "rect", "0 " + N(sr * front_end_movie::kBandHeight) + " 400 " + N(front_end_movie::kBandHeight));
-    SetClass("prev", "gold", in);
-    SetText("pvname", CourseName(front_end::CupCourse(sc, sr)));
-    // The vote list (the game's online vote rows): the votes in the order cast, then those still choosing.
+    // The vote list's order (the game's online vote rows): the votes in the order cast, then those still choosing.
     std::array<uint32_t, 12> order{};
     uint32_t n = 0;
     for (uint32_t pass = 0; pass < 2; ++pass) {
@@ -673,21 +655,73 @@ void DrawCourses(uint32_t joined, bool two) {
                       [](uint32_t a, uint32_t b) { return front_end::VoteOrderOf(a) < front_end::VoteOrderOf(b); });
         }
     }
+    // The preview: the vote under the roulette's light, the drawn one once decided, else the course most players
+    // are on (the first such).
+    int32_t shown = decided && drawn >= 0 && drawn < 12 ? front_end::VoteOf(static_cast<uint32_t>(drawn))
+                    : gold >= 0 && static_cast<uint32_t>(gold) < n ? front_end::VoteOf(order[static_cast<uint32_t>(gold)])
+                                                                   : -1;
+    if (shown < 0) {
+        shown = 0;
+        for (int i = 1; i < 32; ++i) shown = count[static_cast<uint32_t>(i)] > count[static_cast<uint32_t>(shown)] ? i : shown;
+    }
+    const uint32_t sc = static_cast<uint32_t>(shown) / 4, sr = static_cast<uint32_t>(shown) % 4;
+    uint32_t want = 1u << sc;
+    // The tags in a strip along the tile's top, above the name: up to 4; more, and the first 3 and "+N".
+    std::array<int, 32> placed{};
+    std::array<uint32_t, 32> last{};
+    for (uint32_t p = 0; p < 12; ++p) {
+        const uint32_t i = at[p] >= 0 ? static_cast<uint32_t>(at[p]) : 0;
+        const int k = at[p] >= 0 ? placed[i]++ : 0;
+        if (at[p] < 0 || (count[i] > 4 && k >= 3)) {
+            SetClass("cur" + N(p), "hide", true);
+            if (at[p] >= 0) last[i] = p;
+            continue;
+        }
+        last[i] = p;
+        want |= in ? 0u : 1u << (i / 4);
+        SetClasses("cur" + N(p), "tag p" + N(p + 1) + (front_end::VoteOf(p) >= 0 ? " locked" : ""));
+        SetBox("cur" + N(p), TileX(static_cast<int>(i / 4), static_cast<int>(i % 4)) + 2 + k * 71, TileY(static_cast<int>(i / 4)) + 1);
+    }
+    FitNames();
+    for (uint32_t i = 0; i < 32; ++i) {
+        SetClass("more" + N(i), "hide", count[i] <= 4);
+        if (count[i] > 4) {
+            SetText("more" + N(i), "+" + N(static_cast<uint32_t>(count[i] - 3)));
+            SetBox("more" + N(i), TileX(static_cast<int>(i / 4), static_cast<int>(i % 4)) + 2 + 3 * 71, TileY(static_cast<int>(i / 4)) + 1);
+        }
+        const bool here = placed[i] > 0 && !in;
+        const bool lit = in && i == static_cast<uint32_t>(shown);
+        SetClasses("course" + N(i), lit ? std::string("ctile gold live") : here ? "ctile pl lit p" + N(last[i] + 1) + " live"
+                                                                                : std::string("ctile glass"));
+    }
+    front_end_movie::Want(want);
+    SetSrc("pvimg", std::string("movie://") + kMovies[sc]);
+    SetAttr("pvimg", "rect", "0 " + N(sr * front_end_movie::kBandHeight) + " 400 " + N(front_end_movie::kBandHeight));
+    SetClass("prev", "gold", decided);
+    SetText("pvname", CourseName(front_end::CupCourse(sc, sr)));
+    // The vote list. The roulette's light: the row gold; decided, the drawn row flashes (the game's decision_color,
+    // 50 frames: bright, dim, bright).
+    const float flash = 0.55f + 0.45f * std::cos(NowFrames() * 6.2831853f / 50.0f);
     for (uint32_t k = 0; k < 12; ++k) {
         SetClass("vr" + N(k), "hide", k >= n);
         if (k >= n) continue;
         const uint32_t p = order[k];
         const int32_t v = front_end::VoteOf(p);
-        SetClasses("vr" + N(k), v < 0 ? std::string("vrow glass") : "vrow pl p" + N(p + 1) + (static_cast<int32_t>(p) == drawn ? " lit" : ""));
+        const bool lit = static_cast<int32_t>(k) == gold;
+        SetClasses("vr" + N(k), v < 0 ? std::string("vrow glass") : lit ? std::string("vrow gold") : "vrow pl p" + N(p + 1));
+        if (Rml::Element* row = g_doc->GetElementById("vr" + N(k))) {
+            const float opacity = decided && lit ? flash : 1.0f;
+            if (std::fabs(row->GetProperty<float>("opacity") - opacity) > 0.01f) row->SetProperty("opacity", std::to_string(opacity));
+        }
         SetSrc("vi" + N(k), std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOf(p) % 25].code + "_64x64.tpl");
         SetClasses("vt" + N(k), "tag p" + N(p + 1));
         SetText("vt" + N(k), "P" + N(p + 1));
         SetText("vn" + N(k), v >= 0 ? CourseName(front_end::CupCourse(static_cast<uint32_t>(v) / 4, static_cast<uint32_t>(v) % 4)) : "...");
-        SetClasses("vn" + N(k), v >= 0 ? (static_cast<int32_t>(p) == drawn ? "vname t-lit" : "vname t-white") : "vname t-dim");
+        SetClasses("vn" + N(k), v >= 0 ? (static_cast<int32_t>(k) == gold ? "vname t-lit" : "vname t-white") : "vname t-dim");
     }
     char text[96];
-    SetText("band", drawn >= 0 ? std::string(CourseName(front_end::CupCourse(sc, sr))) + "!"
-                    : in       ? std::string("The vote is in...")
+    SetText("band", decided ? std::string(CourseName(front_end::CupCourse(sc, sr))) + "!"
+                    : in    ? std::string("The vote decides...")
                                : std::string("Everyone: pick a course, A to vote.  B: take it back.  Y: random."));
     const std::array<uint32_t, 5> rules = front_end::Rules();
     const uint32_t mode = front_end::Mode() % 4;
