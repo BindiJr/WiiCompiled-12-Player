@@ -9,6 +9,11 @@
 // the text colour multiplies the fill and the outline stays black, as the game's panes draw them with a white and a
 // black colour. Every family name gets this face; sizes scale the glyph cells (font-size = the line's cell height).
 // A family named "KartPlain" draws the outline in the text colour too, as the bands' titles are drawn (one grey).
+// The families "KartLit", "KartDim", "KartWhite", "KartFocus" and "KartTitle" are the game's text styles (doc 102,
+// measured off its own pages): a fill running from a top to a bottom colour down the line, and an outline colour,
+// drawn as the game's panes lerp from their black to their white colour by intensity. Two layers: the whole glyph
+// in the outline colour ("plain" sheets), then the fill alone over it ("fill" sheets: intensity as coverage). The
+// text colour's alpha still fades them.
 //
 // The engine is handed to aurora before RmlUi starts (aurora::rmlui::set_font_engine, from a static initializer)
 // and does nothing until a page asks for text: the fonts are read from the disc then.
@@ -21,6 +26,7 @@
 #include <RmlUi/Core/MeshUtilities.h>
 
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -30,6 +36,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 namespace front_end_art {
@@ -61,6 +68,7 @@ struct Brfnt {
     std::map<char32_t, uint16_t> map;
     std::vector<std::vector<uint8_t>> sheets; // RGBA, premultiplied (colour = intensity * alpha)
     std::vector<std::vector<uint8_t>> plain;  // the same, colour = alpha (the outline in the text colour)
+    std::vector<std::vector<uint8_t>> fill;   // the fill alone: colour = alpha = intensity * alpha
 
     std::optional<uint16_t> Glyph(char32_t c) const {
         const auto it = map.find(c);
@@ -150,8 +158,13 @@ std::unique_ptr<Brfnt> LoadBrfnt(const char* name) {
         for (size_t o = 0; o < plain.size(); o += 4) {
             plain[o] = plain[o + 1] = plain[o + 2] = plain[o + 3];
         }
+        std::vector<uint8_t> fill = rgba;
+        for (size_t o = 0; o < fill.size(); o += 4) {
+            fill[o + 3] = fill[o];
+        }
         f->sheets.push_back(std::move(rgba));
         f->plain.push_back(std::move(plain));
+        f->fill.push_back(std::move(fill));
     }
     f->ok = true;
     RT_LOGF("front-end", "font: %s: %zu glyphs, cells %dx%d, %u sheets%c", name, f->map.size(), f->cellW, f->cellH, sheetCount, 10);
@@ -167,15 +180,15 @@ struct Fonts {
         list[0] = LoadBrfnt("tt_kart_font_rodan_ntlg_pro_b.brfnt");
         list[1] = LoadBrfnt("kart_kanji_font.brfnt");
         aurora::rmlui::register_texture_provider("gamefont", [this](std::string_view source) -> std::optional<aurora::rmlui::RuntimeTexture> {
-            // gamefont://<font index>/<sheet>, or gamefont://<font index>/p<sheet> for the plain one
+            // gamefont://<font index>/<sheet>, or gamefont://<font index>/p<sheet> for the plain one, /f<sheet> the fill
             const size_t at = source.find("://");
             if (at == std::string_view::npos || source.size() < at + 6) return std::nullopt;
             const uint32_t fi = static_cast<uint32_t>(source[at + 3] - '0');
-            const bool plain = source[at + 5] == 'p';
-            const uint32_t si = static_cast<uint32_t>(std::strtoul(std::string(source.substr(at + (plain ? 6 : 5))).c_str(), nullptr, 10));
+            const char kind = source[at + 5] == 'p' || source[at + 5] == 'f' ? source[at + 5] : 0;
+            const uint32_t si = static_cast<uint32_t>(std::strtoul(std::string(source.substr(at + (kind != 0 ? 6 : 5))).c_str(), nullptr, 10));
             if (fi >= list.size() || !list[fi] || !list[fi]->ok || si >= list[fi]->sheets.size()) return std::nullopt;
             const Brfnt& f = *list[fi];
-            const std::vector<uint8_t>& pixels = plain ? f.plain[si] : f.sheets[si];
+            const std::vector<uint8_t>& pixels = kind == 'p' ? f.plain[si] : kind == 'f' ? f.fill[si] : f.sheets[si];
             return aurora::rmlui::RuntimeTexture{
                 .width = static_cast<uint32_t>(f.sheetW),
                 .height = static_cast<uint32_t>(f.sheetH),
@@ -198,8 +211,30 @@ struct Fonts {
     }
 };
 
+// The game's text styles (see the top): fill top, fill bottom, outline.
+struct Style {
+    const char* family;
+    Rml::Colourb top, bottom, outline;
+};
+constexpr std::array<Style, 5> kStyles{{
+    {"kartlit", {255, 255, 246}, {250, 214, 120}, {58, 38, 8}},     // a lit button: cream to gold, brown outline
+    {"kartdim", {168, 158, 138}, {138, 128, 108}, {28, 24, 16}},    // an unlit one
+    {"kartwhite", {255, 255, 255}, {236, 236, 236}, {16, 16, 16}},  // names, tags, the band's message
+    {"kartfocus", {255, 246, 120}, {244, 206, 30}, {56, 38, 0}},    // the focused row's label
+    {"karttitle", {104, 104, 110}, {104, 104, 110}, {250, 250, 250}} // the page title on the white band
+}};
+int StyleOf(const Rml::String& family) {
+    Rml::String lower = family;
+    for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (size_t i = 0; i < kStyles.size(); ++i) {
+        if (lower == kStyles[i].family) return static_cast<int>(i);
+    }
+    return -1;
+}
+
 struct Face {
     int size = 0;
+    int style = -1; // kStyles, or -1 the text colour's fill and a black outline
     bool plain = false;
     float scale = 1.0f;
     Rml::FontMetrics metrics{};
@@ -222,10 +257,12 @@ public:
             return 0;
         }
         const bool plain = family == "kartplain" || family == "KartPlain";
-        auto& face = faces_[size * 2 + (plain ? 1 : 0)];
+        const int style = StyleOf(family);
+        auto& face = faces_[size * 8 + (plain ? 7 : style + 1)];
         if (!face) {
             face = std::make_unique<Face>();
             face->size = size;
+            face->style = style;
             face->plain = plain;
             face->scale = static_cast<float>(size) / static_cast<float>(main->cellH);
             const float s = face->scale;
@@ -266,8 +303,16 @@ public:
         if (handle == 0) return 0;
         const Face& face = *reinterpret_cast<Face*>(handle);
         const Rml::ColourbPremultiplied tint = colour.ToNonPremultiplied().ToPremultiplied(opacity);
-        // One mesh per sheet in use.
-        std::map<std::pair<uint32_t, uint32_t>, size_t> meshFor;
+        // A style's colours, faded by the text colour's alpha.
+        const Style* style = face.style >= 0 ? &kStyles[static_cast<size_t>(face.style)] : nullptr;
+        const float fade = opacity * static_cast<float>(colour.ToNonPremultiplied().alpha) / 255.0f;
+        auto styled = [fade](Rml::Colourb c) {
+            c.alpha = 255;
+            return c.ToPremultiplied(fade);
+        };
+        // One mesh per sheet in use (a style: one per sheet and layer, the outlines' first).
+        std::map<std::tuple<uint32_t, uint32_t, int>, size_t> meshFor;
+        Rml::TexturedMeshList fills;
         float x = position.x;
         for (auto it = Rml::StringIteratorU8(string); it; ++it) {
             const auto [fi, g] = fonts_.Find(static_cast<char32_t>(*it));
@@ -278,24 +323,40 @@ public:
                 const int cx = static_cast<int>(cell % f->cols) * (f->cellW + 1), cy = static_cast<int>(cell / f->cols) * (f->cellH + 1);
                 const Width w = g < f->widths.size() ? f->widths[g] : Width{};
                 if (sheet < f->sheets.size() && w.glyph > 0) {
-                    const auto key = std::make_pair(fi, sheet);
-                    auto found = meshFor.find(key);
-                    if (found == meshFor.end()) {
-                        Rml::TexturedMesh m;
-                        m.texture = render.LoadTexture("gamefont://" + std::to_string(fi) + (face.plain ? "/p" : "/") + std::to_string(sheet));
-                        meshes.push_back(std::move(m));
-                        found = meshFor.emplace(key, meshes.size() - 1).first;
-                    }
                     // The glyph's cell, from its left edge for its width, with the cell's baseline on ours.
                     const float s = face.scale;
                     const Rml::Vector2f origin(x + static_cast<float>(w.left) * s, position.y - static_cast<float>(f->baseline) * s);
                     const Rml::Vector2f size(static_cast<float>(w.glyph) * s, static_cast<float>(f->cellH) * s);
                     const float sw = static_cast<float>(f->sheetW), sh = static_cast<float>(f->sheetH);
-                    Rml::MeshUtilities::GenerateQuad(meshes[found->second].mesh, origin, size, tint, Rml::Vector2f(cx / sw, cy / sh),
-                                                     Rml::Vector2f((cx + w.glyph) / sw, (cy + f->cellH) / sh));
+                    const Rml::Vector2f uv0(cx / sw, cy / sh), uv1((cx + w.glyph) / sw, (cy + f->cellH) / sh);
+                    // layer 0: the plain text (or a style's outline), 1: a style's fill
+                    for (int layer = 0; layer < (style != nullptr ? 2 : 1); ++layer) {
+                        Rml::TexturedMeshList& list = layer == 0 ? meshes : fills;
+                        const auto key = std::make_tuple(fi, sheet, layer);
+                        auto found = meshFor.find(key);
+                        if (found == meshFor.end()) {
+                            const char* kind = style != nullptr ? (layer == 0 ? "/p" : "/f") : face.plain ? "/p" : "/";
+                            Rml::TexturedMesh m;
+                            m.texture = render.LoadTexture("gamefont://" + std::to_string(fi) + kind + std::to_string(sheet));
+                            list.push_back(std::move(m));
+                            found = meshFor.emplace(key, list.size() - 1).first;
+                        }
+                        Rml::Mesh& mesh = list[found->second].mesh;
+                        const size_t first = mesh.vertices.size();
+                        const Rml::ColourbPremultiplied c = style == nullptr ? tint : styled(layer == 0 ? style->outline : style->top);
+                        Rml::MeshUtilities::GenerateQuad(mesh, origin, size, c, uv0, uv1);
+                        if (style != nullptr && layer == 1) {
+                            // the fill's gradient: the quad's bottom corners (GenerateQuad: top-left, top-right,
+                            // bottom-right, bottom-left) in the bottom colour
+                            mesh.vertices[first + 2].colour = mesh.vertices[first + 3].colour = styled(style->bottom);
+                        }
+                    }
                 }
             }
             x += Advance(fi, g) * face.scale + shaping.letter_spacing;
+        }
+        for (Rml::TexturedMesh& m : fills) {
+            meshes.push_back(std::move(m));
         }
         return static_cast<int>(std::lround(x - position.x));
     }

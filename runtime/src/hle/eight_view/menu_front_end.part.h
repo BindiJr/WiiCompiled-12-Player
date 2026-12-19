@@ -14,9 +14,10 @@
 // (the end of the series, the next race's course pick, Quit from pause), and the page is ours again.
 //
 // The page (front_end_page.cpp, RmlUi), doc 102's mockups:
-//   1. the lobby: A on a controller joins (B leaves); any joined player moves the one cursor over the modes, the
-//      rules, Screen Settings (left / right: one or two TVs) and Start;
-//   2. Characters & Vehicles: everyone at once, each with a cursor on the cards, then a vehicle; when all are done,
+//   1. the lobby (the game's Rules page's rows): A on a controller joins (B leaves); any joined player moves the one
+//      cursor up and down the rows (Mode, Class, CPU, Items, Courses, Races, Screens, Start), left / right picks;
+//   2. Characters & Vehicles: everyone at once: a character (cursor on the cards), a vehicle, then the drift
+//      (Modern / Classic, the game's drift page as a step: Modern is the Simple controls); when all are done,
 //   3. Courses (Courses: Choose): player 1 (the first joined port) picks cup and course, the others vote with A,
 //      Y picks at random; In order / Random skip it. The race count (Races) makes a series: the points are zeroed
 //      at its first race and kept after; after each finished race our page comes back on Courses (or the next race
@@ -25,6 +26,8 @@
 // Test switch MKW_TEST_FRONT_END=<frames>: players 1-N in, on to the picks after that many frames on the lobby
 // (a mix of stages, then all done), the course page, then the course of MKW_FRONT_END_COURSE; with
 // MKW_CAPTURE_DIR, pictures of each page (fe-page, fe-chars, fe-courses), the race and the way back.
+// MKW_TEST_FRONT_END_HOLD=<frames> (default 50): how long the test holds Characters & Vehicles (a mix of stages) and
+// Courses (a mix of votes) before moving on, for pictures of the shown window.
 // MKW_TEST_FRONT_END_BACK=end|quit: after the race ends, A presses on port 1 every 1.5 s through the game's results
 // (end), or Quit as the pause page's Quit does (quit, 5 s in).
 // MKW_FRONT_END_PLAYERS (2-12, default 12), MKW_FRONT_END_TVS (1-2, default 2 at 9+ players), MKW_FRONT_END_TEAMS=1.
@@ -32,14 +35,15 @@ void EightViewFrontEndSetPlayers(uint32_t players); // main_menu.part.h
 void FrameCaptureNamed(const char* name);           // frame_capture.cpp
 namespace front_end {
 void Start(); // below (the page's Start)
-// The page's mouse clicks (front_end_page.cpp): what was clicked and its index (a mode, rule focus 4-8, card,
-// or the player box's port).
+// The page's mouse clicks (front_end_page.cpp): what was clicked and its index (an option: row * 8 + option; a
+// row for its arrows; a card; or the player row's port).
 enum : int {
-    kClickMode, kClickRuleLeft, kClickRuleRight, kClickScreens, kClickStart, kClickCard, kClickBox,
-    kClickVehicleLeft, kClickVehicleRight, kClickVehicle, kClickBack, kClickCup, kClickCourse
+    kClickOption, kClickRuleLeft, kClickRuleRight, kClickStart, kClickCard, kClickBox, kClickVehicleLeft,
+    kClickVehicleRight, kClickVehicle, kClickDriftLeft, kClickDriftRight, kClickDrift, kClickBack, kClickCup, kClickCourse
 };
 void Clicked(int kind, uint32_t index);
 } // namespace front_end
+extern "C" void RealControllerHolder_SetDriftType_80520f2c(CpuContext* ctx); // race_input.part.h's hook
 namespace {
 
 constexpr uint32_t kSectionMultiMenus = 0x54;
@@ -63,24 +67,25 @@ struct FrontEnd {
     double pageShownAt = 0, startAt = 0;
     uint32_t visits = 0;
     double endAt = 0;     // the race ended (or the test's Quit)
-    // The lobby (doc 102 mockup 1). Joining: A on a port not in yet; B leaves. Any joined player moves the one
-    // cursor: the four modes (0-3, a 2x2 grid), the rules rows (4-8), Screen Settings (9), Start (10).
+    // The lobby (doc 102 redo mockup 1: the game's Rules page). Joining: A on a port not in yet; B leaves. Any
+    // joined player moves the one cursor over the rows (kRow*); left / right picks in the row.
     uint32_t joined = 0; // bit per pad port (port p is player p + 1)
-    uint32_t focus = 0;
+    uint32_t focus = 0;  // the row
     uint32_t mode = 0;   // 0 VS, 1 Team VS, 2 Balloon Battle, 3 Coin Runners
     uint32_t cls = 2;    // 0 50cc, 1 100cc, 2 150cc, 3 Mirror
-    uint32_t cpu = 2;    // 0 Easy, 1 Normal, 2 Hard
-    uint32_t items = 0;  // 0 Balanced, 1 Frantic, 2 Strategic, 3 None
-    uint32_t races = 2;  // index into kRaceCounts (milestone 4 wires it)
-    uint32_t courses = 0; // 0 Choose, 1 In order, 2 Random (milestone 4 wires it)
+    uint32_t cpu = 1;    // 0 Easy, 1 Normal, 2 Hard, 3 None (no CPU racers)
+    uint32_t items = 0;  // 0 Balanced, 1 Aggressive, 2 Strategic, 3 None
+    uint32_t races = 2;  // index into kRaceCounts
+    uint32_t courses = 0; // 0 Choose, 1 Random, 2 In order (the game's order)
     std::array<uint16_t, PAD_MAX_CONTROLLERS> last{};
     uint32_t refused = 0; // frames left of the "2 players or more" flash
-    // Characters & Vehicles (doc 102 mockup 2): everyone at once. Per port: the card their cursor is on (kCards),
-    // their stage (0 choosing a character, 1 a vehicle, 2 done) and vehicle slot (0-5 karts, 6-11 bikes).
+    // Characters & Vehicles (doc 102 redo mockup 2): everyone at once. Per port: the card their cursor is on
+    // (kCards), their stage (kStage*), vehicle slot (0-5 karts, 6-11 bikes) and drift (0 Modern, 1 Classic).
     uint32_t screen = 0; // 0 the lobby, 1 Characters & Vehicles
     std::array<uint32_t, PAD_MAX_CONTROLLERS> card{8, 9, 10, 12, 11, 4, 0, 5, 19, 18, 16, 22};
     std::array<uint32_t, PAD_MAX_CONTROLLERS> stage{};
     std::array<uint32_t, PAD_MAX_CONTROLLERS> slot{};
+    std::array<uint32_t, PAD_MAX_CONTROLLERS> drift{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
     uint32_t allDone = 0;   // frames everyone has been done (the race starts after a moment)
     uint32_t mousePort = 0; // the mouse acts for the player box it last clicked
     // Courses (doc 102 mockup 3): player 1 (the first joined port) picks the cup and course; everyone else's A votes.
@@ -94,6 +99,12 @@ struct FrontEnd {
     bool nextNow = false; // courses in order / random: the next race starts from our page by itself
 };
 FrontEnd g_fe;
+// The lobby's rows, top to bottom.
+enum : uint32_t { kRowMode, kRowClass, kRowCpu, kRowItems, kRowCourses, kRowRaces, kRowScreens, kRowStart, kRows };
+// A player's steps on Characters & Vehicles.
+enum : uint32_t { kStageCharacter, kStageVehicle, kStageDrift, kStageDone };
+constexpr uint32_t kCpuNone = 3;
+constexpr uint32_t kCoursesChoose = 0, kCoursesRandom = 1, kCoursesInOrder = 2;
 
 uint32_t EnvU(const char* name, uint32_t fallback) {
     const char* v = EnvSwitches::Get(name);
@@ -117,6 +128,7 @@ bool FrontEndOn() {
     }
     return g_fe.on == 1;
 }
+uint32_t TestHold() { return std::max<uint32_t>(EnvU("MKW_TEST_FRONT_END_HOLD", 50), 10); }
 uint32_t JoinedCount() { return static_cast<uint32_t>(std::popcount(g_fe.joined)); }
 double NowSeconds() { return static_cast<double>(SDL_GetTicks()) / 1000.0; }
 
@@ -166,32 +178,40 @@ void ToCharacters() {
     g_fe.mousePort = static_cast<uint32_t>(std::countr_zero(g_fe.joined | (1u << 31)));
     RT_LOGF("eight-view", "front end: characters and vehicles (%u players)%c", static_cast<uint32_t>(std::popcount(g_fe.joined)), 10);
 }
-// A step of port p on Characters & Vehicles.
+// A step of port p on Characters & Vehicles: the character, the vehicle, the drift; B goes back a step.
 void CharsStep(uint32_t port, uint16_t now) {
     uint32_t& c = g_fe.card[port];
     uint32_t& st = g_fe.stage[port];
-    if (st == 0) {
-        if ((now & PAD_BUTTON_UP) != 0 && c % kCardRows > 0) --c;
-        if ((now & PAD_BUTTON_DOWN) != 0 && c % kCardRows + 1 < kCardRows && c + 1 < kCards.size()) ++c;
-        if ((now & PAD_BUTTON_LEFT) != 0 && c >= kCardRows) c -= kCardRows;
-        if ((now & PAD_BUTTON_RIGHT) != 0 && c + kCardRows < kCards.size()) c += kCardRows;
-        if ((now & PAD_BUTTON_A) != 0 && kCards[c].character != 0xFF) {
-            st = 1;
-        } else if ((now & PAD_BUTTON_B) != 0) {
+    const bool left = (now & PAD_BUTTON_LEFT) != 0, right = (now & PAD_BUTTON_RIGHT) != 0;
+    const bool a = (now & PAD_BUTTON_A) != 0, b = (now & PAD_BUTTON_B) != 0;
+    if (st == kStageCharacter) {
+        // The cards: 5 x 5, across the rows (the page's grid).
+        constexpr uint32_t kCols = 5;
+        if ((now & PAD_BUTTON_UP) != 0 && c >= kCols) c -= kCols;
+        if ((now & PAD_BUTTON_DOWN) != 0 && c + kCols < kCards.size()) c += kCols;
+        if (left && c % kCols > 0) --c;
+        if (right && c % kCols + 1 < kCols && c + 1 < kCards.size()) ++c;
+        if (a && kCards[c].character != 0xFF) {
+            st = kStageVehicle;
+        } else if (b) {
             g_fe.screen = 0; // back to the lobby
         }
-    } else if (st == 1) {
-        if ((now & PAD_BUTTON_LEFT) != 0) g_fe.slot[port] = (g_fe.slot[port] + 11) % 12;
-        if ((now & PAD_BUTTON_RIGHT) != 0) g_fe.slot[port] = (g_fe.slot[port] + 1) % 12;
-        if ((now & PAD_BUTTON_A) != 0) st = 2;
-        if ((now & PAD_BUTTON_B) != 0) st = 0;
-    } else if ((now & PAD_BUTTON_B) != 0) {
-        st = 1;
+    } else if (st == kStageVehicle) {
+        if (left) g_fe.slot[port] = (g_fe.slot[port] + 11) % 12;
+        if (right) g_fe.slot[port] = (g_fe.slot[port] + 1) % 12;
+        if (a) st = kStageDrift;
+        if (b) st = kStageCharacter;
+    } else if (st == kStageDrift) {
+        if (left || right) g_fe.drift[port] ^= 1u;
+        if (a) st = kStageDone;
+        if (b) st = kStageVehicle;
+    } else if (b) {
+        st = kStageDrift;
     }
 }
 bool AllDone() {
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-        if ((g_fe.joined >> p & 1u) != 0 && g_fe.stage[p] != 2) {
+        if ((g_fe.joined >> p & 1u) != 0 && g_fe.stage[p] != kStageDone) {
             return false;
         }
     }
@@ -208,7 +228,7 @@ void ToCourses() {
 }
 // The next race's course when the Courses row isn't Choose: in the cups' order, or at random.
 uint32_t AutoCourse() {
-    if (g_fe.courses == 1) {
+    if (g_fe.courses == kCoursesInOrder) {
         const uint32_t i = g_fe.seriesRaces % 32;
         return kCups[i / 4][i % 4];
     }
@@ -217,7 +237,7 @@ uint32_t AutoCourse() {
 }
 // What follows the picks, or a finished race with more to come: Courses (Choose), or the next race at once.
 void AfterPicks() {
-    if (g_fe.courses == 0) {
+    if (g_fe.courses == kCoursesChoose) {
         ToCourses();
     } else {
         g_fe.course = AutoCourse();
@@ -241,7 +261,7 @@ void CoursesStep(uint32_t port, uint16_t now) {
         }
         if ((now & PAD_BUTTON_B) != 0 && g_fe.seriesRaces == 0) {
             g_fe.screen = 1; // back to Characters & Vehicles, everyone on their vehicle again
-            for (uint32_t& st : g_fe.stage) st = st == 2 ? 1 : st;
+            for (uint32_t& st : g_fe.stage) st = st == kStageDone ? kStageDrift : st;
         }
         return;
     }
@@ -293,8 +313,11 @@ void WriteScenario() {
             racer.CharacterId().Set(kPicks[r].character);
             racer.KartId().Set(kPicks[r].kart);
         }
-        // Players 1-4 local; players 5-N race as CPU entries their pads take over (as the pick pages leave them).
-        racer.PlayerType().Set(r < locals ? mkw::ScenarioPlayer::kTypeLocal : mkw::ScenarioPlayer::kTypeCpu);
+        // Players 1-4 local; players 5-N race as CPU entries their pads take over (as the pick pages leave them);
+        // the CPUs after them none with CPU: None (as the game's rules page leaves them).
+        racer.PlayerType().Set(r < locals                                  ? mkw::ScenarioPlayer::kTypeLocal
+                               : r >= g_fe.players && g_fe.cpu == kCpuNone ? mkw::ScenarioPlayer::kTypeNone
+                                                                           : mkw::ScenarioPlayer::kTypeCpu);
         racer.Team().Set(g_fe.teams ? r % 2 : 0);
     }
     const mkw::Settings settings = menu.Settings();
@@ -305,7 +328,7 @@ void WriteScenario() {
     settings.GameMode().Set(battle ? mkw::Settings::kGameModeBattle : mkw::Settings::kGameModeVs);
     settings.GameType().Set(0);
     settings.BattleType().Set(battle ? g_fe.mode - 2 : 0);
-    settings.CpuMode().Set(g_fe.cpu);
+    settings.CpuMode().Set(g_fe.cpu == kCpuNone ? 1u : g_fe.cpu);
     settings.ItemMode().Set(g_fe.items);
     // The series (doc 102 1.1): the game keeps the points in the menu scenario's racers (+0xD8 the points before the
     // race, +0xDA after: GPVSLeaderboardTotal reads them); its first race starts them at 0, the next ones keep them.
@@ -389,12 +412,53 @@ void ChangeSection(CpuContext* ctx, uint32_t section) {
     *ctx = saved;
 }
 
+// Everyone's drift, where the game's drift pages leave it: players 1-4 in SectionParams and their Input::Manager
+// holders (through SetDriftType's hook, which keeps a Modern pick as the Simple controls for the race, as the
+// game's own drift page does), players 5-N in the picks store with their character and vehicle (as the shared
+// pages hand them to the race: eight_view_picks.cpp).
+void SetDrifts(CpuContext* ctx) {
+    const uint32_t mgr = Memory::Read32(MKW_ADDR(kSectionMgrInstance));
+    const uint32_t input = Memory::Read32(MKW_ADDR(kInputManagerInstance));
+    const uint32_t params = IsGuestPointer(mgr) ? Memory::Read32(mgr + 0x98) : 0u;
+    uint32_t ports = g_fe.joined;
+    std::string log;
+    for (uint32_t r = 0; r < g_fe.players && ports != 0; ++r) {
+        const uint32_t port = static_cast<uint32_t>(std::countr_zero(ports));
+        ports &= ports - 1;
+        const bool modern = g_fe.drift[port] == 0;
+        log += modern ? " M" : " C";
+        if (r < kNativeLocals) {
+            if (IsGuestPointer(params)) {
+                mkw::SectionParams(params).Drift(r).Set(modern ? mkw::SectionParams::kDriftFirstButton
+                                                               : mkw::SectionParams::kDriftSecondButton);
+            }
+            if (IsGuestPointer(input)) {
+                const CpuContext saved = *ctx;
+                ctx->gpr[3] = input + 4 + r * 236;
+                ctx->gpr[4] = modern ? 1u : 0u; // 1 automatic (the first button, Modern), 0 manual
+                RealControllerHolder_SetDriftType_80520f2c(ctx);
+                *ctx = saved;
+            }
+        } else {
+            const uint32_t i = r - kNativeLocals;
+            EightViewPickSet(ExtraPick::kCharacter, i, kCards[g_fe.card[port]].character);
+            EightViewPickSet(ExtraPick::kVehicle, i, PortVehicle(port));
+            EightViewPickSet(ExtraPick::kDrift, i, modern ? mkw::SectionParams::kDriftFirstButton : mkw::SectionParams::kDriftSecondButton);
+        }
+    }
+    if (g_fe.players > kNativeLocals && !EightViewPicksSetShared()) {
+        RT_LOGF("eight-view", "front end: players 5-%u's picks didn't reach the store%c", g_fe.players, 10);
+    }
+    RT_LOGF("eight-view", "front end: drift (M Modern, C Classic):%s%c", log.c_str(), 10);
+}
+
 void StartRace(CpuContext* ctx) {
     g_fe.players = std::clamp<uint32_t>(JoinedCount(), 2, kMaxLocals);
     g_fe.teams = g_fe.mode != 0;
     WriteScenario();
     SetMenuState();
     SetPadSlots(ctx);
+    SetDrifts(ctx);
     const uint32_t section = g_fe.mode >= 2 ? kSectionBattle4 : g_fe.teams ? kSectionTeamVs4 : kSectionVs4;
     ++g_fe.seriesRaces;
     g_fe.startAt = NowSeconds();
@@ -413,32 +477,67 @@ void StartRace(CpuContext* ctx) {
     ChangeSection(ctx, section);
 }
 
-// The lobby's cursor and values (doc 102 mockup 1). A press of port p (new buttons only); true for Start.
+// The lobby's cursor and values (doc 102 redo mockup 1): up / down the rows, left / right picks in the row.
+uint32_t& RowValue(uint32_t row, uint32_t& count) {
+    static uint32_t none = 0;
+    switch (row) {
+    case kRowMode: count = 4; return g_fe.mode;
+    case kRowClass: count = 4; return g_fe.cls;
+    case kRowCpu: count = 4; return g_fe.cpu;
+    case kRowItems: count = 4; return g_fe.items;
+    case kRowCourses: count = 3; return g_fe.courses;
+    case kRowRaces: count = static_cast<uint32_t>(kRaceCounts.size()); return g_fe.races;
+    default: count = 0; return none;
+    }
+}
 void Change(int step) {
-    auto cycle = [step](uint32_t& v, uint32_t n) { v = (v + n + static_cast<uint32_t>(step + static_cast<int>(n))) % n; };
-    switch (g_fe.focus) {
-    case 4: cycle(g_fe.cls, 4); break;
-    case 5: cycle(g_fe.cpu, 3); break;
-    case 6: cycle(g_fe.items, 4); break;
-    case 7: cycle(g_fe.races, 6); break;
-    case 8: cycle(g_fe.courses, 3); break;
-    case 9: g_fe.tvs = g_fe.tvs == 1 ? 2 : 1; break;
-    default: break;
+    if (g_fe.focus == kRowScreens) {
+        g_fe.tvs = g_fe.tvs == 1 ? 2 : 1;
+        return;
+    }
+    uint32_t n = 0;
+    uint32_t& v = RowValue(g_fe.focus, n);
+    if (n == 0) {
+        return;
+    }
+    if (g_fe.focus == kRowRaces) { // the race count stops at its ends (as the game's Race Count arrows)
+        v = static_cast<uint32_t>(std::clamp<int>(static_cast<int>(v) + step, 0, static_cast<int>(n) - 1));
+    } else {
+        v = (v + n + static_cast<uint32_t>(step + static_cast<int>(n))) % n;
+    }
+}
+// A row's option k picked (the mouse).
+void PickOption(uint32_t row, uint32_t k) {
+    g_fe.focus = row;
+    if (row == kRowScreens) {
+        g_fe.tvs = k == 0 ? 1 : 2;
+        return;
+    }
+    uint32_t n = 0;
+    uint32_t& v = RowValue(row, n);
+    if (k < n) {
+        v = k;
     }
 }
 void Move(uint16_t now) {
     uint32_t& f = g_fe.focus;
-    if ((now & PAD_BUTTON_UP) != 0) {
-        f = f == 2 || f == 3 ? f - 2 : f == 4 ? 2 : f >= 5 && f <= 10 ? f - 1 : f;
-    } else if ((now & PAD_BUTTON_DOWN) != 0) {
-        f = f <= 1 ? f + 2 : f <= 3 ? 4 : f < 10 ? f + 1 : f;
-    } else if (f <= 3 && (now & (PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT)) != 0) {
-        f ^= 1;
+    if ((now & PAD_BUTTON_UP) != 0 && f > 0) {
+        --f;
+    } else if ((now & PAD_BUTTON_DOWN) != 0 && f + 1 < kRows) {
+        ++f;
     } else if ((now & PAD_BUTTON_RIGHT) != 0) {
         Change(1);
     } else if ((now & PAD_BUTTON_LEFT) != 0) {
         Change(-1);
     }
+}
+bool TryStart() {
+    if (JoinedCount() < 2) {
+        g_fe.refused = 90;
+        return false;
+    }
+    ToCharacters();
+    return true;
 }
 bool LobbyPress(uint32_t port, uint16_t now) {
     const uint32_t bit = 1u << port;
@@ -454,24 +553,11 @@ bool LobbyPress(uint32_t port, uint16_t now) {
         RT_LOGF("eight-view", "front end: port %u left (%u in)%c", port + 1, JoinedCount(), 10);
         return false;
     }
-    if ((now & PAD_BUTTON_X) != 0) {
-        g_fe.focus = 9;
-    }
     Move(now);
-    const bool start = (now & PAD_BUTTON_START) != 0 || ((now & PAD_BUTTON_A) != 0 && g_fe.focus == 10);
-    if ((now & PAD_BUTTON_A) != 0) {
-        if (g_fe.focus <= 3) {
-            g_fe.mode = g_fe.focus;
-        } else if (g_fe.focus >= 4 && g_fe.focus <= 9) {
-            Change(1);
-        }
-    }
-    if (start && JoinedCount() < 2) {
-        g_fe.refused = 90;
-        return false;
-    }
-    if (start) {
-        ToCharacters();
+    if ((now & PAD_BUTTON_START) != 0 || ((now & PAD_BUTTON_A) != 0 && g_fe.focus == kRowStart)) {
+        TryStart();
+    } else if ((now & PAD_BUTTON_A) != 0 && g_fe.focus + 1 < kRows) {
+        ++g_fe.focus; // A on a row: on to the next (its pick stands)
     }
     return false;
 }
@@ -485,37 +571,45 @@ void TakeClicks() {
     for (const Click& c : clicks) {
         const uint32_t port = g_fe.mousePort;
         switch (c.kind) {
-        case front_end::kClickMode: g_fe.focus = g_fe.mode = c.index; break;
+        case front_end::kClickOption: PickOption(c.index / 8, c.index % 8); break;
         case front_end::kClickRuleLeft:
         case front_end::kClickRuleRight:
             g_fe.focus = c.index;
             Change(c.kind == front_end::kClickRuleRight ? 1 : -1);
             break;
-        case front_end::kClickScreens: g_fe.focus = 9; Change(1); break;
-        case front_end::kClickStart:
-            if (JoinedCount() < 2) {
-                g_fe.refused = 90;
-            } else {
-                ToCharacters();
-            }
-            break;
+        case front_end::kClickStart: g_fe.focus = kRowStart; TryStart(); break;
         case front_end::kClickCard:
-            if (port < PAD_MAX_CONTROLLERS && g_fe.stage[port] != 2 && kCards[c.index].character != 0xFF) {
+            if (port < PAD_MAX_CONTROLLERS && g_fe.stage[port] == kStageCharacter && kCards[c.index].character != 0xFF) {
                 g_fe.card[port] = c.index;
-                g_fe.stage[port] = 1;
+                g_fe.stage[port] = kStageVehicle;
             }
             break;
         case front_end::kClickBox: g_fe.mousePort = c.index; break;
         case front_end::kClickVehicleLeft:
         case front_end::kClickVehicleRight:
             g_fe.mousePort = c.index;
-            if (g_fe.stage[c.index] == 1) {
+            if (g_fe.stage[c.index] == kStageVehicle) {
                 g_fe.slot[c.index] = (g_fe.slot[c.index] + (c.kind == front_end::kClickVehicleRight ? 1 : 11)) % 12;
             }
             break;
-        case front_end::kClickVehicle:
+        case front_end::kClickVehicle: // the vehicle picked (or picked again)
             g_fe.mousePort = c.index;
-            g_fe.stage[c.index] = g_fe.stage[c.index] == 1 ? 2 : g_fe.stage[c.index] == 2 ? 1 : 0;
+            if (g_fe.stage[c.index] != kStageCharacter) {
+                g_fe.stage[c.index] = kStageDrift;
+            }
+            break;
+        case front_end::kClickDriftLeft:
+        case front_end::kClickDriftRight:
+            g_fe.mousePort = c.index;
+            if (g_fe.stage[c.index] == kStageDrift) {
+                g_fe.drift[c.index] ^= 1u;
+            }
+            break;
+        case front_end::kClickDrift: // the drift picked (or picked again)
+            g_fe.mousePort = c.index;
+            if (g_fe.stage[c.index] >= kStageDrift) {
+                g_fe.stage[c.index] = g_fe.stage[c.index] == kStageDrift ? kStageDone : kStageDrift;
+            }
             break;
         case front_end::kClickBack: g_fe.screen = 0; break;
         case front_end::kClickCup: g_fe.cup = c.index % 8; g_fe.courseRow = 0; g_fe.vote.fill(-1); break;
@@ -752,15 +846,17 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             if (g_fe.pageFrames == g_fe.testStart) {
                 ToCharacters();
                 for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-                    g_fe.stage[p] = p % 3 == 0 ? 2 : p % 3 == 1 ? 1 : 0;
+                    static constexpr uint32_t kMix[4] = {kStageDone, kStageDrift, kStageCharacter, kStageVehicle};
+                    g_fe.stage[p] = kMix[p % 4];
                     g_fe.slot[p] = p % 12;
+                    g_fe.drift[p] = p % 3 == 1 ? 0u : 1u; // a mix of Modern and Classic
                 }
             }
-            if (g_fe.pageFrames == g_fe.testStart + 45 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+            if (g_fe.pageFrames == g_fe.testStart + TestHold() - 5 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
                 FrameCaptureNamed("fe-chars");
             }
-            if (g_fe.pageFrames == g_fe.testStart + 50) {
-                g_fe.stage.fill(2);
+            if (g_fe.pageFrames == g_fe.testStart + TestHold()) {
+                g_fe.stage.fill(kStageDone);
             }
         }
         g_fe.allDone = g_fe.screen == 1 && AllDone() ? g_fe.allDone + 1 : 0;
@@ -770,10 +866,15 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         ++g_fe.screenFrames;
         // Test: the course page (Choose), a picture, then the test's course.
         if (g_fe.testStart > 0 && g_fe.screen == 2 && g_fe.seriesRaces == 0) {
-            if (g_fe.screenFrames == 30 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+            if (g_fe.screenFrames == 1) {
+                for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) { // a mix of votes (as mockup 3)
+                    g_fe.vote[p] = p != Picker() && p % 3 != 0 ? static_cast<int32_t>(p % 4) : -1;
+                }
+            }
+            if (g_fe.screenFrames == std::max<uint32_t>(TestHold(), 40) - 10 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
                 FrameCaptureNamed("fe-courses");
             }
-            if (g_fe.screenFrames == 40) {
+            if (g_fe.screenFrames == std::max<uint32_t>(TestHold(), 40)) {
                 g_fe.startWanted = true; // (g_fe.course: MKW_FRONT_END_COURSE)
             }
         }
@@ -854,6 +955,8 @@ uint32_t Joined() { return g_fe.joined; }
 uint32_t Focus() { return g_fe.focus; }
 uint32_t Mode() { return g_fe.mode; }
 std::array<uint32_t, 5> Rules() { return {g_fe.cls, g_fe.cpu, g_fe.items, g_fe.races, g_fe.courses}; }
+uint32_t DriftOf(uint32_t port) { return g_fe.drift[port]; }
+uint32_t RaceCount() { return SeriesLength(); }
 bool Refused() { return g_fe.refused > 0; }
 uint32_t Screen() { return g_fe.screen; }
 uint32_t CardOf(uint32_t port) { return g_fe.card[port]; }
