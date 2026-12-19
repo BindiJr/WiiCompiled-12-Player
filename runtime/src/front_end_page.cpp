@@ -100,9 +100,10 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 #back { left: 136dp; top: 940dp; width: 306dp; height: 72dp; border-radius: 14dp; border: 3dp #bebebe;
         decorator: vertical-gradient(#e8e8e8 #dcdcdc); }
 #back .inner { left: 21dp; top: 7dp; width: 252dp; height: 50dp; border-radius: 6dp; background-color: #f3f3f3; }
-#back .arrow-glyph { left: 30dp; top: -6.55dp; font-family: "KartTitle"; font-size: 83.1dp; line-height: 83.1dp; }
-#back .b { left: 89dp; top: 7dp; width: 43dp; height: 51dp; decorator: image(button-b); }
-#back .word { left: 137dp; top: -6.55dp; font-family: "KartTitle"; font-size: 83.1dp; line-height: 83.1dp; }
+/* (the game's own button at the game's own size: cap 40, the B glyph at the text's scale) */
+#back .arrow-glyph { left: 35dp; top: -2.8dp; font-family: "KartTitle"; font-size: 75.6dp; line-height: 75.6dp; }
+#back .b { left: 80dp; top: -4dp; width: 64dp; height: 75dp; decorator: image(button-b); }
+#back .word { left: 137dp; top: -2.8dp; font-family: "KartTitle"; font-size: 75.6dp; line-height: 75.6dp; }
 #band { right: 100dp; top: 929.65dp; line-height: 56.7dp; white-space: pre; }
 .glass { border: 2dp #808088; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); }
 .opt { border: 2dp #968c46; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); text-align: center; }
