@@ -155,7 +155,7 @@ img.model { width: 116dp; height: 116dp; }
    chips in the title bar (their colour's plate, lit once done; the tag and the character's face). */
 .player .vname { font-size: 36dp; line-height: 40dp; }
 .chip { width: 176dp; height: 64dp; }
-/* MKW_FRONT_END_TV_LAYOUT=sides: the other TV's players down the right, a step back. */
+/* Two TVs: the other TV's players down the right, a step back. */
 .player.far, img.model.far { opacity: 0.72; }
 .chip .tag { left: 6dp; top: 14dp; }
 .chip img { left: 100dp; top: 4dp; width: 56dp; height: 56dp; }
@@ -664,7 +664,8 @@ BigRow PlanBigRow(int height) {
 }
 
 // A row's place; a big row (height > 0) also its height and its pieces' places (else the CSS's).
-void PlaceRow(const std::string& n, int left, int top, int height) {
+// (picking: the vehicle being chosen, its arrows shown; vehicle: its name, to set the compact line's width.)
+void PlaceRow(const std::string& n, int left, int top, int height, bool picking, const char* vehicle) {
     static const char* const kPieces[] = {"who", "ride", "veh", "vn", "vl", "vr", "db", "dl", "dr"};
     Rml::Element* row = g_doc->GetElementById("row" + n);
     if (row == nullptr) return;
@@ -716,18 +717,26 @@ void PlaceRow(const std::string& n, int left, int top, int height) {
         SetBox("dr" + n, axis + kPlateW / 2 + 8, y);
         return;
     }
-    // Compact: the vehicle's line is its picture (between its arrows) then its name, the pair centred on the axis.
-    constexpr int kRideW = 100, kRideH = 52, kNameW = 170;
+    // Compact: the vehicle's line is its picture then its name, the pair centred on the axis, the name flush against
+    // the picture; while the vehicle is being picked, its arrows either side of the picture.
+    constexpr int kRideW = 100, kRideH = 52, kNameMax = 170, kSpace = 10;
+    int kNameW = kNameMax;
+    if (Rml::Element* e = g_doc->GetElementById("vn" + n)) {
+        const float scale = aurora::rmlui::get_ui_scale() > 0.0f ? aurora::rmlui::get_ui_scale() : 1.0f;
+        const int measured = static_cast<int>(static_cast<float>(Rml::ElementUtilities::GetStringWidth(e, vehicle)) / scale + 0.5f);
+        if (measured > 0) kNameW = std::min(measured, kNameMax);
+    }
+    const int arrows = picking ? kArrowW : 0;
     const int content = kName + kRideH + kPlateH, gap = std::max(2, (height - content) / 4);
     int y = gap;
     text("who", y, kName);
     y += kName + gap;
-    const int pair = kArrowW + kRideW + kArrowW + 8 + kNameW, px = axis - pair / 2;
+    const int pair = arrows + kRideW + arrows + kSpace + kNameW, px = axis - pair / 2;
     SetBox("vl" + n, px, y + (kRideH - kArrowH) / 2);
-    SetBox("ride" + n, px + kArrowW, y, kRideW, kRideH);
-    SetBox("vr" + n, px + kArrowW + kRideW, y + (kRideH - kArrowH) / 2);
+    SetBox("ride" + n, px + arrows, y, kRideW, kRideH);
+    SetBox("vr" + n, px + arrows + kRideW, y + (kRideH - kArrowH) / 2);
     text("veh", y + (kRideH - 57) / 2, 57);
-    SetBox("vn" + n, px + 2 * kArrowW + kRideW + 8, y + (kRideH - kLine) / 2, kNameW, kLine);
+    SetBox("vn" + n, px + 2 * arrows + kRideW + kSpace, y + (kRideH - kLine) / 2, kNameMax, kLine);
     if (Rml::Element* e = g_doc->GetElementById("vn" + n)) e->SetProperty("text-align", "left");
     y += kRideH + gap;
     SetBox("db" + n, axis - kPlateW / 2, y);
@@ -752,11 +761,11 @@ void DrawChars(uint32_t joined) {
         }
     }
     const bool tall = tallOn && std::popcount(own) <= 8;
-    // MKW_FRONT_END_TV_LAYOUT=sides: this TV's players down the left, the other TV's down the right (dimmed), in
-    // place of the chips.
+    // Two TVs: this TV's players down the left, the other TV's down the right (dimmed) (the user's pick, Dec 19);
+    // MKW_FRONT_END_TV_LAYOUT=chips: this TV's on both sides, the other TV's as chips in the title bar.
     static const bool sidesOn = [] {
         const char* v = EnvSwitches::Get("MKW_FRONT_END_TV_LAYOUT");
-        return v != nullptr && std::strcmp(v, "sides") == 0;
+        return v == nullptr || std::strcmp(v, "chips") != 0;
     }();
     const bool sides = g_perTv && sidesOn;
     const uint32_t others = joined & ~own, shown = sides ? joined : own;
@@ -801,7 +810,7 @@ void DrawChars(uint32_t joined) {
         const int rowX = right ? 1890 - 560 : 30;
         const bool big = bigH > 0;
         const int rowY = 146 + static_cast<int>(line) * (big ? bigH + 10 : tall ? 190 : 125);
-        PlaceRow(n, rowX, rowY, bigH);
+        PlaceRow(n, rowX, rowY, bigH, stage == 1, VehicleName(front_end::VehicleOf(p)));
         const bool rowIn = (shown >> p & 1u) != 0;
         SetClasses("row" + n, std::string("player pl p") + N(p + 1) + (stage >= 3 ? " lit" : "") + (tall || big ? " tall" : "") +
                                   (far ? " far" : "") + (rowIn ? "" : " hide"));
