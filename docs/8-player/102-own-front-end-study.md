@@ -320,3 +320,9 @@ What it would take, for the vehicle page's character and kart:
   buttons on each page.
 - `SNDREF`: the game's own pick pages with scripted pads and `MKW_TEST_SOUNDLOG`, for the game's ids.
 - `MKW_CHECK_SCREEN_BURST=<count>,<ms>` (Pre-Playtest-Check): frame strips of the shown window after a log line.
+- `FEDEMO` (`MKW_TEST_FRONT_END_DEMO=1`): six pads on a script through the real pad read (joins, held moves with the
+  repeat, a class and a mode change, Start, everyone's picks, a B, votes) to the race's start. With
+  `MKW_CHECK_SHOWN=1` and `MKW_CHECK_RECORD=<seconds>` the check script records the game's window with ffmpeg's
+  gdigrab (about 21 frames a second at 1920x1080 on Mark; ddagrab hung there).
+- Switch-off timing (Time-Builds on Mark, 3 alternating runs, front end off, against main 50fc87e; median busy ms):
+  8 screens base 5.75, new 5.74, base copy 5.80; 12 screens base 8.72, new 8.73, base copy 8.67. Unchanged.
