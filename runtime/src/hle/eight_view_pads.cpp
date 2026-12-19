@@ -137,7 +137,7 @@ bool BorrowSlot(SlotUser user, uint32_t extra, uint32_t sectionPad) {
     if (g_slot.pad != static_cast<int32_t>(extra)) {
         g_slot.pad = static_cast<int32_t>(extra);
         RT_LOGF("eight-view", "pads: player %u's pad takes SectionPad slot %u (%s)%c", 5 + extra, kBorrowedSlot,
-                user == SlotUser::Race ? "race" : "menus", 10);
+                user == SlotUser::Race ? "race" : user == SlotUser::FrontEnd ? "front end" : "menus", 10);
     }
     return true;
 }

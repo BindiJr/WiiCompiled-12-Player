@@ -272,6 +272,12 @@ const Image* Load(std::string_view source) {
     }
     std::shared_ptr<Image> image;
     std::string_view rest = source.substr(source.find("://") == std::string_view::npos ? 0 : source.find("://") + 3);
+    // "...tpl#white": the picture's shape in white (a layout material lerping white-clear to white, as the reconnect
+    // window's entry_light copies of its controller and frame).
+    const bool white = rest.size() > 6 && rest.substr(rest.size() - 6) == "#white";
+    if (white) {
+        rest = rest.substr(0, rest.size() - 6);
+    }
     const size_t cut = rest.find(".szs/");
     if (cut != std::string_view::npos) {
         const std::string disc = "/" + std::string(rest.substr(0, cut + 4));
@@ -280,6 +286,11 @@ const Image* Load(std::string_view source) {
             if (const auto file = U8Find(*archive, rest.substr(cut + 5))) {
                 if (auto decoded = DecodeTpl(*file)) {
                     image = std::make_shared<Image>(std::move(*decoded));
+                    if (white) {
+                        for (size_t o = 0; o + 3 < image->rgba.size(); o += 4) {
+                            image->rgba[o] = image->rgba[o + 1] = image->rgba[o + 2] = 255;
+                        }
+                    }
                 }
             }
         }

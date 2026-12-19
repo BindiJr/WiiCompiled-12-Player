@@ -41,7 +41,7 @@ uint32_t ControllerId(uint32_t extra);
 // The section's top page (SectionMgr +0 -> Section: +852 page stack, +892 its depth), or 0.
 uint32_t TopPage();
 
-enum class SlotUser : uint8_t { None, Race, Menu };
+enum class SlotUser : uint8_t { None, Race, Menu, FrontEnd }; // (FrontEnd: our menu page, MKW_FRONT_END)
 // Lends slot 4 of sectionPad to pad extra for user: false when another user has it, or when the game
 // uses the slot itself (its mask bit set and not lent). The slot is saved the first time.
 bool BorrowSlot(SlotUser user, uint32_t extra, uint32_t sectionPad);

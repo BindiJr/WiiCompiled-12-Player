@@ -45,6 +45,7 @@ enum : int {
 };
 void Clicked(int kind, uint32_t index);
 uint32_t Tv(uint32_t port); // below
+bool Active();               // below
 // The page's character grid's columns on each TV (5: the 5-wide grid; 12: MKW_FRONT_END_CARDS's 2 rows), for the
 // cursor's up, down, left and right to follow what is drawn.
 std::array<uint32_t, 2> g_cardColumns{5, 5};
@@ -107,6 +108,13 @@ struct FrontEnd {
     uint32_t joinFocus = 0; // on Join: 0 Go, 1 Change rules
     uint32_t joinedAt = 0;  // the page frame of the last join: Go waits a moment after it (one player's A, A
                             // doesn't start before the others are in)
+    // A joined player's controller gone (PadWait): the page waits, as the game's own window (Common.bmg 9900), until
+    // A on it (or on a spare controller, which takes the place). Per port: the pad was there since joining, and the
+    // reads in a row without it; the port waited for (-1 none) and the frames it has been up.
+    uint32_t seen = 0;
+    std::array<uint32_t, PAD_MAX_CONTROLLERS> goneFor{};
+    int32_t waitPort = -1;
+    uint32_t waitFrames = 0;
     // Characters & Vehicles (doc 102 redo mockup 2): everyone at once. Per port: the card their cursor is on
     // (kCards), their stage (kStage*), vehicle slot (0-5 karts, 6-11 bikes) and drift (0 Modern, 1 Classic).
     uint32_t screen = 0; // 0 the lobby, 1 Characters & Vehicles
@@ -165,7 +173,10 @@ constexpr uint32_t kSndOptIn = 10;   // SE_UI_RADIO_OPT_IN: an option in a row
 constexpr uint32_t kSndRowOk = 11;   // SE_UI_RADIO_OK
 constexpr uint32_t kSndUdIn = 15;    // SE_UI_UD_IN: an up-down control (Race Count)
 constexpr uint32_t kSndLeft = 17, kSndRight = 18; // SE_UI_UD_LEFT / RIGHT: UpDownControl::HandleLeft/RightPress
-constexpr uint32_t kSndJoin = 32;    // SE_UI_CTRL_ON: a controller joins (the connect screen)
+constexpr uint32_t kSndJoin = 32;    // SE_UI_CTRL_ON: a controller joins (the connect screen); also the reconnect
+                                     // window's controller coming back (RecognizePad, heard in a race's drop)
+constexpr uint32_t kSndPadWinOpen = 30;  // the reconnect window opening (RecognizePad: a race's drop plays 30, then the
+constexpr uint32_t kSndPadWinClose = 31; // race's pause 211; A closes it with 31, then the unpause 212)
 constexpr uint32_t kSndVote = 68;    // SE_UI_CRS_VOTE: a course vote (the online vote)
 constexpr uint32_t kSndHop = 69;     // SE_UI_CRS_ROULETTE: the online vote's light moving to the next vote
 constexpr uint32_t kSndDecide = 70;  // SE_UI_CRS_ROULETTE_DECIDE: the light stops on the drawn vote
@@ -860,11 +871,14 @@ bool LobbyPress(uint32_t port, uint16_t now) { // (port: the player it moves to 
     return false;
 }
 
-void TakeClicks() {
+void TakeClicks(bool waiting) {
     std::vector<Click> clicks;
     {
         const std::lock_guard<std::mutex> lock(g_clickMutex);
         clicks.swap(g_clicks);
+    }
+    if (waiting) {
+        return; // (a controller gone: the page waits for it, the mouse too)
     }
     for (const Click& c : clicks) {
         const uint32_t port = g_fe.mousePort;
@@ -1224,6 +1238,276 @@ uint16_t PadPresses(uint32_t p, const PADStatus& status) {
                                  ((dirs & 4u) ? PAD_BUTTON_RIGHT : 0) | ((dirs & 8u) ? PAD_BUTTON_LEFT : 0));
 }
 
+// A joined player's controller that drops out: the game's own reconnect window (Pages::RecognizePad, as everywhere else
+// in the game: "Communication with the controller has been interrupted. Please press the A Button.", Common.bmg 9900,
+// with the player's light-pattern icon), driven as the race and the game's menus drive it (eight_view/pads.part.h): a
+// SectionPad slot written as that pad's after each SectionPad::Update, its new id only while the pad is there, so
+// SectionPad::GetFirstDeactivatedPad finds it and the game shows its window, which waits for the pad and its A.
+// - Players 1-4: their own slot (0-3), with the input manager's holder for their port, as the race has them (SetPadSlots;
+//   the game's own colour set and icon for the slot). Players 5-12: slot 4, lent (EightViewPads, SlotUser::FrontEnd)
+//   with the made menu controller for their pad (eight_view_picks.cpp), as the game's menus do for them (MenuLock, which
+//   stands down while our page is up).
+// - Gone: PAD_ERR_NO_CONTROLLER for EightViewPads::kMissingReads reads in a row (a Bluetooth blip isn't a drop), on a
+//   port whose pad was there since it joined (so the tests' joined ports with no pad never wait). One at a time, the
+//   lowest port first.
+// - While the window is up our page steps aside (front_end_page.cpp: hidden, so the game's window shows on the game's
+//   own backdrop), the game's pages aren't hidden, the waited-for pad's input goes to the game, and no press, click,
+//   vote draw or timed step goes on. The slot is let go 2 s after the pad's A (the window plays its way out; MenuLock's
+//   timing), or 10 s after the pad came back without one; then our page is back where it was.
+// - A spare controller (on no joined player's port) that presses A becomes the player's (doc 39 rule 6, as
+//   MenuLockTakeSpareController): the window then sees that pad, and its A.
+// Test switch MKW_TEST_FE_PAD_DROP=<frame>[,<port 1-12, default 6>]: on the first visit that port reads as unplugged
+// from that page frame for 90 frames; 30 frames after it is back it presses A (with MKW_CAPTURE_DIR a picture,
+// fe-padwait, 80 frames into the wait, and fe-padwait-back once it is back, before its A).
+// MKW_FRONT_END_PADWAIT=game (experimental: in section 0x54 the game never opens it, Dec 19): the game's own window (above; our page steps aside while it is up). Otherwise (drawn, the
+// default): our page draws the game's window itself over the page (front_end_page.cpp DrawPadWindow, from the game's
+// own layout and art: pad_recognize common_w055 / w056), and the page stays where it is underneath; A on the pad closes
+// it at once (no slot is written, the game's pages see nothing).
+bool GameWindowMode() {
+    static const bool s_game = [] {
+        const char* v = EnvSwitches::Get("MKW_FRONT_END_PADWAIT");
+        return v != nullptr && std::strcmp(v, "game") == 0;
+    }();
+    return s_game;
+}
+
+struct PadWindow {
+    bool slotSaved = false;     // players 1-4: their slot as it was, and whether its mask bit was set
+    std::array<uint32_t, 4> saved{};
+    bool savedBit = false;
+    uint32_t sectionPad = 0;
+    bool present = false;       // the pad is there (this read)
+    uint32_t holder = 0;        // players 5-12: the made menu holder for their pad (EightViewFrontEndAfterInputUpdate)
+    uint32_t backFor = 0, sinceA = 0;
+};
+PadWindow g_padWin;
+
+void PadWindowLetGo(const char* why) {
+    const int32_t port = g_fe.waitPort;
+    if (port >= 0 && port < static_cast<int32_t>(kNativeLocals) && g_padWin.slotSaved && IsGuestPointer(g_padWin.sectionPad)) {
+        const uint32_t slot = g_padWin.sectionPad + 4 + static_cast<uint32_t>(port) * 16;
+        for (uint32_t k = 0; k < 4; ++k) {
+            Memory::Write32(slot + k * 4, g_padWin.saved[k]);
+        }
+        const uint32_t mask = Memory::Read32(g_padWin.sectionPad + EightViewPads::kSectionPadMask);
+        const uint32_t bit = 1u << static_cast<uint32_t>(port);
+        Memory::Write32(g_padWin.sectionPad + EightViewPads::kSectionPadMask, g_padWin.savedBit ? (mask | bit) : (mask & ~bit));
+    }
+    EightViewPads::ReturnSlot(EightViewPads::SlotUser::FrontEnd, why);
+    if (port >= 0) {
+        RT_LOGF("eight-view", "front end: player %d's reconnect window let go (%s); our page is back%c", port + 1, why, 10);
+    }
+    g_padWin = {};
+    g_fe.waitPort = -1;
+    g_fe.waitFrames = 0;
+}
+
+bool PadWait(PADStatus* statuses) {
+    static const std::array<uint32_t, 2> s_drop = [] {
+        std::array<uint32_t, 2> d{0, 5};
+        if (const char* v = EnvSwitches::Get("MKW_TEST_FE_PAD_DROP")) {
+            unsigned frame = 0, port = 6;
+            const int n = std::sscanf(v, "%u,%u", &frame, &port);
+            d[0] = n >= 1 ? frame : 0;
+            d[1] = port >= 1 && port <= PAD_MAX_CONTROLLERS ? port - 1 : 5;
+        }
+        return d;
+    }();
+    if (s_drop[0] > 0 && g_fe.visits == 1) {
+        PADStatus& s = statuses[s_drop[1]];
+        const uint32_t at = g_fe.pageFrames;
+        if (at == s_drop[0]) {
+            RT_LOGF("eight-view", "front end: test: port %u unplugged (MKW_TEST_FE_PAD_DROP)%c", s_drop[1] + 1, 10);
+        }
+        if (at >= s_drop[0] && at < s_drop[0] + 90) {
+            s = PADStatus{};
+            s.err = PAD_ERR_NO_CONTROLLER;
+        } else if (at >= s_drop[0] + 120 && at < s_drop[0] + 124) {
+            s.err = PAD_ERR_NONE;
+            s.button |= PAD_BUTTON_A;
+        }
+    }
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        const uint32_t bit = 1u << p;
+        if ((g_fe.joined & bit) == 0) {
+            g_fe.seen &= ~bit;
+            g_fe.goneFor[p] = 0;
+        } else if (statuses[p].err == PAD_ERR_NONE) {
+            g_fe.seen |= bit;
+            g_fe.goneFor[p] = 0;
+        } else if (statuses[p].err == PAD_ERR_NO_CONTROLLER && (g_fe.seen & bit) != 0) {
+            ++g_fe.goneFor[p];
+        }
+    }
+    if (g_fe.waitPort < 0) {
+        for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+            if (g_fe.goneFor[p] >= EightViewPads::kMissingReads) {
+                g_fe.waitPort = static_cast<int32_t>(p);
+                g_fe.waitFrames = 0;
+                g_padWin = {};
+                RT_LOGF("eight-view", "front end: player %u's controller went away; the game's reconnect window waits for it%c", p + 1, 10);
+                if (!GameWindowMode()) {
+                    Sfx(kSndPadWinOpen, p);
+                }
+                break;
+            }
+        }
+        if (g_fe.waitPort < 0) {
+            return false;
+        }
+    }
+    const uint32_t port = static_cast<uint32_t>(g_fe.waitPort);
+    ++g_fe.waitFrames;
+    if (g_fe.waitFrames == 4 && s_drop[0] > 0 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+        FrameCaptureNamed("fe-padwait-open"); // (opening, 3 frames in)
+    }
+    if ((g_fe.waitFrames == 80 || g_fe.waitFrames == 105) && s_drop[0] > 0 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+        FrameCaptureNamed(g_fe.waitFrames == 80 ? "fe-padwait" : "fe-padwait-back"); // (gone; back, before its A)
+    }
+    // Every pad's presses are read (so a button held through the wait isn't a press on our page after it).
+    bool a = false;
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        const uint16_t now = PadPresses(p, statuses[p]);
+        a |= p == port && statuses[p].err == PAD_ERR_NONE && (now & PAD_BUTTON_A) != 0;
+    }
+    g_padWin.present = statuses[port].err == PAD_ERR_NONE;
+    if (!g_padWin.present && !PAD_HLE_TestPadsActive()) {
+        // A spare controller's A: on none of the joined players' ports, it becomes this player's (as F10 would); the
+        // game's window then sees it there, with the A still down.
+        for (uint32_t c = 0; c < PADCount(); ++c) {
+            if (!EightViewPads::PressedA(c)) {
+                continue;
+            }
+            bool taken = false;
+            for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+                taken |= p != port && (g_fe.joined >> p & 1u) != 0 && PortPadIndex(p) == static_cast<int32_t>(c);
+            }
+            if (taken) {
+                continue;
+            }
+            if (port < kNativeLocals) {
+                PADSetPortForIndex(c, port);
+            } else {
+                PAD_HLE_SetExtraPadChoice(port - kNativeLocals, static_cast<int32_t>(c));
+            }
+            RT_LOGF("eight-view", "front end: controller %u pressed A; it is player %u's now%c", c + 1, port + 1, 10);
+            if (!GameWindowMode()) {
+                Sfx(kSndJoin, port);
+                Sfx(kSndPadWinClose, port);
+                PAD_HLE_MaskAButton(port, 5); // (the A that took it isn't also a press on the page)
+                PadWindowLetGo("a spare controller took the place");
+                return true;
+            }
+            break;
+        }
+    }
+    if (g_padWin.present) {
+        if (g_padWin.backFor == 0) {
+            RT_LOGF("eight-view", "front end: player %u's controller is back%c", port + 1, 10);
+            if (!GameWindowMode()) {
+                Sfx(kSndJoin, port);
+            }
+        }
+        ++g_padWin.backFor;
+        if (g_padWin.backFor == 3 && s_drop[0] > 0 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+            FrameCaptureNamed("fe-padwait-flash"); // (the entry_light flash, 2 frames in)
+        }
+        if (a && g_padWin.sinceA == 0) {
+            g_padWin.sinceA = 1;
+            RT_LOGF("eight-view", "front end: player %u pressed A; the %swindow closes (waited %u frames)%c", port + 1,
+                    GameWindowMode() ? "game's " : "", g_fe.waitFrames, 10);
+            if (!GameWindowMode()) {
+                Sfx(kSndPadWinClose, port);
+                PadWindowLetGo("A pressed");
+                return true;
+            }
+        } else if (g_padWin.sinceA > 0) {
+            ++g_padWin.sinceA;
+        }
+        if ((g_padWin.sinceA > 120 && g_padWin.backFor > 30) || g_padWin.backFor > 600) {
+            PadWindowLetGo(g_padWin.sinceA > 0 ? "A pressed" : "back 10 s without an A");
+            return true; // (this frame's presses are spent)
+        }
+    } else {
+        g_padWin.backFor = 0;
+        g_padWin.sinceA = 0;
+    }
+    return true;
+}
+} // namespace
+
+// After each SectionPad::Update (eight_view_picks.cpp): the waited-for player's slot written as their pad's (new id only
+// while it's there), so the game's own reconnect window asks for it.
+void EightViewFrontEndAfterSectionPadUpdate(uint32_t sectionPad) {
+    if (!front_end::Active() || g_fe.waitPort < 0 || !GameWindowMode() || !IsGuestPointer(sectionPad)) {
+        return;
+    }
+    const uint32_t port = static_cast<uint32_t>(g_fe.waitPort);
+    if (port < kNativeLocals) {
+        const uint32_t input = Memory::Read32(MKW_ADDR(kInputManagerInstance));
+        if (!IsGuestPointer(input)) {
+            return;
+        }
+        const uint32_t slot = sectionPad + 4 + port * 16, bit = 1u << port;
+        if (!g_padWin.slotSaved) {
+            g_padWin.slotSaved = true;
+            g_padWin.sectionPad = sectionPad;
+            for (uint32_t k = 0; k < 4; ++k) {
+                g_padWin.saved[k] = Memory::Read32(slot + k * 4);
+            }
+            g_padWin.savedBit = (Memory::Read32(sectionPad + EightViewPads::kSectionPadMask) & bit) != 0;
+        }
+        const uint32_t id = (port + 1) << 8 | 0x24; // a GameCube pad on the port (SectionPad::CalculateID)
+        Memory::Write32(slot + 0, id);
+        Memory::Write32(slot + 4, g_padWin.present ? id : 0u);
+        Memory::Write32(slot + 8, 0);
+        Memory::Write32(slot + 12, input + 4 + port * 236); // the input manager's holder for the port
+        Memory::Write32(sectionPad + EightViewPads::kSectionPadMask, Memory::Read32(sectionPad + EightViewPads::kSectionPadMask) | bit);
+        return;
+    }
+    const uint32_t extra = port - kNativeLocals;
+    if (IsGuestPointer(g_padWin.holder) && EightViewPads::BorrowSlot(EightViewPads::SlotUser::FrontEnd, extra, sectionPad)) {
+        EightViewPads::WriteSlot(sectionPad, g_padWin.holder, g_padWin.present);
+    }
+}
+
+// After Input::Manager::Update (eight_view_picks.cpp): the waited-for player's holder reads their pad (the window takes
+// its A). Players 1-4: the input manager's own holder, given its port's controller as for the race (SetPadSlots).
+void EightViewFrontEndAfterInputUpdate(CpuContext* ctx, uint32_t manager) {
+    if (!front_end::Active() || g_fe.waitPort < 0 || !GameWindowMode() || ctx == nullptr) {
+        return;
+    }
+    const uint32_t port = static_cast<uint32_t>(g_fe.waitPort);
+    if (port < kNativeLocals) {
+        const uint32_t input = Memory::Read32(MKW_ADDR(kInputManagerInstance));
+        if (!IsGuestPointer(input)) {
+            return;
+        }
+        const uint32_t holder = input + 4 + port * 236, controller = input + 0x3BA0 + port * 176;
+        if (Memory::Read32(holder + 8) != controller) {
+            const CpuContext saved = *ctx;
+            ctx->gpr[3] = holder;
+            ctx->gpr[4] = controller;
+            ctx->gpr[5] = 0;
+            MKW_GUEST_FUNC(80521554)(ctx); // RealControllerHolder::SetController
+            Memory::Write32(holder + 12, Memory::Read32(holder + 4));
+            ctx->gpr[3] = holder + 200;
+            ctx->gpr[4] = Memory::Read32(holder + 4);
+            MKW_GUEST_FUNC(80522364)(ctx); // Input::ControllerParams::Fill
+            *ctx = saved;
+        }
+        return;
+    }
+    const uint32_t extra = port - kNativeLocals;
+    uint32_t controller = 0, holder = 0;
+    if (EightViewMenuExtraController(ctx, extra, &controller, &holder)) {
+        EightViewUpdateExtraController(ctx, extra, controller, holder, manager);
+        g_padWin.holder = holder;
+    }
+}
+
+namespace {
+
 // Test switch MKW_TEST_SECTION_TIMES=1 (front end on or off): the wall time at each section change and race stage,
 // for timing the game's menus against ours (doc 102 phase 0).
 void LogSectionTimes(uint32_t section) {
@@ -1279,6 +1563,8 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             g_fe.backModel = -1;
             g_fe.pageFrames = 0;
             g_fe.pageShownAt = NowSeconds();
+            g_fe.waitPort = -1;
+            g_fe.goneFor.fill(0);
             ++g_fe.visits;
             RT_LOGF("eight-view", "front end: our page (visit %u)%s%c", g_fe.visits,
                     g_fe.racing ? ", back from the race" : "", 10);
@@ -1302,7 +1588,9 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             g_fe.backReason = 0;
         }
         ++g_fe.pageFrames;
-        HideGamePages();
+        if (g_fe.waitPort < 0 || !GameWindowMode()) {
+            HideGamePages(); // (not while the game's reconnect window is up: PadWait)
+        }
         // Test captures (MKW_TEST_FRONT_END with MKW_CAPTURE_DIR): our page, before the start and when back.
         if (g_fe.testStart > 0 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr &&
             g_fe.pageFrames == (g_fe.visits == 1 ? std::max<uint32_t>(g_fe.testStart, 12) - 10 : 2u)) {
@@ -1316,7 +1604,8 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             g_fe.joined = (1u << g_fe.players) - 1u; // test: players 1-N in
         }
         DemoPads(statuses);
-        for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        const bool waiting = PadWait(statuses); // (a controller gone: the page waits, its presses already read)
+        for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS && !waiting; ++p) {
             const uint16_t now = PadPresses(p, statuses[p]);
             if (now == 0 || g_fe.pageFrames <= 30) {
                 continue;
@@ -1331,7 +1620,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 }
             }
         }
-        TakeClicks();
+        TakeClicks(waiting);
         // Test: a few presses on each page (moves, picks, a vote), for the sounds and the moves in the log.
         if (g_fe.testStart > 0 && g_fe.visits == 1) {
             struct TestPress {
@@ -1367,8 +1656,12 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         if (g_fe.refused > 0) {
             --g_fe.refused;
         }
-        // The game's pages underneath get nothing (our page has the input).
+        // The game's pages underneath get nothing (our page has the input), but for the pad the game's reconnect window
+        // waits for (PadWait).
         for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+            if (waiting && static_cast<int32_t>(p) == g_fe.waitPort && GameWindowMode()) {
+                continue;
+            }
             statuses[p].button = 0;
             statuses[p].stickX = statuses[p].stickY = statuses[p].substickX = statuses[p].substickY = 0;
             statuses[p].triggerL = statuses[p].triggerR = 0;
@@ -1391,12 +1684,12 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 g_fe.stage.fill(kStageDone);
             }
         }
-        g_fe.allDone = g_fe.screen == 1 && AllDone() ? g_fe.allDone + 1 : 0;
+        g_fe.allDone = g_fe.screen == 1 && AllDone() && !waiting ? g_fe.allDone + 1 : 0;
         if (g_fe.allDone == 40) {
             AfterPicks();
         }
         ++g_fe.screenFrames;
-        if (g_fe.screen == 2) {
+        if (g_fe.screen == 2 && !waiting) {
             DecideStep();
         }
         // Test: the course page (Choose), a picture, then the test's course.
@@ -1418,18 +1711,21 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 g_fe.startWanted = true; // (g_fe.course: MKW_FRONT_END_COURSE)
             }
         }
-        if (g_fe.nextNow && g_fe.pageFrames == 20) {
+        if (g_fe.nextNow && g_fe.pageFrames >= 20 && !waiting) {
             g_fe.nextNow = false;
             AfterPicks();
         }
         (void)press;
-        if (g_fe.startWanted) {
+        if (g_fe.startWanted && !waiting) {
             g_fe.startWanted = false;
             if (ctx != nullptr) {
                 StartRace(ctx);
             }
         }
         return;
+    }
+    if (g_fe.onPage && g_fe.waitPort >= 0) {
+        PadWindowLetGo("left the page");
     }
     g_fe.onPage = false;
     if (!g_fe.racing || !IsRaceSection(section)) {
@@ -1503,6 +1799,9 @@ std::array<uint32_t, 5> Rules() { return {g_fe.cls, g_fe.cpu, g_fe.items, g_fe.r
 uint32_t DriftOf(uint32_t port) { return g_fe.drift[port]; }
 uint32_t RaceCount() { return SeriesLength(); }
 bool Refused() { return g_fe.refused > 0; }
+int32_t WaitingPort() { return g_fe.onPage ? g_fe.waitPort : -1; }
+bool WaitingPadBack() { return g_padWin.present; }
+bool PadWindowDrawn() { return !GameWindowMode(); }
 uint32_t Screen() { return g_fe.screen; }
 uint32_t CardOf(uint32_t port) { return g_fe.card[port]; }
 uint32_t StageOf(uint32_t port) { return g_fe.stage[port]; }

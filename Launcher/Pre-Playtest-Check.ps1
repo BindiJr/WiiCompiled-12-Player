@@ -275,6 +275,18 @@ $cases = @(
        Expect = @('front end: port 6 joined', 'front end: sound 9 for player 1', 'front end: sound: voice 0', 'front end: sound: voice 1',
                   'front end: sound 68 for player', 'front end: sound 6 for player 1', 'front end: characters and vehicles \(6 players\)',
                   'front end: vote: P5 ', 'front end: sound 69 for player', 'front end: sound 70 for player', 'front end: the vote draws P\d+''s [0-9A-F]{2} \(6 votes, \d+ hops\)') }
+    # Our front end and a controller that drops out: the game's reconnect window ("Communication with the controller has
+    # been interrupted"). The demo's 6 players join; at lobby frame 200 one port reads as unplugged for 90 frames; the window
+    # asks for it, its A closes it, and the demo plays on to the race's start. FEDROP / FEDROP2 (player 6 / 2): the window
+    # drawn over our page as the game draws its own (its layouts, art, animations and sounds). Also expected: the window's
+    # sounds (30 opening, 32 the pad back, 31 closing). (MKW_FRONT_END_PADWAIT=game, the game's own window over a lent
+    # slot, has no check: in this section the game never opens it, Dec 19, 2026.)
+    @{ Name = 'FEDROP'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '6'; MKW_TEST_FRONT_END_DEMO = '1'; MKW_TEST_FE_PAD_DROP = '200,6'; MKW_TEST_SOUNDLOG = '1' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 6; Timeout = 240; Until = 'front end: start: '
+       Expect = @('front end: test: port 6 unplugged', 'front end: player 6''s controller went away', 'front end: page: reconnect window \(TV 1\): \d+ texts, text inside its boxes', 'front end: player 6 pressed A; the window closes', 'front end: player 6''s reconnect window let go \(A pressed\)', 'front end: sound 30 for player 6', 'front end: sound 31 for player 6', 'front end: characters and vehicles \(6 players\)'); Forbid = @('text past its box') }
+    @{ Name = 'FEDROP2'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '6'; MKW_TEST_FRONT_END_DEMO = '1'; MKW_TEST_FE_PAD_DROP = '200,2' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 6; Timeout = 240; Until = 'front end: start: '
+       Expect = @('front end: test: port 2 unplugged', 'front end: player 2''s controller went away', 'front end: page: reconnect window \(TV 1\): \d+ texts, text inside its boxes', 'front end: player 2 pressed A; the window closes', 'front end: player 2''s reconnect window let go \(A pressed\)', 'front end: characters and vehicles \(6 players\)'); Forbid = @('text past its box') }
     @{ Name = 'FE8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: start: 8 players, 1 TV', 'front end: test: Quit', 'front end: drift \(M Modern, C Classic\): [MC]( [MC]){7}') ; Forbid = @('Dual display canvas on') }

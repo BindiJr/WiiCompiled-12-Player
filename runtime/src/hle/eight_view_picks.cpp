@@ -689,9 +689,11 @@ bool EightViewPicksSetShared() {
 // while the pad is there (a missing pad gets the game's reconnect screen).
 void EightViewMenuTitlePress(); // eight_view_menu.cpp: any controller can press A on the title screen
 void MenuLockAfterSectionPadUpdate(uint32_t sectionPad); // below: a pad 5-8 gone in the menus
+void EightViewFrontEndAfterSectionPadUpdate(uint32_t sectionPad); // menu_front_end.part.h: a pad gone on our page
 void EightViewPicksAfterSectionPadUpdate(uint32_t sectionPad) {
     EightViewMenuTitlePress();
     MenuLockAfterSectionPadUpdate(sectionPad);
+    EightViewFrontEndAfterSectionPadUpdate(sectionPad);
     if (!g_round.active || sectionPad != g_round.sectionPad) {
         return;
     }
@@ -707,8 +709,10 @@ void EightViewPicksAfterSectionPadUpdate(uint32_t sectionPad) {
 
 // After Input::Manager::Update (eight_view_mode.cpp): the menu controllers read pads 5-8.
 void MenuLockAfterInputUpdate(CpuContext* ctx, uint32_t manager); // below
+void EightViewFrontEndAfterInputUpdate(CpuContext* ctx, uint32_t manager); // menu_front_end.part.h
 void EightViewPicksAfterInputUpdate(CpuContext* ctx, uint32_t manager) {
     MenuLockAfterInputUpdate(ctx, manager);
+    EightViewFrontEndAfterInputUpdate(ctx, manager);
     if (!g_round.active) {
         return;
     }
@@ -751,7 +755,16 @@ void MenuLockRelease(const char* why) {
     g_lock = {};
 }
 
+namespace front_end {
+bool Active(); // menu_front_end.part.h: our page is up (MKW_FRONT_END)
+}
 void MenuLockAfterInputUpdate(CpuContext* ctx, uint32_t manager) {
+    if (front_end::Active()) { // (our page waits for a gone pad itself: menu_front_end.part.h PadWait)
+        if (g_lock.pad >= 0) {
+            MenuLockRelease("front end");
+        }
+        return;
+    }
     const uint32_t players = EightViewMenuPlayers();
     if (players <= kNativeLocals || players > kMaxLocals || g_round.active || EightViewRaceActive()) {
         if (g_lock.pad >= 0) {
