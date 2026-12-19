@@ -2771,29 +2771,36 @@ float DrawTopBar() {
     }
     ImGui::End();
     if (!ImGui::BeginMainMenuBar()) return 0.0f;
-    ImGui::SetWindowFontScale(MenuBarScale(viewport->Size.x));
+    const float barScale = MenuBarScale(viewport->Size.x);
+    ImGui::SetWindowFontScale(barScale);
+    const auto beginMenu = [barScale](const char* label) {
+        if (!ImGui::BeginMenu(label)) return false;
+        // Popups inherit the compact bar font but use full-sized controls.
+        ImGui::SetWindowFontScale(1.0f / barScale);
+        return true;
+    };
 
     ImGui::TextUnformatted(RuntimeProduct::Active().displayName.data());
     ImGui::Separator();
     // The bar (doc 77): Picture, Frame rate, Players, Controllers, Audio; Testing only with debug_options (or while
     // solo testing is on).
-    if (ImGui::BeginMenu("Picture")) {
+    if (beginMenu("Picture")) {
         DrawPictureSettings();
         ImGui::EndMenu();
     }
 
-    if (ImGui::BeginMenu("Frame rate")) {
+    if (beginMenu("Frame rate")) {
         DrawFrameRateSettings();
         ImGui::EndMenu();
     }
 
-    if (ImGui::BeginMenu("Players")) {
+    if (beginMenu("Players")) {
         DrawPlayersSettings();
         ImGui::EndMenu();
     }
 
     ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, viewport->Size.y * 0.75f));
-    if (ImGui::BeginMenu("Controllers")) {
+    if (beginMenu("Controllers")) {
         DrawControllerSettings();
         // Nest capture under this menu so opening/closing the modal preserves
         // the settings popup and its current port and scroll position.
@@ -2808,13 +2815,13 @@ float DrawTopBar() {
     // label. Without the ### suffix, ImGui treats every new percentage as a
     // different menu and closes the popup on the first drag update.
     const std::string audioMenuLabel = audioLabel + "###AudioSettingsMenu";
-    if (ImGui::BeginMenu(audioMenuLabel.c_str())) {
+    if (beginMenu(audioMenuLabel.c_str())) {
         DrawAudioSettings();
         DrawRebindPrompt();
         ImGui::EndMenu();
     }
 
-    if (TestingMenuShown() && ImGui::BeginMenu("Testing")) {
+    if (TestingMenuShown() && beginMenu("Testing")) {
         DrawTestingSettings();
         ImGui::EndMenu();
     }
