@@ -89,6 +89,7 @@ void Register(); // front_end_art.cpp
 }
 namespace front_end_font {
 bool Registered(); // front_end_font.cpp: the game's font is RmlUi's (keeps that file linked)
+bool RasterText(std::string_view text, float inkH, int w, int h, std::vector<float>& cover, std::vector<float>& fill);
 }
 
 namespace settings_overlay::front_end_page {
@@ -1994,6 +1995,46 @@ bool DrawRml(bool active) {
     return true;
 }
 #endif
+} // namespace
+
+#ifdef AURORA_ENABLE_RMLUI
+// A player's P-tag as the Join boxes draw it (.jb .tag: a rounded box in the player's colour, a dark frame, "P<n>"
+// in white in the game's font), drawn w x h into rgba (straight alpha), for the game's own connect boxes and its
+// reconnect window (eight_view reconnect.part.h; the user, Dec 19: "switch to ptags too"). False when the font
+// isn't read.
+bool DrawPlayerTag(uint32_t player, int w, int h, std::vector<uint8_t>& rgba) {
+    if (player >= 12) return false;
+    // (.jb .tag 187 x 82, frame 5, corners 14, at the cell's width)
+    const float tw = static_cast<float>(w) - 3.0f, k = tw / 187.0f, th = 82.0f * k, frame = std::max(1.5f, 5.0f * k),
+                r = 14.0f * k;
+    std::vector<float> cover, fill;
+    if (!front_end_font::RasterText("P" + std::to_string(player + 1), th * 0.7f, w, h, cover, fill)) return false;
+    const uint8_t* c = kColours[player];
+    rgba.assign(size_t(w) * h * 4, 0);
+    const float cx = w / 2.0f, cy = h / 2.0f;
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            // The rounded box's distance (negative inside).
+            const float qx = std::fabs(x + 0.5f - cx) - (tw / 2 - r), qy = std::fabs(y + 0.5f - cy) - (th / 2 - r);
+            const float d = std::hypot(std::max(qx, 0.0f), std::max(qy, 0.0f)) + std::min(std::max(qx, qy), 0.0f) - r;
+            const float box = std::clamp(0.5f - d, 0.0f, 1.0f), inner = std::clamp(0.5f - (d + frame), 0.0f, 1.0f);
+            float rgb[3];
+            for (int i = 0; i < 3; ++i) rgb[i] = c[i] * inner + 20.0f * (1 - inner);
+            const size_t at = size_t(y) * w + x;
+            const float a = cover[at], f = fill[at];
+            for (int i = 0; i < 3; ++i) rgb[i] = rgb[i] * (1 - a) + 255.0f * f + 16.0f * (a - f);
+            const float alpha = std::max(box, a);
+            uint8_t* o = &rgba[at * 4];
+            for (int i = 0; i < 3; ++i) o[i] = static_cast<uint8_t>(std::clamp(rgb[i], 0.0f, 255.0f) + 0.5f);
+            o[3] = static_cast<uint8_t>(alpha * 255.0f + 0.5f);
+        }
+    }
+    return true;
+}
+#else
+bool DrawPlayerTag(uint32_t, int, int, std::vector<uint8_t>&) { return false; }
+#endif
+namespace {
 
 void DrawImGui() {
     const ImGuiIO& io = ImGui::GetIO();

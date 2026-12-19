@@ -209,8 +209,12 @@ std::filesystem::path RulesFile() { return RuntimeConfigFile::ApplicationDataDir
 void LoadRules();
 bool FrontEndOn() {
     if (g_fe.on < 0) {
+        // On by default since Dec 19, 2026 (the user: "merge the new shit by default for event night"); MKW_FRONT_END=0
+        // the game's own menus. A run walking the game's menus by script (MKW_MENU_BOOT) can't walk ours: it gets the
+        // game's unless it asks for ours (MKW_FRONT_END=1).
         const char* v = EnvSwitches::Get("MKW_FRONT_END");
-        g_fe.on = v != nullptr && std::strcmp(v, "1") == 0 ? 1 : 0;
+        const char* menuBoot = std::getenv("MKW_MENU_BOOT");
+        g_fe.on = v != nullptr && *v != 0 ? (std::strcmp(v, "0") != 0 ? 1 : 0) : (menuBoot != nullptr && *menuBoot != 0 ? 0 : 1);
         if (g_fe.on == 1) {
             g_fe.players = std::clamp<uint32_t>(EnvU("MKW_FRONT_END_PLAYERS", 12), 2, kMaxLocals);
             g_fe.tvs = std::clamp<uint32_t>(EnvU("MKW_FRONT_END_TVS", g_fe.players > kEightLocals ? 2 : 1), 1, 2);

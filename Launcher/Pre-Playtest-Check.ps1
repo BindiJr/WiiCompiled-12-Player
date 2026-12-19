@@ -528,6 +528,9 @@ function Start-Case($case, $slot) {
             "window_height = 720`nresolution_multiplier = 1`nmsaa = 1`nper_pixel_lighting = false`n")
     }
     $caseEnv = @{}
+    # Our front end is on by default (Dec 19, 2026): a case that doesn't name it runs the game's own menus, as it
+    # always did (MKW_FRONT_END=0); the FE cases set MKW_FRONT_END=1.
+    $caseEnv['MKW_FRONT_END'] = '0'
     foreach ($k in $case.Env.Keys) { $caseEnv[$k] = [string]$case.Env[$k] }
     foreach ($k in $switches.Keys) { $caseEnv[$k] = $switches[$k] }
     if ($Fast -gt 1 -and -not $caseEnv.ContainsKey('MKW_TEST_FAST')) { $caseEnv['MKW_TEST_FAST'] = "$Fast" }

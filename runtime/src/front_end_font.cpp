@@ -574,6 +574,10 @@ public:
 
     int GetVersion(Rml::FontFaceHandle) override { return 1; }
     void Preload() { fonts_.Load(); }
+    Fonts& GameFonts() {
+        fonts_.Load();
+        return fonts_;
+    }
     void ReleaseFontResources() override {}
 
 private:
@@ -594,6 +598,86 @@ const bool g_registered = (aurora::rmlui::set_font_engine(&g_engine), true);
 bool Registered() {
     g_engine.Preload(); // (the fonts and the button pictures' textures, before the page asks for them)
     return g_registered;
+}
+
+// The game's text drawn into a picture (the P-tags the game's own connect boxes and reconnect window show,
+// front_end_page.cpp FrontEndDrawPlayerTag): per pixel of w x h, its coverage and its fill (0-1, the fill
+// premultiplied by the coverage: the rest of the coverage is the outline), the ink inkH pixels tall, centred.
+// Each pixel is 4 x 4 bilinear samples of the sheets. False when the fonts aren't read.
+bool RasterText(std::string_view text, float inkH, int w, int h, std::vector<float>& cover, std::vector<float>& fill) {
+    const Fonts& fonts = g_engine.GameFonts();
+    struct Quad {
+        const Brfnt* f;
+        uint32_t sheet;
+        int cx, cy, gw;
+        float x; // the cell's left edge, baseline at y 0 (texels)
+    };
+    std::vector<Quad> quads;
+    float pen = 0.0f;
+    for (const char c : text) {
+        const auto [fi, g] = fonts.Find(static_cast<unsigned char>(c));
+        const Brfnt* f = fonts.list[fi].get();
+        if (f == nullptr || !f->ok || f->cols == 0 || f->rows == 0) return false;
+        const int perSheet = f->cols * f->rows;
+        const Width wd = g < f->widths.size() ? f->widths[g] : Width{};
+        const uint32_t cell = g % perSheet;
+        if (g / perSheet < f->sheets.size() && wd.glyph > 0) {
+            quads.push_back({f, static_cast<uint32_t>(g / perSheet), static_cast<int>(cell % f->cols) * (f->cellW + 1),
+                             static_cast<int>(cell / f->cols) * (f->cellH + 1), wd.glyph, pen + wd.left});
+        }
+        pen += wd.advance;
+    }
+    if (quads.empty()) return false;
+    auto texel = [](const Quad& q, int x, int y, int c) -> float {
+        if (x < 0 || y < 0 || x >= q.gw || y >= q.f->cellH) return 0.0f;
+        return q.f->sheets[q.sheet][(size_t(q.cy + y) * q.f->sheetW + q.cx + x) * 4 + c] / 255.0f;
+    };
+    // The ink's box (texels, baseline at 0).
+    float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+    for (const Quad& q : quads) {
+        for (int y = 0; y < q.f->cellH; ++y) {
+            for (int x = 0; x < q.gw; ++x) {
+                if (texel(q, x, y, 3) > 0.1f) {
+                    x0 = std::min(x0, q.x + x);
+                    x1 = std::max(x1, q.x + x + 1);
+                    y0 = std::min(y0, static_cast<float>(y - q.f->baseline));
+                    y1 = std::max(y1, static_cast<float>(y + 1 - q.f->baseline));
+                }
+            }
+        }
+    }
+    if (x1 <= x0 || y1 <= y0) return false;
+    const float s = inkH / (y1 - y0); // output pixels a texel
+    const float ox = (static_cast<float>(w) - (x1 - x0) * s) / 2.0f, oy = (static_cast<float>(h) - (y1 - y0) * s) / 2.0f;
+    cover.assign(size_t(w) * h, 0.0f);
+    fill.assign(size_t(w) * h, 0.0f);
+    for (int py = 0; py < h; ++py) {
+        for (int px = 0; px < w; ++px) {
+            float sa = 0.0f, sf = 0.0f;
+            for (int k = 0; k < 16; ++k) {
+                const float tx = x0 + (px + (k % 4 + 0.5f) / 4.0f - ox) / s, ty = y0 + (py + (k / 4 + 0.5f) / 4.0f - oy) / s;
+                float a = 0.0f, fl = 0.0f;
+                for (const Quad& q : quads) {
+                    const float gx = tx - q.x - 0.5f, gy = ty + q.f->baseline - 0.5f;
+                    if (gx < -1.0f || gy < -1.0f || gx > q.gw || gy > q.f->cellH) continue;
+                    const int ix = static_cast<int>(std::floor(gx)), iy = static_cast<int>(std::floor(gy));
+                    const float fx = gx - ix, fy = gy - iy;
+                    auto bil = [&](int c) {
+                        return (texel(q, ix, iy, c) * (1 - fx) + texel(q, ix + 1, iy, c) * fx) * (1 - fy) +
+                               (texel(q, ix, iy + 1, c) * (1 - fx) + texel(q, ix + 1, iy + 1, c) * fx) * fy;
+                    };
+                    const float qa = bil(3), qf = bil(0);
+                    fl = qf + fl * (1 - qa);
+                    a = qa + a * (1 - qa);
+                }
+                sa += a;
+                sf += fl;
+            }
+            cover[size_t(py) * w + px] = sa / 16.0f;
+            fill[size_t(py) * w + px] = sf / 16.0f;
+        }
+    }
+    return true;
 }
 } // namespace front_end_font
 #endif

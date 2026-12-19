@@ -103,7 +103,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_FRAME_INTERPOLATION", Tier::Setting},
     {"MKW_FRAME_PACE_EARLY", Tier::OptIn},
     {"MKW_FRAME_TRACE", Tier::Diagnostic},
-    {"MKW_FRONT_END", Tier::OptIn},
+    {"MKW_FRONT_END", Tier::Kill}, // (on by default: 0 the game's own menus)
     {"MKW_FRONT_END_CARDS", Tier::OptIn},
     {"MKW_FRONT_END_COURSE", Tier::OptIn},
     {"MKW_FRONT_END_LOOK", Tier::OptIn},

@@ -17,6 +17,10 @@
 // the 4 player-1 bars, unlit ones from the darkest of them, and the frame recoloured with the
 // player's HUD colour, keeping the art's shading. The cyan light keeps its colour.
 bool EightViewPicksRoundActive(); // eight_view_picks.cpp: players 5-8's own round (bank 1) is up
+namespace settings_overlay::front_end_page {
+// front_end_page.cpp: player's P-tag as the front end's Join boxes draw it, w x h straight-alpha RGBA.
+bool DrawPlayerTag(uint32_t player, int w, int h, std::vector<uint8_t>& rgba);
+}
 namespace {
 constexpr uint32_t kFontCellW = 89, kFontCellH = 50, kFontCellsPerSheet = 11, kFontSheetW = 1024;
 constexpr uint32_t kFontSheetSize = 0x20000;
@@ -102,7 +106,20 @@ void MakeIndicatorGrids(CpuContext* /*ctx*/, uint32_t sheets) {
     // pixel belongs to light k where light k's bar differs from the all-unlit one. (Every source bar is read above,
     // before any glyph is written.)
     constexpr std::array<uint8_t, kMaxLocals> kLightPattern = {0x1, 0x3, 0x7, 0xF, 0x9, 0x5, 0xD, 0x6, 0xA, 0xB, 0xE, 0xC};
+    // Since Dec 19, 2026 every player's icon is their P-tag instead (the user: "switch to ptags too"), as the front
+    // end's Join boxes draw it, in the game's font: lit on the connect boxes, unlit (the window's text colour dimmed,
+    // SetReconnectIcon) in the reconnect window. The light bars stay for when the tag can't be drawn (font not read).
     for (uint32_t player = 0; player < kMaxLocals; ++player) {
+        std::vector<uint8_t> tag;
+        if (settings_overlay::front_end_page::DrawPlayerTag(player, static_cast<int>(kFontCellW), static_cast<int>(kFontCellH), tag)) {
+            for (uint32_t y = 0; y < kFontCellH; ++y) {
+                for (uint32_t x = 0; x < kFontCellW; ++x) {
+                    const uint8_t* p = &tag[(size_t(y) * kFontCellW + x) * 4];
+                    WriteTexel(sheets, GridGlyph(player), x, y, Texel{float(p[0]), float(p[1]), float(p[2]), float(p[3])});
+                }
+            }
+            continue;
+        }
         const int16_t* colour = HudColourA(player);
         float c[3] = {static_cast<float>(colour[0]), static_cast<float>(colour[1]), static_cast<float>(colour[2])};
         if (std::max({c[0], c[1], c[2]}) < 80.0f) {
@@ -239,6 +256,12 @@ void SetReconnectIcon(CpuContext* ctx, uint32_t page) {
         // glyphs. (Players 1-4's used to be copied over the bar glyph the game picks, but that glyph had already been
         // drawn on earlier pages and the window kept showing the old round bar: user playtest, Dec 10, 2026.)
         EightViewSetReconnectGridIcon(ctx, control, player);
+        // The tag unlit while the controller is gone (the front end's unlit tag: a fifth of its light): the pane's
+        // text colours (TextBox +0xDC top, +0xE0 bottom, RGBA; the window's own, put back by nothing as the window
+        // only shows while the pad is away).
+        for (const uint32_t at : {0xDCu, 0xE0u}) {
+            Memory::Write32(pane + at, 0x33333300u | (Memory::Read32(pane + at) & 0xFFu));
+        }
         break;
     }
     static bool s_logged = false;
