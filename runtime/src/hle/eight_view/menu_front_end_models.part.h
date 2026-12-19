@@ -8,11 +8,12 @@
 // 5-12's the fork's two model banks (menu_models.part.h), which make 8 more textures and draw models 4-11.
 //
 // Section 0x54's model renderer makes one model slot per local player the menus know of (Pages::ModelRenderer::
-// OnInit: GetModelCount's count, SectionParams +292, kept at page +132 and given to MenuModelMgr::Init),
-// and the banks are made only for a count of 4 with players 5-N registered (MenuModelMgr::Init's hook,
-// InFiveToEightMenus). So while the renderer is made on our page SectionParams' count reads 4
-// and the players are the front end's (as the race start sets them, SetMenuState); after, SectionParams' count is the
-// game's again (the 5-8 menus' other code keys on it).
+// OnInit: the count at SectionParams +292, kept at page +132 and given to MenuModelMgr::Init), and the banks are made
+// only for a count of 4 with players 5-N registered (MenuModelMgr::Init's hook, InFiveToEightMenus). The menu scene
+// loads the drivers' archives for the count it starts with, so the count is 4 from the move into our section on
+// (SetNextSection, before the scene is made: a count raised later had MenuDriverModelMgr wait for archives never
+// asked for), as it is after a race of 4 locals; while the renderer is made the players are the front end's (as the
+// race start sets them, SetMenuState).
 void* GuestToHostPtr(uint32_t addr, size_t len); // hle/gx (the EFB copies' destinations, as GXCopyTex gets them)
 
 namespace {
@@ -76,6 +77,16 @@ void FrontEndModelsStep(CpuContext* ctx) {
     }
 }
 } // namespace
+
+// The move into a section (SectionMgr::SetNextSection's hook, menu_front_end.part.h): into ours, a count of 4.
+void FrontEndModelsBeforeSection(uint32_t section) {
+    const mkw::SectionParams params = mkw::SectionParams::Get();
+    if (!FrontEndModels() || section != kSectionMultiMenus || !params.Valid() || params.MenuPlayerCount().Get() == kNativeLocals) {
+        return;
+    }
+    RT_LOGF("eight-view", "front end: models: menu player count %u -> 4%c", params.MenuPlayerCount().Get(), 10);
+    params.MenuPlayerCount().Set(kNativeLocals);
+}
 
 // Pages::ModelRenderer::OnInit(page) (USA 0x8063834C): on our page, with the front end's players and a count of 4
 // (see the top).

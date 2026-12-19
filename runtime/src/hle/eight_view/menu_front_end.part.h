@@ -1104,7 +1104,8 @@ void LogSectionTimes(uint32_t section) {
 } // namespace
 
 namespace {
-void FrontEndModelsStep(CpuContext* ctx); // menu_front_end_models.part.h
+void FrontEndModelsStep(CpuContext* ctx);              // menu_front_end_models.part.h
+void FrontEndModelsBeforeSection(uint32_t section);    // menu_front_end_models.part.h
 } // namespace
 
 // The pad read (menu_texts.part.h EightViewRouteRead, last): our page's input, taken from the game's pages.
@@ -1333,6 +1334,7 @@ extern "C" void SectionMgr_SetNextSection_80635a3c(CpuContext* ctx) {
         } else {
             RT_LOGF("eight-view", "front end: section 0x%02X -> 0x%02X%c", from, to, 10);
         }
+        FrontEndModelsBeforeSection(ctx->gpr[4]);
     }
     MKW_GUEST_NEXT(80635A3C)(ctx);
 }
