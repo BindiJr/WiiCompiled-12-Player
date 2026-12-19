@@ -86,7 +86,7 @@ $switches.Remove('MKW_CHECK_SHOWN')
 $switches.Remove('MKW_CHECK_SCREEN_ON')
 $switches.Remove('MKW_CHECK_SCREEN_BURST')
 # MKW_CHECK_RECORD=<seconds> (with MKW_CHECK_SHOWN=1): a video of the game's window, from the moment it has one, by
-# ffmpeg's gdigrab at 60 fps (MKW_CHECK_FFMPEG, default C:\mkw\toolkit\ffmpeg\ffmpeg.exe), as record-<case>.mp4 in
+# ffmpeg's gdigrab (about 21 fps at 1920x1080 on Mark) (MKW_CHECK_FFMPEG, default C:\mkw\toolkit\ffmpeg\ffmpeg.exe), as record-<case>.mp4 in
 # MKW_CAPTURE_DIR (else the case's folder). No sound.
 $recordSeconds = [int]"0$($switches['MKW_CHECK_RECORD'])"
 $ffmpeg = if ($switches['MKW_CHECK_FFMPEG']) { $switches['MKW_CHECK_FFMPEG'] } else { 'C:\mkw\toolkit\ffmpeg\ffmpeg.exe' }
@@ -624,9 +624,10 @@ public static class MkwRec {
     New-Item -ItemType Directory -Force $dir | Out-Null
     $out = Join-Path $dir "record-$($s.Case.Name).mp4"
     $w = $r.Rt - ($r.Rt % 2); $hh = $r.B - ($r.B % 2)
+    # (gdigrab manages about 21 frames a second at 1920x1080 on Mark, stamped in real time; ddagrab hung there.)
     $ffArgs = "-hide_banner -loglevel error -y -f gdigrab -framerate 60 -draw_mouse 0 -offset_x $($p.X) -offset_y $($p.Y) " +
-            "-video_size ${w}x${hh} -i desktop -t $recordSeconds -c:v libx264 -preset ultrafast -crf 20 -pix_fmt yuv420p `"$out`""
-    $s.Recorder = Start-Process -FilePath $ffmpeg -ArgumentList $ffArgs -PassThru -WindowStyle Hidden
+              "-video_size ${w}x${hh} -i desktop -t $recordSeconds -c:v libx264 -preset ultrafast -crf 20 -pix_fmt yuv420p `"$out`""
+    $s.Recorder = Start-Process -FilePath $ffmpeg -ArgumentList $ffArgs -PassThru -WindowStyle Hidden -RedirectStandardError "$out.log"
     Write-Host "  recording ${w}x${hh} at $($p.X),$($p.Y) for $recordSeconds s: $out"
 }
 
