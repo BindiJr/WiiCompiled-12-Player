@@ -57,6 +57,9 @@ bool VoteIn();
 int32_t Drawn();
 int32_t RouletteRow();
 bool Decided();
+bool ModelsOn();
+uint32_t ModelBuffer(uint32_t port);
+bool ModelShown(uint32_t port);
 uint32_t PickerPort();
 uint32_t SeriesRace();
 uint32_t SeriesRaces();
@@ -68,6 +71,7 @@ enum : int {
 };
 void Clicked(int kind, uint32_t index);
 } // namespace front_end
+void* GuestToHostPtr(uint32_t addr, size_t len); // hle/gx: an EFB copy's destination as aurora keys it
 
 #include "front_end_movie.h"
 namespace front_end_art {
@@ -143,6 +147,8 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .player { width: 560dp; height: 116dp; }
 .player .tag { left: 4dp; top: 13dp; }
 .player img.face { left: 70dp; top: 34dp; width: 64dp; height: 64dp; }
+/* MKW_FRONT_END_MODELS: the player's driver, the game's own model (its 256x256 texture), where the face is. */
+img.model { width: 116dp; height: 116dp; }
 .player .name { left: 150dp; top: 1.65dp; line-height: 56.7dp; }
 .player img.ride { left: 188dp; top: 63dp; width: 88dp; height: 46dp; }
 .player .vehicle { left: 147dp; width: 170dp; top: 57.65dp; line-height: 56.7dp; text-align: center; }
@@ -353,6 +359,9 @@ std::string PageRml() {
                       "<div class=\"arrow right p%d\" id=\"dr%d\" style=\"left: 518dp;\"></div></div>\n",
                       p + 1, p, p % 2 == 0 ? 30 : 1890 - 560, 146 + (p / 2) * 125, Tag("", p + 1, 4, 13).c_str(), p, p, p, p, p + 1, p,
                       p + 1, p, p, p, p + 1, p, p + 1, p);
+        cols[p % 2] += buf;
+        std::snprintf(buf, sizeof(buf), "<img class=\"model hide\" id=\"mdl%d\" style=\"left: %ddp; top: %ddp;\" src=\"\"/>\n", p,
+                      (p % 2 == 0 ? 30 : 1890 - 560) + 44, 146 + (p / 2) * 125 + 6);
         cols[p % 2] += buf;
     }
     chars += "<div class=\"stack\" id=\"lcol\">" + cols[0] + "</div><div class=\"stack\" id=\"rcol\">" + cols[1] + "</div>";
@@ -582,6 +591,21 @@ void DrawChars(uint32_t joined) {
             continue;
         }
         SetSrc("face" + n, std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[card].code + "_64x64.tpl");
+        // The driver's model in place of the face, once the game draws it (its texture's EFB copy, aurora's
+        // register_copy_texture; the source names the address: a new scene's models have new textures).
+        const uint32_t model = front_end::ModelShown(p) ? front_end::ModelBuffer(p) : 0u;
+        if (model != 0) {
+            char source[40];
+            std::snprintf(source, sizeof(source), "efb://model%u-%08x", p, model);
+            static std::array<uint32_t, 12> s_registered{};
+            if (s_registered[p] != model) {
+                s_registered[p] = model;
+                aurora::rmlui::register_copy_texture(source, GuestToHostPtr(model, 0), 256, 256);
+            }
+            SetSrc("mdl" + n, source);
+        }
+        SetClass("mdl" + n, "hide", model == 0);
+        SetClass("face" + n, "hide", model != 0);
         SetText("who" + n, kCardArt[card].name);
         SetClasses("who" + n, stage == 0 ? "name t-dim" : "name t-white");
         SetSrc("ride" + n, VehicleArt(front_end::VehicleOf(p)));

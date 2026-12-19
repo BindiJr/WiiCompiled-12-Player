@@ -1,0 +1,115 @@
+// Part of eight_view_menu.cpp: our own front end's 3D models (docs/8-player/102-own-front-end-study.md section 8.8).
+// Included once from eight_view_menu.cpp, after menu_front_end.part.h. Not a standalone header.
+//
+// MKW_FRONT_END_MODELS=1 (with MKW_FRONT_END; off by default): every player's driver on our Characters & Vehicles
+// page, as the game's own pick pages show theirs. The game draws each menu model into a 256x256 texture of its own
+// (RendererMenu::DrawModels: model i into the middle of the frame, copied into texture i); our page shows those
+// copies (front_end_page.cpp, aurora's register_copy_texture). Players 1-4's are the game's 4 model slots, players
+// 5-12's the fork's two model banks (menu_models.part.h), which make 8 more textures and draw models 4-11.
+//
+// Section 0x54's model renderer makes one model slot per local player the menus know of (Pages::ModelRenderer::
+// GetModelCount: SectionParams +292) when it activates, and the banks are made only for a count of 4 with players
+// 5-N registered (MenuModelMgr::Init's hook, InFiveToEightMenus). So while it activates on our page the count reads 4
+// and the players are the front end's (as the race start sets them, SetMenuState); after, the count is the game's
+// again (the 5-8 menus' other code keys on it).
+void* GuestToHostPtr(uint32_t addr, size_t len); // hle/gx (the EFB copies' destinations, as GXCopyTex gets them)
+
+namespace {
+bool FrontEndModels() {
+    static const bool s_on = [] {
+        const char* v = EnvSwitches::Get("MKW_FRONT_END_MODELS");
+        return v != nullptr && std::strcmp(v, "0") != 0;
+    }();
+    return s_on && FrontEndOn();
+}
+
+// The character asked for in each player's model (port p: model p), -1 none yet.
+std::array<int32_t, kMaxLocals> g_feModel = FilledArray<int32_t, kMaxLocals>(-1);
+
+// The guest TextureHolder* of model i (the game's 4, then the banks' 8), or 0.
+uint32_t FrontEndModelHolder(uint32_t i) {
+    const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
+    if (!IsGuestPointer(mgr) || i >= kMaxLocals) return 0;
+    const uint32_t textures = g_banks[0].mgr == mgr && IsGuestPointer(g_banks[0].textures) ? g_banks[0].textures
+                              : i < kNativeLocals                                       ? Memory::Read32(mgr + 36)
+                                                                                         : 0u;
+    if (!IsGuestPointer(textures)) return 0;
+    const uint32_t holder = Memory::Read32(textures + i * 4);
+    return IsGuestPointer(holder) ? holder : 0u;
+}
+
+// Each frame on our page: each joined player's model is their card's character (MenuDriverModel::SetPlayerCharacter,
+// what MenuModelMgr::RequestDriverModel ends in; players 5-12's in their bank's slots, as PutEarlierPicks does).
+void FrontEndModelsStep(CpuContext* ctx) {
+    if (!FrontEndModels() || ctx == nullptr) return;
+    const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
+    const uint32_t drivers = IsGuestPointer(mgr) ? Memory::Read32(mgr + 20) : 0u;
+    if (!IsGuestPointer(drivers) || Memory::Read8(mgr + 33) == 0) return;
+    for (uint32_t p = 0; p < kMaxLocals; ++p) {
+        const uint32_t character = kCards[g_fe.card[p] % 25].character;
+        if ((g_fe.joined >> p & 1u) == 0 || character >= kFirstMiiCharacter || g_feModel[p] == static_cast<int32_t>(character)) {
+            continue;
+        }
+        const CpuContext saved = *ctx;
+        if (p < kNativeLocals) {
+            if (p >= Memory::Read8(mgr + 33)) continue;
+            ctx->gpr[3] = drivers;
+            ctx->gpr[4] = p;
+            ctx->gpr[5] = character;
+            MKW_GUEST_FUNC(80830D00)(ctx); // MenuDriverModel::SetPlayerCharacter
+            *ctx = saved;
+        } else {
+            const BankScope bank((p - kNativeLocals) / kNativeLocals);
+            const uint32_t s = (p - kNativeLocals) % kNativeLocals;
+            if (!BankReady() || Bank().in || s >= BankPlayers()) continue;
+            SwapDriverSlots(); // (the bank's slots in)
+            ctx->gpr[3] = drivers;
+            ctx->gpr[4] = s;
+            ctx->gpr[5] = character;
+            MKW_GUEST_FUNC(80830D00)(ctx); // MenuDriverModel::SetPlayerCharacter
+            *ctx = saved;
+            SwapDriverSlots();
+        }
+        g_feModel[p] = static_cast<int32_t>(character);
+        RT_LOGF("eight-view", "front end: model %u: character %u%c", p + 1, character, 10);
+    }
+}
+} // namespace
+
+// Pages::ModelRenderer::OnActivate(page) (USA 0x8063863C): on our page, with the front end's players and a count of 4
+// (see the top).
+extern "C" void ModelRenderer_OnActivate_805f5520(CpuContext* ctx) {
+    if (!FrontEndModels() || CurrentSection() != kSectionMultiMenus) {
+        MKW_GUEST_NEXT(805F5520)(ctx);
+        return;
+    }
+    EightViewFrontEndSetPlayers(g_fe.players);
+    for (uint32_t i = 0; i < kExtraLocals; ++i) {
+        g_extrasRegistered[i] = kNativeLocals + i < g_fe.players;
+    }
+    const mkw::SectionParams params = mkw::SectionParams::Get();
+    if (!params.Valid()) {
+        MKW_GUEST_NEXT(805F5520)(ctx);
+        return;
+    }
+    {
+        const mkw::ScopedGuestWrite<uint32_t> count(params.MenuPlayerCount(), kNativeLocals);
+        MKW_GUEST_NEXT(805F5520)(ctx);
+    }
+    g_feModel.fill(-1);
+    uint32_t holders = 0;
+    for (uint32_t i = 0; i < kMaxLocals; ++i) holders += FrontEndModelHolder(i) != 0 ? 1u : 0u;
+    RT_LOGF("eight-view", "front end: models: %u textures for %u players%c", holders, g_fe.players, 10);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x805F5520, ModelRenderer_OnActivate_805f5520, "ModelRenderer_OnActivate_805f5520");
+
+namespace front_end {
+bool ModelsOn() { return FrontEndModels(); }
+// Model p's texture: the guest address the game copies it into (TextureHolder +4), 0 none.
+uint32_t ModelBuffer(uint32_t port) {
+    const uint32_t holder = FrontEndModels() ? FrontEndModelHolder(port) : 0u;
+    const uint32_t buffer = holder != 0 ? Memory::Read32(holder + 4) : 0u;
+    return IsGuestPointer(buffer) ? buffer : 0u;
+}
+bool ModelShown(uint32_t port) { return port < kMaxLocals && g_feModel[port] >= 0; }
+} // namespace front_end

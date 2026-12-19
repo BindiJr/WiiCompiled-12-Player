@@ -1103,6 +1103,10 @@ void LogSectionTimes(uint32_t section) {
 }
 } // namespace
 
+namespace {
+void FrontEndModelsStep(CpuContext* ctx); // menu_front_end_models.part.h
+} // namespace
+
 // The pad read (menu_texts.part.h EightViewRouteRead, last): our page's input, taken from the game's pages.
 void EightViewFrontEndRead(PADStatus* statuses) {
     LogSectionTimes(CurrentSection());
@@ -1209,6 +1213,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         }
         if (ctx != nullptr) {
             ShowBackModel(ctx);
+            FrontEndModelsStep(ctx);
             FlushSounds(ctx);
         } else {
             g_fe.sounds.clear();
