@@ -1229,6 +1229,9 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             g_fe.pageFrames == (g_fe.visits == 1 ? std::max<uint32_t>(g_fe.testStart, 12) - 10 : 2u)) {
             FrameCaptureNamed(g_fe.visits == 1 ? "fe-page" : "fe-page-back");
         }
+        if (g_fe.testStart > 0 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr && g_fe.visits == 1 && g_fe.pageFrames == 32) {
+            FrameCaptureNamed("fe-join"); // (Join, before the test's presses open the rules)
+        }
         bool press = false;
         if (g_fe.testStart > 0 && g_fe.pageFrames == 1) {
             g_fe.joined = (1u << g_fe.players) - 1u; // test: players 1-N in
