@@ -8,10 +8,11 @@
 // 5-12's the fork's two model banks (menu_models.part.h), which make 8 more textures and draw models 4-11.
 //
 // Section 0x54's model renderer makes one model slot per local player the menus know of (Pages::ModelRenderer::
-// GetModelCount: SectionParams +292) when it activates, and the banks are made only for a count of 4 with players
-// 5-N registered (MenuModelMgr::Init's hook, InFiveToEightMenus). So while it activates on our page the count reads 4
-// and the players are the front end's (as the race start sets them, SetMenuState); after, the count is the game's
-// again (the 5-8 menus' other code keys on it).
+// OnInit keeps GetModelCount's count, SectionParams +292, at page +132; OnActivate gives it to MenuModelMgr::Init),
+// and the banks are made only for a count of 4 with players 5-N registered (MenuModelMgr::Init's hook,
+// InFiveToEightMenus). So on our page the renderer's count is 4, and while it activates SectionParams' count reads 4
+// and the players are the front end's (as the race start sets them, SetMenuState); after, SectionParams' count is the
+// game's again (the 5-8 menus' other code keys on it).
 void* GuestToHostPtr(uint32_t addr, size_t len); // hle/gx (the EFB copies' destinations, as GXCopyTex gets them)
 
 namespace {
@@ -91,6 +92,10 @@ extern "C" void ModelRenderer_OnActivate_805f5520(CpuContext* ctx) {
     if (!params.Valid()) {
         MKW_GUEST_NEXT(805F5520)(ctx);
         return;
+    }
+    const uint32_t page = ctx->gpr[3];
+    if (Memory::Read8(page + 132) < kNativeLocals) {
+        Memory::Write8(page + 132, kNativeLocals); // (OnInit's count, GetModelCount's: what Init is given)
     }
     {
         const mkw::ScopedGuestWrite<uint32_t> count(params.MenuPlayerCount(), kNativeLocals);
