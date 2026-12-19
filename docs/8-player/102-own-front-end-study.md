@@ -89,6 +89,15 @@ Grepping for the menu globals the race code uses:
 
 They all become plain values the front end sets. This is the part phase 0 must prove: every one of them set without the game's pages, for 12 players on two TVs.
 
+**The hidden-state pass (Dec 19, 2026, `w/front-end-1`).** What our loop now sets as the game's pages leave it, besides the list above:
+- **Players 1-N with no gaps.** A joining controller moves onto the lowest free player, as the connect page does; any gaps close at Go. So racer r is on port r, which SectionPad slots 1-4 and the extra pads 5-12 assume.
+- **SectionParams +292 (the menu's local count):** 2-4, or 4 with players 5-N. The CPU-pick fixes (character clash, battle vehicles) and the name balloons read it.
+- **The race section for that many locals:** 0x20-0x23 VS, 0x24-0x27 team VS, 0x28-0x2B battle.
+- **Race to race comes back to our page.** The game's own Next would otherwise start the next race under the licence's course and race-count rules.
+- **Battle vehicles: the standard kart or bike of the player's weight class.** The game's battle kart page gives each character two vehicles (its `-allkart_BT` archive: MBBATTLE12's log has "player 5 (character 6) has 2 vehicles"). Only those vehicles have the teams' red and blue race models (`Race/Kart/{s,m,l}df_{kart,bike}_{red,blue}-*.szs`), so any other vehicle has no file and crashes at the start. Ours keeps the player's kart-or-bike choice and weight class, as the game's page would.
+- **Battle rules:** no Class row (always 50cc, as BattleModeSelect). The Courses row is the arenas, Random or In Order, with no course page until there is an arena page.
+- **Not set yet:** a team pick (teams alternate red and blue: at most 6 a team), an arena pick, and the cup (Settings +0x20).
+
 ## 2. What the front end is drawn with
 
 | Option | Look | Input | Work |
