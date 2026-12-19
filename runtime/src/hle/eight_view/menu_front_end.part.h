@@ -43,6 +43,11 @@ enum : int {
     kClickVehicleRight, kClickVehicle, kClickDriftLeft, kClickDriftRight, kClickDrift, kClickBack, kClickCup, kClickCourse
 };
 void Clicked(int kind, uint32_t index);
+uint32_t Tv(uint32_t port); // below
+// The page's character grid's columns on each TV (5: the 5 x 5 grid; 13: MKW_FRONT_END_CARDS's 2 rows), for the
+// cursor's up, down, left and right to follow what is drawn.
+std::array<uint32_t, 2> g_cardColumns{5, 5};
+void SetCardColumns(uint32_t tv, uint32_t columns) { g_cardColumns[tv % 2] = columns; }
 } // namespace front_end
 extern "C" void RealControllerHolder_SetDriftType_80520f2c(CpuContext* ctx); // race_input.part.h's hook
 namespace {
@@ -241,14 +246,20 @@ void CharsStep(uint32_t port, uint16_t now) {
     const bool left = (now & PAD_BUTTON_LEFT) != 0, right = (now & PAD_BUTTON_RIGHT) != 0;
     const bool a = (now & PAD_BUTTON_A) != 0, b = (now & PAD_BUTTON_B) != 0;
     if (st == kStageCharacter) {
-        // The cards: 5 x 5, across the rows (the page's grid). Off an edge the cursor comes back on the other side,
-        // as the game's roster (its button navigation wraps both ways, menu_character_select.part.h Neighbour).
-        constexpr uint32_t kCols = 5, kN = static_cast<uint32_t>(kCards.size());
+        // The cards: across the rows of the page's grid (5 x 5, or 13 wide), the last row maybe shorter. Off an edge
+        // the cursor comes back on the other side, as the game's roster (its button navigation wraps both ways,
+        // menu_character_select.part.h Neighbour).
+        const uint32_t kCols = front_end::g_cardColumns[front_end::Tv(port) % 2], kN = static_cast<uint32_t>(kCards.size());
+        const uint32_t rows = (kN + kCols - 1) / kCols;
+        const auto length = [&](uint32_t r) { return std::min(kCols, kN - r * kCols); };
         const uint32_t was = c;
-        if ((now & PAD_BUTTON_UP) != 0) c = (c + kN - kCols) % kN;
-        else if ((now & PAD_BUTTON_DOWN) != 0) c = (c + kCols) % kN;
-        if (left) c = c - c % kCols + (c % kCols + kCols - 1) % kCols;
-        else if (right) c = c - c % kCols + (c % kCols + 1) % kCols;
+        uint32_t r = c / kCols, k = c % kCols;
+        if ((now & PAD_BUTTON_UP) != 0) r = (r + rows - 1) % rows;
+        else if ((now & PAD_BUTTON_DOWN) != 0) r = (r + 1) % rows;
+        k = std::min(k, length(r) - 1);
+        if (left) k = (k + length(r) - 1) % length(r);
+        else if (right) k = (k + 1) % length(r);
+        c = r * kCols + k;
         if (c != was) {
             Sfx(kSndMove, port);
         } else if (a && kCards[c].character == 0xFF) {

@@ -104,6 +104,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_FRAME_PACE_EARLY", Tier::OptIn},
     {"MKW_FRAME_TRACE", Tier::Diagnostic},
     {"MKW_FRONT_END", Tier::OptIn},
+    {"MKW_FRONT_END_CARDS", Tier::OptIn},
     {"MKW_FRONT_END_COURSE", Tier::OptIn},
     {"MKW_FRONT_END_LOOK", Tier::OptIn},
     {"MKW_FRONT_END_MODELS", Tier::OptIn},
