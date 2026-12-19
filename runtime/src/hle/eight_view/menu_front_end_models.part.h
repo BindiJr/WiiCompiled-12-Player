@@ -76,7 +76,6 @@ void FrontEndModelsStep(CpuContext* ctx) {
         RT_LOGF("eight-view", "front end: model %u: character %u%c", p + 1, character, 10);
     }
 }
-} // namespace
 
 // The move into a section (SectionMgr::SetNextSection's hook, menu_front_end.part.h): into ours, a count of 4.
 void FrontEndModelsBeforeSection(uint32_t section) {
@@ -87,6 +86,8 @@ void FrontEndModelsBeforeSection(uint32_t section) {
     RT_LOGF("eight-view", "front end: models: menu player count %u -> 4%c", params.MenuPlayerCount().Get(), 10);
     params.MenuPlayerCount().Set(kNativeLocals);
 }
+
+} // namespace
 
 // Pages::ModelRenderer::OnInit(page) (USA 0x8063834C): on our page, with the front end's players and a count of 4
 // (see the top).
