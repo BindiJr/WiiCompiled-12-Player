@@ -768,7 +768,7 @@ void Watch(uint32_t joined) {
         const uint32_t picked[7] = {front_end::Mode(), rules[0], rules[1], rules[2], rules[4], 0, front_end::Tvs() >= 2 ? 1u : 0u};
         focusId = focus == kRowStart ? "start" : focus == kRowRaces ? "races" : "o" + std::to_string(focus * 8 + picked[focus]);
     } else if (screen == 2) {
-        focusId = "cn" + std::to_string(front_end::CourseRow() % 4);
+        focusId = "course" + std::to_string(front_end::CourseRow() % 4); // (the row: no light copy, see Animate)
     }
     if (focusId != g_seen.focusId) {
         if (!focusId.empty() && !g_seen.focusId.empty()) {
