@@ -91,6 +91,10 @@ $switches.Remove('MKW_CHECK_SCREEN_BURST')
 $recordSeconds = [int]"0$($switches['MKW_CHECK_RECORD'])"
 $ffmpeg = if ($switches['MKW_CHECK_FFMPEG']) { $switches['MKW_CHECK_FFMPEG'] } else { 'C:\mkw\toolkit\ffmpeg\ffmpeg.exe' }
 $switches.Remove('MKW_CHECK_RECORD')
+# MKW_CHECK_MENU_LINGER=<seconds> (default 3): how long a menu case (Until) stays on its page after its line, e.g. to
+# record the page in motion.
+$menuLinger = if ($switches['MKW_CHECK_MENU_LINGER']) { [int]$switches['MKW_CHECK_MENU_LINGER'] } else { 3 }
+$switches.Remove('MKW_CHECK_MENU_LINGER')
 $switches.Remove('MKW_CHECK_FFMPEG')
 if ($switches.ContainsKey('MKW_CHECK_COURSE')) {
     if (-not $Course) { $Course = $switches['MKW_CHECK_COURSE'] }
@@ -625,7 +629,7 @@ public static class MkwRec {
     $out = Join-Path $dir "record-$($s.Case.Name).mp4"
     $w = $r.Rt - ($r.Rt % 2); $hh = $r.B - ($r.B % 2)
     # (gdigrab manages about 21 frames a second at 1920x1080 on Mark, stamped in real time; ddagrab hung there.)
-    $ffArgs = "-hide_banner -loglevel error -y -f gdigrab -framerate 60 -draw_mouse 0 -offset_x $($p.X) -offset_y $($p.Y) " +
+    $ffArgs = "-hide_banner -nostdin -loglevel error -y -f gdigrab -framerate 60 -draw_mouse 0 -offset_x $($p.X) -offset_y $($p.Y) " +
               "-video_size ${w}x${hh} -i desktop -t $recordSeconds -c:v libx264 -preset ultrafast -crf 20 -pix_fmt yuv420p `"$out`""
     $s.Recorder = Start-Process -FilePath $ffmpeg -ArgumentList $ffArgs -PassThru -WindowStyle Hidden -RedirectStandardError "$out.log"
     Write-Host "  recording ${w}x${hh} at $($p.X),$($p.Y) for $recordSeconds s: $out"
@@ -652,7 +656,7 @@ function Step-Case($s) {
         # Expect line is in, then 1 s more; at most 8 s. A menu case (Until): 3 s on its page.
         if ($s.EndedAt) {
             $since = ((Get-Date) - $s.EndedAt).TotalSeconds
-            if ($s.Case.ContainsKey('Until')) { if ($since -ge 3) { $done = $true } }
+            if ($s.Case.ContainsKey('Until')) { if ($since -ge $menuLinger) { $done = $true } }
             elseif ($since -ge 8) { $done = $true }
             elseif ($s.ResultsAt) { if (((Get-Date) - $s.ResultsAt).TotalSeconds -ge 1) { $done = $true } }
             else {
