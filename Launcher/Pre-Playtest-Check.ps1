@@ -232,7 +232,8 @@ $cases = @(
     # the race starts with everything set by us, then back through the results to our page. FE8: 8 on one TV, Quit.
     @{ Name = 'FE12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)'
-       Expect = @('front end: start: 12 players, 2 TVs', 'Dual display canvas on', 'front end: back on our page') }
+       Expect = @('front end: start: 12 players, 2 TVs', 'Dual display canvas on', 'front end: back on our page',
+                  'front end: drift \(M Modern, C Classic\): [MC]( [MC]){11}', 'picks: player 12: character .*drift .* \(shared pages\)') }
     # Reference pictures of the game's own pages (doc 102 phase 1: our pages beside the game's). Each stops on its page
     # (the menu boot, 4 players); run with MKW_CHECK_SHOWN=1, MKW_CHECK_WINDOW=1920x1080, MKW_CHECK_SCREEN_ON=reached
     # and MKW_CAPTURE_DIR for a picture of the screen. REFCHARS12: the character select with 12 players.
@@ -248,7 +249,7 @@ $cases = @(
     @{ Name = 'REFCHARS12'; Env = $short + @{ MKW_MENU_BOOT = 'characters'; MKW_TEST_MENU_PLAYERS = '12' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = '\[menu-boot\] reached' }
     @{ Name = 'FE8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
-       Expect = @('front end: start: 8 players, 1 TV', 'front end: test: Quit') ; Forbid = @('Dual display canvas on') }
+       Expect = @('front end: start: 8 players, 1 TV', 'front end: test: Quit', 'front end: drift \(M Modern, C Classic\): [MC]( [MC]){7}') ; Forbid = @('Dual display canvas on') }
     @{ Name = 'TEAM12'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '12' }
        Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
        Expect = @('\[menu-boot\] page 114: A \(Team Race\)', 'menu: solo testing: player 12 joins',
