@@ -279,7 +279,8 @@ const Image* Load(std::string_view source) {
         rest = rest.substr(0, rest.size() - 6);
     }
     // "...tpl#ink": its dark part as black ink, its light part clear (a material lerping a colour to black by the
-    // texel, as the game's checkers over their buttons' colour).
+    // texel, as the game's checkers over their buttons' colour), at half the size (2 x 2 texels averaged: the game
+    // draws its checker textures at half their texels).
     const bool ink = rest.size() > 4 && rest.substr(rest.size() - 4) == "#ink";
     if (ink) {
         rest = rest.substr(0, rest.size() - 4);
@@ -297,12 +298,23 @@ const Image* Load(std::string_view source) {
                             image->rgba[o] = image->rgba[o + 1] = image->rgba[o + 2] = 255;
                         }
                     }
-                    if (ink) {
-                        for (size_t o = 0; o + 3 < image->rgba.size(); o += 4) {
-                            const uint8_t level = image->rgba[o + 1];
-                            image->rgba[o + 3] = static_cast<uint8_t>((255 - level) * image->rgba[o + 3] / 255);
-                            image->rgba[o] = image->rgba[o + 1] = image->rgba[o + 2] = 0;
+                    if (ink && image->width >= 2 && image->height >= 2) {
+                        const uint32_t w = image->width / 2, h = image->height / 2;
+                        std::vector<uint8_t> half(size_t(w) * h * 4, 0);
+                        for (uint32_t y = 0; y < h; ++y) {
+                            for (uint32_t x = 0; x < w; ++x) {
+                                uint32_t level = 0, alpha = 0;
+                                for (uint32_t k = 0; k < 4; ++k) {
+                                    const size_t o = (size_t(y * 2 + k / 2) * image->width + x * 2 + k % 2) * 4;
+                                    level += image->rgba[o + 1];
+                                    alpha += image->rgba[o + 3];
+                                }
+                                half[(size_t(y) * w + x) * 4 + 3] = static_cast<uint8_t>((255 - level / 4) * (alpha / 4) / 255);
+                            }
                         }
+                        image->width = w;
+                        image->height = h;
+                        image->rgba = std::move(half);
                     }
                 }
             }

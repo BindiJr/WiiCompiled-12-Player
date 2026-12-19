@@ -132,14 +132,11 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .glass { border: 2dp #808088; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); }
 .opt { border: 2dp #6b6900; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); text-align: center; }
 /* The picked option (the game's Rules page, measured at 1080 lines): red running to orange down the button under a
-   black checker of 8 dp cells (the game's tt_pattern_chek texture, its dark half; drawn at twice its texels, so sharp
-   at this size), in a dark olive frame, the text white. */
-@spritesheet chek {
-  src: game://Scene/UI/MenuMulti.szs/button/timg/tt_pattern_chek_alpha_nasi_32x32.tpl#ink;
-  resolution: 2x;
-  chek-cell: 0px 0px 32px 32px;
-}
-.opt.picked { border: 3dp #686200; decorator: image(chek-cell repeat), vertical-gradient(#9d0800 #9d4e00); }
+   black checker of 8 dp cells (the game's tt_pattern_chek texture's dark half, at half its texels as the game draws
+   it), in a dark olive frame, the text white. */
+.opt.picked { border: 3dp #686200;
+              decorator: image(game://Scene/UI/MenuMulti.szs/button/timg/tt_pattern_chek_alpha_nasi_32x32.tpl#ink repeat),
+                         vertical-gradient(#9d0800 #9d4e00); }
 /* The game's OK and Revise (its connect screen, measured): OK a dark gold plate with lighter bands every 19 dp, a dim
    gold top edge, a bright yellow bottom one, the sides glowing yellow down the middle; Revise black with faint grey
    bands, a thin olive top edge, the sides olive. Their side glows are the .sd children. */
