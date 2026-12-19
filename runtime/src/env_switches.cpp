@@ -170,6 +170,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_TEST_FRAMERATE_FLIP", Tier::Test},
     {"MKW_TEST_FRONT_END", Tier::Test},
     {"MKW_TEST_FRONT_END_BACK", Tier::Test},
+    {"MKW_TEST_FRONT_END_HOLD", Tier::Test},
     {"MKW_TEST_HEAP_OVERRUN", Tier::Test},
     {"MKW_TEST_HOLD", Tier::Test},
     {"MKW_TEST_HUD_POPUP", Tier::Test},
