@@ -58,7 +58,7 @@ int32_t Drawn();
 int32_t RouletteRow();
 bool Decided();
 bool ModelsOn();
-uint32_t ModelBuffer(uint32_t port);
+uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height);
 bool ModelShown(uint32_t port);
 uint32_t PickerPort();
 uint32_t SeriesRace();
@@ -593,14 +593,15 @@ void DrawChars(uint32_t joined) {
         SetSrc("face" + n, std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[card].code + "_64x64.tpl");
         // The driver's model in place of the face, once the game draws it (its texture's EFB copy, aurora's
         // register_copy_texture; the source names the address: a new scene's models have new textures).
-        const uint32_t model = front_end::ModelShown(p) ? front_end::ModelBuffer(p) : 0u;
+        uint32_t width = 0, height = 0;
+        const uint32_t model = front_end::ModelShown(p) ? front_end::ModelBuffer(p, &width, &height) : 0u;
         if (model != 0) {
             char source[40];
             std::snprintf(source, sizeof(source), "efb://model%u-%08x", p, model);
             static std::array<uint32_t, 12> s_registered{};
             if (s_registered[p] != model) {
                 s_registered[p] = model;
-                aurora::rmlui::register_copy_texture(source, GuestToHostPtr(model, 0), 256, 256);
+                aurora::rmlui::register_copy_texture(source, GuestToHostPtr(model, 0), width, height);
             }
             SetSrc("mdl" + n, source);
         }

@@ -15,6 +15,9 @@
 // asked for), as it is after a race of 4 locals; while the renderer is made the players are the front end's (as the
 // race start sets them, SetMenuState).
 void* GuestToHostPtr(uint32_t addr, size_t len); // hle/gx (the EFB copies' destinations, as GXCopyTex gets them)
+namespace front_end {
+uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height); // below
+}
 
 namespace {
 bool FrontEndModels() {
@@ -54,7 +57,7 @@ void LogFrontEndModels(uint32_t mgr, uint32_t drivers) {
         const uint32_t holder = FrontEndModelHolder(p);
         const uint32_t shown = p < kNativeLocals ? Memory::Read8(drivers + 20 + 12 * p) : 0xFFu;
         n += std::snprintf(line + n, sizeof(line) - n, " %u:%02X/%08X/%u", p + 1, shown,
-                           holder != 0 ? Memory::Read32(holder + 4) : 0u, g_feCopies[p]);
+                           front_end::ModelBuffer(p, nullptr, nullptr), g_feCopies[p]);
     }
     RT_LOGF("eight-view", "%s%c", line, 10);
     g_feCopies.fill(0);
@@ -175,9 +178,15 @@ REGISTER_NATIVE_WRAPPER_AS(0x80563DB0, TextureHolder_CopyFromEFB_80563db0, "Text
 namespace front_end {
 bool ModelsOn() { return FrontEndModels(); }
 // Model p's texture: the guest address the game copies it into (TextureHolder +4), 0 none.
-uint32_t ModelBuffer(uint32_t port) {
+// The model's texture: TextureHolder +4 is an EGG::CapTexture (u16 width +0, height +2, image +12, what
+// EGG::CapTexture::copyFromEFB gives GXCopyTex).
+uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height) {
     const uint32_t holder = FrontEndModels() ? FrontEndModelHolder(port) : 0u;
-    const uint32_t buffer = holder != 0 ? Memory::Read32(holder + 4) : 0u;
+    const uint32_t texture = holder != 0 ? Memory::Read32(holder + 4) : 0u;
+    if (!IsGuestPointer(texture)) return 0u;
+    const uint32_t buffer = Memory::Read32(texture + 12);
+    if (width != nullptr) *width = Memory::Read16(texture);
+    if (height != nullptr) *height = Memory::Read16(texture + 2);
     return IsGuestPointer(buffer) ? buffer : 0u;
 }
 bool ModelShown(uint32_t port) { return port < kMaxLocals && g_feModel[port] >= 0; }
