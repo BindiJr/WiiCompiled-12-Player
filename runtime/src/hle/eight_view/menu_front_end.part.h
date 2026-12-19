@@ -57,6 +57,7 @@ struct FrontEnd {
     uint32_t players = 12, tvs = 2, course = 0x08;
     bool teams = false;
     bool onPage = false;  // section 0x54 is up: our page
+    bool backModel = false; // the flag requested (ShowBackModel) on this visit
     bool racing = false;  // we started the race (the way back is ours)
     bool leaving = false; // started: the menu section is still up until the race's loads
     bool startWanted = false;
@@ -842,6 +843,46 @@ void HideGamePages() {
 // as the pick pages play them (PlayPickVoice: the character's, by its card). One sound id plays at most every
 // kSoundGap frames and one voice every kVoiceGap, so 12 players moving at once don't stack. The OK sound gets its
 // note by the order of picking (the game's pick pages, PickSoundNote). Logged with MKW_TEST_SOUNDLOG or the test.
+// The game's waving flag behind our page (doc 102 section 8.4): the game's pages show it with a
+// BackGroundModelControl, whose update asks the ModelRenderer page (127) for the section's background model and makes
+// it visible. Our page has no such control, so we do its update: the model is the one the section's BackModel page
+// (0x5C) asked for in its own control (+456; the requested id at +376, the current one at +372).
+void ShowBackModel(CpuContext* ctx) {
+    static bool s_logged = false;
+    const auto& section = mkw::SectionMgr::Get().Section();
+    const uint32_t back = section.Page(0x5C), renderer = section.Page(127);
+    if (!IsPage(back, 0x5C) || !IsPage(renderer, 127)) {
+        if (!s_logged) {
+            s_logged = true;
+            RT_LOGF("eight-view", "front end: no background model (BackModel page %08X, renderer %08X)%c", back, renderer, 10);
+        }
+        return;
+    }
+    int32_t model = static_cast<int32_t>(Memory::Read32(back + 456 + 376));
+    if (model < 0) {
+        model = static_cast<int32_t>(Memory::Read32(back + 456 + 372));
+    }
+    if (model < 0) {
+        return;
+    }
+    const CpuContext saved = *ctx;
+    if (!g_fe.backModel) {
+        g_fe.backModel = true;
+        ctx->gpr[3] = renderer;
+        ctx->gpr[4] = static_cast<uint32_t>(model);
+        MKW_GUEST_FUNC(805F5984)(ctx); // ModelRenderer::RequestBackgroundModel
+        *ctx = saved;
+        if (!s_logged) {
+            s_logged = true;
+            RT_LOGF("eight-view", "front end: background model %d%c", model, 10);
+        }
+    }
+    ctx->gpr[3] = renderer;
+    ctx->gpr[4] = 1;
+    MKW_GUEST_FUNC(805F5A30)(ctx); // ModelRenderer::SetBackgroundModelVisibility
+    *ctx = saved;
+}
+
 void FlushSounds(CpuContext* ctx) {
     ++g_fe.frame;
     if (g_fe.sounds.empty()) {
@@ -1019,6 +1060,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
     if (section == kSectionMultiMenus) {
         if (!g_fe.onPage) {
             g_fe.onPage = true;
+            g_fe.backModel = false;
             g_fe.pageFrames = 0;
             g_fe.pageShownAt = NowSeconds();
             ++g_fe.visits;
@@ -1096,6 +1138,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             }
         }
         if (ctx != nullptr) {
+            ShowBackModel(ctx);
             FlushSounds(ctx);
         } else {
             g_fe.sounds.clear();
