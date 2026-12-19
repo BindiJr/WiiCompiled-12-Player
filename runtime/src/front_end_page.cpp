@@ -149,7 +149,7 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 #start { line-height: 130dp; text-align: center; }
 #start.off { opacity: 0.45; }
 .card { width: 128dp; height: 140dp; }
-.card img { left: 18dp; top: 10dp; width: 92dp; height: 92dp; }
+.card img { left: 30dp; top: 42dp; width: 92dp; height: 92dp; }
 .player { width: 560dp; height: 116dp; }
 .player .tag { left: 4dp; top: 13dp; }
 .player img.face { left: 70dp; top: 34dp; width: 64dp; height: 64dp; }
@@ -161,7 +161,7 @@ img.model { width: 116dp; height: 116dp; }
 .chip { width: 176dp; height: 64dp; }
 /* MKW_FRONT_END_CARDS: the grid's small cards; a tall card's arrows and drift plate narrower; OK! on a done card. */
 .card.mini { width: 104dp; height: 112dp; }
-.card.mini img { left: 10dp; top: 6dp; width: 84dp; height: 84dp; }
+.card.mini img { left: 26dp; top: 34dp; width: 74dp; height: 74dp; }
 .player.card .arrow { width: 34dp; height: 28dp; }
 .player.card .dbox { width: 150dp; }
 .player.card .dbox .frame { width: 156dp; }
@@ -950,8 +950,10 @@ void DrawChars(uint32_t joined) {
         if (k < (cards ? 6 : 4)) {
             if (first[card] < 0) first[card] = static_cast<int>(p);
             const Box4 cell = CardCell(card, cards, gridLeft);
-            if (cards) SetBox("ct" + N(p), cell.x + (k % 2) * 52, cell.y + 112 - 30 - (k / 2) * 28);
-            else SetBox("ct" + N(p), cell.x - 9 + (k % 2) * 68, cell.y + 101 - (k / 2) * 38);
+            // (From the card's top left, the character's picture at its bottom right: the user's call, as the game's
+            // icons are drawn.)
+            if (cards) SetBox("ct" + N(p), cell.x + 2 + (k % 2) * 50, cell.y + 3 + (k / 2) * 28);
+            else SetBox("ct" + N(p), cell.x - 9 + (k % 2) * 68, cell.y - 6 + (k / 2) * 38);
         }
         // The player's row (MKW_FRONT_END_MODEL_LAYOUT=tall: 4 taller rows a side when 8 or fewer play).
         const std::string n = N(p);
