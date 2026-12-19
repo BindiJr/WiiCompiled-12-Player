@@ -18,6 +18,7 @@
 #include <SDL3/SDL_video.h>
 
 #include "hle/input/pad_hle.h"
+#include "env_switches.h"
 
 #include <algorithm>
 #include <array>
@@ -153,6 +154,14 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 #panel { left: 1240dp; top: 314dp; width: 620dp; height: 400dp; }
 #pcup { left: 225dp; top: 33dp; width: 170dp; height: 170dp; }
 #panel div { left: 0dp; right: 0dp; text-align: center; white-space: pre; }
+.stack { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
+/* The slanted look (MKW_FRONT_END_LOOK=slant, doc 102 section 8.4): as the game's pages, whole stacks of buttons turn
+   a few degrees and step over each other on the flag; the buttons themselves stay square. */
+#page.slant #lstack { transform: rotate(-1.5deg); transform-origin: 1000dp 560dp; }
+#page.slant #lcol { transform: rotate(1.2deg); transform-origin: 310dp 520dp; }
+#page.slant #rcol { transform: rotate(-1.2deg); transform-origin: 1610dp 520dp; }
+#page.slant #cstack { transform: rotate(-2deg); transform-origin: 670dp 470dp; }
+#page.slant #panel { transform: rotate(2.5deg); }
 )RCSS";
 #undef STRIPES
 
@@ -225,6 +234,16 @@ std::string Tag(const char* id, int player, int left, int top) {
     return buf;
 }
 
+// MKW_FRONT_END_LOOK=slant: the slanted look (the course rows also step right, Cascade() a row).
+bool Slant() {
+    static const bool s_slant = [] {
+        const char* v = EnvSwitches::Get("MKW_FRONT_END_LOOK");
+        return v != nullptr && std::strcmp(v, "slant") == 0;
+    }();
+    return s_slant;
+}
+int Cascade() { return Slant() ? 22 : 0; }
+
 std::string PageRml() {
     std::string css = kStyle;
     char buf[1400];
@@ -255,6 +274,7 @@ std::string PageRml() {
                       p, 60 + p * 152, p, Tag("", p + 1, 31, 7).c_str());
         lobby += buf;
     }
+    lobby += "<div class=\"stack\" id=\"lstack\">";
     for (uint32_t r = 0; r < kRowCount; ++r) {
         const int y = kRowY + static_cast<int>(r) * kRowPitch;
         std::snprintf(buf, sizeof(buf), "<div class=\"label\" style=\"top: %ddp;\"><div id=\"lab%u\">%s</div></div>\n", y + 2, r,
@@ -282,6 +302,7 @@ std::string PageRml() {
                       sx, sy, 2 * kOptW + (kOptPitch - kOptW), kRowPitch + 62);
         lobby += buf;
     }
+    lobby += "</div>";
     // Characters & Vehicles (mockup 2): the cards in the middle (5 x 5, pictures only), the players in rows down both
     // sides (odd left, even right): tag, character and name; the vehicle, then the drift, each a step with arrows.
     std::string chars;
@@ -292,6 +313,7 @@ std::string PageRml() {
                       i, 620 + (i % 5) * 138, 146 + (i / 5) * 152, kCardArt[i].code);
         chars += buf;
     }
+    std::string cols[2];
     for (int p = 0; p < 12; ++p) {
         const std::string id = "ct" + std::to_string(p);
         chars += Tag(id.c_str(), p + 1, 0, 0);
@@ -306,8 +328,9 @@ std::string PageRml() {
                       "<div class=\"arrow right p%d\" id=\"dr%d\" style=\"left: 518dp;\"></div></div>\n",
                       p + 1, p, p % 2 == 0 ? 30 : 1890 - 560, 146 + (p / 2) * 125, Tag("", p + 1, 4, 13).c_str(), p, p, p, p, p + 1, p,
                       p + 1, p, p, p, p + 1, p, p + 1, p);
-        chars += buf;
+        cols[p % 2] += buf;
     }
+    chars += "<div class=\"stack\" id=\"lcol\">" + cols[0] + "</div><div class=\"stack\" id=\"rcol\">" + cols[1] + "</div>";
     // Courses (mockup 3): the 8 cups (icons only, as the game's), the cup's 4 courses with the votes, the race panel.
     std::string courses;
     for (int i = 0; i < 8; ++i) {
@@ -317,21 +340,23 @@ std::string PageRml() {
                       i, 60 + i * 226, kCupArt[i].code);
         courses += buf;
     }
+    courses += "<div class=\"stack\" id=\"cstack\">";
     for (int r = 0; r < 4; ++r) {
-        std::snprintf(buf, sizeof(buf), "<div class=\"course pl p13\" id=\"course%d\" style=\"top: %ddp;\"><div class=\"large t-dim\" id=\"cn%d\"></div></div>\n",
-                      r, 314 + r * 104, r);
+        std::snprintf(buf, sizeof(buf), "<div class=\"course pl p13\" id=\"course%d\" style=\"left: %ddp; top: %ddp;\"><div class=\"large t-dim\" id=\"cn%d\"></div></div>\n",
+                      r, 90 + r * Cascade(), 314 + r * 104, r);
         courses += buf;
     }
     for (int p = 0; p < 12; ++p) {
         const std::string id = "vote" + std::to_string(p);
         courses += Tag(id.c_str(), p + 1, 0, 0);
     }
+    courses += "</div>";
     courses += "<div class=\"glass\" id=\"panel\"><img id=\"pcup\" src=\"\"/>"
                "<div class=\"large t-lit\" id=\"pname\" style=\"top: 198.45dp; line-height: 83.1dp;\"></div>"
                "<div class=\"t-focus\" id=\"prace\" style=\"top: 271.65dp; line-height: 56.7dp;\"></div>"
                "<div class=\"t-white\" id=\"pfacts\" style=\"top: 321.65dp; line-height: 56.7dp;\"></div></div>";
     return "<rml><head><style>" + css +
-           "</style></head><body><div id=\"page\" class=\"on-lobby\"><div id=\"title\"></div>"
+           "</style></head><body><div id=\"page\" class=\"on-lobby" + std::string(Slant() ? " slant" : "") + "\"><div id=\"title\"></div>"
            "<div id=\"lobby\">" + lobby + "</div><div id=\"chars\">" + chars + "</div><div id=\"courses\">" + courses +
            "</div><div id=\"band\"></div>"
            // The game's Back button (its menus' bottom left): the arrow, the red B (the button pictures' font) and Back,
@@ -556,7 +581,7 @@ void DrawCourses(uint32_t joined, bool two) {
         const int k = r >= 0 && r < 4 ? votes[static_cast<uint32_t>(r)]++ : 6;
         SetClass("vote" + N(p), "hide", k >= 6);
         if (k < 6) {
-            SetBox("vote" + N(p), 90 + 1110 - 50 - (k % 3) * 80 - 39, 314 + r * 104 + 25 + (k / 3) * 40 - 17);
+            SetBox("vote" + N(p), 90 + r * Cascade() + 1110 - 50 - (k % 3) * 80 - 39, 314 + r * 104 + 25 + (k / 3) * 40 - 17);
         }
     }
     SetSrc("pcup", std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_cup_icon_") + kCupArt[cup].code + "_00.tpl");
