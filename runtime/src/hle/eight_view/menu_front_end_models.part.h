@@ -40,6 +40,27 @@ uint32_t FrontEndModelHolder(uint32_t i) {
     return IsGuestPointer(holder) ? holder : 0u;
 }
 
+// MKW_TEST_FRONT_END_MODELS=2: every 300 frames on our page, each model's state (its slot shown, its texture, the
+// EFB copies made into it since the last line: TextureHolder::CopyFromEFB's hook below).
+std::array<uint32_t, kMaxLocals> g_feCopies{};
+uint32_t g_feCopiesOther = 0;
+void LogFrontEndModels(uint32_t mgr, uint32_t drivers) {
+    static uint32_t s_frame = 0;
+    if (EnvU("MKW_TEST_FRONT_END_MODELS", 0) != 2 || ++s_frame % 300 != 0) return;
+    char line[600];
+    int n = std::snprintf(line, sizeof(line), "front end: models: count %u flag %u, other copies %u;", Memory::Read8(mgr + 33),
+                          Memory::Read8(mgr + 32), g_feCopiesOther);
+    for (uint32_t p = 0; p < kMaxLocals && n > 0 && n < static_cast<int>(sizeof(line)) - 40; ++p) {
+        const uint32_t holder = FrontEndModelHolder(p);
+        const uint32_t shown = p < kNativeLocals ? Memory::Read8(drivers + 20 + 12 * p) : 0xFFu;
+        n += std::snprintf(line + n, sizeof(line) - n, " %u:%02X/%08X/%u", p + 1, shown,
+                           holder != 0 ? Memory::Read32(holder + 4) : 0u, g_feCopies[p]);
+    }
+    RT_LOGF("eight-view", "%s%c", line, 10);
+    g_feCopies.fill(0);
+    g_feCopiesOther = 0;
+}
+
 // MenuDriverModelMgr::TogglePlayerModel(drivers, slot, true): the slot is drawn (and copied to its texture), as the
 // game's DriverModelControl asks through Pages::ModelRenderer each frame.
 void ShowDriverModel(CpuContext* ctx, uint32_t drivers, uint32_t slot) {
@@ -56,6 +77,7 @@ void FrontEndModelsStep(CpuContext* ctx) {
     const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
     const uint32_t drivers = IsGuestPointer(mgr) ? Memory::Read32(mgr + 20) : 0u;
     if (!IsGuestPointer(drivers) || Memory::Read8(mgr + 33) == 0) return;
+    LogFrontEndModels(mgr, drivers);
     for (uint32_t p = 0; p < kMaxLocals; ++p) {
         const uint32_t character = kCards[g_fe.card[p] % 25].character;
         if ((g_fe.joined >> p & 1u) == 0 || character >= kFirstMiiCharacter || g_feModel[p] == static_cast<int32_t>(character)) {
@@ -132,6 +154,23 @@ extern "C" void ModelRenderer_OnInit_805f5230(CpuContext* ctx) {
     RT_LOGF("eight-view", "front end: models: %u textures for %u players%c", holders, g_fe.players, 10);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x805F5230, ModelRenderer_OnInit_805f5230, "ModelRenderer_OnInit_805f5230");
+
+// TextureHolder::CopyFromEFB(holder, ...): counted per model for MKW_TEST_FRONT_END_MODELS=2's line.
+extern "C" void TextureHolder_CopyFromEFB_80563db0(CpuContext* ctx) {
+    if (FrontEndModels()) {
+        const uint32_t holder = ctx->gpr[3];
+        bool mine = false;
+        for (uint32_t p = 0; p < kMaxLocals; ++p) {
+            if (FrontEndModelHolder(p) == holder) {
+                ++g_feCopies[p];
+                mine = true;
+            }
+        }
+        g_feCopiesOther += mine ? 0u : 1u;
+    }
+    MKW_GUEST_NEXT(80563DB0)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80563DB0, TextureHolder_CopyFromEFB_80563db0, "TextureHolder_CopyFromEFB_80563db0");
 
 namespace front_end {
 bool ModelsOn() { return FrontEndModels(); }
