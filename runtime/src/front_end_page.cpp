@@ -148,12 +148,20 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .tile.out img.pad { opacity: 0.22; }
 .tile.out .tag { opacity: 0.45; }
 .tile.in img.a { display: none; }
-.label { left: 92dp; width: 318dp; height: 59dp; background-color: #000000c8; border-bottom: 3dp #968c1e; }
-.label div { left: 30dp; top: 0dp; line-height: 58dp; }
+/* The rules: the game's Rules page (its rows, sizes and places at 1920 x 1080, the label plates, the options, Race
+   Count's framed arrows, the OK bar; the focused row's pick grown as the game grows it), no players' strip. */
+.label { left: 95dp; width: 435dp; height: 66dp; background-color: #000000c8; border-bottom: 3dp #968c1e; }
+.label div { left: 28dp; top: 0dp; line-height: 64dp; font-size: 75dp; }
 .row-opt { width: 344dp; height: 62dp; line-height: 58dp; }
 .row-opt.picked { line-height: 56dp; }
-#start { line-height: 130dp; text-align: center; }
+#lstack .row-opt { width: 275dp; height: 70dp; line-height: 66dp; font-size: 70dp; }
+#lstack .row-opt.picked { line-height: 64dp; }
+#lstack .row-opt.grown { line-height: 84dp; }
+.abox { width: 90dp; height: 50dp; border: 3dp #c8c8dc; background-color: #0c0c10e0; }
+.abox .arrow { left: 26dp; top: -1dp; width: 32dp; height: 46dp; image-color: #dcdcff; }
+#start { line-height: 114dp; text-align: center; font-size: 110dp; }
 #start.off { opacity: 0.45; }
+#page.rules .tile { display: none; }
 /* Join (quick start): last time's rules, Go, Change rules; the rules rows only once opened. */
 #page.join #lstack { display: none; }
 #page.rules #jstack { display: none; }
@@ -300,7 +308,15 @@ const char* const kRowOptions[7][4] = {{"VS", "Team VS", "Balloon Battle", "Coin
                                        {},
                                        {"One TV", "Two TVs"}};
 constexpr uint32_t kRowCount = 7, kRowRaces = 5, kRowScreens = 6, kRowStart = 7;
-constexpr int kRowY = 326, kRowPitch = 74, kOptX = 440, kOptW = 344, kOptPitch = 358;
+constexpr int kRowY = 158, kRowPitch = 86, kOptX = 538, kOptW = 275, kOptPitch = 332, kOkY = 762, kOkH = 118;
+// What the band says for the focused row's pick (the game's Rules page explains its focused option there).
+const char* const kRowHelp[7][4] = {{"Race against everyone.", "Race as two teams, red and blue.", "Pop the other team's balloons.", "Grab the most coins for your team."},
+                                    {"50cc: an easy pace.", "100cc: a faster race.", "150cc: top speed, for experts.", "Mirror: 150cc on mirrored courses."},
+                                    {"CPU racers take it easy.", "CPU racers at a normal level.", "CPU racers race hard.", "No CPU racers: only the players."},
+                                    {"Every item, as usual.", "More powerful items.", "Items that reward a plan.", "No items."},
+                                    {"Everyone votes for each course.", "A random course each race.", "The cups' courses, in order."},
+                                    {},
+                                    {"Every player on one TV.", "The players split across two TVs."}};
 
 // The cards (menu_front_end.part.h kCards, the same order): the game's 64x64 icon and the name.
 struct CardArt {
@@ -452,8 +468,8 @@ std::string PageRml() {
     lobby += "<div class=\"stack\" id=\"lstack\">";
     for (uint32_t r = 0; r < kRowCount; ++r) {
         const int y = kRowY + static_cast<int>(r) * kRowPitch;
-        std::snprintf(buf, sizeof(buf), "<div class=\"label\" style=\"top: %ddp;\"><div id=\"lab%u\">%s</div></div>\n", y + 2, r,
-                      kRowNames[r]);
+        std::snprintf(buf, sizeof(buf), "<div class=\"label\" id=\"lp%u\" style=\"top: %ddp;\"><div id=\"lab%u\">%s</div></div>\n", r,
+                      y + 2, r, kRowNames[r]);
         lobby += buf;
         for (uint32_t k = 0; k < 4 && kRowOptions[r][k] != nullptr; ++k) {
             std::snprintf(buf, sizeof(buf), "<div class=\"row-opt opt\" id=\"o%u\" style=\"left: %ddp; top: %ddp;\">%s</div>\n", r * 8 + k,
@@ -462,19 +478,19 @@ std::string PageRml() {
         }
     }
     {
+        // Race Count: the value between two framed arrows (the game's: the arrows' boxes at 647 and 1600, the value
+        // 965-1380); OK across the page under the rows.
         const int y = kRowY + static_cast<int>(kRowRaces) * kRowPitch;
-        const int x0 = kOptX + 44, x1 = kOptX + 2 * kOptW + (kOptPitch - kOptW) - 44;
         std::snprintf(buf, sizeof(buf),
-                      "<div class=\"row-opt opt picked t-lit\" id=\"races\" style=\"left: %ddp; top: %ddp; width: %ddp;\"></div>\n"
-                      "<div class=\"arrow\" id=\"rl%u\" style=\"left: %ddp; top: %ddp; width: 32dp; height: 52dp; image-color: #dcdcff;\"></div>\n"
-                      "<div class=\"arrow right\" id=\"rr%u\" style=\"left: %ddp; top: %ddp; width: 32dp; height: 52dp; image-color: #dcdcff;\"></div>\n",
-                      x0, y, x1 - x0, kRowRaces, kOptX + 2, y + 5, kRowRaces, x1 + 10, y + 5);
+                      "<div class=\"row-opt opt picked t-lit\" id=\"races\" style=\"left: 965dp; top: %ddp; width: 415dp;\"></div>\n"
+                      "<div class=\"abox\" id=\"rl%u\" style=\"left: 647dp; top: %ddp;\"><div class=\"arrow\"></div></div>\n"
+                      "<div class=\"abox\" id=\"rr%u\" style=\"left: 1600dp; top: %ddp;\"><div class=\"arrow right\"></div></div>\n",
+                      y, kRowRaces, y + 10, kRowRaces, y + 10);
         lobby += buf;
-        const int sx = kOptX + 2 * kOptPitch, sy = kRowY + static_cast<int>(kRowRaces) * kRowPitch;
         std::snprintf(buf, sizeof(buf),
-                      "<div class=\"pl lit p1 large t-lit\" id=\"start\" style=\"left: %ddp; top: %ddp; width: %ddp; height: %ddp;\">"
-                      "Start</div>\n<div class=\"frame\" id=\"fr\"></div>\n",
-                      sx, sy, 2 * kOptW + (kOptPitch - kOptW), kRowPitch + 62);
+                      "<div class=\"opt t-dim\" id=\"start\" style=\"left: 442dp; top: %ddp; width: 1036dp; height: %ddp;\">OK</div>\n"
+                      "<div class=\"frame hide\" id=\"fr\"></div>\n",
+                      kOkY, kOkH);
         lobby += buf;
     }
     lobby += "</div>";
@@ -890,7 +906,7 @@ void DrawPadWindow(bool step) { // (step: once a frame, the first TV's draw)
 void DrawLobby(uint32_t joined, uint32_t count) {
     char text[96];
     std::snprintf(text, sizeof(text), "Multiplayer (%uP)", count);
-    SetText("title", text);
+    SetText("title", front_end::RulesOpen() ? std::string("Rules") : std::string(text));
     for (uint32_t p = 0; p < 12; ++p) {
         const bool in = (joined >> p & 1u) != 0;
         SetClasses("tile" + N(p), in ? "tile pl lit p" + N(p + 1) + " in" : std::string("tile glass out"));
@@ -899,38 +915,58 @@ void DrawLobby(uint32_t joined, uint32_t count) {
     const std::array<uint32_t, 5> rules = front_end::Rules(); // class, CPU, items, races, courses
     const uint32_t picked[7] = {front_end::Mode(), rules[0], rules[1], rules[2], rules[4], 0, front_end::Tvs() >= 2 ? 1u : 0u};
     const uint32_t focus = front_end::Focus();
+    const bool battle = front_end::Mode() >= 2;
+    // The rows shown, packed from the top (battle: no Class; its Courses Random and In Order, the arenas).
+    uint32_t slot = 0;
     for (uint32_t r = 0; r < kRowCount; ++r) {
+        const bool shown = !(battle && r == 1);
+        const int y = kRowY + static_cast<int>(slot) * kRowPitch;
+        SetClass("lp" + N(r), "hide", !shown);
+        SetBox("lp" + N(r), 95, y - 2);
         SetClasses("lab" + N(r), r == focus ? "t-focus" : "t-white");
+        SetText("lab" + N(r), r == kRowRaces && battle ? "Battles" : r == 4 && battle ? "Arenas" : kRowNames[r]);
+        uint32_t column = 0;
         for (uint32_t k = 0; k < 4 && kRowOptions[r][k] != nullptr; ++k) {
-            SetClasses("o" + N(r * 8 + k), k == picked[r] ? "row-opt opt picked t-lit" : "row-opt opt t-dim");
+            const std::string id = "o" + N(r * 8 + k);
+            const bool on = shown && !(battle && r == 4 && k == 0);
+            const bool grown = on && r == focus && k == picked[r];
+            SetClasses(id, std::string(k == picked[r] ? "row-opt opt picked t-lit" : "row-opt opt t-dim") + (grown ? " grown" : "") +
+                               (on ? "" : " hide"));
+            if (!on) continue;
+            const int x = kOptX + static_cast<int>(column++) * kOptPitch;
+            // (the focused pick grown about its centre as the game's: 352 x 92 for 275 x 70)
+            if (grown) SetBox(id, x - 38, y - 11, 351, 92);
+            else SetBox(id, x, y, kOptW, 70);
+            FitText(id, grown ? 335 : 259, grown ? 86.0f : 70.0f);
         }
+        if (r == kRowRaces) {
+            if (focus == kRowRaces) SetBox("races", 965 - 38, y - 11, 491, 92);
+            else SetBox("races", 965, y, 415, 70);
+            SetBox("rl" + N(r), 647, y + 10);
+            SetBox("rr" + N(r), 1600, y + 10);
+        }
+        slot += shown ? 1 : 0;
     }
     const uint32_t races = front_end::RaceCount();
-    std::snprintf(text, sizeof(text), "%u race%s", races, races == 1 ? "" : "s");
+    std::snprintf(text, sizeof(text), "%s: %u", battle ? "Battles" : "Races", races);
     SetText("races", text);
-    SetClass("start", "off", count < 2);
-    // The focus frame: 3 dp outside the focused row's pick (Races: its value; Start: the button).
-    const int y = kRowY + static_cast<int>(std::min(focus, kRowScreens)) * kRowPitch;
-    if (focus == kRowStart) {
-        SetBox("fr", kOptX + 2 * kOptPitch - 3, kRowY + static_cast<int>(kRowRaces) * kRowPitch - 3, 2 * kOptW + (kOptPitch - kOptW) + 6,
-               kRowPitch + 62 + 6);
-    } else if (focus == kRowRaces) {
-        SetBox("fr", kOptX + 44 - 3, y - 3, 2 * kOptW + (kOptPitch - kOptW) - 88 + 6, 68);
-    } else {
-        SetBox("fr", kOptX + static_cast<int>(picked[focus]) * kOptPitch - 3, y - 3, kOptW + 6, 68);
-    }
+    SetClass("races", "grown", focus == kRowRaces);
+    SetClasses("start", std::string(focus == kRowStart ? "opt picked t-lit" : "opt t-dim") + (count < 2 ? " off" : ""));
+    SetBox("start", 442, kRowY + static_cast<int>(slot) * kRowPitch + 4, 1036, kOkH);
     // Join: last time's rules in two lines, Go and Change rules, the frame on the one picked.
     const bool open = front_end::RulesOpen();
     SetClass("page", "rules", open);
     SetClass("page", "join", !open);
     if (!open) {
-        std::snprintf(text, sizeof(text), "%s,  %s", kRowOptions[0][front_end::Mode() % 4], kRowOptions[1][rules[0] % 4]);
+        if (battle) std::snprintf(text, sizeof(text), "%s", kRowOptions[0][front_end::Mode() % 4]);
+        else std::snprintf(text, sizeof(text), "%s,  %s", kRowOptions[0][front_end::Mode() % 4], kRowOptions[1][rules[0] % 4]);
         SetText("rsum1", text);
         std::string more = rules[1] == 3 ? std::string("No CPUs") : std::string(kRowOptions[2][rules[1] % 4]) + " CPUs";
         more += rules[2] == 3 ? ",  no items" : std::string(",  ") + kRowOptions[3][rules[2] % 4] + " items";
         SetText("rsum2", more);
-        more = std::to_string(races) + (races == 1 ? " race" : " races");
-        more += rules[4] == 0 ? ",  courses voted" : rules[4] == 1 ? ",  random courses" : ",  courses in order";
+        more = std::to_string(races) + (battle ? (races == 1 ? " battle" : " battles") : (races == 1 ? " race" : " races"));
+        if (battle) more += rules[4] == 2 ? ",  arenas in order" : ",  random arenas";
+        else more += rules[4] == 0 ? ",  courses voted" : rules[4] == 1 ? ",  random courses" : ",  courses in order";
         more += front_end::Tvs() >= 2 ? ",  two TVs" : ",  one TV";
         SetText("rsum3", more);
         FitText("rsum1", 980, 83.1f);
@@ -942,7 +978,13 @@ void DrawLobby(uint32_t joined, uint32_t count) {
         SetText("band", front_end::Refused() ? "2 players or more to start." : "A: join.  Go, or change the rules.");
         return;
     }
-    SetText("band", front_end::Refused() ? "2 players or more to start." : "Pick the mode and the rules, then Start.  B: back.");
+    // The band: what the focused pick does (as the game's Rules page), or why it can't start.
+    std::string help = "Start with these rules.";
+    if (focus == kRowRaces) help = battle ? "How many battles to play." : "How many races in the series.";
+    else if (focus < kRowCount && kRowHelp[focus][picked[focus] % 4] != nullptr) help = kRowHelp[focus][picked[focus] % 4];
+    if (battle && focus == 4) help = picked[4] == 2 ? "The arenas, in order." : "A random arena each battle.";
+    if (battle && focus == 0 && picked[0] < 2) help = kRowHelp[0][picked[0]];
+    SetText("band", front_end::Refused() ? "2 players or more to start." : help);
 }
 
 // A font size that fits: the text's width at its base size (dp) within `room` dp, else smaller (measured each frame;

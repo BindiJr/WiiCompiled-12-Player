@@ -373,8 +373,19 @@ void ToCourses() {
     g_fe.hop = g_fe.hops = g_fe.hopIn = g_fe.decideIn = 0;
     RT_LOGF("eight-view", "front end: courses (race %u of %u)%c", g_fe.seriesRaces + 1, SeriesLength(), 10);
 }
-// The next race's course when the Courses row isn't Choose: in the cups' order, or at random.
+// Battle (Balloon Battle, Coin Runners): no Class row (always 50cc, as BattleModeSelect), and the Courses row is the
+// arenas, Random or In Order (no Choose until there is an arena page; the game's battle offers no race course).
+bool Battle() { return g_fe.mode >= 2; }
+uint32_t CoursesRule() { return Battle() && g_fe.courses == kCoursesChoose ? kCoursesRandom : g_fe.courses; }
+bool RowShown(uint32_t row) { return !(Battle() && row == kRowClass); }
+// The next race's course when the Courses row isn't Choose: in the cups' order, or at random (battle: the arenas).
 uint32_t AutoCourse() {
+    if (Battle()) {
+        constexpr uint32_t kArenas = 10;
+        const uint32_t i = CoursesRule() == kCoursesInOrder ? g_fe.seriesRaces % kArenas
+                                                             : static_cast<uint32_t>(SDL_GetTicks() * 2654435761ull >> 7) % kArenas;
+        return kFirstArena + i;
+    }
     if (g_fe.courses == kCoursesInOrder) {
         const uint32_t i = g_fe.seriesRaces % 32;
         return kCups[i / 4][i % 4];
@@ -384,7 +395,7 @@ uint32_t AutoCourse() {
 }
 // What follows the picks, or a finished race with more to come: Courses (Choose), or the next race at once.
 void AfterPicks() {
-    if (g_fe.courses == kCoursesChoose) {
+    if (CoursesRule() == kCoursesChoose) {
         ToCourses();
     } else {
         g_fe.course = AutoCourse();
@@ -746,6 +757,8 @@ void Change(int step) {
     }
     if (g_fe.focus == kRowRaces) { // the race count stops at its ends (as the game's Race Count arrows)
         v = static_cast<uint32_t>(std::clamp<int>(static_cast<int>(v) + step, 0, static_cast<int>(n) - 1));
+    } else if (g_fe.focus == kRowCourses && Battle()) { // (battle: Random and In Order)
+        v = CoursesRule() == kCoursesRandom ? kCoursesInOrder : kCoursesRandom;
     } else {
         v = (v + n + static_cast<uint32_t>(step + static_cast<int>(n))) % n;
     }
@@ -759,7 +772,7 @@ void PickOption(uint32_t row, uint32_t k) {
     }
     uint32_t n = 0;
     uint32_t& v = RowValue(row, n);
-    if (k < n) {
+    if (k < n && !(row == kRowCourses && Battle() && k == kCoursesChoose)) {
         v = k;
     }
 }
@@ -779,10 +792,10 @@ void ChangeWithSound(int step, uint32_t port) {
 void Move(uint16_t now, uint32_t port) {
     uint32_t& f = g_fe.focus;
     if ((now & PAD_BUTTON_UP) != 0) {
-        f = (f + kRows - 1) % kRows;
+        do f = (f + kRows - 1) % kRows; while (!RowShown(f));
         Sfx(RowInSound(f), port);
     } else if ((now & PAD_BUTTON_DOWN) != 0) {
-        f = (f + 1) % kRows;
+        do f = (f + 1) % kRows; while (!RowShown(f));
         Sfx(RowInSound(f), port);
     } else if ((now & PAD_BUTTON_RIGHT) != 0) {
         ChangeWithSound(1, port);
@@ -1575,7 +1588,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             // Back from a race: the next one (Courses, or straight on), or the Lobby at the series' end or after a Quit.
             g_fe.screen = 0;
             if (g_fe.racing && g_fe.backReason == 1 && g_fe.seriesRaces < SeriesLength()) {
-                if (g_fe.courses == 0) {
+                if (CoursesRule() == kCoursesChoose) {
                     ToCourses();
                 } else {
                     g_fe.nextNow = true;
@@ -1795,7 +1808,7 @@ uint32_t Focus() { return g_fe.focus; }
 bool RulesOpen() { return g_fe.rulesOpen; }
 uint32_t JoinFocus() { return g_fe.joinFocus; }
 uint32_t Mode() { return g_fe.mode; }
-std::array<uint32_t, 5> Rules() { return {g_fe.cls, g_fe.cpu, g_fe.items, g_fe.races, g_fe.courses}; }
+std::array<uint32_t, 5> Rules() { return {g_fe.cls, g_fe.cpu, g_fe.items, g_fe.races, CoursesRule()}; }
 uint32_t DriftOf(uint32_t port) { return g_fe.drift[port]; }
 uint32_t RaceCount() { return SeriesLength(); }
 bool Refused() { return g_fe.refused > 0; }
