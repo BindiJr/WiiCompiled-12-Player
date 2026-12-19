@@ -103,6 +103,22 @@ void RecolourBox(uint32_t box, int slot, bool ownShade) {
     EightViewSlotColours(kNativeLocals + static_cast<uint32_t>(slot), colourA, colourB);
     const bool dark = std::max({colourA[0], colourA[1], colourA[2]}) < 80;
     constexpr float kOutlineFrom = 0.6f; // spots at least this bright in the box's own shade
+    // The box's most coloured spot (its rim) is the player's colour itself, as their tag: the retint multiplies a spot's
+    // saturation by the colour's, so each spot's is first divided by the rim's (P9's rim was a paler, yellower brown
+    // than its tag: the user, Dec 19, 2026). Every spot keeps its share of the rim's.
+    auto sat = [](const float* c) {
+        const float hi = std::max({c[0], c[1], c[2]}), lo = std::min({c[0], c[1], c[2]});
+        return hi > 0.0f ? (hi - lo) / hi : 0.0f;
+    };
+    float rimSat = 0.0f;
+    for (const ColourSpot& spot : g_colourMap) {
+        const uint32_t addr = SpotAddress(panes[spot.pane], spot.kind, spot.index);
+        float c[3];
+        for (uint32_t k = 0; k < 3; ++k) {
+            c[k] = static_cast<float>(ownShade && addr != 0 ? ReadComponent(addr, spot.kind, k) : spot.rgb[k]);
+        }
+        rimSat = std::max(rimSat, sat(c));
+    }
     for (const ColourSpot& spot : g_colourMap) {
         const uint32_t addr = SpotAddress(panes[spot.pane], spot.kind, spot.index);
         if (addr == 0) {
@@ -124,6 +140,12 @@ void RecolourBox(uint32_t box, int slot, bool ownShade) {
         // A dark player colour (12, black) would vanish on the screen's black: the box's bright parts
         // (its rim and glow) are drawn light grey instead, a light outline around a black box.
         const float spotV = std::max({rgb[0], rgb[1], rgb[2]}) / 255.0f;
+        if (const float s = sat(rgb); rimSat > 0.15f && s >= 0.15f) { // (greys stay grey: the retint leaves them)
+            const float f = std::min(1.0f / rimSat, 1.0f / s), hi = spotV * 255.0f;
+            for (uint32_t k = 0; k < 3; ++k) {
+                rgb[k] = hi - (hi - rgb[k]) * f; // its saturation times f, its hue and brightness kept
+            }
+        }
         EightViewRetint(rgb[0], rgb[1], rgb[2], slot);
         if (dark && spotV >= kOutlineFrom) {
             rgb[0] = rgb[1] = spotV * 215.0f;
