@@ -897,6 +897,50 @@ void FlushSounds(CpuContext* ctx) {
     g_fe.sounds.clear();
 }
 
+// Test switch MKW_TEST_FRONT_END_DEMO=1 (for a recording): ports 1-6 hold buttons on a script, through the same pad
+// read as real pads (the hold-to-repeat included): six players join, the cursor runs down and up the rules (held),
+// the class and the mode change and back, Start; on Characters & Vehicles everyone moves, picks a character, a
+// vehicle and a drift, player 1 steps back with B and picks again; on Courses player 1 moves and the others vote,
+// then player 1 picks. Frames from each page's start.
+struct DemoHold {
+    uint32_t screen, frame, port, frames;
+    uint16_t buttons;
+};
+constexpr uint16_t kA = PAD_BUTTON_A, kB = PAD_BUTTON_B, kUp = PAD_BUTTON_UP, kDown = PAD_BUTTON_DOWN, kLeft = PAD_BUTTON_LEFT,
+                   kRight = PAD_BUTTON_RIGHT, kStart = PAD_BUTTON_START;
+constexpr DemoHold kDemo[] = {
+    {0, 40, 0, 4, kA}, {0, 52, 1, 4, kA}, {0, 64, 2, 4, kA}, {0, 76, 3, 4, kA}, {0, 88, 4, 4, kA}, {0, 100, 5, 4, kA},
+    {0, 130, 0, 70, kDown}, {0, 230, 0, 35, kUp}, {0, 290, 0, 4, kUp}, {0, 320, 0, 4, kRight}, {0, 350, 0, 4, kLeft},
+    {0, 380, 1, 4, kUp}, {0, 410, 1, 4, kRight}, {0, 440, 1, 4, kLeft}, {0, 480, 0, 4, kStart},
+    {1, 30, 0, 35, kRight}, {1, 32, 1, 4, kDown}, {1, 34, 2, 4, kLeft}, {1, 50, 3, 20, kDown}, {1, 52, 4, 4, kRight},
+    {1, 54, 5, 4, kDown}, {1, 90, 0, 4, kA}, {1, 100, 1, 4, kA}, {1, 110, 2, 4, kA}, {1, 130, 0, 4, kRight},
+    {1, 145, 0, 4, kRight}, {1, 165, 0, 4, kA}, {1, 185, 0, 4, kRight}, {1, 205, 0, 4, kA}, {1, 235, 0, 4, kB},
+    {1, 260, 0, 4, kA}, {1, 280, 1, 4, kRight}, {1, 295, 1, 4, kA}, {1, 310, 1, 4, kA}, {1, 280, 2, 4, kLeft},
+    {1, 300, 2, 4, kA}, {1, 318, 2, 4, kA}, {1, 330, 3, 4, kA}, {1, 345, 3, 4, kA}, {1, 360, 3, 4, kA},
+    {1, 333, 4, 4, kA}, {1, 348, 4, 4, kA}, {1, 363, 4, 4, kA}, {1, 336, 5, 4, kA}, {1, 351, 5, 4, kA}, {1, 366, 5, 4, kA},
+    {2, 30, 0, 4, kRight}, {2, 60, 0, 20, kDown}, {2, 100, 1, 4, kDown}, {2, 115, 1, 4, kA}, {2, 125, 2, 4, kA},
+    {2, 135, 3, 4, kUp}, {2, 150, 3, 4, kA}, {2, 145, 4, 4, kA}, {2, 210, 0, 4, kA}};
+void DemoPads(PADStatus* statuses) {
+    static const bool s_on = EnvSwitches::Get("MKW_TEST_FRONT_END_DEMO") != nullptr;
+    static uint32_t s_screen = 0xFFFFFFFFu, s_from = 0;
+    if (!s_on || g_fe.visits != 1) {
+        return;
+    }
+    if (g_fe.screen != s_screen) {
+        s_screen = g_fe.screen;
+        s_from = g_fe.pageFrames;
+    }
+    const uint32_t at = g_fe.pageFrames - s_from;
+    for (uint32_t p = 0; p < 6; ++p) {
+        statuses[p].err = PAD_ERR_NONE; // (headless has no pads there)
+    }
+    for (const DemoHold& d : kDemo) {
+        if (d.screen == g_fe.screen && at >= d.frame && at < d.frame + d.frames) {
+            statuses[d.port].button |= d.buttons;
+        }
+    }
+}
+
 // The pad's presses this frame, as the game's menus read a pad (ReadExtraStep): buttons when they go down; a
 // direction (the D-pad if any of it is down, else the stick past 40, held while past 30) at once, then every 15
 // frames while held.
@@ -1010,6 +1054,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         if (g_fe.testStart > 0 && g_fe.pageFrames == 1) {
             g_fe.joined = (1u << g_fe.players) - 1u; // test: players 1-N in
         }
+        DemoPads(statuses);
         for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
             const uint16_t now = PadPresses(p, statuses[p]);
             if (now == 0 || g_fe.pageFrames <= 30) {

@@ -85,6 +85,13 @@ $screenBurst = @("$($switches['MKW_CHECK_SCREEN_BURST'])" -split ',' | Where-Obj
 $switches.Remove('MKW_CHECK_SHOWN')
 $switches.Remove('MKW_CHECK_SCREEN_ON')
 $switches.Remove('MKW_CHECK_SCREEN_BURST')
+# MKW_CHECK_RECORD=<seconds> (with MKW_CHECK_SHOWN=1): a video of the game's window, from the moment it has one, by
+# ffmpeg's gdigrab at 60 fps (MKW_CHECK_FFMPEG, default C:\mkw\toolkit\ffmpeg\ffmpeg.exe), as record-<case>.mp4 in
+# MKW_CAPTURE_DIR (else the case's folder). No sound.
+$recordSeconds = [int]"0$($switches['MKW_CHECK_RECORD'])"
+$ffmpeg = if ($switches['MKW_CHECK_FFMPEG']) { $switches['MKW_CHECK_FFMPEG'] } else { 'C:\mkw\toolkit\ffmpeg\ffmpeg.exe' }
+$switches.Remove('MKW_CHECK_RECORD')
+$switches.Remove('MKW_CHECK_FFMPEG')
 if ($switches.ContainsKey('MKW_CHECK_COURSE')) {
     if (-not $Course) { $Course = $switches['MKW_CHECK_COURSE'] }
     $switches.Remove('MKW_CHECK_COURSE')
@@ -257,6 +264,12 @@ $cases = @(
     @{ Name = 'SNDREF'; Env = $short + @{ MKW_MENU_BOOT = 'characters'; MKW_TEST_MENU_PLAYERS = '2'; MKW_TEST_SOUNDLOG = '1';
                                           MKW_TEST_PADS = '900:1:RIGHT,945:1:RIGHT,990:1:DOWN,1035:1:A,1035:2:A,1080:1:LEFT,1125:1:A,1125:2:A,1170:1:RIGHT,1215:1:A,1215:2:A,1260:1:RIGHT,1305:1:A,1305:2:A,1350:1:DOWN,1395:1:A,1395:2:A,1440:1:B,1485:1:A,1485:2:A,1530:1:A,1530:2:A,1575:1:A,1575:2:A,1620:1:RIGHT,1665:1:RIGHT,1710:1:DOWN,1755:1:A,1755:2:A,1800:1:LEFT,1845:1:A,1845:2:A,1890:1:RIGHT,1935:1:A,1935:2:A,1980:1:RIGHT,2025:1:A,2025:2:A,2070:1:DOWN,2115:1:A,2115:2:A,2160:1:B,2205:1:A,2205:2:A,2250:1:A,2250:2:A,2295:1:A,2295:2:A,2340:1:RIGHT,2385:1:RIGHT,2430:1:DOWN,2475:1:A,2475:2:A,2520:1:LEFT,2565:1:A,2565:2:A,2610:1:RIGHT,2655:1:A,2655:2:A,2700:1:RIGHT,2745:1:A,2745:2:A,2790:1:DOWN,2835:1:A,2835:2:A,2880:1:B,2925:1:A,2925:2:A,2970:1:A,2970:2:A,3015:1:A,3015:2:A,3060:1:RIGHT,3105:1:RIGHT,3150:1:DOWN,3195:1:A,3195:2:A,3240:1:LEFT,3285:1:A,3285:2:A,3330:1:RIGHT,3375:1:A,3375:2:A,3420:1:RIGHT,3465:1:A,3465:2:A,3510:1:DOWN,3555:1:A,3555:2:A,3600:1:B,3645:1:A,3645:2:A,3690:1:A,3690:2:A,3735:1:A,3735:2:A,3780:1:RIGHT,3825:1:RIGHT,3870:1:DOWN,3915:1:A,3915:2:A,3960:1:LEFT,4005:1:A,4005:2:A,4050:1:RIGHT,4095:1:A,4095:2:A,4140:1:RIGHT,4185:1:A,4185:2:A,4230:1:DOWN,4275:1:A,4275:2:A,4320:1:B,4365:1:A,4365:2:A,4410:1:A,4410:2:A,4455:1:A,4455:2:A,4500:1:RIGHT,4545:1:RIGHT,4590:1:DOWN,4635:1:A,4635:2:A,4680:1:LEFT,4725:1:A,4725:2:A,4770:1:RIGHT,4815:1:A,4815:2:A,4860:1:RIGHT,4905:1:A,4905:2:A,4950:1:DOWN,4995:1:A,4995:2:A,5040:1:B,5085:1:A,5085:2:A,5130:1:A,5130:2:A,5175:1:A,5175:2:A,5220:1:RIGHT,5265:1:RIGHT,5310:1:DOWN,5355:1:A,5355:2:A,5400:1:LEFT,5445:1:A,5445:2:A,5490:1:RIGHT,5535:1:A,5535:2:A,5580:1:RIGHT,5625:1:A,5625:2:A,5670:1:DOWN,5715:1:A,5715:2:A,5760:1:B,5805:1:A,5805:2:A,5850:1:A,5850:2:A,5895:1:A,5895:2:A' }
        Args = @('--headless', '--race-players=2', '--race=0x08'); Screens = 2; Timeout = 150; Until = 'SNDREF runs out its time' }
+    # Our front end played through by pads on a script (MKW_TEST_FRONT_END_DEMO: 6 players join, held moves, picks, a B,
+    # votes), for a recording (MKW_CHECK_SHOWN=1, MKW_CHECK_RECORD=<seconds>). Ends at the race's start.
+    @{ Name = 'FEDEMO'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '6'; MKW_TEST_FRONT_END_DEMO = '1'; MKW_TEST_SOUNDLOG = '1' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 6; Timeout = 240; Until = 'front end: start: '
+       Expect = @('front end: port 6 joined', 'front end: sound 9 for player 1', 'front end: sound: voice 0', 'front end: sound: voice 1',
+                  'front end: sound 68 for player', 'front end: sound 6 for player 1', 'front end: characters and vehicles \(6 players\)') }
     @{ Name = 'FE8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: start: 8 players, 1 TV', 'front end: test: Quit', 'front end: drift \(M Modern, C Classic\): [MC]( [MC]){7}') ; Forbid = @('Dual display canvas on') }
@@ -509,7 +522,7 @@ function Start-Case($case, $slot) {
     return [pscustomobject]@{
         Case = $case; Slot = $slot; Dir = $dir; Exe = (Join-Path $dir 'WiiCompiled.exe'); Proc = $proc; T0 = $t0
         Deadline = $t0.AddSeconds($limit); RunDir = $null; Log = $null; EndedAt = $null; ExitedEarly = $false; SettleAt = $null
-        ResultsAt = $null; GrabAt = @{}; Grabbed = @{}
+        ResultsAt = $null; GrabAt = @{}; Grabbed = @{}; Recorder = $null
     }
 }
 
@@ -588,8 +601,38 @@ public static class MkwWin {
 }
 
 # Advances a running case; $true once it is ready to be judged (game stopped, files landed).
+function Start-Recording($s) {
+    $s.Proc.Refresh()
+    $h = $s.Proc.MainWindowHandle
+    if ($h -eq [IntPtr]::Zero) { return }
+    if (-not ('MkwRec' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class MkwRec {
+    [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
+    [StructLayout(LayoutKind.Sequential)] public struct P { public int X, Y; }
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out R r);
+    [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref P p);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+}
+'@
+    }
+    $r = New-Object MkwRec+R; $p = New-Object MkwRec+P
+    if (-not ([MkwRec]::GetClientRect($h, [ref]$r) -and [MkwRec]::ClientToScreen($h, [ref]$p) -and $r.Rt -ge 640)) { return }
+    [void][MkwRec]::SetForegroundWindow($h)
+    $dir = if ($switches['MKW_CAPTURE_DIR']) { $switches['MKW_CAPTURE_DIR'] } else { $s.Dir }
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $out = Join-Path $dir "record-$($s.Case.Name).mp4"
+    $w = $r.Rt - ($r.Rt % 2); $hh = $r.B - ($r.B % 2)
+    $ffArgs = "-hide_banner -loglevel error -y -f gdigrab -framerate 60 -draw_mouse 0 -offset_x $($p.X) -offset_y $($p.Y) " +
+            "-video_size ${w}x${hh} -i desktop -t $recordSeconds -c:v libx264 -preset ultrafast -crf 20 -pix_fmt yuv420p `"$out`""
+    $s.Recorder = Start-Process -FilePath $ffmpeg -ArgumentList $ffArgs -PassThru -WindowStyle Hidden
+    Write-Host "  recording ${w}x${hh} at $($p.X),$($p.Y) for $recordSeconds s: $out"
+}
+
 function Step-Case($s) {
     if ($s.SettleAt) { return (Get-Date) -ge $s.SettleAt }
+    if ($recordSeconds -gt 0 -and $checkShown -and -not $s.Recorder -and -not $s.Proc.HasExited) { Start-Recording $s }
     if (-not $s.RunDir) {
         $s.RunDir = Find-TestRunFolder @(Join-Path $s.Dir 'UserData\Logs') $s.Proc.Id $s.T0
         if ($s.RunDir) { $s.Log = Join-Path $s.RunDir 'console.log' }
