@@ -263,7 +263,7 @@ void CoursesStep(uint32_t port, uint16_t now) {
             g_fe.startWanted = true;
         }
         if ((now & PAD_BUTTON_B) != 0 && g_fe.seriesRaces == 0) {
-            g_fe.screen = 1; // back to Characters & Vehicles, everyone on their vehicle again
+            g_fe.screen = 1; // back to Characters & Vehicles, everyone on their drift again
             for (uint32_t& st : g_fe.stage) st = st == kStageDone ? kStageDrift : st;
         }
         return;
@@ -614,7 +614,17 @@ void TakeClicks() {
                 g_fe.stage[c.index] = g_fe.stage[c.index] == kStageDrift ? kStageDone : kStageDrift;
             }
             break;
-        case front_end::kClickBack: g_fe.screen = 0; break;
+        case front_end::kClickBack: { // the Back button: a B press, as from the player the mouse acts for
+            const uint32_t p = port < PAD_MAX_CONTROLLERS && (g_fe.joined >> port & 1u) != 0 ? port : Picker();
+            if (g_fe.screen == 0) {
+                (void)LobbyPress(p, PAD_BUTTON_B); // (a joined player leaves, as their B)
+            } else if (g_fe.screen == 1) {
+                if (p < PAD_MAX_CONTROLLERS) CharsStep(p, PAD_BUTTON_B);
+            } else {
+                CoursesStep(Picker(), PAD_BUTTON_B); // (the picker's B: back to the picks)
+            }
+            break;
+        }
         case front_end::kClickCup: g_fe.cup = c.index % 8; g_fe.courseRow = 0; g_fe.vote.fill(-1); break;
         case front_end::kClickCourse:
             g_fe.courseRow = c.index % 4;

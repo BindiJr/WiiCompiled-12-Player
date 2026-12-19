@@ -171,18 +171,90 @@ std::unique_ptr<Brfnt> LoadBrfnt(const char* name) {
     return f;
 }
 
+// The button pictures' font (tt_kart_extension_font.brfnt: the pads' buttons, cups, stars; RGB5A3 colour sheets),
+// served as textures only (gamefont://e/<sheet>) for the page's pictures: the red B of the Back button is glyph
+// U+F058 (sheet 2, cell 4). Straight alpha, as the sheets are.
+struct Pictures {
+    int sheetW = 0, sheetH = 0;
+    std::vector<std::vector<uint8_t>> sheets;
+};
+Pictures LoadPictures(const char* name) {
+    Pictures p;
+    const std::vector<uint8_t> d = front_end_art::ReadFile("/Scene/UI/Font.szs", name);
+    if (d.size() < 16 || Be32(d, 0) != 0x52464E54u) {
+        return p;
+    }
+    size_t at = Be16(d, 12);
+    const uint16_t sections = Be16(d, 14);
+    for (uint16_t s = 0; s < sections && at + 8 <= d.size(); ++s) {
+        const uint32_t magic = Be32(d, at), size = Be32(d, at + 4);
+        const size_t q = at + 8;
+        if (magic == 0x54474C50u && Be16(d, q + 10) == 5) { // TGLP, RGB5A3
+            const uint32_t sheetSize = Be32(d, q + 4), count = Be16(d, q + 8), data = Be32(d, q + 20);
+            p.sheetW = Be16(d, q + 16);
+            p.sheetH = Be16(d, q + 18);
+            if (p.sheetW <= 0 || p.sheetH <= 0 || size_t(data) + size_t(sheetSize) * count > d.size()) {
+                p.sheetW = p.sheetH = 0;
+                return p;
+            }
+            for (uint32_t i = 0; i < count; ++i) {
+                std::vector<uint8_t> rgba(size_t(p.sheetW) * p.sheetH * 4, 0);
+                size_t o = data + size_t(i) * sheetSize;
+                for (int by = 0; by < p.sheetH; by += 4) { // 4x4 tiles, a big-endian u16 a texel
+                    for (int bx = 0; bx < p.sheetW; bx += 4) {
+                        for (int t = 0; t < 16; ++t, o += 2) {
+                            const uint16_t v = Be16(d, o);
+                            uint8_t* px = &rgba[(size_t(by + t / 4) * p.sheetW + bx + t % 4) * 4];
+                            if ((v & 0x8000) != 0) {
+                                px[0] = static_cast<uint8_t>((v >> 10 & 31) * 255 / 31);
+                                px[1] = static_cast<uint8_t>((v >> 5 & 31) * 255 / 31);
+                                px[2] = static_cast<uint8_t>((v & 31) * 255 / 31);
+                                px[3] = 255;
+                            } else {
+                                px[0] = static_cast<uint8_t>((v >> 8 & 15) * 17);
+                                px[1] = static_cast<uint8_t>((v >> 4 & 15) * 17);
+                                px[2] = static_cast<uint8_t>((v & 15) * 17);
+                                px[3] = static_cast<uint8_t>((v >> 12 & 7) * 255 / 7);
+                            }
+                        }
+                    }
+                }
+                p.sheets.push_back(std::move(rgba));
+            }
+        }
+        if (size == 0) break;
+        at += size;
+    }
+    return p;
+}
+
 struct Fonts {
     bool tried = false;
+    Pictures pictures;
     std::array<std::unique_ptr<Brfnt>, 2> list; // rodan first, then kart_kanji (the face's metrics)
     void Load() {
         if (tried) return;
         tried = true;
         list[0] = LoadBrfnt("tt_kart_font_rodan_ntlg_pro_b.brfnt");
         list[1] = LoadBrfnt("kart_kanji_font.brfnt");
+        pictures = LoadPictures("tt_kart_extension_font.brfnt");
         aurora::rmlui::register_texture_provider("gamefont", [this](std::string_view source) -> std::optional<aurora::rmlui::RuntimeTexture> {
-            // gamefont://<font index>/<sheet>, or gamefont://<font index>/p<sheet> for the plain one, /f<sheet> the fill
+            // gamefont://<font index>/<sheet>, or gamefont://<font index>/p<sheet> for the plain one, /f<sheet> the fill;
+            // gamefont://e/<sheet> a sheet of the button pictures
             const size_t at = source.find("://");
             if (at == std::string_view::npos || source.size() < at + 6) return std::nullopt;
+            if (source[at + 3] == 'e') {
+                const uint32_t si = static_cast<uint32_t>(std::strtoul(std::string(source.substr(at + 5)).c_str(), nullptr, 10));
+                if (si >= pictures.sheets.size()) return std::nullopt;
+                const std::vector<uint8_t>& pixels = pictures.sheets[si];
+                return aurora::rmlui::RuntimeTexture{
+                    .width = static_cast<uint32_t>(pictures.sheetW),
+                    .height = static_cast<uint32_t>(pictures.sheetH),
+                    .rgba8 = std::span<const std::byte>(reinterpret_cast<const std::byte*>(pixels.data()), pixels.size()),
+                    .premultipliedAlpha = false,
+                    .generateMipmaps = true,
+                };
+            }
             const uint32_t fi = static_cast<uint32_t>(source[at + 3] - '0');
             const char kind = source[at + 5] == 'p' || source[at + 5] == 'f' ? source[at + 5] : 0;
             const uint32_t si = static_cast<uint32_t>(std::strtoul(std::string(source.substr(at + (kind != 0 ? 6 : 5))).c_str(), nullptr, 10));
@@ -362,6 +434,7 @@ public:
     }
 
     int GetVersion(Rml::FontFaceHandle) override { return 1; }
+    void Preload() { fonts_.Load(); }
     void ReleaseFontResources() override {}
 
 private:
@@ -379,6 +452,9 @@ Engine g_engine;
 const bool g_registered = (aurora::rmlui::set_font_engine(&g_engine), true);
 
 } // namespace
-bool Registered() { return g_registered; }
+bool Registered() {
+    g_engine.Preload(); // (the fonts and the button pictures' textures, before the page asks for them)
+    return g_registered;
+}
 } // namespace front_end_font
 #endif

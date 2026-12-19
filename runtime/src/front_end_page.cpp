@@ -83,6 +83,10 @@ namespace {
 #define STRIPES "repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp)"
 constexpr const char* kStyle = R"RCSS(
 body { width: 100%; height: 100%; font-family: "KartWhite"; font-size: 56.7dp; color: #ffffffff; background-color: #00000000; }
+@spritesheet buttons {
+  src: gamefont://e/2;
+  button-b: 176px 0px 43px 51px;
+}
 #page { position: absolute; left: 50%; top: 50%; width: 1920dp; height: 1080dp; margin-left: -960dp; margin-top: -540dp; }
 div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .hide { display: none; }
@@ -92,6 +96,13 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .t-focus { font-family: "KartFocus"; }
 .large { font-size: 83.1dp; }
 #title { left: 94dp; top: 41.6dp; font-family: "KartTitle"; font-size: 64.2dp; line-height: 64.2dp; }
+#back-shadow { left: 138dp; top: 946dp; width: 306dp; height: 72dp; border-radius: 14dp; background-color: #8e8e8e; }
+#back { left: 136dp; top: 940dp; width: 306dp; height: 72dp; border-radius: 14dp; border: 3dp #bebebe;
+        decorator: vertical-gradient(#e8e8e8 #dcdcdc); }
+#back .inner { left: 21dp; top: 7dp; width: 252dp; height: 50dp; border-radius: 6dp; background-color: #f3f3f3; }
+#back .arrow-glyph { left: 30dp; top: -6.55dp; font-family: "KartTitle"; font-size: 83.1dp; line-height: 83.1dp; }
+#back .b { left: 89dp; top: 7dp; width: 43dp; height: 51dp; decorator: image(button-b); }
+#back .word { left: 137dp; top: -6.55dp; font-family: "KartTitle"; font-size: 83.1dp; line-height: 83.1dp; }
 #band { right: 100dp; top: 929.65dp; line-height: 56.7dp; white-space: pre; }
 .glass { border: 2dp #808088; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); }
 .opt { border: 2dp #968c46; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); text-align: center; }
@@ -319,7 +330,11 @@ std::string PageRml() {
     return "<rml><head><style>" + css +
            "</style></head><body><div id=\"page\" class=\"on-lobby\"><div id=\"title\"></div>"
            "<div id=\"lobby\">" + lobby + "</div><div id=\"chars\">" + chars + "</div><div id=\"courses\">" + courses +
-           "</div><div id=\"band\"></div></div></body></rml>";
+           "</div><div id=\"band\"></div>"
+           // The game's Back button (its menus' bottom left): the arrow, the red B (the button pictures' font) and Back,
+           // in the title's grey, on the white plate. A click is a B press (menu_front_end.part.h).
+           "<div id=\"back-shadow\"></div><div id=\"back\"><div class=\"inner\"></div><div class=\"arrow-glyph\">&#x2190;</div>"
+           "<div class=\"b\"></div><div class=\"word\">Back</div></div></div></body></rml>";
 }
 
 Rml::ElementDocument* g_doc = nullptr;
@@ -341,6 +356,7 @@ public:
             const Rml::String& id = e->GetId();
             uint32_t n = 0;
             if (id == "start") return front_end::Clicked(front_end::kClickStart, 0);
+            if (id == "back") return front_end::Clicked(front_end::kClickBack, 0);
             if (IdNumber(id, "o", n)) return front_end::Clicked(front_end::kClickOption, n);
             if (IdNumber(id, "rl", n)) return front_end::Clicked(front_end::kClickRuleLeft, n);
             if (IdNumber(id, "rr", n)) return front_end::Clicked(front_end::kClickRuleRight, n);
