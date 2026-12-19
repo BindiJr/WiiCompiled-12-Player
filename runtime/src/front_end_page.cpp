@@ -150,7 +150,7 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 /* MKW_FRONT_END_MODELS: the player's driver, the game's own model (its 256x256 texture), where the face is. */
 img.model { width: 116dp; height: 116dp; }
 .stage { border-radius: 18dp; }
-.stage .spot { left: 12%; width: 76%; top: 82%; height: 11%; border-radius: 60dp; }
+.stage .spot { left: 14%; width: 72%; top: 86%; height: 5%; border-radius: 60dp; }
 .player .name { left: 150dp; top: 1.65dp; line-height: 56.7dp; }
 .player img.ride { left: 188dp; top: 63dp; width: 88dp; height: 46dp; }
 .player .vehicle { left: 147dp; width: 170dp; top: 57.65dp; line-height: 56.7dp; text-align: center; }
@@ -315,8 +315,8 @@ std::string PageRml() {
         // above, a light spot at its foot).
         std::snprintf(buf, sizeof(buf),
                       ".stage.p%d { border: 3dp %s; decorator: vertical-gradient(%s %s); }\n.stage.p%d .spot { background-color: %s; }\n",
-                      p + 1, Hex(c, 1, "").c_str(), Hex(c, 0.62, "f0").c_str(), Hex(c, 0.16, "f0").c_str(), p + 1,
-                      Hex(light, 1, "70").c_str());
+                      p + 1, Hex(c, 1, "").c_str(), Hex(c, 0.62, "ff").c_str(), Hex(c, 0.16, "ff").c_str(), p + 1,
+                      Hex(light, 1, "48").c_str());
         css += buf;
     }
     // The lobby (mockup 1): the 12 controllers, then the rules rows (the game's Rules page), Races, Screens, Start.
@@ -602,7 +602,8 @@ void DrawChars(uint32_t joined) {
     }();
     const bool tall = layout == 1 && std::popcount(joined) <= 8;
     static std::array<float, 12> s_modelSize{};
-    // pick: each side's players still choosing (with a model) stand on stages at the grid edge, in row order, as near
+    // pick: each side's players still choosing (with a model) stand on stages at their rows' right ends (over the
+    // vehicle and drift, unused while choosing; the grid stays clear), in row order, as near
     // their row as they fit: 250 dp tall (the game's driver size) for up to 3 a side, shorter when more, never
     // overlapping. A stage keeps its last place while it fades out.
     struct Stage { int x, y, h; };
@@ -628,7 +629,7 @@ void DrawChars(uint32_t joined) {
             }
             const int w = h * 9 / 10;
             for (int i = 0; i < k; ++i) {
-                s_stage[list[i]] = {(side == 0 ? 600 : 1320) - w / 2, y[i], h};
+                s_stage[list[i]] = {(side == 0 ? 590 : 1890) - w, y[i], h};
             }
         }
     }
