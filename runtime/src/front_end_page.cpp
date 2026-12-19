@@ -117,6 +117,7 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .t-dim { font-family: "KartDim"; }
 .t-white { font-family: "KartWhite"; }
 .t-focus { font-family: "KartFocus"; }
+.t-grey { font-family: "KartGrey"; }
 .large { font-size: 83.1dp; }
 #title { left: 94dp; top: 41.6dp; font-family: "KartTitle"; font-size: 64.2dp; line-height: 64.2dp; }
 #back-shadow { left: 138dp; top: 946dp; width: 306dp; height: 72dp; border-radius: 14dp; background-color: #8e8e8e; }
@@ -129,10 +130,30 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 #back .word { left: 137dp; top: -2.8dp; font-family: "KartTitle"; font-size: 75.6dp; line-height: 75.6dp; }
 #band { right: 100dp; top: 929.65dp; line-height: 56.7dp; white-space: pre; }
 .glass { border: 2dp #808088; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); }
-.opt { border: 2dp #968c46; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); text-align: center; }
-.opt.picked { border: 3dp #ecc046; image-color: #bb7f004d;
-              decorator: image(game://Scene/UI/MenuMulti.szs/button/timg/tt_pattern_chek_alpha_nasi_32x32.tpl repeat),
-                         vertical-gradient(#e02900eb #b02100eb); }
+.opt { border: 2dp #6b6900; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); text-align: center; }
+/* The picked option (the game's Rules page, measured at 1080 lines): red running to orange down the button under a
+   black checker of 8 dp cells (the game's tt_pattern_chek texture, its dark half; drawn at twice its texels, so sharp
+   at this size), in a dark olive frame, the text white. */
+@spritesheet chek {
+  src: game://Scene/UI/MenuMulti.szs/button/timg/tt_pattern_chek_alpha_nasi_32x32.tpl#ink;
+  resolution: 2x;
+  chek-cell: 0px 0px 32px 32px;
+}
+.opt.picked { border: 3dp #686200; decorator: image(chek-cell repeat), vertical-gradient(#9d0800 #9d4e00); }
+/* The game's OK and Revise (its connect screen, measured): OK a dark gold plate with lighter bands every 19 dp, a dim
+   gold top edge, a bright yellow bottom one, the sides glowing yellow down the middle; Revise black with faint grey
+   bands, a thin olive top edge, the sides olive. Their side glows are the .sd children. */
+.okb { border-top: 6dp #7a6400; border-bottom: 6dp #c4c200;
+       decorator: repeating-linear-gradient(180deg, #3a2f00 0dp, #3a2f00 12dp, #524718 13dp, #524718 18dp, #3a2f00 19dp); }
+.rvb { border-top: 3dp #7a7a00; border-bottom: 3dp #2b2506;
+       decorator: repeating-linear-gradient(180deg, #000000e6 0dp, #000000e6 4dp, #0f0f0fe6 4dp, #0f0f0fe6 6dp); }
+.sd { top: -6dp; bottom: -6dp; width: 6dp; display: none; }
+.sd.l { left: -6dp; }
+.sd.r { right: -6dp; }
+.okb .sd { display: block; decorator: linear-gradient(180deg, #090800 0%, #c8c800 30%, #c8c800 48%, #a58500 52%, #a58500 70%, #111100 100%); }
+.rvb .sd { display: block; top: -3dp; bottom: -3dp; decorator: linear-gradient(180deg, #0b0b00 0%, #645100 25%, #7a7a00 50%, #7a7a00 66%, #0d0b00 100%); }
+/* The row's underline running on past its label, fading out to the right (the game's Rules page). */
+.uline { left: 530dp; width: 1300dp; height: 3dp; decorator: horizontal-gradient(#5b5b04 #5b5b0400); }
 .frame { border: 3dp #ffec3c; }
 /* A player's tag: "P1" inside its plate with room above and below (its 30 dp inside; the font's capitals take about
    0.7 of its size). */
@@ -150,7 +171,7 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .tile.in img.a { display: none; }
 /* The rules: the game's Rules page (its rows, sizes and places at 1920 x 1080, the label plates, the options, Race
    Count's framed arrows, the OK bar; the focused row's pick grown as the game grows it), no players' strip. */
-.label { left: 95dp; width: 435dp; height: 66dp; background-color: #000000c8; border-bottom: 3dp #968c1e; }
+.label { left: 95dp; width: 435dp; height: 66dp; background-color: #000000c8; border-bottom: 3dp #5b5b04; }
 .label div { left: 28dp; top: 0dp; line-height: 64dp; font-size: 75dp; }
 .row-opt { width: 344dp; height: 62dp; line-height: 58dp; }
 .row-opt.picked { line-height: 56dp; }
@@ -159,7 +180,8 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 #lstack .row-opt.grown { line-height: 84dp; }
 .abox { width: 90dp; height: 50dp; border: 3dp #c8c8dc; background-color: #0c0c10e0; }
 .abox .arrow { left: 26dp; top: -1dp; width: 32dp; height: 46dp; image-color: #dcdcff; }
-#start { line-height: 114dp; text-align: center; font-size: 110dp; }
+#start { line-height: 112dp; text-align: center; font-size: 110dp; }
+#start.okb { line-height: 106dp; }
 #start.off { opacity: 0.45; }
 #page.rules .tile, #page.rules .jb { display: none; }
 /* Join (quick start): the game's 12-box connect screen (Controller Registration with 12 players, M14): a box per player
@@ -178,9 +200,11 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .jb .tag { left: 119.7dp; top: 283.6dp; width: 187dp; height: 82dp; border-radius: 14dp; border: 5dp #141414; font-size: 86dp; line-height: 72dp; }
 #page.join #lstack { display: none; }
 #page.rules #jstack { display: none; }
-#go { left: 1212dp; top: 372dp; width: 570dp; height: 152dp; line-height: 148dp; text-align: center; font-size: 120dp; }
+#go { left: 1212dp; top: 372dp; width: 570dp; height: 152dp; line-height: 146dp; text-align: center; font-size: 120dp; }
+#go.okb { line-height: 140dp; }
 #go.off { opacity: 0.45; }
-#rulesbtn { left: 1242dp; top: 562dp; width: 512dp; height: 134dp; line-height: 130dp; text-align: center; font-size: 75dp; }
+#rulesbtn { left: 1242dp; top: 562dp; width: 512dp; height: 134dp; line-height: 128dp; text-align: center; font-size: 75dp; }
+#rulesbtn.okb { line-height: 122dp; }
 #rsum1 { left: 1160dp; top: 168dp; width: 680dp; height: 84dp; line-height: 84dp; font-size: 75dp; }
 #rsum2, #rsum3 { left: 1160dp; width: 680dp; height: 50dp; line-height: 50dp; font-size: 41dp; }
 #rsum2 { top: 252dp; }
@@ -515,7 +539,7 @@ std::string PageRml() {
     lobby += "<div class=\"stack\" id=\"lstack\">";
     for (uint32_t r = 0; r < kRowCount; ++r) {
         const int y = kRowY + static_cast<int>(r) * kRowPitch;
-        std::snprintf(buf, sizeof(buf), "<div class=\"label\" id=\"lp%u\" style=\"top: %ddp;\"><div id=\"lab%u\">%s</div></div>\n", r,
+        std::snprintf(buf, sizeof(buf), "<div class=\"uline\" id=\"ul%u\"></div><div class=\"label\" id=\"lp%u\" style=\"top: %ddp;\"><div id=\"lab%u\">%s</div></div>\n", r, r,
                       y + 2, r, kRowNames[r]);
         lobby += buf;
         for (uint32_t k = 0; k < 4 && kRowOptions[r][k] != nullptr; ++k) {
@@ -529,13 +553,13 @@ std::string PageRml() {
         // 965-1380); OK across the page under the rows.
         const int y = kRowY + static_cast<int>(kRowRaces) * kRowPitch;
         std::snprintf(buf, sizeof(buf),
-                      "<div class=\"row-opt opt picked t-lit\" id=\"races\" style=\"left: 965dp; top: %ddp; width: 415dp;\"></div>\n"
+                      "<div class=\"row-opt opt picked t-white\" id=\"races\" style=\"left: 965dp; top: %ddp; width: 415dp;\"></div>\n"
                       "<div class=\"abox\" id=\"rl%u\" style=\"left: 647dp; top: %ddp;\"><div class=\"arrow\"></div></div>\n"
                       "<div class=\"abox\" id=\"rr%u\" style=\"left: 1600dp; top: %ddp;\"><div class=\"arrow right\"></div></div>\n",
                       y, kRowRaces, y + 10, kRowRaces, y + 10);
         lobby += buf;
         std::snprintf(buf, sizeof(buf),
-                      "<div class=\"opt t-dim\" id=\"start\" style=\"left: 442dp; top: %ddp; width: 1036dp; height: %ddp;\">OK</div>\n"
+                      "<div class=\"rvb t-grey\" id=\"start\" style=\"left: 442dp; top: %ddp; width: 1036dp; height: %ddp;\">OK<div class=\"sd l\"></div><div class=\"sd r\"></div></div>\n"
                       "<div class=\"frame hide\" id=\"fr\"></div>\n",
                       kOkY, kOkH);
         lobby += buf;
@@ -543,8 +567,8 @@ std::string PageRml() {
     lobby += "</div>";
     lobby += "<div class=\"stack\" id=\"jstack\">"
              "<div class=\"t-lit\" id=\"rsum1\"></div><div class=\"t-white\" id=\"rsum2\"></div><div class=\"t-white\" id=\"rsum3\"></div>"
-             "<div class=\"row-opt opt t-white\" id=\"rulesbtn\">Change rules</div>"
-             "<div class=\"pl lit p1 t-lit\" id=\"go\">Go</div><div class=\"frame\" id=\"jfr\"></div></div>";
+             "<div class=\"rvb t-grey\" id=\"rulesbtn\">Change rules<div class=\"sd l\"></div><div class=\"sd r\"></div></div>"
+             "<div class=\"okb t-white\" id=\"go\">Go<div class=\"sd l\"></div><div class=\"sd r\"></div></div><div class=\"frame\" id=\"jfr\"></div></div>";
     // Characters & Vehicles (mockup 2): the cards in the middle (5 x 5, pictures only), the players in rows down both
     // sides (odd left, even right): tag, character and name; the vehicle, then the drift, each a step with arrows.
     std::string chars;
@@ -1074,14 +1098,16 @@ void DrawLobby(uint32_t joined, uint32_t count) {
         const int y = kRowY + static_cast<int>(slot) * kRowPitch;
         SetClass("lp" + N(r), "hide", !shown);
         SetBox("lp" + N(r), 95, y - 2);
-        SetClasses("lab" + N(r), r == focus ? "t-focus" : "t-white");
+        SetClasses("lab" + N(r), r == focus ? "t-focus" : "t-dim");
+        SetClass("ul" + N(r), "hide", !shown);
+        SetBox("ul" + N(r), 530, y + 61);
         SetText("lab" + N(r), r == kRowRaces && battle ? "Battles" : r == 4 && battle ? "Arenas" : kRowNames[r]);
         uint32_t column = 0;
         for (uint32_t k = 0; k < 4 && kRowOptions[r][k] != nullptr; ++k) {
             const std::string id = "o" + N(r * 8 + k);
             const bool on = shown;
             const bool grown = on && r == focus && k == picked[r];
-            SetClasses(id, std::string(k == picked[r] ? "row-opt opt picked t-lit" : "row-opt opt t-dim") + (grown ? " grown" : "") +
+            SetClasses(id, std::string(k == picked[r] ? "row-opt opt picked t-white" : "row-opt opt t-grey") + (grown ? " grown" : "") +
                                (on ? "" : " hide"));
             if (!on) continue;
             const int x = kOptX + static_cast<int>(column++) * kOptPitch;
@@ -1102,7 +1128,7 @@ void DrawLobby(uint32_t joined, uint32_t count) {
     std::snprintf(text, sizeof(text), "%s: %u", battle ? "Battles" : "Races", races);
     SetText("races", text);
     SetClass("races", "grown", focus == kRowRaces);
-    SetClasses("start", std::string(focus == kRowStart ? "opt picked t-lit" : "opt t-dim") + (count < 2 ? " off" : ""));
+    SetClasses("start", std::string(focus == kRowStart ? "okb t-white" : "rvb t-grey") + (count < 2 ? " off" : ""));
     SetBox("start", 442, kRowY + static_cast<int>(slot) * kRowPitch + 4, 1036, kOkH);
     // Join: last time's rules in two lines, Go and Change rules, the frame on the one picked.
     const bool open = front_end::RulesOpen();
@@ -1125,8 +1151,8 @@ void DrawLobby(uint32_t joined, uint32_t count) {
         FitText("rsum3", 680, 41.0f);
         // (as the game's OK and Revise: the focused one the lit plate, the other dark with its text dim)
         const bool goFocus = front_end::JoinFocus() == 0;
-        SetClasses("go", std::string(goFocus ? "pl lit p1 t-lit" : "opt t-dim") + (count < 2 ? " off" : ""));
-        SetClasses("rulesbtn", goFocus ? "opt t-dim" : "pl lit p1 t-lit");
+        SetClasses("go", std::string(goFocus ? "okb t-white" : "rvb t-grey") + (count < 2 ? " off" : ""));
+        SetClasses("rulesbtn", goFocus ? "rvb t-grey" : "okb t-white");
         SetClass("jfr", "hide", true);
         SetText("band", front_end::Refused() ? "2 players or more to start." : "A: join.  Go, or change the rules.");
         return;

@@ -278,6 +278,12 @@ const Image* Load(std::string_view source) {
     if (white) {
         rest = rest.substr(0, rest.size() - 6);
     }
+    // "...tpl#ink": its dark part as black ink, its light part clear (a material lerping a colour to black by the
+    // texel, as the game's checkers over their buttons' colour).
+    const bool ink = rest.size() > 4 && rest.substr(rest.size() - 4) == "#ink";
+    if (ink) {
+        rest = rest.substr(0, rest.size() - 4);
+    }
     const size_t cut = rest.find(".szs/");
     if (cut != std::string_view::npos) {
         const std::string disc = "/" + std::string(rest.substr(0, cut + 4));
@@ -289,6 +295,13 @@ const Image* Load(std::string_view source) {
                     if (white) {
                         for (size_t o = 0; o + 3 < image->rgba.size(); o += 4) {
                             image->rgba[o] = image->rgba[o + 1] = image->rgba[o + 2] = 255;
+                        }
+                    }
+                    if (ink) {
+                        for (size_t o = 0; o + 3 < image->rgba.size(); o += 4) {
+                            const uint8_t level = image->rgba[o + 1];
+                            image->rgba[o + 3] = static_cast<uint8_t>((255 - level) * image->rgba[o + 3] / 255);
+                            image->rgba[o] = image->rgba[o + 1] = image->rgba[o + 2] = 0;
                         }
                     }
                 }

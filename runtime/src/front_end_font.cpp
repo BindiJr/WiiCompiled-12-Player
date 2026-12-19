@@ -29,6 +29,7 @@
 #include <cctype>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <cstdint>
 #include <cstring>
 #include <map>
@@ -57,6 +58,22 @@ struct Width {
     int8_t advance = 0;
 };
 
+// The glyphs redrawn at a higher resolution (the user, Dec 19: the game's look, "beautifully upscaled", not its texels
+// blown up). Text drawn bigger than the font's cells takes its glyphs from an atlas made s times as fine (s 2-4, by
+// how big it is drawn): each glyph, the first time it is drawn, is resampled from its sheet (bilinear, the coverage
+// and the fill each) and its edges sharpened back to about a texel and a half, so the outline and the fill keep the
+// game's shapes with smooth edges at any size. Pages of 1024 x 1024, three layers as the sheets (combined, plain, fill).
+constexpr int kHiPage = 1024;
+struct HiPage {
+    std::array<std::vector<uint8_t>, 3> layer;
+    bool dirty = false;
+};
+struct HiAtlas {
+    int x = 0, y = 0, rowH = 0;
+    std::vector<HiPage> pages;
+    std::map<uint16_t, std::array<int, 3>> at; // glyph -> page, its cell's top-left
+};
+
 // One brfnt: its glyph grid, widths, character map and decoded sheets.
 struct Brfnt {
     std::string name;
@@ -69,6 +86,7 @@ struct Brfnt {
     std::vector<std::vector<uint8_t>> sheets; // RGBA, premultiplied (colour = intensity * alpha)
     std::vector<std::vector<uint8_t>> plain;  // the same, colour = alpha (the outline in the text colour)
     std::vector<std::vector<uint8_t>> fill;   // the fill alone: colour = alpha = intensity * alpha
+    std::array<HiAtlas, 5> hi;                // by scale (2-4)
 
     std::optional<uint16_t> Glyph(char32_t c) const {
         const auto it = map.find(c);
@@ -228,6 +246,69 @@ Pictures LoadPictures(const char* name) {
     return p;
 }
 
+// Glyph g of f in the atlas of scale s (made now if new): the page and the cell's top-left there.
+std::array<int, 3> HiGlyph(Brfnt& f, int s, uint16_t g, uint32_t sheet, int cx, int cy, int w) {
+    HiAtlas& atlas = f.hi[static_cast<size_t>(s)];
+    if (const auto it = atlas.at.find(g); it != atlas.at.end()) return it->second;
+    const int sw = w + 2, sh = f.cellH + 2, dw = sw * s, dh = sh * s; // (a texel of the sheet around the cell)
+    if (atlas.x + dw > kHiPage) {
+        atlas.x = 0;
+        atlas.y += atlas.rowH + 2;
+        atlas.rowH = 0;
+    }
+    if (atlas.pages.empty() || atlas.y + dh > kHiPage) {
+        HiPage page;
+        for (auto& l : page.layer) l.assign(size_t(kHiPage) * kHiPage * 4, 0);
+        atlas.pages.push_back(std::move(page));
+        atlas.x = atlas.y = atlas.rowH = 0;
+    }
+    HiPage& page = atlas.pages.back();
+    const std::vector<uint8_t>& src = f.sheets[sheet];
+    const int x0 = cx - 1, y0 = cy - 1;
+    auto at = [&](int x, int y, int c) -> float {
+        if (x < 0 || y < 0 || x >= f.sheetW || y >= f.sheetH) return 0.0f;
+        return src[(size_t(y) * f.sheetW + x) * 4 + c] / 255.0f;
+    };
+    const float h = 0.75f / static_cast<float>(s);
+    auto sharpen = [h](float v) {
+        const float t = std::clamp((v - (0.5f - h)) / (2.0f * h), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    };
+    for (int y = 0; y < dh; ++y) {
+        const float fy = static_cast<float>(y0) + (static_cast<float>(y) + 0.5f) / static_cast<float>(s) - 0.5f;
+        const int iy = static_cast<int>(std::floor(fy));
+        const float ty = fy - static_cast<float>(iy);
+        for (int x = 0; x < dw; ++x) {
+            const float fx = static_cast<float>(x0) + (static_cast<float>(x) + 0.5f) / static_cast<float>(s) - 0.5f;
+            const int ix = static_cast<int>(std::floor(fx));
+            const float tx = fx - static_cast<float>(ix);
+            float v[2];
+            for (int k = 0; k < 2; ++k) {
+                const int c = k == 0 ? 3 : 0; // (the coverage: alpha; the fill: the premultiplied intensity)
+                const float top = at(ix, iy, c) * (1 - tx) + at(ix + 1, iy, c) * tx;
+                const float bottom = at(ix, iy + 1, c) * (1 - tx) + at(ix + 1, iy + 1, c) * tx;
+                v[k] = sharpen(top * (1 - ty) + bottom * ty);
+            }
+            v[1] = std::min(v[1], v[0]);
+            const uint8_t a = static_cast<uint8_t>(std::lround(v[0] * 255.0f)), fill = static_cast<uint8_t>(std::lround(v[1] * 255.0f));
+            const size_t o = (size_t(atlas.y + y) * kHiPage + atlas.x + x) * 4;
+            uint8_t* combined = &page.layer[0][o];
+            combined[0] = combined[1] = combined[2] = fill;
+            combined[3] = a;
+            uint8_t* plain = &page.layer[1][o];
+            plain[0] = plain[1] = plain[2] = plain[3] = a;
+            uint8_t* fills = &page.layer[2][o];
+            fills[0] = fills[1] = fills[2] = fills[3] = fill;
+        }
+    }
+    page.dirty = true;
+    const std::array<int, 3> where{static_cast<int>(atlas.pages.size()) - 1, atlas.x + s, atlas.y + s};
+    atlas.at.emplace(g, where);
+    atlas.x += dw + 2;
+    atlas.rowH = std::max(atlas.rowH, dh);
+    return where;
+}
+
 struct Fonts {
     bool tried = false;
     Pictures pictures;
@@ -257,6 +338,23 @@ struct Fonts {
             }
             const uint32_t fi = static_cast<uint32_t>(source[at + 3] - '0');
             const char kind = source[at + 5] == 'p' || source[at + 5] == 'f' ? source[at + 5] : 0;
+            // gamefont://<font index>/<kind>h<scale>.<page>: a page of the finer glyphs
+            if (const size_t hp = at + (kind != 0 ? 6 : 5); hp < source.size() && source[hp] == 'h') {
+                const std::string rest(source.substr(hp + 1));
+                const int s = std::atoi(rest.c_str());
+                const size_t dot = rest.find('.');
+                const uint32_t page = dot == std::string::npos ? 0 : static_cast<uint32_t>(std::strtoul(rest.c_str() + dot + 1, nullptr, 10));
+                if (fi >= list.size() || !list[fi] || s < 2 || s > 4 || page >= list[fi]->hi[static_cast<size_t>(s)].pages.size()) return std::nullopt;
+                const std::vector<uint8_t>& pixels =
+                    list[fi]->hi[static_cast<size_t>(s)].pages[page].layer[kind == 'p' ? 1 : kind == 'f' ? 2 : 0];
+                return aurora::rmlui::RuntimeTexture{
+                    .width = static_cast<uint32_t>(kHiPage),
+                    .height = static_cast<uint32_t>(kHiPage),
+                    .rgba8 = std::span<const std::byte>(reinterpret_cast<const std::byte*>(pixels.data()), pixels.size()),
+                    .premultipliedAlpha = true,
+                    .generateMipmaps = false,
+                };
+            }
             const uint32_t si = static_cast<uint32_t>(std::strtoul(std::string(source.substr(at + (kind != 0 ? 6 : 5))).c_str(), nullptr, 10));
             if (fi >= list.size() || !list[fi] || !list[fi]->ok || si >= list[fi]->sheets.size()) return std::nullopt;
             const Brfnt& f = *list[fi];
@@ -288,12 +386,13 @@ struct Style {
     const char* family;
     Rml::Colourb top, bottom, outline;
 };
-const std::array<Style, 5> kStyles{{
+const std::array<Style, 6> kStyles{{
     {"kartlit", {255, 255, 246}, {250, 214, 120}, {58, 38, 8}},     // a lit button: cream to gold, brown outline
     {"kartdim", {168, 158, 138}, {138, 128, 108}, {28, 24, 16}},    // an unlit one
     {"kartwhite", {255, 255, 255}, {236, 236, 236}, {16, 16, 16}},  // names, tags, the band's message
     {"kartfocus", {255, 246, 120}, {244, 206, 30}, {56, 38, 0}},    // the focused row's label
-    {"karttitle", {104, 104, 110}, {104, 104, 110}, {250, 250, 250}} // the page title on the white band
+    {"karttitle", {104, 104, 110}, {104, 104, 110}, {250, 250, 250}}, // the page title on the white band
+    {"kartgrey", {160, 160, 158}, {140, 140, 138}, {20, 20, 20}}     // the game's unpicked option, Revise (measured)
 }};
 int StyleOf(const Rml::String& family) {
     Rml::String lower = family;
@@ -385,10 +484,12 @@ public:
         // One mesh per sheet in use (a style: one per sheet and layer, the outlines' first).
         std::map<std::tuple<uint32_t, uint32_t, int>, size_t> meshFor;
         Rml::TexturedMeshList fills;
+        // The atlas scale for this size (1: the sheets as they are).
+        const int fine = std::clamp(static_cast<int>(std::ceil(face.scale - 0.2f)), 1, 4);
         float x = position.x;
         for (auto it = Rml::StringIteratorU8(string); it; ++it) {
             const auto [fi, g] = fonts_.Find(static_cast<char32_t>(*it));
-            const Brfnt* f = fonts_.list[fi].get();
+            Brfnt* f = fonts_.list[fi].get();
             if (f != nullptr && f->ok && f->cols > 0 && f->rows > 0) {
                 const int perSheet = f->cols * f->rows;
                 const uint32_t sheet = g / perSheet, cell = g % perSheet;
@@ -400,16 +501,26 @@ public:
                     const Rml::Vector2f origin(x + static_cast<float>(w.left) * s, position.y - static_cast<float>(f->baseline) * s);
                     const Rml::Vector2f size(static_cast<float>(w.glyph) * s, static_cast<float>(f->cellH) * s);
                     const float sw = static_cast<float>(f->sheetW), sh = static_cast<float>(f->sheetH);
-                    const Rml::Vector2f uv0(cx / sw, cy / sh), uv1((cx + w.glyph) / sw, (cy + f->cellH) / sh);
+                    Rml::Vector2f uv0(cx / sw, cy / sh), uv1((cx + w.glyph) / sw, (cy + f->cellH) / sh);
+                    uint32_t texture = sheet;
+                    std::string hiName;
+                    if (fine >= 2) {
+                        const std::array<int, 3> where = HiGlyph(*f, fine, g, sheet, cx, cy, w.glyph);
+                        constexpr float p = static_cast<float>(kHiPage);
+                        uv0 = Rml::Vector2f(static_cast<float>(where[1]) / p, static_cast<float>(where[2]) / p);
+                        uv1 = Rml::Vector2f(static_cast<float>(where[1] + w.glyph * fine) / p, static_cast<float>(where[2] + f->cellH * fine) / p);
+                        texture = 1000u + static_cast<uint32_t>(fine) * 100u + static_cast<uint32_t>(where[0]);
+                        hiName = "h" + std::to_string(fine) + "." + std::to_string(where[0]);
+                    }
                     // layer 0: the plain text (or a style's outline), 1: a style's fill
                     for (int layer = 0; layer < (style != nullptr ? 2 : 1); ++layer) {
                         Rml::TexturedMeshList& list = layer == 0 ? meshes : fills;
-                        const auto key = std::make_tuple(fi, sheet, layer);
+                        const auto key = std::make_tuple(fi, texture, layer);
                         auto found = meshFor.find(key);
                         if (found == meshFor.end()) {
                             const char* kind = style != nullptr ? (layer == 0 ? "/p" : "/f") : face.plain ? "/p" : "/";
                             Rml::TexturedMesh m;
-                            m.texture = render.LoadTexture("gamefont://" + std::to_string(fi) + kind + std::to_string(sheet));
+                            m.texture = render.LoadTexture("gamefont://" + std::to_string(fi) + kind + (hiName.empty() ? std::to_string(sheet) : hiName));
                             list.push_back(std::move(m));
                             found = meshFor.emplace(key, list.size() - 1).first;
                         }
@@ -429,6 +540,29 @@ public:
         }
         for (Rml::TexturedMesh& m : fills) {
             meshes.push_back(std::move(m));
+        }
+        // New glyphs on a page already loaded: its texels again (uploaded at the next draw).
+        if (fine >= 2) {
+            for (uint32_t fi = 0; fi < fonts_.list.size(); ++fi) {
+                if (!fonts_.list[fi]) continue;
+                HiAtlas& atlas = fonts_.list[fi]->hi[static_cast<size_t>(fine)];
+                for (size_t pi = 0; pi < atlas.pages.size(); ++pi) {
+                    HiPage& page = atlas.pages[pi];
+                    if (!page.dirty) continue;
+                    page.dirty = false;
+                    for (int l = 0; l < 3; ++l) {
+                        const std::string name = "gamefont://" + std::to_string(fi) + (l == 1 ? "/p" : l == 2 ? "/f" : "/") + "h" +
+                                                 std::to_string(fine) + "." + std::to_string(pi);
+                        (void)aurora::rmlui::update_runtime_texture(
+                            name, aurora::rmlui::RuntimeTexture{.width = kHiPage,
+                                                                .height = kHiPage,
+                                                                .rgba8 = std::span<const std::byte>(
+                                                                    reinterpret_cast<const std::byte*>(page.layer[static_cast<size_t>(l)].data()),
+                                                                    page.layer[static_cast<size_t>(l)].size()),
+                                                                .premultipliedAlpha = true});
+                    }
+                }
+            }
         }
         return static_cast<int>(std::lround(x - position.x));
     }
