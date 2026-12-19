@@ -709,6 +709,14 @@ Seen g_seen;
 void Watch(uint32_t joined) {
     const int screen = static_cast<int>(front_end::Screen());
     const float now = NowFrames();
+    // B (a page or a step back): the Back plate lights, as the game's does on B (its select light).
+    bool back = g_seen.screen >= 0 && screen < g_seen.screen;
+    for (uint32_t p = 0; p < 12 && screen == 1 && screen == g_seen.screen; ++p) {
+        back = back || ((joined >> p & 1u) != 0 && front_end::StageOf(p) < g_seen.stage[p]);
+    }
+    if (back) {
+        Animate("back", kAnimOk);
+    }
     if (screen != g_seen.screen) {
         // The page in (also when our page first shows): from the side it comes from (forward: the right; back: the left).
         static const char* const kScreens[3] = {"lobby", "chars", "courses"};
