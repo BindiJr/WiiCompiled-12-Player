@@ -273,7 +273,8 @@ $cases = @(
     @{ Name = 'FEDEMO'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '6'; MKW_TEST_FRONT_END_DEMO = '1'; MKW_TEST_SOUNDLOG = '1' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 6; Timeout = 240; Until = 'front end: start: '
        Expect = @('front end: port 6 joined', 'front end: sound 9 for player 1', 'front end: sound: voice 0', 'front end: sound: voice 1',
-                  'front end: sound 68 for player', 'front end: sound 6 for player 1', 'front end: characters and vehicles \(6 players\)') }
+                  'front end: sound 68 for player', 'front end: sound 6 for player 1', 'front end: characters and vehicles \(6 players\)',
+                  'front end: vote: P5 ', 'front end: the vote draws P\d+''s [0-9A-F]{2} \(6 votes\)') }
     @{ Name = 'FE8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: start: 8 players, 1 TV', 'front end: test: Quit', 'front end: drift \(M Modern, C Classic\): [MC]( [MC]){7}') ; Forbid = @('Dual display canvas on') }
