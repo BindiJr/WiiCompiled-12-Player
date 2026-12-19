@@ -149,6 +149,11 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .player img.face { left: 70dp; top: 34dp; width: 64dp; height: 64dp; }
 /* MKW_FRONT_END_MODELS: the player's driver, the game's own model (its 256x256 texture), where the face is. */
 img.model { width: 116dp; height: 116dp; }
+/* Two TVs, each its own page (aurora's second context on the second display's window): the other TV's players as
+   chips in the title bar (their colour's plate, lit once done; the tag and the character's face). */
+.chip { width: 176dp; height: 64dp; }
+.chip .tag { left: 6dp; top: 14dp; }
+.chip img { left: 100dp; top: 4dp; width: 56dp; height: 56dp; }
 .player .name { left: 150dp; top: 1.65dp; line-height: 56.7dp; }
 .player img.ride { left: 188dp; top: 63dp; width: 88dp; height: 46dp; }
 .player .vehicle { left: 147dp; width: 170dp; top: 57.65dp; line-height: 56.7dp; text-align: center; }
@@ -381,6 +386,11 @@ std::string PageRml() {
     }
     chars += "<div class=\"stack\" id=\"lcol\">" + cols[0] + models[0] + "</div><div class=\"stack\" id=\"rcol\">" + cols[1] + models[1] +
              "</div>";
+    for (int p = 0; p < 12; ++p) {
+        std::snprintf(buf, sizeof(buf), "<div class=\"chip pl p%d hide\" id=\"oc%d\">%s<img id=\"ocf%d\" src=\"\"/></div>\n", p + 1, p,
+                      Tag("", p + 1, 0, 0).c_str(), p);
+        chars += buf;
+    }
     // Courses (doc 102 section 8.2): the 8 cups as rows (the cup's icon, its 4 courses as tiles, each its band of the
     // cup's movie, the name on it), a cursor tag for each player; the preview and the vote list on the right.
     std::string courses = "<div class=\"stack\" id=\"cstack\">";
@@ -430,6 +440,11 @@ std::string PageRml() {
 }
 
 Rml::ElementDocument* g_doc = nullptr;
+// Two TVs with the second display's window up: TV 2's page, in aurora's second context (no input). The page's
+// drawing runs once a document, g_doc set to it, g_tv its TV.
+Rml::ElementDocument* g_doc2 = nullptr;
+uint32_t g_tv = 0;
+bool g_perTv = false;
 
 // The mouse's clicks: the clicked element (or the nearest one above it with an id we know) to front_end::Clicked.
 bool IdNumber(const Rml::String& id, const char* prefix, uint32_t& out) {
@@ -588,14 +603,33 @@ void DrawChars(uint32_t joined) {
         const char* v = EnvSwitches::Get("MKW_FRONT_END_MODEL_LAYOUT");
         return v != nullptr && std::strcmp(v, "tall") == 0;
     }();
-    const bool tall = tallOn && std::popcount(joined) <= 8;
+    // Two TVs, each its own page (g_perTv): this TV's players in the rows, in port order from the top left; the
+    // other TV's as chips in the title bar.
+    uint32_t own = joined;
+    if (g_perTv) {
+        own = 0;
+        for (uint32_t p = 0; p < 12; ++p) {
+            if ((joined >> p & 1u) != 0 && front_end::Tv(p) == g_tv) own |= 1u << p;
+        }
+    }
+    const bool tall = tallOn && std::popcount(own) <= 8;
     SetText("band", "Character, vehicle, then drift.  Everyone at once.");
+    int chip = 0;
+    for (uint32_t p = 0; p < 12; ++p) {
+        const bool other = g_perTv && (joined >> p & 1u) != 0 && (own >> p & 1u) == 0;
+        SetClasses("oc" + N(p), std::string("chip pl p") + N(p + 1) + (front_end::StageOf(p) >= 3 ? " lit" : "") + (other ? "" : " hide"));
+        if (other) {
+            SetBox("oc" + N(p), 700 + chip++ * 196, 36);
+            SetSrc("ocf" + N(p), std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOf(p) % 25].code +
+                                     "_64x64.tpl");
+        }
+    }
     // Cards: lit in the colour of the first player choosing on it, with up to 4 of their tags at its foot.
     std::array<int, 25> onCard{};
     std::array<int, 25> first{};
     first.fill(-1);
     for (uint32_t p = 0; p < 12; ++p) {
-        const bool in = (joined >> p & 1u) != 0;
+        const bool in = (own >> p & 1u) != 0;
         const uint32_t card = front_end::CardOf(p) % 25;
         const uint32_t stage = front_end::StageOf(p);
         const bool choosing = in && stage == 0;
@@ -608,8 +642,9 @@ void DrawChars(uint32_t joined) {
         }
         // The player's row (MKW_FRONT_END_MODEL_LAYOUT=tall: 4 taller rows a side when 8 or fewer play).
         const std::string n = N(p);
-        const int rowX = p % 2 == 0 ? 30 : 1890 - 560;
-        const int rowY = tall ? 146 + static_cast<int>(p / 2) * 190 : 146 + static_cast<int>(p / 2) * 125;
+        const uint32_t slot = g_perTv ? static_cast<uint32_t>(std::popcount(own & ((1u << p) - 1u))) : p;
+        const int rowX = slot % 2 == 0 ? 30 : 1890 - 560;
+        const int rowY = tall ? 146 + static_cast<int>(slot / 2) * 190 : 146 + static_cast<int>(slot / 2) * 125;
         SetBox("row" + n, rowX, rowY);
         SetClasses("row" + n, std::string("player pl p") + N(p + 1) + (stage >= 3 ? " lit" : "") + (tall ? " tall" : "") + (in ? "" : " hide"));
         if (!in) {
@@ -662,8 +697,8 @@ void SetAttr(const std::string& id, const char* name, const std::string& value) 
 // The course names on their tiles: one size for all 32 (the grid's one text size), the largest at which the
 // longest fits; measured once the page has laid them out.
 void FitNames() {
-    static bool s_done = false;
-    if (s_done) return;
+    static std::array<Rml::ElementDocument*, 2> s_done{};
+    if (s_done[g_tv % 2] == g_doc) return;
     float scale = 1.0f;
     for (uint32_t i = 0; i < 32; ++i) {
         Rml::Element* e = g_doc->GetElementById("cn" + N(i));
@@ -673,7 +708,7 @@ void FitNames() {
         const float room = e->GetClientWidth() * (276.0f / 288.0f);
         scale = std::min(scale, room / static_cast<float>(width));
     }
-    s_done = true;
+    s_done[g_tv % 2] = g_doc;
     for (uint32_t i = 0; i < 32; ++i) {
         g_doc->GetElementById("cn" + N(i))->SetProperty("font-size", std::to_string(45.3f * scale) + "dp");
     }
@@ -1005,6 +1040,12 @@ bool DrawRml(bool active) {
     if (!aurora::rmlui::is_initialized()) {
         return false;
     }
+    // Two TVs with the second display's window up: each TV its own page (TV 2's in aurora's second context).
+    const bool perTv = active && front_end::Tvs() >= 2 && aurora::rmlui::second_context_shown();
+    if (!perTv && g_doc2 != nullptr) {
+        g_doc2->Close();
+        g_doc2 = nullptr;
+    }
     if (!active) {
         if (g_doc != nullptr) {
             g_anims.clear();
@@ -1030,6 +1071,12 @@ bool DrawRml(bool active) {
         g_doc->AddEventListener(Rml::EventId::Click, &g_clicks);
         g_doc->Show();
     }
+    if (perTv && g_doc2 == nullptr) {
+        g_doc2 = aurora::rmlui::get_second_context()->LoadDocumentFromMemory(PageRml());
+        if (g_doc2 != nullptr) {
+            g_doc2->Show();
+        }
+    }
     front_end_movie::Pump();
     FeedMouse(context);
     // dp = the mockup's pixels: the window's height over 1080.
@@ -1040,16 +1087,24 @@ bool DrawRml(bool active) {
     const uint32_t joined = front_end::Joined();
     const uint32_t count = static_cast<uint32_t>(std::popcount(joined));
     const uint32_t screen = front_end::Screen();
-    SetClass("page", "on-lobby", screen == 0);
-    SetClass("page", "on-chars", screen == 1);
-    SetClass("page", "on-courses", screen == 2);
-    if (screen == 0) {
-        DrawLobby(joined, count);
-    } else if (screen == 1) {
-        DrawChars(joined);
-    } else {
-        DrawCourses(joined, front_end::Tvs() >= 2);
+    Rml::ElementDocument* const main = g_doc;
+    for (uint32_t tv = 0; tv < (g_doc2 != nullptr ? 2u : 1u); ++tv) {
+        g_doc = tv == 0 ? main : g_doc2;
+        g_tv = tv;
+        g_perTv = g_doc2 != nullptr;
+        SetClass("page", "on-lobby", screen == 0);
+        SetClass("page", "on-chars", screen == 1);
+        SetClass("page", "on-courses", screen == 2);
+        if (screen == 0) {
+            DrawLobby(joined, count);
+        } else if (screen == 1) {
+            DrawChars(joined);
+        } else {
+            DrawCourses(joined, front_end::Tvs() >= 2);
+        }
     }
+    g_doc = main;
+    g_tv = 0;
     Watch(joined);
     StepAnims();
     return true;
