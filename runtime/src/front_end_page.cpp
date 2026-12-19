@@ -149,6 +149,8 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .player img.face { left: 70dp; top: 34dp; width: 64dp; height: 64dp; }
 /* MKW_FRONT_END_MODELS: the player's driver, the game's own model (its 256x256 texture), where the face is. */
 img.model { width: 116dp; height: 116dp; }
+.stage { border-radius: 18dp; }
+.stage .spot { left: 12%; width: 76%; top: 82%; height: 11%; border-radius: 60dp; }
 .player .name { left: 150dp; top: 1.65dp; line-height: 56.7dp; }
 .player img.ride { left: 188dp; top: 63dp; width: 88dp; height: 46dp; }
 .player .vehicle { left: 147dp; width: 170dp; top: 57.65dp; line-height: 56.7dp; text-align: center; }
@@ -309,6 +311,13 @@ std::string PageRml() {
                       Hex(c, 1, "").c_str(), Hex(c, 0.5 * 1.15, "e1").c_str(), Hex(c, 0.5 * 0.85, "e1").c_str(), p + 1,
                       Hex(c, 1, "").c_str(), p + 1, Hex(light, 1, "").c_str());
         css += buf;
+        // MKW_FRONT_END_MODEL_LAYOUT=pick: the stage a player still choosing stands on (the colour's plate, lit from
+        // above, a light spot at its foot).
+        std::snprintf(buf, sizeof(buf),
+                      ".stage.p%d { border: 3dp %s; decorator: vertical-gradient(%s %s); }\n.stage.p%d .spot { background-color: %s; }\n",
+                      p + 1, Hex(c, 1, "").c_str(), Hex(c, 0.62, "f0").c_str(), Hex(c, 0.16, "f0").c_str(), p + 1,
+                      Hex(light, 1, "70").c_str());
+        css += buf;
     }
     // The lobby (mockup 1): the 12 controllers, then the rules rows (the game's Rules page), Races, Screens, Start.
     std::string lobby;
@@ -375,8 +384,10 @@ std::string PageRml() {
                       p + 1, p, p % 2 == 0 ? 30 : 1890 - 560, 146 + (p / 2) * 125, Tag("", p + 1, 4, 13).c_str(), p, p, p, p, p + 1, p,
                       p + 1, p, p, p, p + 1, p, p + 1, p);
         cols[p % 2] += buf;
-        std::snprintf(buf, sizeof(buf), "<img class=\"model hide\" id=\"mdl%d\" style=\"left: %ddp; top: %ddp;\" src=\"\"/>\n", p,
-                      (p % 2 == 0 ? 30 : 1890 - 560) + 44, 146 + (p / 2) * 125 + 6);
+        std::snprintf(buf, sizeof(buf),
+                      "<div class=\"stage p%d hide\" id=\"stg%d\"><div class=\"spot\"></div></div>"
+                      "<img class=\"model hide\" id=\"mdl%d\" style=\"left: %ddp; top: %ddp;\" src=\"\"/>\n",
+                      p + 1, p, p, (p % 2 == 0 ? 30 : 1890 - 560) + 44, 146 + (p / 2) * 125 + 6);
         models[p % 2] += buf;
     }
     chars += "<div class=\"stack\" id=\"lcol\">" + cols[0] + models[0] + "</div><div class=\"stack\" id=\"rcol\">" + cols[1] + models[1] +
@@ -591,6 +602,36 @@ void DrawChars(uint32_t joined) {
     }();
     const bool tall = layout == 1 && std::popcount(joined) <= 8;
     static std::array<float, 12> s_modelSize{};
+    // pick: each side's players still choosing (with a model) stand on stages at the grid edge, in row order, as near
+    // their row as they fit: 250 dp tall (the game's driver size) for up to 3 a side, shorter when more, never
+    // overlapping. A stage keeps its last place while it fades out.
+    struct Stage { int x, y, h; };
+    static std::array<Stage, 12> s_stage{};
+    if (layout == 2) {
+        for (int side = 0; side < 2; ++side) {
+            int list[6], k = 0;
+            for (uint32_t p = static_cast<uint32_t>(side); p < 12; p += 2) {
+                uint32_t w = 0, h = 0;
+                if ((joined >> p & 1u) != 0 && front_end::StageOf(p) == 0 && front_end::ModelShown(p) &&
+                    front_end::ModelBuffer(p, &w, &h) != 0) {
+                    list[k++] = static_cast<int>(p);
+                }
+            }
+            if (k == 0) continue;
+            const int top = 146, bottom = 906, h = std::min(250, (bottom - top) / k);
+            int y[6];
+            for (int i = 0; i < k; ++i) {
+                y[i] = std::max(146 + (list[i] / 2) * 125 + 58 - h / 2, i == 0 ? top : y[i - 1] + h);
+            }
+            for (int i = k - 1; i >= 0; --i) {
+                y[i] = std::min(y[i], i == k - 1 ? bottom - h : y[i + 1] - h);
+            }
+            const int w = h * 9 / 10;
+            for (int i = 0; i < k; ++i) {
+                s_stage[list[i]] = {(side == 0 ? 600 : 1320) - w / 2, y[i], h};
+            }
+        }
+    }
     SetText("band", "Character, vehicle, then drift.  Everyone at once.");
     // Cards: lit in the colour of the first player choosing on it, with up to 4 of their tags at its foot.
     std::array<int, 25> onCard{};
@@ -633,18 +674,27 @@ void DrawChars(uint32_t joined) {
             SetSrc("mdl" + n, source);
         }
         // Its place: in the row (116 dp, or 170 in tall rows); with MKW_FRONT_END_MODEL_LAYOUT=pick, while the player
-        // picks their character, grown to 220 dp over the row's grid side (the face back in the row meanwhile).
+        // picks their character, on their stage (the face back in the row meanwhile), easing back into the row on a pick.
         const bool big = layout == 2 && stage == 0 && model != 0;
         const float small = tall ? 170.0f : 116.0f;
+        const Stage& st = s_stage[p];
+        const float large = st.h > 0 ? static_cast<float>(st.h - 12) : small + 1.0f;
         float& size = s_modelSize[p];
-        size = size <= 0.0f ? small : size + ((big ? 220.0f : small) - size) * 0.25f;
-        if (std::fabs(size - (big ? 220.0f : small)) < 0.5f) size = big ? 220.0f : small;
-        const float t = (size - small) / (220.0f - small);
+        size = size <= 0.0f ? small : size + ((big ? large : small) - size) * 0.25f;
+        if (std::fabs(size - (big ? large : small)) < 0.5f) size = big ? large : small;
+        const float t = std::clamp((size - small) / (large - small), 0.0f, 1.0f);
         const float sx = static_cast<float>(rowX + (tall ? 6 : 44)), sy = static_cast<float>(rowY + (tall ? 5 : 6));
-        const float bx = (p % 2 == 0 ? 570.0f : 1350.0f) - 110.0f, by = static_cast<float>(rowY) + 58.0f - 110.0f;
+        const float bx = static_cast<float>(st.x + (st.h * 9 / 10) / 2) - large / 2.0f, by = static_cast<float>(st.y + 2);
         const int s = static_cast<int>(size + 0.5f);
         SetBox("mdl" + n, static_cast<int>(sx + (bx - sx) * t + 0.5f), static_cast<int>(sy + (by - sy) * t + 0.5f), s, s);
         SetClass("mdl" + n, "hide", model == 0);
+        if (layout == 2) {
+            SetBox("stg" + n, st.x, st.y, st.h * 9 / 10, st.h);
+            if (Rml::Element* e = g_doc->GetElementById("stg" + n); e != nullptr && std::fabs(e->GetProperty<float>("opacity") - t) > 0.01f) {
+                e->SetProperty("opacity", std::to_string(t));
+            }
+            SetClass("stg" + n, "hide", model == 0 || t < 0.02f);
+        }
         SetClass("face" + n, "hide", model != 0 && !(layout == 2 && size > small + 1.0f));
         SetText("who" + n, kCardArt[card].name);
         SetClasses("who" + n, stage == 0 ? "name t-dim" : "name t-white");
