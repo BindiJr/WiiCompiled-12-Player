@@ -19,6 +19,8 @@ namespace front_end {
 uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height); // below
 }
 
+#include <optional>
+
 namespace {
 bool FrontEndModels() {
     static const bool s_on = [] {
@@ -73,6 +75,83 @@ void ShowDriverModel(CpuContext* ctx, uint32_t drivers, uint32_t slot) {
     MKW_GUEST_FUNC(80830C3C)(ctx);
 }
 
+// Each player's kart, under their model from the vehicle step on (the game's vehicle select shows its model so):
+// the character's 12 kart models loaded (players 1-4: Pages::ModelRenderer::LoadKartModelsByCharacter, once a slot
+// until its latch +93 is cleared; players 5-12: LoadExtraKart into their bank's kart holder), the vehicle asked for once
+// they are (MenuModelMgr::RequestKartModel, record +9 loaded), and the kart shown or hidden (MenuModelMgr's kart
+// toggle, 0x8059E5BC, what Pages::ModelRenderer::RequestDriverModel calls with its last argument). Players 5-12's
+// with their bank in (EightViewMenuModelsB), as menu_models.part.h asks for their picks' vehicles.
+std::array<int32_t, kMaxLocals> g_feKartCharacter = FilledArray<int32_t, kMaxLocals>(-1);
+std::array<int32_t, kMaxLocals> g_feKartVehicle = FilledArray<int32_t, kMaxLocals>(-1);
+std::array<int8_t, kMaxLocals> g_feKartShown = FilledArray<int8_t, kMaxLocals>(-1);
+void FrontEndKartsStep(CpuContext* ctx, uint32_t mgr) {
+    const uint32_t karts = Memory::Read32(mgr + 24);
+    const uint32_t page = ModelRendererPage();
+    if (!IsGuestPointer(karts) || page == 0) return;
+    const CpuContext saved = *ctx;
+    for (uint32_t p = 0; p < kMaxLocals; ++p) {
+        const uint32_t character = kCards[g_fe.card[p] % 25].character;
+        if ((g_fe.joined >> p & 1u) == 0 || character >= kFirstMiiCharacter || g_feModel[p] != static_cast<int32_t>(character)) {
+            continue;
+        }
+        const uint32_t vehicle = PortVehicle(p);
+        const bool want = g_fe.stage[p] >= 1;
+        const bool extra = p >= kNativeLocals;
+        const uint32_t s = extra ? (p - kNativeLocals) % kNativeLocals : p;
+        std::optional<BankScope> bank;
+        if (extra) {
+            bank.emplace((p - kNativeLocals) / kNativeLocals);
+            if (!BankReady() || Bank().in || !Bank().karts || s >= BankPlayers()) continue;
+        } else if (p >= Memory::Read8(mgr + 33)) {
+            continue;
+        }
+        if (g_feKartCharacter[p] != static_cast<int32_t>(character)) {
+            bool asked = false;
+            if (extra) {
+                asked = LoadExtraKart(ctx, s, character);
+                asked = asked || Bank().kartCharacter[s] == static_cast<int32_t>(character);
+            } else {
+                Memory::Write8(page + 88 + 12 * s + 93, 0); // (the slot's latch: a new character's karts)
+                ctx->gpr[3] = page;
+                ctx->gpr[4] = s;
+                ctx->gpr[5] = character;
+                MKW_GUEST_FUNC(805F570C)(ctx); // Pages::ModelRenderer::LoadKartModelsByCharacter
+                asked = true;
+            }
+            *ctx = saved;
+            if (!asked) continue;
+            g_feKartCharacter[p] = static_cast<int32_t>(character);
+            g_feKartVehicle[p] = -1;
+            g_feKartShown[p] = -1;
+            RT_LOGF("eight-view", "front end: kart %u: character %u's karts asked for%c", p + 1, character, 10);
+        }
+        const uint8_t loaded = extra ? Bank().kart[s * 16 + 9] : Memory::Read8(karts + 8 + 16 * s + 9);
+        if (loaded == 0) continue;
+        const bool ask = g_feKartVehicle[p] != static_cast<int32_t>(vehicle);
+        const bool show = g_feKartShown[p] != (want ? 1 : 0);
+        if (!ask && !show) continue;
+        if (extra) EightViewMenuModelsB(true);
+        if (ask) {
+            ctx->gpr[3] = mgr;
+            ctx->gpr[4] = s;
+            ctx->gpr[5] = vehicle;
+            MKW_GUEST_FUNC(8059E580)(ctx); // MenuModelMgr::RequestKartModel
+            *ctx = saved;
+            g_feKartVehicle[p] = static_cast<int32_t>(vehicle);
+        }
+        ctx->gpr[3] = mgr;
+        ctx->gpr[4] = s;
+        ctx->gpr[5] = want ? 1u : 0u;
+        MKW_GUEST_FUNC(8059E5BC)(ctx); // MenuModelMgr's kart toggle
+        *ctx = saved;
+        if (extra) EightViewMenuModelsB(false);
+        if (show) {
+            RT_LOGF("eight-view", "front end: kart %u: vehicle %u %s%c", p + 1, vehicle, want ? "shown" : "hidden", 10);
+        }
+        g_feKartShown[p] = want ? 1 : 0;
+    }
+}
+
 // Each frame on our page: each joined player's model is their card's character (MenuDriverModel::SetPlayerCharacter,
 // what MenuModelMgr::RequestDriverModel ends in; players 5-12's in their bank's slots, as PutEarlierPicks does).
 void FrontEndModelsStep(CpuContext* ctx) {
@@ -111,6 +190,7 @@ void FrontEndModelsStep(CpuContext* ctx) {
         g_feModel[p] = static_cast<int32_t>(character);
         RT_LOGF("eight-view", "front end: model %u: character %u%c", p + 1, character, 10);
     }
+    FrontEndKartsStep(ctx, mgr);
 }
 
 // The move into a section (SectionMgr::SetNextSection's hook, menu_front_end.part.h): into ours, a count of 4.
@@ -160,6 +240,9 @@ extern "C" void ModelRenderer_OnInit_805f5230(CpuContext* ctx) {
         MKW_GUEST_NEXT(805F5230)(ctx);
     }
     g_feModel.fill(-1);
+    g_feKartCharacter.fill(-1);
+    g_feKartVehicle.fill(-1);
+    g_feKartShown.fill(-1);
     uint32_t holders = 0;
     for (uint32_t i = 0; i < kMaxLocals; ++i) holders += FrontEndModelHolder(i) != 0 ? 1u : 0u;
     RT_LOGF("eight-view", "front end: models: %u textures for %u players%c", holders, g_fe.players, 10);
