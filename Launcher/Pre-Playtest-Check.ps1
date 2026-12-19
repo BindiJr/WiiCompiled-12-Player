@@ -233,7 +233,8 @@ $cases = @(
     @{ Name = 'FE12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: start: 12 players, 2 TVs', 'Dual display canvas on', 'front end: back on our page',
-                  'front end: drift \(M Modern, C Classic\): [MC]( [MC]){11}', 'picks: player 12: character .*drift .* \(shared pages\)') }
+                  'front end: drift \(M Modern, C Classic\): [MC]( [MC]){11}', 'picks: player 12: character .*drift .* \(shared pages\)',
+                  'front end: sound 7 for player 3', 'front end: sound: voice 0 \(character 0x0B\) for player 3', 'front end: sound: voice 1', 'front end: sound 8 for player 3 \(pick', 'front end: sound 68 for player 2', 'front end: sound 9 for player 1') }
     # Reference pictures of the game's own pages (doc 102 phase 1: our pages beside the game's). Each stops on its page
     # (the menu boot, 4 players); run with MKW_CHECK_SHOWN=1, MKW_CHECK_WINDOW=1920x1080, MKW_CHECK_SCREEN_ON=reached
     # and MKW_CAPTURE_DIR for a picture of the screen. REFCHARS12: the character select with 12 players.

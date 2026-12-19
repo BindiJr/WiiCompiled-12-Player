@@ -97,6 +97,19 @@ struct FrontEnd {
     uint32_t seriesRaces = 0;
     int backReason = 0; // 1 the race finished (results), 2 left before the end (Quit from pause)
     bool nextNow = false; // courses in order / random: the next race starts from our page by itself
+    // The pads as the game's menus read them (menu_extra_players.part.h ReadExtraStep): the D-pad if any of it
+    // is down, else the stick (past 40, held while past 30); a held direction moves at once, then every 15.
+    std::array<uint32_t, PAD_MAX_CONTROLLERS> dirs{};   // direction bits held: 1 up, 2 down, 4 right, 8 left
+    std::array<uint32_t, PAD_MAX_CONTROLLERS> dirFor{}; // frames held (0 none)
+    // The game's menu sounds asked for this frame (played after the input, a few frames apart: see Sfx).
+    struct Sound {
+        uint32_t id;   // the sound archive's id, or kVoice | kind (the character's voice)
+        uint32_t port;
+        int32_t step;  // a pick's place in the order of picking (the OK sound's note), -1 none
+    };
+    std::vector<Sound> sounds;
+    std::array<uint32_t, 256> soundAt{}; // the frame each sound id last played (+1)
+    uint32_t voiceAt = 0, frame = 0;
 };
 FrontEnd g_fe;
 // The lobby's rows, top to bottom.
@@ -105,6 +118,35 @@ enum : uint32_t { kRowMode, kRowClass, kRowCpu, kRowItems, kRowCourses, kRowRace
 enum : uint32_t { kStageCharacter, kStageVehicle, kStageDrift, kStageDone };
 constexpr uint32_t kCpuNone = 3;
 constexpr uint32_t kCoursesChoose = 0, kCoursesRandom = 1, kCoursesInOrder = 2;
+
+// The game's menu sounds (ids in its sound archive, revo_kart.brsar), as its own pages play them:
+constexpr uint32_t kSndMove = 7;     // SE_UI_BTN_IN: a button's cursor-on (PushButton::HandleSelect; the character
+                                     // grid, the drift and team buttons, menu_*_select.part.h)
+constexpr uint32_t kSndOk = 8;       // SE_UI_BTN_OK: a button's click (+592), the vehicle's click, the OK
+constexpr uint32_t kSndBack = 6;     // SE_UI_PAGE_PREV: B, everywhere in the menus
+constexpr uint32_t kSndCant = 14;    // SE_UI_TAB_OK_NONE: the dull "nothing to confirm" (a full team)
+constexpr uint32_t kSndRowIn = 9;    // SE_UI_RADIO_IN: the Rules page's rows (radio buttons)
+constexpr uint32_t kSndOptIn = 10;   // SE_UI_RADIO_OPT_IN: an option in a row
+constexpr uint32_t kSndRowOk = 11;   // SE_UI_RADIO_OK
+constexpr uint32_t kSndUdIn = 15;    // SE_UI_UD_IN: an up-down control (Race Count)
+constexpr uint32_t kSndLeft = 17, kSndRight = 18; // SE_UI_UD_LEFT / RIGHT: UpDownControl::HandleLeft/RightPress
+constexpr uint32_t kSndJoin = 32;    // SE_UI_CTRL_ON: a controller joins (the connect screen)
+constexpr uint32_t kSndVote = 68;    // SE_UI_CRS_VOTE: a course vote (the online vote)
+constexpr uint32_t kVoice = 0x10000; // | kind: the character's voice (PlayPickVoice: 0 character, 1 vehicle)
+// The minimum frames between two plays of one sound, and between two voices: with 12 players moving at once one
+// click stands for the frame's moves, and the voices don't pile up.
+constexpr uint32_t kSoundGap = 3, kVoiceGap = 8;
+
+void Sfx(uint32_t id, uint32_t port, int32_t step = -1) { g_fe.sounds.push_back({id, port, step}); }
+// The OK sound's note by the order of picking (as the game's pick pages, PickSoundNote): how many others have
+// already passed `stage`.
+int32_t PickStep(uint32_t port, uint32_t stage) {
+    int32_t n = 0;
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        n += p != port && (g_fe.joined >> p & 1u) != 0 && g_fe.stage[p] > stage ? 1 : 0;
+    }
+    return std::min(n, 7);
+}
 
 uint32_t EnvU(const char* name, uint32_t fallback) {
     const char* v = EnvSwitches::Get(name);
@@ -188,28 +230,38 @@ void CharsStep(uint32_t port, uint16_t now) {
     const bool left = (now & PAD_BUTTON_LEFT) != 0, right = (now & PAD_BUTTON_RIGHT) != 0;
     const bool a = (now & PAD_BUTTON_A) != 0, b = (now & PAD_BUTTON_B) != 0;
     if (st == kStageCharacter) {
-        // The cards: 5 x 5, across the rows (the page's grid).
-        constexpr uint32_t kCols = 5;
-        if ((now & PAD_BUTTON_UP) != 0 && c >= kCols) c -= kCols;
-        if ((now & PAD_BUTTON_DOWN) != 0 && c + kCols < kCards.size()) c += kCols;
-        if (left && c % kCols > 0) --c;
-        if (right && c % kCols + 1 < kCols && c + 1 < kCards.size()) ++c;
-        if (a && kCards[c].character != 0xFF) {
+        // The cards: 5 x 5, across the rows (the page's grid). Off an edge the cursor comes back on the other side,
+        // as the game's roster (its button navigation wraps both ways, menu_character_select.part.h Neighbour).
+        constexpr uint32_t kCols = 5, kN = static_cast<uint32_t>(kCards.size());
+        const uint32_t was = c;
+        if ((now & PAD_BUTTON_UP) != 0) c = (c + kN - kCols) % kN;
+        else if ((now & PAD_BUTTON_DOWN) != 0) c = (c + kCols) % kN;
+        if (left) c = c - c % kCols + (c % kCols + kCols - 1) % kCols;
+        else if (right) c = c - c % kCols + (c % kCols + 1) % kCols;
+        if (c != was) {
+            Sfx(kSndMove, port);
+        } else if (a && kCards[c].character == 0xFF) {
+            Sfx(kSndCant, port); // (Miis: later)
+        } else if (a) {
+            Sfx(kSndOk, port, PickStep(port, kStageCharacter));
+            Sfx(kVoice | 0, port);
             st = kStageVehicle;
         } else if (b) {
+            Sfx(kSndBack, port);
             g_fe.screen = 0; // back to the lobby
         }
     } else if (st == kStageVehicle) {
-        if (left) g_fe.slot[port] = (g_fe.slot[port] + 11) % 12;
-        if (right) g_fe.slot[port] = (g_fe.slot[port] + 1) % 12;
-        if (a) st = kStageDrift;
-        if (b) st = kStageCharacter;
+        if (left) { g_fe.slot[port] = (g_fe.slot[port] + 11) % 12; Sfx(kSndLeft, port); }
+        else if (right) { g_fe.slot[port] = (g_fe.slot[port] + 1) % 12; Sfx(kSndRight, port); }
+        else if (a) { st = kStageDrift; Sfx(kSndOk, port, PickStep(port, kStageVehicle)); Sfx(kVoice | 1, port); }
+        else if (b) { st = kStageCharacter; Sfx(kSndBack, port); }
     } else if (st == kStageDrift) {
-        if (left || right) g_fe.drift[port] ^= 1u;
-        if (a) st = kStageDone;
-        if (b) st = kStageVehicle;
+        if (left || right) { g_fe.drift[port] ^= 1u; Sfx(kSndMove, port); }
+        else if (a) { st = kStageDone; Sfx(kSndOk, port, PickStep(port, kStageDrift)); }
+        else if (b) { st = kStageVehicle; Sfx(kSndBack, port); }
     } else if (b) {
         st = kStageDrift;
+        Sfx(kSndBack, port);
     }
 }
 bool AllDone() {
@@ -249,10 +301,15 @@ void AfterPicks() {
 }
 void CoursesStep(uint32_t port, uint16_t now) {
     if (port == Picker()) {
+        const uint32_t cup = g_fe.cup, row = g_fe.courseRow;
         if ((now & PAD_BUTTON_LEFT) != 0) { g_fe.cup = (g_fe.cup + 7) % 8; g_fe.courseRow = 0; g_fe.vote.fill(-1); }
-        if ((now & PAD_BUTTON_RIGHT) != 0) { g_fe.cup = (g_fe.cup + 1) % 8; g_fe.courseRow = 0; g_fe.vote.fill(-1); }
+        else if ((now & PAD_BUTTON_RIGHT) != 0) { g_fe.cup = (g_fe.cup + 1) % 8; g_fe.courseRow = 0; g_fe.vote.fill(-1); }
         if ((now & PAD_BUTTON_UP) != 0) g_fe.courseRow = (g_fe.courseRow + 3) % 4;
-        if ((now & PAD_BUTTON_DOWN) != 0) g_fe.courseRow = (g_fe.courseRow + 1) % 4;
+        else if ((now & PAD_BUTTON_DOWN) != 0) g_fe.courseRow = (g_fe.courseRow + 1) % 4;
+        if (cup != g_fe.cup || row != g_fe.courseRow) {
+            Sfx(kSndMove, port);
+            return;
+        }
         if ((now & PAD_BUTTON_Y) != 0) {
             g_fe.cup = static_cast<uint32_t>(SDL_GetTicks() / 7) % 8;
             g_fe.courseRow = static_cast<uint32_t>(SDL_GetTicks() / 3) % 4;
@@ -261,17 +318,21 @@ void CoursesStep(uint32_t port, uint16_t now) {
         if ((now & PAD_BUTTON_A) != 0) {
             g_fe.course = kCups[g_fe.cup][g_fe.courseRow];
             g_fe.startWanted = true;
-        }
-        if ((now & PAD_BUTTON_B) != 0 && g_fe.seriesRaces == 0) {
+            Sfx(kSndOk, port);
+        } else if ((now & PAD_BUTTON_B) != 0 && g_fe.seriesRaces == 0) {
             g_fe.screen = 1; // back to Characters & Vehicles, everyone on their drift again
             for (uint32_t& st : g_fe.stage) st = st == kStageDone ? kStageDrift : st;
+            Sfx(kSndBack, port);
         }
         return;
     }
     uint32_t& row = g_fe.voteRow[port];
-    if ((now & PAD_BUTTON_UP) != 0) row = (row + 3) % 4;
-    if ((now & PAD_BUTTON_DOWN) != 0) row = (row + 1) % 4;
-    if ((now & PAD_BUTTON_A) != 0) g_fe.vote[port] = g_fe.vote[port] == static_cast<int32_t>(row) ? -1 : static_cast<int32_t>(row);
+    if ((now & PAD_BUTTON_UP) != 0) { row = (row + 3) % 4; Sfx(kSndMove, port); }
+    else if ((now & PAD_BUTTON_DOWN) != 0) { row = (row + 1) % 4; Sfx(kSndMove, port); }
+    else if ((now & PAD_BUTTON_A) != 0) {
+        g_fe.vote[port] = g_fe.vote[port] == static_cast<int32_t>(row) ? -1 : static_cast<int32_t>(row);
+        Sfx(g_fe.vote[port] >= 0 ? kSndVote : kSndBack, port);
+    }
 }
 
 // Clicks from the page (front_end_page.cpp, the mouse), taken in the pad read.
@@ -522,23 +583,40 @@ void PickOption(uint32_t row, uint32_t k) {
         v = k;
     }
 }
-void Move(uint16_t now) {
-    uint32_t& f = g_fe.focus;
-    if ((now & PAD_BUTTON_UP) != 0 && f > 0) {
-        --f;
-    } else if ((now & PAD_BUTTON_DOWN) != 0 && f + 1 < kRows) {
-        ++f;
-    } else if ((now & PAD_BUTTON_RIGHT) != 0) {
-        Change(1);
-    } else if ((now & PAD_BUTTON_LEFT) != 0) {
-        Change(-1);
+// The sound of the cursor coming onto a row: the Rules page's radio rows, its Race Count up-down, the OK button.
+uint32_t RowInSound(uint32_t row) { return row == kRowRaces ? kSndUdIn : row == kRowStart ? kSndMove : kSndRowIn; }
+// A row's value changed by `step` (left / right), with its sound; a value at its end (Races) doesn't move.
+void ChangeWithSound(int step, uint32_t port) {
+    uint32_t n = 0;
+    const uint32_t before = g_fe.focus == kRowScreens ? g_fe.tvs : RowValue(g_fe.focus, n);
+    Change(step);
+    const uint32_t after = g_fe.focus == kRowScreens ? g_fe.tvs : RowValue(g_fe.focus, n);
+    if (before != after) {
+        Sfx(g_fe.focus == kRowRaces ? (step > 0 ? kSndRight : kSndLeft) : kSndOptIn, port);
     }
 }
-bool TryStart() {
+// Up / down the rows (off the top or bottom: round to the other end, as the game's menus), left / right picks.
+void Move(uint16_t now, uint32_t port) {
+    uint32_t& f = g_fe.focus;
+    if ((now & PAD_BUTTON_UP) != 0) {
+        f = (f + kRows - 1) % kRows;
+        Sfx(RowInSound(f), port);
+    } else if ((now & PAD_BUTTON_DOWN) != 0) {
+        f = (f + 1) % kRows;
+        Sfx(RowInSound(f), port);
+    } else if ((now & PAD_BUTTON_RIGHT) != 0) {
+        ChangeWithSound(1, port);
+    } else if ((now & PAD_BUTTON_LEFT) != 0) {
+        ChangeWithSound(-1, port);
+    }
+}
+bool TryStart(uint32_t port) {
     if (JoinedCount() < 2) {
         g_fe.refused = 90;
+        Sfx(kSndCant, port);
         return false;
     }
+    Sfx(kSndOk, port);
     ToCharacters();
     return true;
 }
@@ -547,20 +625,23 @@ bool LobbyPress(uint32_t port, uint16_t now) {
     if ((g_fe.joined & bit) == 0) {
         if ((now & (PAD_BUTTON_A | PAD_BUTTON_START)) != 0) {
             g_fe.joined |= bit;
+            Sfx(kSndJoin, port);
             RT_LOGF("eight-view", "front end: port %u joined (%u in)%c", port + 1, JoinedCount(), 10);
         }
         return false;
     }
     if ((now & PAD_BUTTON_B) != 0) {
         g_fe.joined &= ~bit;
+        Sfx(kSndBack, port);
         RT_LOGF("eight-view", "front end: port %u left (%u in)%c", port + 1, JoinedCount(), 10);
         return false;
     }
-    Move(now);
+    Move(now, port);
     if ((now & PAD_BUTTON_START) != 0 || ((now & PAD_BUTTON_A) != 0 && g_fe.focus == kRowStart)) {
-        TryStart();
+        TryStart(port);
     } else if ((now & PAD_BUTTON_A) != 0 && g_fe.focus + 1 < kRows) {
-        ++g_fe.focus; // A on a row: on to the next (its pick stands)
+        ++g_fe.focus; // A on a row: on to the next (its pick stands), as a radio row's OK
+        Sfx(kSndRowOk, port);
     }
     return false;
 }
@@ -574,16 +655,20 @@ void TakeClicks() {
     for (const Click& c : clicks) {
         const uint32_t port = g_fe.mousePort;
         switch (c.kind) {
-        case front_end::kClickOption: PickOption(c.index / 8, c.index % 8); break;
+        case front_end::kClickOption: PickOption(c.index / 8, c.index % 8); Sfx(kSndRowOk, port); break;
         case front_end::kClickRuleLeft:
         case front_end::kClickRuleRight:
             g_fe.focus = c.index;
-            Change(c.kind == front_end::kClickRuleRight ? 1 : -1);
+            ChangeWithSound(c.kind == front_end::kClickRuleRight ? 1 : -1, port);
             break;
-        case front_end::kClickStart: g_fe.focus = kRowStart; TryStart(); break;
+        case front_end::kClickStart: g_fe.focus = kRowStart; TryStart(port); break;
         case front_end::kClickCard:
-            if (port < PAD_MAX_CONTROLLERS && g_fe.stage[port] == kStageCharacter && kCards[c.index].character != 0xFF) {
+            if (port < PAD_MAX_CONTROLLERS && g_fe.stage[port] == kStageCharacter && kCards[c.index].character == 0xFF) {
+                Sfx(kSndCant, port);
+            } else if (port < PAD_MAX_CONTROLLERS && g_fe.stage[port] == kStageCharacter) {
                 g_fe.card[port] = c.index;
+                Sfx(kSndOk, port, PickStep(port, kStageCharacter));
+                Sfx(kVoice | 0, port);
                 g_fe.stage[port] = kStageVehicle;
             }
             break;
@@ -593,11 +678,14 @@ void TakeClicks() {
             g_fe.mousePort = c.index;
             if (g_fe.stage[c.index] == kStageVehicle) {
                 g_fe.slot[c.index] = (g_fe.slot[c.index] + (c.kind == front_end::kClickVehicleRight ? 1 : 11)) % 12;
+                Sfx(c.kind == front_end::kClickVehicleRight ? kSndRight : kSndLeft, c.index);
             }
             break;
         case front_end::kClickVehicle: // the vehicle picked (or picked again)
             g_fe.mousePort = c.index;
             if (g_fe.stage[c.index] != kStageCharacter) {
+                Sfx(kSndOk, c.index, PickStep(c.index, kStageVehicle));
+                Sfx(kVoice | 1, c.index);
                 g_fe.stage[c.index] = kStageDrift;
             }
             break;
@@ -606,12 +694,15 @@ void TakeClicks() {
             g_fe.mousePort = c.index;
             if (g_fe.stage[c.index] == kStageDrift) {
                 g_fe.drift[c.index] ^= 1u;
+                Sfx(kSndMove, c.index);
             }
             break;
         case front_end::kClickDrift: // the drift picked (or picked again)
             g_fe.mousePort = c.index;
             if (g_fe.stage[c.index] >= kStageDrift) {
-                g_fe.stage[c.index] = g_fe.stage[c.index] == kStageDrift ? kStageDone : kStageDrift;
+                const bool pick = g_fe.stage[c.index] == kStageDrift;
+                Sfx(pick ? kSndOk : kSndBack, c.index, pick ? PickStep(c.index, kStageDrift) : -1);
+                g_fe.stage[c.index] = pick ? kStageDone : kStageDrift;
             }
             break;
         case front_end::kClickBack: { // the Back button: a B press, as from the player the mouse acts for
@@ -625,11 +716,12 @@ void TakeClicks() {
             }
             break;
         }
-        case front_end::kClickCup: g_fe.cup = c.index % 8; g_fe.courseRow = 0; g_fe.vote.fill(-1); break;
+        case front_end::kClickCup: g_fe.cup = c.index % 8; g_fe.courseRow = 0; g_fe.vote.fill(-1); Sfx(kSndMove, port); break;
         case front_end::kClickCourse:
             g_fe.courseRow = c.index % 4;
             g_fe.course = kCups[g_fe.cup][g_fe.courseRow];
             g_fe.startWanted = true;
+            Sfx(kSndOk, port);
             break;
         default: break;
         }
@@ -745,6 +837,97 @@ void HideGamePages() {
     }
 }
 
+// The frame's sounds through the game's own player: Page::PlaySound(page, sound, player -1) on the page at the top
+// of the section's stack (the game's pages under ours are still up), as the game's pages play B's sound; the voices
+// as the pick pages play them (PlayPickVoice: the character's, by its card). One sound id plays at most every
+// kSoundGap frames and one voice every kVoiceGap, so 12 players moving at once don't stack. The OK sound gets its
+// note by the order of picking (the game's pick pages, PickSoundNote). Logged with MKW_TEST_SOUNDLOG or the test.
+void FlushSounds(CpuContext* ctx) {
+    ++g_fe.frame;
+    if (g_fe.sounds.empty()) {
+        return;
+    }
+    static const bool s_log = EnvSwitches::Get("MKW_TEST_SOUNDLOG") != nullptr || g_fe.testStart > 0;
+    const uint32_t section = mkw::SectionMgr::Get().Section().Address();
+    const uint32_t depth = IsGuestPointer(section) ? Memory::Read32(section + 892) : 0u;
+    const uint32_t page = depth > 0 && depth <= 10 ? Memory::Read32(section + 852 + (depth - 1) * 4) : 0u;
+    for (const FrontEnd::Sound& snd : g_fe.sounds) {
+        if ((snd.id & kVoice) != 0) {
+            const uint32_t character = kCards[g_fe.card[snd.port % PAD_MAX_CONTROLLERS]].character;
+            if (g_fe.voiceAt != 0 && g_fe.frame - g_fe.voiceAt < kVoiceGap) {
+                continue;
+            }
+            g_fe.voiceAt = g_fe.frame;
+            PlayPickVoice(ctx, character, snd.port % kNativeLocals, snd.id & 0xFFu);
+            if (s_log) {
+                RT_LOGF("eight-view", "front end: sound: voice %u (character 0x%02X) for player %u%c", snd.id & 0xFFu, character,
+                        snd.port + 1, 10);
+            }
+            continue;
+        }
+        uint32_t& at = g_fe.soundAt[snd.id & 0xFFu];
+        if (!IsGuestPointer(page) || (at != 0 && g_fe.frame - at < kSoundGap)) {
+            continue;
+        }
+        at = g_fe.frame;
+        const CpuContext saved = *ctx;
+        ctx->gpr[3] = page;
+        ctx->gpr[4] = snd.id;
+        ctx->gpr[5] = 0xFFFFFFFFu;
+        MKW_GUEST_FUNC(80602CF8)(ctx); // Page::PlaySound
+        *ctx = saved;
+        int16_t note = 0;
+        if (snd.step >= 0 && snd.id == kSndOk) {
+            const uint32_t handle = MKW_GADDR(809C282C); // the menu sound player's SoundHandle
+            const uint32_t sound = Memory::Read32(handle);
+            if (IsGuestPointer(sound) && Memory::Read32(sound + 0x90) == kSndOk) {
+                note = MenuNote(static_cast<uint32_t>(snd.step));
+                ctx->gpr[3] = handle;
+                ctx->gpr[4] = static_cast<uint32_t>(static_cast<int32_t>(note)); // value
+                ctx->gpr[5] = 0;                                                  // variable 0
+                MKW_GUEST_FUNC(80717C48)(ctx); // Audio::Manager::WriteSeqVariable
+                *ctx = saved;
+            }
+        }
+        if (s_log) {
+            RT_LOGF("eight-view", "front end: sound %u for player %u%s%c", snd.id, snd.port + 1,
+                    snd.step >= 0 ? (" (pick " + std::to_string(snd.step + 1) + ", note " + std::to_string(note) + ")").c_str() : "", 10);
+        }
+    }
+    g_fe.sounds.clear();
+}
+
+// The pad's presses this frame, as the game's menus read a pad (ReadExtraStep): buttons when they go down; a
+// direction (the D-pad if any of it is down, else the stick past 40, held while past 30) at once, then every 15
+// frames while held.
+uint16_t PadPresses(uint32_t p, const PADStatus& status) {
+    constexpr uint16_t kDirs = PAD_BUTTON_UP | PAD_BUTTON_DOWN | PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT;
+    const bool there = status.err == PAD_ERR_NONE;
+    const uint16_t held = there ? status.button : 0;
+    const uint16_t now = static_cast<uint16_t>(held & ~g_fe.last[p] & ~kDirs);
+    g_fe.last[p] = held;
+    uint32_t dirs = 0;
+    if ((held & kDirs) != 0) {
+        dirs |= (held & PAD_BUTTON_UP) ? 1u : (held & PAD_BUTTON_DOWN) ? 2u : 0u;
+        dirs |= (held & PAD_BUTTON_RIGHT) ? 4u : (held & PAD_BUTTON_LEFT) ? 8u : 0u;
+    } else if (there) {
+        constexpr int32_t kOn = 40, kHold = 30;
+        const auto past = [&](uint32_t bit) { return (g_fe.dirs[p] & bit) != 0 ? kHold : kOn; };
+        if (status.stickY > past(1u)) dirs |= 1u;
+        else if (status.stickY < -past(2u)) dirs |= 2u;
+        if (status.stickX > past(4u)) dirs |= 4u;
+        else if (status.stickX < -past(8u)) dirs |= 8u;
+    }
+    g_fe.dirFor[p] = dirs == 0 ? 0u : dirs != g_fe.dirs[p] ? 1u : g_fe.dirFor[p] + 1;
+    g_fe.dirs[p] = dirs;
+    const uint32_t f = g_fe.dirFor[p];
+    if (f == 0 || !(f == 1 || (f > 15 && (f - 1) % 15 == 0))) {
+        return now;
+    }
+    return static_cast<uint16_t>(now | ((dirs & 1u) ? PAD_BUTTON_UP : 0) | ((dirs & 2u) ? PAD_BUTTON_DOWN : 0) |
+                                 ((dirs & 4u) ? PAD_BUTTON_RIGHT : 0) | ((dirs & 8u) ? PAD_BUTTON_LEFT : 0));
+}
+
 // Test switch MKW_TEST_SECTION_TIMES=1 (front end on or off): the wall time at each section change and race stage,
 // for timing the game's menus against ours (doc 102 phase 0).
 void LogSectionTimes(uint32_t section) {
@@ -828,9 +1011,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             g_fe.joined = (1u << g_fe.players) - 1u; // test: players 1-N in
         }
         for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-            const uint16_t held = statuses[p].err == PAD_ERR_NONE ? statuses[p].button : 0;
-            const uint16_t now = static_cast<uint16_t>(held & ~g_fe.last[p]);
-            g_fe.last[p] = held;
+            const uint16_t now = PadPresses(p, statuses[p]);
             if (now == 0 || g_fe.pageFrames <= 30) {
                 continue;
             }
@@ -845,6 +1026,31 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             }
         }
         TakeClicks();
+        // Test: a few presses on each page (moves, picks, a vote), for the sounds and the moves in the log.
+        if (g_fe.testStart > 0 && g_fe.visits == 1) {
+            struct TestPress {
+                uint32_t screen, frame, port;
+                uint16_t buttons;
+            };
+            static constexpr TestPress kPresses[] = {
+                {0, 40, 0, PAD_BUTTON_DOWN}, {0, 48, 1, PAD_BUTTON_RIGHT}, {0, 52, 1, PAD_BUTTON_LEFT}, {0, 56, 0, PAD_BUTTON_UP},
+                {1, 5, 2, PAD_BUTTON_RIGHT}, {1, 8, 3, PAD_BUTTON_LEFT}, {1, 12, 2, PAD_BUTTON_DOWN}, {1, 16, 3, PAD_BUTTON_A},
+                {1, 20, 2, PAD_BUTTON_A}, {1, 28, 2, PAD_BUTTON_RIGHT}, {1, 36, 2, PAD_BUTTON_A}, {1, 44, 2, PAD_BUTTON_A},
+                {2, 5, 1, PAD_BUTTON_UP}, {2, 10, 1, PAD_BUTTON_A}};
+            const uint32_t at = g_fe.screen == 0 ? g_fe.pageFrames : g_fe.screen == 1 ? g_fe.pageFrames - g_fe.testStart : g_fe.screenFrames;
+            for (const TestPress& t : kPresses) {
+                if (t.screen == g_fe.screen && t.frame == at && (g_fe.joined >> t.port & 1u) != 0) {
+                    if (t.screen == 0) (void)LobbyPress(t.port, t.buttons);
+                    else if (t.screen == 1) CharsStep(t.port, t.buttons);
+                    else CoursesStep(t.port, t.buttons);
+                }
+            }
+        }
+        if (ctx != nullptr) {
+            FlushSounds(ctx);
+        } else {
+            g_fe.sounds.clear();
+        }
         if (g_fe.refused > 0) {
             --g_fe.refused;
         }
