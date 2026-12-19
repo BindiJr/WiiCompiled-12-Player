@@ -111,6 +111,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_FRONT_END_PLAYERS", Tier::OptIn},
     {"MKW_FRONT_END_TEAMS", Tier::OptIn},
     {"MKW_FRONT_END_TVS", Tier::OptIn},
+    {"MKW_FRONT_END_TV_LAYOUT", Tier::OptIn},
     {"MKW_GLITCH_DARK_FRAMES", Tier::Kill},
     {"MKW_GLITCH_RECORDER", Tier::Kill},
     {"MKW_GLOW", Tier::Test},
