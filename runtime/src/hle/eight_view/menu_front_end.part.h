@@ -862,6 +862,16 @@ void ShowBackModel(CpuContext* ctx) {
     if (model < 0) {
         model = static_cast<int32_t>(Memory::Read32(back + 456 + 372));
     }
+    static const int32_t s_test = static_cast<int32_t>(EnvU("MKW_TEST_FRONT_END_BACK_MODEL", 99));
+    if (!s_logged) {
+        s_logged = true;
+        RT_LOGF("eight-view", "front end: background model %d (the BackModel page's: requested %d, current %d)%s%c", model,
+                static_cast<int32_t>(Memory::Read32(back + 456 + 376)), static_cast<int32_t>(Memory::Read32(back + 456 + 372)),
+                s_test != 99 ? ", the test's instead" : "", 10);
+    }
+    if (s_test != 99) {
+        model = s_test;
+    }
     if (model < 0) {
         return;
     }
@@ -872,10 +882,6 @@ void ShowBackModel(CpuContext* ctx) {
         ctx->gpr[4] = static_cast<uint32_t>(model);
         MKW_GUEST_FUNC(805F5984)(ctx); // ModelRenderer::RequestBackgroundModel
         *ctx = saved;
-        if (!s_logged) {
-            s_logged = true;
-            RT_LOGF("eight-view", "front end: background model %d%c", model, 10);
-        }
     }
     ctx->gpr[3] = renderer;
     ctx->gpr[4] = 1;
