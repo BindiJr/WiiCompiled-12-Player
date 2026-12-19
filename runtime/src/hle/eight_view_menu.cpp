@@ -20,6 +20,7 @@
 #include "gx_worker.h"
 #include "memory.h"
 #include "mkw/guest_types.h"
+#include "runtime_config.h"
 #include "runtime_log.h"
 
 #include <dolphin/pad.h>
@@ -32,6 +33,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <string>
 #include <vector>
 #include <mutex>

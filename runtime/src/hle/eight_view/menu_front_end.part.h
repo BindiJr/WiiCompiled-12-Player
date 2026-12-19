@@ -105,6 +105,8 @@ struct FrontEnd {
     // Go or Change rules); the rules rows only after Change rules (B back). The rules stay as last set.
     bool rulesOpen = false;
     uint32_t joinFocus = 0; // on Join: 0 Go, 1 Change rules
+    uint32_t joinedAt = 0;  // the page frame of the last join: Go waits a moment after it (one player's A, A
+                            // doesn't start before the others are in)
     // Characters & Vehicles (doc 102 redo mockup 2): everyone at once. Per port: the card their cursor is on
     // (kCards), their stage (kStage*), vehicle slot (0-5 karts, 6-11 bikes) and drift (0 Modern, 1 Classic).
     uint32_t screen = 0; // 0 the lobby, 1 Characters & Vehicles
@@ -187,6 +189,13 @@ uint32_t EnvU(const char* name, uint32_t fallback) {
     const char* v = EnvSwitches::Get(name);
     return v != nullptr && *v != 0 ? static_cast<uint32_t>(std::strtoul(v, nullptr, 0)) : fallback;
 }
+// The rules kept between launches (the user's quick start: last time's rules on Join), in the user data folder;
+// tests neither read nor write it, so their rules stay the defaults.
+bool RulesFileUsed() {
+    return EnvSwitches::Get("MKW_TEST_FRONT_END") == nullptr && EnvSwitches::Get("MKW_TEST_FRONT_END_DEMO") == nullptr;
+}
+std::filesystem::path RulesFile() { return RuntimeConfigFile::ApplicationDataDirectory() / "front-end-rules.txt"; }
+void LoadRules();
 bool FrontEndOn() {
     if (g_fe.on < 0) {
         const char* v = EnvSwitches::Get("MKW_FRONT_END");
@@ -204,6 +213,7 @@ bool FrontEndOn() {
             g_fe.testBack = back == nullptr ? 0 : std::strcmp(back, "quit") == 0 ? 2 : 1;
             RT_LOGF("eight-view", "front end: on (%u players, %u TV%s%s)%c", g_fe.players, g_fe.tvs, g_fe.tvs > 1 ? "s" : "",
                     g_fe.teams ? ", teams" : "", 10);
+            LoadRules();
         }
     }
     return g_fe.on == 1;
@@ -246,6 +256,23 @@ constexpr std::array<std::array<uint32_t, 4>, 8> kCups{{{0x08, 0x01, 0x02, 0x04}
                                                        {0x15, 0x1E, 0x1D, 0x11},
                                                        {0x18, 0x16, 0x13, 0x1C}}};
 constexpr std::array<uint32_t, 6> kRaceCounts{1, 2, 4, 8, 16, 32};
+// "mode class cpu items races courses", each a number (a row's pick); a bad or missing file keeps the defaults.
+void LoadRules() {
+    if (!RulesFileUsed()) return;
+    std::ifstream file(RulesFile());
+    uint32_t v[6] = {};
+    if (!(file >> v[0] >> v[1] >> v[2] >> v[3] >> v[4] >> v[5])) return;
+    if (v[0] > 3 || v[1] > 3 || v[2] > 3 || v[3] > 3 || v[4] >= kRaceCounts.size() || v[5] > 2) return;
+    g_fe.mode = v[0], g_fe.cls = v[1], g_fe.cpu = v[2], g_fe.items = v[3], g_fe.races = v[4], g_fe.courses = v[5];
+    RT_LOGF("eight-view", "front end: last time's rules (%s)%c", RulesFile().string().c_str(), 10);
+}
+void SaveRules() {
+    if (!RulesFileUsed()) return;
+    std::error_code ec;
+    std::filesystem::create_directories(RulesFile().parent_path(), ec);
+    std::ofstream file(RulesFile(), std::ios::trunc);
+    file << g_fe.mode << ' ' << g_fe.cls << ' ' << g_fe.cpu << ' ' << g_fe.items << ' ' << g_fe.races << ' ' << g_fe.courses << '\n';
+}
 uint32_t SeriesLength() { return kRaceCounts[g_fe.races % kRaceCounts.size()]; }
 uint32_t VehicleId(uint32_t weight, uint32_t slot) { return slot < 6 ? slot * 3 + weight : 0x12 + (slot - 6) * 3 + weight; }
 uint32_t PortVehicle(uint32_t port) { return VehicleId(kCards[g_fe.card[port]].weight, g_fe.slot[port]); }
@@ -720,6 +747,7 @@ void Move(uint16_t now, uint32_t port) {
         ChangeWithSound(-1, port);
     }
 }
+constexpr uint32_t kGoAfterJoin = 40;
 bool TryStart(uint32_t port) {
     if (JoinedCount() < 2) {
         g_fe.refused = 90;
@@ -727,6 +755,7 @@ bool TryStart(uint32_t port) {
         return false;
     }
     Sfx(kSndOk, port);
+    SaveRules();
     g_fe.rulesOpen = false; // (back from the race: Join)
     g_fe.joinFocus = 0;
     ToCharacters();
@@ -737,6 +766,7 @@ bool LobbyPress(uint32_t port, uint16_t now) {
     if ((g_fe.joined & bit) == 0) {
         if ((now & (PAD_BUTTON_A | PAD_BUTTON_START)) != 0) {
             g_fe.joined |= bit;
+            g_fe.joinedAt = g_fe.pageFrames;
             Sfx(kSndJoin, port);
             RT_LOGF("eight-view", "front end: port %u joined (%u in)%c", port + 1, JoinedCount(), 10);
         }
@@ -762,7 +792,9 @@ bool LobbyPress(uint32_t port, uint16_t now) {
             g_fe.joinFocus ^= 1u;
             Sfx(kSndMove, port);
         } else if ((now & PAD_BUTTON_START) != 0 || ((now & PAD_BUTTON_A) != 0 && g_fe.joinFocus == 0)) {
-            TryStart(port);
+            // (Go waits 40 frames after anyone joins: a join's A pressed twice doesn't start; the press is quietly
+            // dropped, as the game's pages drop presses while a page slides in.)
+            if (g_fe.pageFrames - g_fe.joinedAt >= kGoAfterJoin) TryStart(port);
         } else if ((now & PAD_BUTTON_A) != 0) {
             g_fe.rulesOpen = true;
             g_fe.focus = kRowMode; // (mode first, then its rules)
