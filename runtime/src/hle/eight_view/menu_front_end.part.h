@@ -18,8 +18,9 @@
 //      cursor up and down the rows (Mode, Class, CPU, Items, Courses, Races, Screens, Start), left / right picks;
 //   2. Characters & Vehicles: everyone at once: a character (cursor on the cards), a vehicle, then the drift
 //      (Modern / Classic, the game's drift page as a step: Modern is the Simple controls); when all are done,
-//   3. Courses (Courses: Choose): player 1 (the first joined port) picks cup and course, the others vote with A,
-//      Y picks at random; In order / Random skip it. The race count (Races) makes a series: the points are zeroed
+//   3. Courses (Courses: Choose; doc 102 section 8.2): all 32 courses at once (8 cups as rows of 4, each playing its
+//      band of the cup's movie); every player moves a cursor of their own, A votes (B takes it back), Y votes at
+//      random; when everyone has voted, one vote is drawn (the game's online vote); In order / Random skip it. The race count (Races) makes a series: the points are zeroed
 //      at its first race and kept after; after each finished race our page comes back on Courses (or the next race
 //      starts by itself), and at the series' end or after a Quit, on the lobby.
 // The mouse acts for the last-clicked player box (player 1 on the other pages).
@@ -89,10 +90,13 @@ struct FrontEnd {
     std::array<uint32_t, PAD_MAX_CONTROLLERS> drift{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
     uint32_t allDone = 0;   // frames everyone has been done (the race starts after a moment)
     uint32_t mousePort = 0; // the mouse acts for the player box it last clicked
-    // Courses (doc 102 mockup 3): player 1 (the first joined port) picks the cup and course; everyone else's A votes.
-    uint32_t cup = 0, courseRow = 0;
-    std::array<uint32_t, PAD_MAX_CONTROLLERS> voteRow{};
+    // Courses (doc 102 section 8.2): every player's cursor (cup * 4 + course) and vote (the same, -1 none), the
+    // vote's place in the order (1 first, 0 none), and the frames left until the drawn vote starts the race.
+    std::array<uint32_t, PAD_MAX_CONTROLLERS> cursor{};
     std::array<int32_t, PAD_MAX_CONTROLLERS> vote{};
+    std::array<uint32_t, PAD_MAX_CONTROLLERS> voteOrder{};
+    uint32_t votes = 0, decideIn = 0;
+    int32_t drawn = -1; // the port whose vote was drawn
     uint32_t screenFrames = 0;
     // The series: races started in it (0 = none yet: the next start zeroes the points), why we came back.
     uint32_t seriesRaces = 0;
@@ -280,6 +284,10 @@ void ToCourses() {
     g_fe.screen = 2;
     g_fe.screenFrames = 0;
     g_fe.vote.fill(-1);
+    g_fe.voteOrder.fill(0);
+    g_fe.votes = 0;
+    g_fe.decideIn = 0;
+    g_fe.drawn = -1;
     RT_LOGF("eight-view", "front end: courses (race %u of %u)%c", g_fe.seriesRaces + 1, SeriesLength(), 10);
 }
 // The next race's course when the Courses row isn't Choose: in the cups' order, or at random.
@@ -300,39 +308,74 @@ void AfterPicks() {
         g_fe.startWanted = true;
     }
 }
-void CoursesStep(uint32_t port, uint16_t now) {
-    if (port == Picker()) {
-        const uint32_t cup = g_fe.cup, row = g_fe.courseRow;
-        if ((now & PAD_BUTTON_LEFT) != 0) { g_fe.cup = (g_fe.cup + 7) % 8; g_fe.courseRow = 0; g_fe.vote.fill(-1); }
-        else if ((now & PAD_BUTTON_RIGHT) != 0) { g_fe.cup = (g_fe.cup + 1) % 8; g_fe.courseRow = 0; g_fe.vote.fill(-1); }
-        if ((now & PAD_BUTTON_UP) != 0) g_fe.courseRow = (g_fe.courseRow + 3) % 4;
-        else if ((now & PAD_BUTTON_DOWN) != 0) g_fe.courseRow = (g_fe.courseRow + 1) % 4;
-        if (cup != g_fe.cup || row != g_fe.courseRow) {
-            Sfx(kSndMove, port);
+// A vote (cursor index); once everyone joined has voted, the draw comes (DecideStep).
+void CastVote(uint32_t port, uint32_t index) {
+    g_fe.vote[port] = static_cast<int32_t>(index % 32);
+    g_fe.voteOrder[port] = ++g_fe.votes;
+    Sfx(kSndVote, port);
+    RT_LOGF("eight-view", "front end: vote: P%u %02X%c", port + 1, kCups[index % 32 / 4][index % 4], 10);
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        if ((g_fe.joined >> p & 1u) != 0 && g_fe.vote[p] < 0) {
             return;
         }
-        if ((now & PAD_BUTTON_Y) != 0) {
-            g_fe.cup = static_cast<uint32_t>(SDL_GetTicks() / 7) % 8;
-            g_fe.courseRow = static_cast<uint32_t>(SDL_GetTicks() / 3) % 4;
-            now |= PAD_BUTTON_A;
-        }
-        if ((now & PAD_BUTTON_A) != 0) {
-            g_fe.course = kCups[g_fe.cup][g_fe.courseRow];
-            g_fe.startWanted = true;
-            Sfx(kSndOk, port);
-        } else if ((now & PAD_BUTTON_B) != 0 && g_fe.seriesRaces == 0) {
-            g_fe.screen = 1; // back to Characters & Vehicles, everyone on their drift again
-            for (uint32_t& st : g_fe.stage) st = st == kStageDone ? kStageDrift : st;
+    }
+    g_fe.decideIn = 90; // (a moment on the full list; the roulette comes here, doc 102 section 8.5 step 3)
+}
+
+// Each frame on Courses: when the vote is in, one vote is drawn (each a ticket, as the game's online vote) and its
+// course starts.
+void DecideStep() {
+    if (g_fe.decideIn == 0 || --g_fe.decideIn != 0) {
+        return;
+    }
+    uint32_t voters[PAD_MAX_CONTROLLERS], n = 0;
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        if ((g_fe.joined >> p & 1u) != 0 && g_fe.vote[p] >= 0) voters[n++] = p;
+    }
+    if (n == 0) {
+        return;
+    }
+    const uint32_t p = voters[static_cast<uint32_t>(SDL_GetTicks() * 2654435761ull >> 9) % n];
+    const uint32_t i = static_cast<uint32_t>(g_fe.vote[p]);
+    g_fe.drawn = static_cast<int32_t>(p);
+    g_fe.course = kCups[i / 4][i % 4];
+    RT_LOGF("eight-view", "front end: the vote draws P%u's %02X (%u votes)%c", p + 1, g_fe.course, n, 10);
+    Sfx(kSndOk, p);
+    g_fe.startWanted = true;
+}
+
+void CoursesStep(uint32_t port, uint16_t now) {
+    if (g_fe.decideIn != 0) {
+        return; // (the vote is in)
+    }
+    uint32_t& at = g_fe.cursor[port];
+    if (g_fe.vote[port] >= 0) { // voted: B takes it back
+        if ((now & PAD_BUTTON_B) != 0) {
+            g_fe.vote[port] = -1;
+            g_fe.voteOrder[port] = 0;
             Sfx(kSndBack, port);
         }
         return;
     }
-    uint32_t& row = g_fe.voteRow[port];
-    if ((now & PAD_BUTTON_UP) != 0) { row = (row + 3) % 4; Sfx(kSndMove, port); }
-    else if ((now & PAD_BUTTON_DOWN) != 0) { row = (row + 1) % 4; Sfx(kSndMove, port); }
-    else if ((now & PAD_BUTTON_A) != 0) {
-        g_fe.vote[port] = g_fe.vote[port] == static_cast<int32_t>(row) ? -1 : static_cast<int32_t>(row);
-        Sfx(g_fe.vote[port] >= 0 ? kSndVote : kSndBack, port);
+    const uint32_t was = at;
+    if ((now & PAD_BUTTON_LEFT) != 0) at = at / 4 * 4 + (at + 3) % 4;
+    else if ((now & PAD_BUTTON_RIGHT) != 0) at = at / 4 * 4 + (at + 1) % 4;
+    if ((now & PAD_BUTTON_UP) != 0) at = (at + 28) % 32;
+    else if ((now & PAD_BUTTON_DOWN) != 0) at = (at + 4) % 32;
+    if (at != was) {
+        Sfx(kSndMove, port);
+        return;
+    }
+    if ((now & PAD_BUTTON_Y) != 0) {
+        at = static_cast<uint32_t>((SDL_GetTicks() + port * 7919u) * 2654435761ull >> 11) % 32;
+        now |= PAD_BUTTON_A;
+    }
+    if ((now & PAD_BUTTON_A) != 0) {
+        CastVote(port, at);
+    } else if ((now & PAD_BUTTON_B) != 0 && port == Picker() && g_fe.seriesRaces == 0) {
+        g_fe.screen = 1; // back to Characters & Vehicles, everyone on their drift again
+        for (uint32_t& st : g_fe.stage) st = st == kStageDone ? kStageDrift : st;
+        Sfx(kSndBack, port);
     }
 }
 
@@ -713,17 +756,22 @@ void TakeClicks() {
             } else if (g_fe.screen == 1) {
                 if (p < PAD_MAX_CONTROLLERS) CharsStep(p, PAD_BUTTON_B);
             } else {
-                CoursesStep(Picker(), PAD_BUTTON_B); // (the picker's B: back to the picks)
+                CoursesStep(p, PAD_BUTTON_B); // (a vote taken back; player 1's: back to the picks)
             }
             break;
         }
-        case front_end::kClickCup: g_fe.cup = c.index % 8; g_fe.courseRow = 0; g_fe.vote.fill(-1); Sfx(kSndMove, port); break;
-        case front_end::kClickCourse:
-            g_fe.courseRow = c.index % 4;
-            g_fe.course = kCups[g_fe.cup][g_fe.courseRow];
-            g_fe.startWanted = true;
-            Sfx(kSndOk, port);
+        case front_end::kClickCup:
+        case front_end::kClickCourse: { // a cup: its row; a course: the vote (for the player the mouse acts for)
+            const uint32_t p = port < PAD_MAX_CONTROLLERS && (g_fe.joined >> port & 1u) != 0 ? port : Picker();
+            if (p >= PAD_MAX_CONTROLLERS || g_fe.vote[p] >= 0 || g_fe.decideIn != 0) break;
+            const uint32_t to = c.kind == front_end::kClickCup ? c.index % 8 * 4 + g_fe.cursor[p] % 4 : c.index % 32;
+            if (to != g_fe.cursor[p]) {
+                g_fe.cursor[p] = to;
+                Sfx(kSndMove, p);
+            }
+            if (c.kind == front_end::kClickCourse) CastVote(p, to);
             break;
+        }
         default: break;
         }
     }
@@ -924,14 +972,14 @@ void FlushSounds(CpuContext* ctx) {
 // Test switch MKW_TEST_FRONT_END_DEMO=1 (for a recording): ports 1-6 hold buttons on a script, through the same pad
 // read as real pads (the hold-to-repeat included): six players join, the cursor runs down and up the rules (held),
 // the class and the mode change and back, Start; on Characters & Vehicles everyone moves, picks a character, a
-// vehicle and a drift, player 1 steps back with B and picks again; on Courses player 1 moves and the others vote,
-// then player 1 picks. Frames from each page's start.
+// vehicle and a drift, player 1 steps back with B and picks again; on Courses everyone moves and votes (one Y,
+// one B and a vote again), player 1 last, and the vote is drawn. Frames from each page's start.
 struct DemoHold {
     uint32_t screen, frame, port, frames;
     uint16_t buttons;
 };
 constexpr uint16_t kA = PAD_BUTTON_A, kB = PAD_BUTTON_B, kUp = PAD_BUTTON_UP, kDown = PAD_BUTTON_DOWN, kLeft = PAD_BUTTON_LEFT,
-                   kRight = PAD_BUTTON_RIGHT, kStart = PAD_BUTTON_START;
+                   kRight = PAD_BUTTON_RIGHT, kStart = PAD_BUTTON_START, kY = PAD_BUTTON_Y;
 constexpr DemoHold kDemo[] = {
     {0, 40, 0, 4, kA}, {0, 52, 1, 4, kA}, {0, 64, 2, 4, kA}, {0, 76, 3, 4, kA}, {0, 88, 4, 4, kA}, {0, 100, 5, 4, kA},
     {0, 130, 0, 70, kDown}, {0, 230, 0, 35, kUp}, {0, 290, 0, 4, kUp}, {0, 320, 0, 4, kRight}, {0, 350, 0, 4, kLeft},
@@ -942,8 +990,10 @@ constexpr DemoHold kDemo[] = {
     {1, 260, 0, 4, kA}, {1, 280, 1, 4, kRight}, {1, 295, 1, 4, kA}, {1, 310, 1, 4, kA}, {1, 280, 2, 4, kLeft},
     {1, 300, 2, 4, kA}, {1, 318, 2, 4, kA}, {1, 330, 3, 4, kA}, {1, 345, 3, 4, kA}, {1, 360, 3, 4, kA},
     {1, 333, 4, 4, kA}, {1, 348, 4, 4, kA}, {1, 363, 4, 4, kA}, {1, 336, 5, 4, kA}, {1, 351, 5, 4, kA}, {1, 366, 5, 4, kA},
-    {2, 30, 0, 4, kRight}, {2, 60, 0, 20, kDown}, {2, 100, 1, 4, kDown}, {2, 115, 1, 4, kA}, {2, 125, 2, 4, kA},
-    {2, 135, 3, 4, kUp}, {2, 150, 3, 4, kA}, {2, 145, 4, 4, kA}, {2, 210, 0, 4, kA}};
+    {2, 30, 0, 4, kRight}, {2, 50, 0, 20, kDown}, {2, 40, 1, 4, kDown}, {2, 60, 1, 4, kRight}, {2, 80, 1, 4, kA},
+    {2, 45, 2, 4, kUp}, {2, 70, 2, 4, kA}, {2, 55, 3, 4, kLeft}, {2, 90, 3, 4, kA}, {2, 65, 4, 4, kY},
+    {2, 75, 5, 4, kDown}, {2, 95, 5, 4, kRight}, {2, 110, 5, 4, kA}, {2, 130, 1, 4, kB}, {2, 150, 1, 4, kRight},
+    {2, 170, 1, 4, kA}, {2, 200, 0, 4, kA}};
 void DemoPads(PADStatus* statuses) {
     static const bool s_on = EnvSwitches::Get("MKW_TEST_FRONT_END_DEMO") != nullptr;
     static uint32_t s_screen = 0xFFFFFFFFu, s_from = 0;
@@ -1158,11 +1208,16 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             AfterPicks();
         }
         ++g_fe.screenFrames;
+        if (g_fe.screen == 2) {
+            DecideStep();
+        }
         // Test: the course page (Choose), a picture, then the test's course.
         if (g_fe.testStart > 0 && g_fe.screen == 2 && g_fe.seriesRaces == 0) {
             if (g_fe.screenFrames == 1) {
-                for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) { // a mix of votes (as mockup 3)
-                    g_fe.vote[p] = p != Picker() && p % 3 != 0 ? static_cast<int32_t>(p % 4) : -1;
+                for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) { // cursors about, a mix of votes (player 1 not)
+                    g_fe.cursor[p] = (p * 11 + 5) % 32 / (p % 4 == 1 ? 2 : 1);
+                    g_fe.vote[p] = p % 3 != 0 ? static_cast<int32_t>(g_fe.cursor[p]) : -1;
+                    g_fe.voteOrder[p] = g_fe.vote[p] >= 0 ? ++g_fe.votes : 0;
                 }
             }
             if (g_fe.screenFrames == std::max<uint32_t>(TestHold(), 40) - 10 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
@@ -1257,8 +1312,10 @@ uint32_t CardOf(uint32_t port) { return g_fe.card[port]; }
 uint32_t StageOf(uint32_t port) { return g_fe.stage[port]; }
 uint32_t VehicleOf(uint32_t port) { return PortVehicle(port); }
 uint32_t MousePort() { return g_fe.mousePort; }
-uint32_t Cup() { return g_fe.cup; }
-uint32_t CourseRow() { return g_fe.courseRow; }
+uint32_t CursorOf(uint32_t port) { return g_fe.cursor[port] % 32; }
+uint32_t VoteOrderOf(uint32_t port) { return g_fe.voteOrder[port]; }
+bool VoteIn() { return g_fe.decideIn != 0 || g_fe.drawn >= 0; }
+int32_t Drawn() { return g_fe.drawn; }
 uint32_t CupCourse(uint32_t cup, uint32_t row) { return kCups[cup % 8][row % 4]; }
 int32_t VoteOf(uint32_t port) { return g_fe.vote[port]; }
 uint32_t PickerPort() { return Picker(); }

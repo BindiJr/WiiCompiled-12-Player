@@ -510,7 +510,7 @@ void Register() {
         const int cup = CupOf(source);
         if (cup < 0) return std::nullopt;
         State& s = S();
-        // The first picture: the movie's frame 60 (a second in), decoded here once; then the worker's.
+        // The first picture: the movie's first frame, decoded here once (3 ms); then the worker's.
         static std::array<std::vector<uint8_t>, kCupCount> s_first;
         Movie& m = s.movies[cup];
         {
@@ -523,7 +523,7 @@ void Register() {
             const std::lock_guard io(s.io);
             if (!Open(m, static_cast<uint32_t>(cup))) return std::nullopt;
             std::vector<uint8_t> rgba;
-            for (int k = 0; k < 60 && !m.failed; ++k) (void)Next(m, k == 59, rgba);
+            (void)Next(m, true, rgba);
             if (rgba.empty()) return std::nullopt;
             s_first[cup] = rgba;
         }

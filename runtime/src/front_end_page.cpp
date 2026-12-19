@@ -48,10 +48,12 @@ uint32_t CardOf(uint32_t port);
 uint32_t StageOf(uint32_t port);
 uint32_t VehicleOf(uint32_t port);
 uint32_t MousePort();
-uint32_t Cup();
-uint32_t CourseRow();
 uint32_t CupCourse(uint32_t cup, uint32_t row);
+uint32_t CursorOf(uint32_t port);
 int32_t VoteOf(uint32_t port);
+uint32_t VoteOrderOf(uint32_t port);
+bool VoteIn();
+int32_t Drawn();
 uint32_t PickerPort();
 uint32_t SeriesRace();
 uint32_t SeriesRaces();
@@ -147,22 +149,33 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .dbox.empty { border: 1dp #5a5a5a96; }
 .dbox .frame { left: -5dp; top: -5dp; width: 192dp; height: 46dp; display: none; }
 .dbox.picking .frame { display: block; }
-.cup { top: 146dp; width: 206dp; height: 132dp; }
-.cup img { left: 55dp; top: 18dp; width: 96dp; height: 96dp; }
-.cup.pl img { left: 48dp; top: 11dp; width: 110dp; height: 110dp; }
-.course { left: 90dp; width: 1110dp; height: 90dp; }
-.course div { left: 40dp; top: 4.45dp; line-height: 83.1dp; }
-#panel { left: 1240dp; top: 314dp; width: 620dp; height: 400dp; }
-#pcup { left: 225dp; top: 33dp; width: 170dp; height: 170dp; }
-#panel div { left: 0dp; right: 0dp; text-align: center; white-space: pre; }
+/* Courses (doc 102 section 8.2): 8 cups as rows of 4 tiles, each its course's band of the cup's movie; the
+   preview and the vote list on the right. */
+.cup { left: 60dp; width: 84dp; height: 84dp; }
+.ctile { width: 292dp; height: 84dp; }
+.ctile img.mv { left: 0dp; top: 0dp; width: 288dp; height: 80dp; }
+.ctile.pl img.mv { left: -1dp; top: -1dp; width: 288dp; height: 80dp; }
+.ctile .dim { left: 0dp; top: 0dp; width: 288dp; height: 80dp; background-color: #0a0a0e80; }
+.ctile.live .dim { display: none; }
+.ctile .cname { left: 0dp; width: 288dp; top: 36dp; height: 44dp; text-align: center; font-size: 45.3dp; line-height: 44dp; }
+.tag.locked { border: 3dp #ffffff; }
+#prev { left: 1380dp; top: 136dp; width: 480dp; height: 173dp; border: 3dp #808088; }
+#prev.gold { border: 4dp #ecc046; }
+#prev img { left: 0dp; top: 0dp; width: 474dp; height: 167dp; }
+#pvname { left: 1380dp; width: 480dp; top: 314dp; text-align: center; line-height: 56.7dp; }
+#pfacts { left: 1380dp; width: 480dp; top: 41.6dp; text-align: right; line-height: 64.2dp; }
+.vrow { left: 1380dp; width: 480dp; height: 38dp; }
+.vrow img { left: 6dp; top: 1dp; width: 34dp; height: 34dp; }
+.vrow .tag { left: 46dp; top: 0dp; }
+.vrow .vname { left: 134dp; width: 340dp; top: 0dp; font-size: 45.3dp; line-height: 36dp; }
 .stack { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
 /* The slanted look (MKW_FRONT_END_LOOK=slant, doc 102 section 8.4): as the game's pages, whole stacks of buttons turn
    a few degrees and step over each other on the flag; the buttons themselves stay square. */
 #page.slant #lstack { transform: rotate(-1.5deg); transform-origin: 1000dp 560dp; }
 #page.slant #lcol { transform: rotate(1.2deg); transform-origin: 310dp 520dp; }
 #page.slant #rcol { transform: rotate(-1.2deg); transform-origin: 1610dp 520dp; }
-#page.slant #cstack { transform: rotate(-2deg); transform-origin: 670dp 470dp; }
-#page.slant #panel { transform: rotate(2.5deg); }
+#page.slant #cstack { transform: rotate(-2deg); transform-origin: 700dp 500dp; }
+#page.slant #pstack { transform: rotate(2.5deg); transform-origin: 1620dp 500dp; }
 )RCSS";
 #undef STRIPES
 
@@ -244,6 +257,11 @@ bool Slant() {
     return s_slant;
 }
 int Cascade() { return Slant() ? 22 : 0; }
+
+// The courses' grid (mockup 3): the cup icon's column, then 4 tiles of 292 x 84, a row every 94.
+constexpr const char* kMovies[8] = {"kinoko", "flower", "star", "special", "koura", "banana", "konoha", "thunder"};
+int TileX(int c, int r) { return 60 + 92 + r * 300 + c * Cascade() / 3; }
+int TileY(int c) { return 136 + c * 94; }
 
 std::string PageRml() {
     std::string css = kStyle;
@@ -332,30 +350,40 @@ std::string PageRml() {
         cols[p % 2] += buf;
     }
     chars += "<div class=\"stack\" id=\"lcol\">" + cols[0] + "</div><div class=\"stack\" id=\"rcol\">" + cols[1] + "</div>";
-    // Courses (mockup 3): the 8 cups (icons only, as the game's), the cup's 4 courses with the votes, the race panel.
-    std::string courses;
-    for (int i = 0; i < 8; ++i) {
+    // Courses (doc 102 section 8.2): the 8 cups as rows (the cup's icon, its 4 courses as tiles, each its band of the
+    // cup's movie, the name on it), a cursor tag for each player; the preview and the vote list on the right.
+    std::string courses = "<div class=\"stack\" id=\"cstack\">";
+    for (int c = 0; c < 8; ++c) {
         std::snprintf(buf, sizeof(buf),
-                      "<div class=\"cup glass\" id=\"cup%d\" style=\"left: %ddp;\">"
-                      "<img src=\"game://Scene/UI/MenuMulti.szs/button/timg/tt_cup_icon_%s_00.tpl\"/></div>\n",
-                      i, 60 + i * 226, kCupArt[i].code);
+                      "<img class=\"cup\" id=\"cup%d\" style=\"left: %ddp; top: %ddp;\" "
+                      "src=\"game://Scene/UI/MenuMulti.szs/button/timg/tt_cup_icon_%s_00.tpl\"/>\n",
+                      c, 60 + c * Cascade() / 3, 136 + c * 94, kCupArt[c].code);
         courses += buf;
-    }
-    courses += "<div class=\"stack\" id=\"cstack\">";
-    for (int r = 0; r < 4; ++r) {
-        std::snprintf(buf, sizeof(buf), "<div class=\"course pl p13\" id=\"course%d\" style=\"left: %ddp; top: %ddp;\"><div class=\"large t-dim\" id=\"cn%d\"></div></div>\n",
-                      r, 90 + r * Cascade(), 314 + r * 104, r);
-        courses += buf;
+        for (int r = 0; r < 4; ++r) {
+            const int i = c * 4 + r;
+            std::snprintf(buf, sizeof(buf),
+                          "<div class=\"ctile glass\" id=\"course%d\" style=\"left: %ddp; top: %ddp;\">"
+                          "<img class=\"mv\" src=\"movie://%s\" rect=\"0 %u 400 %u\"/><div class=\"dim\"></div>"
+                          "<div class=\"cname t-white\" id=\"cn%d\">%s</div></div>\n",
+                          i, TileX(c, r), TileY(c), kMovies[c], r * front_end_movie::kBandHeight, front_end_movie::kBandHeight, i,
+                          CourseName(front_end::CupCourse(static_cast<uint32_t>(c), static_cast<uint32_t>(r))));
+            courses += buf;
+        }
     }
     for (int p = 0; p < 12; ++p) {
-        const std::string id = "vote" + std::to_string(p);
+        const std::string id = "cur" + std::to_string(p);
         courses += Tag(id.c_str(), p + 1, 0, 0);
     }
+    courses += "</div><div class=\"stack\" id=\"pstack\"><div id=\"prev\"><img id=\"pvimg\" src=\"movie://kinoko\" rect=\"0 0 400 144\"/></div>"
+               "<div class=\"t-lit\" id=\"pvname\"></div><div class=\"t-dim\" id=\"pfacts\"></div>";
+    for (int k = 0; k < 12; ++k) {
+        std::snprintf(buf, sizeof(buf),
+                      "<div class=\"vrow glass hide\" id=\"vr%d\" style=\"top: %ddp;\"><img id=\"vi%d\" src=\"\"/>%s"
+                      "<div class=\"vname t-white\" id=\"vn%d\"></div></div>\n",
+                      k, 380 + k * 40, k, Tag(("vt" + std::to_string(k)).c_str(), k + 1, 46, 0).c_str(), k);
+        courses += buf;
+    }
     courses += "</div>";
-    courses += "<div class=\"glass\" id=\"panel\"><img id=\"pcup\" src=\"\"/>"
-               "<div class=\"large t-lit\" id=\"pname\" style=\"top: 198.45dp; line-height: 83.1dp;\"></div>"
-               "<div class=\"t-focus\" id=\"prace\" style=\"top: 271.65dp; line-height: 56.7dp;\"></div>"
-               "<div class=\"t-white\" id=\"pfacts\" style=\"top: 321.65dp; line-height: 56.7dp;\"></div></div>";
     return "<rml><head><style>" + css +
            "</style></head><body><div id=\"page\" class=\"on-lobby" + std::string(Slant() ? " slant" : "") + "\"><div id=\"title\"></div>"
            "<div id=\"lobby\">" + lobby + "</div><div id=\"chars\">" + chars + "</div><div id=\"courses\">" + courses +
@@ -562,37 +590,109 @@ void DrawChars(uint32_t joined) {
     }
 }
 
+void SetAttr(const std::string& id, const char* name, const std::string& value) {
+    if (Rml::Element* e = g_doc->GetElementById(id); e != nullptr && e->GetAttribute<Rml::String>(name, "") != value) {
+        e->SetAttribute(name, value);
+    }
+}
+
+// A course name on its tile at the text's size, smaller only if it wouldn't fit (as the game's buttons fit theirs).
+void FitName(uint32_t i) {
+    static std::array<bool, 32> s_done{};
+    if (s_done[i]) return;
+    Rml::Element* e = g_doc->GetElementById("cn" + N(i));
+    if (e == nullptr || e->GetClientWidth() <= 0) return;
+    const int width = Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML());
+    if (width <= 0) return;
+    s_done[i] = true;
+    const float room = e->GetClientWidth() - 10.0f * (e->GetClientWidth() / 288.0f);
+    if (static_cast<float>(width) > room) {
+        e->SetProperty("font-size", std::to_string(45.3f * room / static_cast<float>(width)) + "dp");
+    }
+}
+
 void DrawCourses(uint32_t joined, bool two) {
     SetText("title", "Courses");
-    const uint32_t cup = front_end::Cup() % 8, row = front_end::CourseRow() % 4, picker = front_end::PickerPort();
-    char text[96];
-    std::snprintf(text, sizeof(text), "P%u picks.  Everyone else: A to vote.  Y: random.", picker + 1);
-    SetText("band", text);
-    for (uint32_t i = 0; i < 8; ++i) {
-        SetClasses("cup" + N(i), i == cup ? "cup pl lit p" + N(picker + 1) : std::string("cup glass"));
-    }
-    std::array<int, 4> votes{};
-    for (uint32_t r = 0; r < 4; ++r) {
-        SetText("cn" + N(r), CourseName(front_end::CupCourse(cup, r)));
-        SetClasses("course" + N(r), r == row ? "course pl lit p" + N(picker + 1) : std::string("course pl p13"));
-        SetClasses("cn" + N(r), r == row ? "large t-lit" : "large t-dim");
-    }
+    const bool in = front_end::VoteIn();
+    const int32_t drawn = front_end::Drawn();
+    // Where each player is: their vote, else their cursor.
+    std::array<int32_t, 12> at{};
+    std::array<int, 32> count{};
     for (uint32_t p = 0; p < 12; ++p) {
-        const int32_t r = (joined >> p & 1u) != 0 ? front_end::VoteOf(p) : -1;
-        const int k = r >= 0 && r < 4 ? votes[static_cast<uint32_t>(r)]++ : 6;
-        SetClass("vote" + N(p), "hide", k >= 6);
-        if (k < 6) {
-            SetBox("vote" + N(p), 90 + r * Cascade() + 1110 - 50 - (k % 3) * 80 - 39, 314 + r * 104 + 25 + (k / 3) * 40 - 17);
+        const int32_t v = front_end::VoteOf(p);
+        at[p] = (joined >> p & 1u) == 0 ? -1 : v >= 0 ? v : static_cast<int32_t>(front_end::CursorOf(p));
+        if (at[p] >= 0) ++count[static_cast<uint32_t>(at[p])];
+    }
+    // The preview: the drawn vote, else the course most players are on (the first such).
+    int32_t shown = drawn >= 0 && drawn < 12 ? front_end::VoteOf(static_cast<uint32_t>(drawn)) : -1;
+    if (shown < 0) {
+        shown = 0;
+        for (int i = 1; i < 32; ++i) shown = count[static_cast<uint32_t>(i)] > count[static_cast<uint32_t>(shown)] ? i : shown;
+    }
+    const uint32_t sc = static_cast<uint32_t>(shown) / 4, sr = static_cast<uint32_t>(shown) % 4;
+    uint32_t want = 1u << sc;
+    std::array<int, 32> placed{};
+    std::array<uint32_t, 32> last{};
+    for (uint32_t p = 0; p < 12; ++p) {
+        if (at[p] < 0) {
+            SetClass("cur" + N(p), "hide", true);
+            continue;
+        }
+        const uint32_t i = static_cast<uint32_t>(at[p]);
+        const int k = placed[i]++;
+        last[i] = p;
+        want |= in ? 0u : 1u << (i / 4);
+        const int rows = (count[i] + 3) / 4, pitch = rows <= 2 ? 28 : 22;
+        SetClasses("cur" + N(p), "tag p" + N(p + 1) + (front_end::VoteOf(p) >= 0 ? " locked" : ""));
+        SetBox("cur" + N(p), TileX(static_cast<int>(i / 4), static_cast<int>(i % 4)) + 3 + (k % 4) * 70,
+               TileY(static_cast<int>(i / 4)) + 3 + (k / 4) * pitch);
+    }
+    for (uint32_t i = 0; i < 32; ++i) {
+        FitName(i);
+        const bool here = placed[i] > 0 && !in;
+        const bool won = in && drawn >= 0 && i == static_cast<uint32_t>(shown);
+        SetClasses("course" + N(i), won ? std::string("ctile pl lit p") + N(static_cast<uint32_t>(drawn) + 1) + " live"
+                                    : here ? "ctile pl lit p" + N(last[i] + 1) + " live"
+                                           : std::string("ctile glass"));
+    }
+    front_end_movie::Want(want);
+    SetSrc("pvimg", std::string("movie://") + kMovies[sc]);
+    SetAttr("pvimg", "rect", "0 " + N(sr * front_end_movie::kBandHeight) + " 400 " + N(front_end_movie::kBandHeight));
+    SetClass("prev", "gold", in);
+    SetText("pvname", CourseName(front_end::CupCourse(sc, sr)));
+    // The vote list (the game's online vote rows): the votes in the order cast, then those still choosing.
+    std::array<uint32_t, 12> order{};
+    uint32_t n = 0;
+    for (uint32_t pass = 0; pass < 2; ++pass) {
+        for (uint32_t p = 0; p < 12; ++p) {
+            if ((joined >> p & 1u) == 0 || (front_end::VoteOf(p) >= 0) != (pass == 0)) continue;
+            order[n++] = p;
+        }
+        if (pass == 0) {
+            std::sort(order.begin(), order.begin() + n,
+                      [](uint32_t a, uint32_t b) { return front_end::VoteOrderOf(a) < front_end::VoteOrderOf(b); });
         }
     }
-    SetSrc("pcup", std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_cup_icon_") + kCupArt[cup].code + "_00.tpl");
-    SetText("pname", std::string(kCupArt[cup].name) + " Cup");
-    std::snprintf(text, sizeof(text), "Race %u of %u", front_end::SeriesRace(), front_end::SeriesRaces());
-    SetText("prace", text);
+    for (uint32_t k = 0; k < 12; ++k) {
+        SetClass("vr" + N(k), "hide", k >= n);
+        if (k >= n) continue;
+        const uint32_t p = order[k];
+        const int32_t v = front_end::VoteOf(p);
+        SetClasses("vr" + N(k), v < 0 ? std::string("vrow glass") : "vrow pl p" + N(p + 1) + (static_cast<int32_t>(p) == drawn ? " lit" : ""));
+        SetSrc("vi" + N(k), std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOf(p) % 25].code + "_64x64.tpl");
+        SetClasses("vt" + N(k), "tag p" + N(p + 1));
+        SetText("vt" + N(k), "P" + N(p + 1));
+        SetText("vn" + N(k), v >= 0 ? CourseName(front_end::CupCourse(static_cast<uint32_t>(v) / 4, static_cast<uint32_t>(v) % 4)) : "...");
+        SetClasses("vn" + N(k), v >= 0 ? (static_cast<int32_t>(p) == drawn ? "vname t-lit" : "vname t-white") : "vname t-dim");
+    }
+    char text[96];
+    SetText("band", drawn >= 0 ? std::string(CourseName(front_end::CupCourse(sc, sr))) + "!"
+                    : in       ? std::string("The vote is in...")
+                               : std::string("Everyone: pick a course, A to vote.  B: take it back.  Y: random."));
     const std::array<uint32_t, 5> rules = front_end::Rules();
     const uint32_t mode = front_end::Mode() % 4;
-    std::snprintf(text, sizeof(text), "%s  %s%s", mode >= 2 ? "50cc" : kRowOptions[1][rules[0] % 4], kRowOptions[0][mode],
-                  two ? "  Two TVs" : "");
+    std::snprintf(text, sizeof(text), "Race %u of %u   %s %s%s", front_end::SeriesRace(), front_end::SeriesRaces(),
+                  mode >= 2 ? "50cc" : kRowOptions[1][rules[0] % 4], kRowOptions[0][mode], two ? "   Two TVs" : "");
     SetText("pfacts", text);
 }
 
@@ -730,7 +830,7 @@ struct Seen {
     uint32_t loops = 0;
     std::array<uint32_t, 12> card{}, stage{}, vehicle{}, drift{};
     std::array<int32_t, 12> vote{};
-    uint32_t cup = 99, row = 99;
+    std::array<uint32_t, 12> cursor{};
 };
 Seen g_seen;
 void Watch(uint32_t joined) {
@@ -756,9 +856,8 @@ void Watch(uint32_t joined) {
             g_seen.vehicle[p] = front_end::VehicleOf(p);
             g_seen.drift[p] = front_end::DriftOf(p);
             g_seen.vote[p] = front_end::VoteOf(p);
+            g_seen.cursor[p] = front_end::CursorOf(p);
         }
-        g_seen.cup = front_end::Cup() % 8;
-        g_seen.row = front_end::CourseRow() % 4;
         return;
     }
     // The one focus (the lobby's row pick, the course): select when it moves, its loop's light every 200 frames.
@@ -768,8 +867,6 @@ void Watch(uint32_t joined) {
         const std::array<uint32_t, 5> rules = front_end::Rules();
         const uint32_t picked[7] = {front_end::Mode(), rules[0], rules[1], rules[2], rules[4], 0, front_end::Tvs() >= 2 ? 1u : 0u};
         focusId = focus == kRowStart ? "start" : focus == kRowRaces ? "races" : "o" + std::to_string(focus * 8 + picked[focus]);
-    } else if (screen == 2) {
-        focusId = "course" + std::to_string(front_end::CourseRow() % 4); // (the row: no light copy, see Animate)
     }
     if (focusId != g_seen.focusId) {
         if (!focusId.empty() && !g_seen.focusId.empty()) {
@@ -805,14 +902,14 @@ void Watch(uint32_t joined) {
             g_seen.drift[p] = drift;
         }
     } else if (screen == 2) {
-        const uint32_t cup = front_end::Cup() % 8;
-        if (cup != g_seen.cup) Animate("cup" + std::to_string(cup), kAnimSelect);
-        g_seen.cup = cup;
-        g_seen.row = front_end::CourseRow() % 4;
-        for (uint32_t p = 0; p < 12; ++p) {
+        for (uint32_t p = 0; p < 12; ++p) { // a cursor's move: the tile's select; a vote: the tag's OK
+            if ((joined >> p & 1u) == 0) continue;
             const int32_t v = front_end::VoteOf(p);
-            if (v != g_seen.vote[p] && v >= 0 && (joined >> p & 1u) != 0) Animate("vote" + std::to_string(p), kAnimOk);
+            const uint32_t cursor = front_end::CursorOf(p);
+            if (cursor != g_seen.cursor[p]) Animate("course" + std::to_string(cursor), kAnimSelect);
+            if (v != g_seen.vote[p] && v >= 0) Animate("cur" + std::to_string(p), kAnimOk);
             g_seen.vote[p] = v;
+            g_seen.cursor[p] = cursor;
         }
     }
 }
