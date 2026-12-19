@@ -942,7 +942,7 @@ void DrawChars(uint32_t joined) {
         const uint32_t card = front_end::CardOf(p) % kCardCount;
         const uint32_t stage = front_end::StageOf(p);
         const bool choosing = in && stage == 0;
-        const int k = choosing ? onCard[card]++ : 4;
+        const int k = choosing ? onCard[card]++ : 99; // (99: no tag)
         // (A card's tags: up to 4 on the 5-wide grid; on the cards layout's small cards, smaller, 2 a line, up to 6:
         // the TV's own players, all on one character if they like.)
         SetClass("ct" + N(p), "hide", k >= (cards ? 6 : 4));
