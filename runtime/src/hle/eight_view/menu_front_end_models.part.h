@@ -8,9 +8,9 @@
 // 5-12's the fork's two model banks (menu_models.part.h), which make 8 more textures and draw models 4-11.
 //
 // Section 0x54's model renderer makes one model slot per local player the menus know of (Pages::ModelRenderer::
-// OnInit keeps GetModelCount's count, SectionParams +292, at page +132; OnActivate gives it to MenuModelMgr::Init),
+// OnInit: GetModelCount's count, SectionParams +292, kept at page +132 and given to MenuModelMgr::Init),
 // and the banks are made only for a count of 4 with players 5-N registered (MenuModelMgr::Init's hook,
-// InFiveToEightMenus). So on our page the renderer's count is 4, and while it activates SectionParams' count reads 4
+// InFiveToEightMenus). So while the renderer is made on our page SectionParams' count reads 4
 // and the players are the front end's (as the race start sets them, SetMenuState); after, SectionParams' count is the
 // game's again (the 5-8 menus' other code keys on it).
 void* GuestToHostPtr(uint32_t addr, size_t len); // hle/gx (the EFB copies' destinations, as GXCopyTex gets them)
@@ -77,11 +77,13 @@ void FrontEndModelsStep(CpuContext* ctx) {
 }
 } // namespace
 
-// Pages::ModelRenderer::OnActivate(page) (USA 0x8063863C): on our page, with the front end's players and a count of 4
+// Pages::ModelRenderer::OnInit(page) (USA 0x8063834C): on our page, with the front end's players and a count of 4
 // (see the top).
-extern "C" void ModelRenderer_OnActivate_805f5520(CpuContext* ctx) {
-    if (!FrontEndModels() || CurrentSection() != kSectionMultiMenus) {
-        MKW_GUEST_NEXT(805F5520)(ctx);
+extern "C" void ModelRenderer_OnInit_805f5230(CpuContext* ctx) {
+    const uint32_t section = CurrentSection();
+    if (!FrontEndModels() || section != kSectionMultiMenus) {
+        if (FrontEndModels()) RT_LOGF("eight-view", "front end: models: renderer made in section 0x%X%c", section, 10);
+        MKW_GUEST_NEXT(805F5230)(ctx);
         return;
     }
     EightViewFrontEndSetPlayers(g_fe.players);
@@ -90,23 +92,19 @@ extern "C" void ModelRenderer_OnActivate_805f5520(CpuContext* ctx) {
     }
     const mkw::SectionParams params = mkw::SectionParams::Get();
     if (!params.Valid()) {
-        MKW_GUEST_NEXT(805F5520)(ctx);
+        MKW_GUEST_NEXT(805F5230)(ctx);
         return;
-    }
-    const uint32_t page = ctx->gpr[3];
-    if (Memory::Read8(page + 132) < kNativeLocals) {
-        Memory::Write8(page + 132, kNativeLocals); // (OnInit's count, GetModelCount's: what Init is given)
     }
     {
         const mkw::ScopedGuestWrite<uint32_t> count(params.MenuPlayerCount(), kNativeLocals);
-        MKW_GUEST_NEXT(805F5520)(ctx);
+        MKW_GUEST_NEXT(805F5230)(ctx);
     }
     g_feModel.fill(-1);
     uint32_t holders = 0;
     for (uint32_t i = 0; i < kMaxLocals; ++i) holders += FrontEndModelHolder(i) != 0 ? 1u : 0u;
     RT_LOGF("eight-view", "front end: models: %u textures for %u players%c", holders, g_fe.players, 10);
 }
-REGISTER_NATIVE_WRAPPER_AS(0x805F5520, ModelRenderer_OnActivate_805f5520, "ModelRenderer_OnActivate_805f5520");
+REGISTER_NATIVE_WRAPPER_AS(0x805F5230, ModelRenderer_OnInit_805f5230, "ModelRenderer_OnInit_805f5230");
 
 namespace front_end {
 bool ModelsOn() { return FrontEndModels(); }
