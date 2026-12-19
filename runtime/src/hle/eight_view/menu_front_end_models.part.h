@@ -190,7 +190,10 @@ void FrontEndModelsStep(CpuContext* ctx) {
         g_feModel[p] = static_cast<int32_t>(character);
         RT_LOGF("eight-view", "front end: model %u: character %u%c", p + 1, character, 10);
     }
-    FrontEndKartsStep(ctx, mgr);
+    // (Not yet for players: drawn with the character page's camera the karts come out huge and off the driver; the game's
+    // vehicle select sets the renderer up for them. MKW_TEST_FRONT_END_MODELS=3 tries them.)
+    static const bool s_karts = EnvU("MKW_TEST_FRONT_END_MODELS", 0) == 3;
+    if (s_karts) FrontEndKartsStep(ctx, mgr);
 }
 
 // The move into a section (SectionMgr::SetNextSection's hook, menu_front_end.part.h): into ours, a count of 4.
