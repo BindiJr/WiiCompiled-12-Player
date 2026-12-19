@@ -42,6 +42,8 @@ bool& Teams();
 uint32_t& Course();
 uint32_t Joined();
 uint32_t Focus();
+bool RulesOpen();
+uint32_t JoinFocus();
 uint32_t Mode();
 std::array<uint32_t, 5> Rules();
 bool Refused();
@@ -71,7 +73,8 @@ uint32_t CardPlace(uint32_t card, uint32_t columns);
 uint32_t RaceCount();
 enum : int {
     kClickOption, kClickRuleLeft, kClickRuleRight, kClickStart, kClickCard, kClickBox, kClickVehicleLeft,
-    kClickVehicleRight, kClickVehicle, kClickDriftLeft, kClickDriftRight, kClickDrift, kClickBack, kClickCup, kClickCourse
+    kClickVehicleRight, kClickVehicle, kClickDriftLeft, kClickDriftRight, kClickDrift, kClickBack, kClickCup, kClickCourse,
+    kClickRules
 };
 void Clicked(int kind, uint32_t index);
 } // namespace front_end
@@ -148,6 +151,14 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .row-opt.picked { line-height: 56dp; }
 #start { line-height: 130dp; text-align: center; }
 #start.off { opacity: 0.45; }
+/* Join (quick start): last time's rules, Go, Change rules; the rules rows only once opened. */
+#page.join #lstack { display: none; }
+#page.rules #jstack { display: none; }
+#go { left: 1104dp; top: 360dp; width: 724dp; height: 300dp; line-height: 296dp; text-align: center; font-size: 140dp; }
+#go.off { opacity: 0.45; }
+#rulesbtn { left: 92dp; top: 586dp; width: 600dp; text-align: center; }
+#rsum1 { left: 92dp; top: 360dp; width: 980dp; height: 96dp; line-height: 96dp; font-size: 83.1dp; }
+#rsum2 { left: 92dp; top: 460dp; width: 980dp; height: 112dp; line-height: 56dp; white-space: normal; }
 .card { width: 128dp; height: 140dp; }
 .card img { left: 16dp; top: 22dp; width: 96dp; height: 96dp; }
 .player { width: 560dp; height: 116dp; }
@@ -387,6 +398,10 @@ std::string PageRml() {
         lobby += buf;
     }
     lobby += "</div>";
+    lobby += "<div class=\"stack\" id=\"jstack\">"
+             "<div class=\"t-lit\" id=\"rsum1\"></div><div class=\"t-white\" id=\"rsum2\"></div>"
+             "<div class=\"row-opt opt t-white\" id=\"rulesbtn\">Change rules</div>"
+             "<div class=\"pl lit p1 t-lit\" id=\"go\">Go</div><div class=\"frame\" id=\"jfr\"></div></div>";
     // Characters & Vehicles (mockup 2): the cards in the middle (5 x 5, pictures only), the players in rows down both
     // sides (odd left, even right): tag, character and name; the vehicle, then the drift, each a step with arrows.
     std::string chars;
@@ -516,7 +531,8 @@ public:
         for (Rml::Element* e = event.GetTargetElement(); e != nullptr; e = e->GetParentNode()) {
             const Rml::String& id = e->GetId();
             uint32_t n = 0;
-            if (id == "start") return front_end::Clicked(front_end::kClickStart, 0);
+            if (id == "start" || id == "go") return front_end::Clicked(front_end::kClickStart, 0);
+            if (id == "rulesbtn") return front_end::Clicked(front_end::kClickRules, 0);
             if (id == "back") return front_end::Clicked(front_end::kClickBack, 0);
             if (IdNumber(id, "o", n)) return front_end::Clicked(front_end::kClickOption, n);
             if (IdNumber(id, "rl", n)) return front_end::Clicked(front_end::kClickRuleLeft, n);
@@ -687,7 +703,26 @@ void DrawLobby(uint32_t joined, uint32_t count) {
     } else {
         SetBox("fr", kOptX + static_cast<int>(picked[focus]) * kOptPitch - 3, y - 3, kOptW + 6, 68);
     }
-    SetText("band", front_end::Refused() ? "2 players or more to start." : "A: join.  Pick the mode and the rules, then Start.");
+    // Join: last time's rules in two lines, Go and Change rules, the frame on the one picked.
+    const bool open = front_end::RulesOpen();
+    SetClass("page", "rules", open);
+    SetClass("page", "join", !open);
+    if (!open) {
+        std::snprintf(text, sizeof(text), "%s,  %s", kRowOptions[0][front_end::Mode() % 4], kRowOptions[1][rules[0] % 4]);
+        SetText("rsum1", text);
+        std::string more = rules[1] == 3 ? std::string("No CPUs") : std::string(kRowOptions[2][rules[1] % 4]) + " CPUs";
+        more += rules[2] == 3 ? ",  no items" : std::string(",  ") + kRowOptions[3][rules[2] % 4] + " items";
+        more += std::string(",  ") + std::to_string(races) + (races == 1 ? " race" : " races");
+        more += rules[4] == 0 ? ",  courses voted" : rules[4] == 1 ? ",  random courses" : ",  courses in order";
+        more += front_end::Tvs() >= 2 ? ",  two TVs" : ",  one TV";
+        SetText("rsum2", more);
+        SetClass("go", "off", count < 2);
+        if (front_end::JoinFocus() == 0) SetBox("jfr", 1104 - 3, 360 - 3, 724 + 6, 300 + 6);
+        else SetBox("jfr", 92 - 3, 586 - 3, 600 + 6, 68);
+        SetText("band", front_end::Refused() ? "2 players or more to start." : "A: join.  Go, or change the rules.");
+        return;
+    }
+    SetText("band", front_end::Refused() ? "2 players or more to start." : "Pick the mode and the rules, then Start.  B: back.");
 }
 
 // A font size that fits: the text's width at its base size (dp) within `room` dp, else smaller (measured each frame;

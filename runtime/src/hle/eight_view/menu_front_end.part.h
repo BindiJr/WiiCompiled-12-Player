@@ -40,7 +40,8 @@ void Start(); // below (the page's Start)
 // row for its arrows; a card; or the player row's port).
 enum : int {
     kClickOption, kClickRuleLeft, kClickRuleRight, kClickStart, kClickCard, kClickBox, kClickVehicleLeft,
-    kClickVehicleRight, kClickVehicle, kClickDriftLeft, kClickDriftRight, kClickDrift, kClickBack, kClickCup, kClickCourse
+    kClickVehicleRight, kClickVehicle, kClickDriftLeft, kClickDriftRight, kClickDrift, kClickBack, kClickCup, kClickCourse,
+    kClickRules
 };
 void Clicked(int kind, uint32_t index);
 uint32_t Tv(uint32_t port); // below
@@ -100,6 +101,10 @@ struct FrontEnd {
     uint32_t courses = 0; // 0 Choose, 1 Random, 2 In order (the game's order)
     std::array<uint16_t, PAD_MAX_CONTROLLERS> last{};
     uint32_t refused = 0; // frames left of the "2 players or more" flash
+    // Quick start (doc 40 row 4c, the user's mockup): the lobby opens on Join (A to be in, last time's rules shown,
+    // Go or Change rules); the rules rows only after Change rules (B back). The rules stay as last set.
+    bool rulesOpen = false;
+    uint32_t joinFocus = 0; // on Join: 0 Go, 1 Change rules
     // Characters & Vehicles (doc 102 redo mockup 2): everyone at once. Per port: the card their cursor is on
     // (kCards), their stage (kStage*), vehicle slot (0-5 karts, 6-11 bikes) and drift (0 Modern, 1 Classic).
     uint32_t screen = 0; // 0 the lobby, 1 Characters & Vehicles
@@ -722,6 +727,8 @@ bool TryStart(uint32_t port) {
         return false;
     }
     Sfx(kSndOk, port);
+    g_fe.rulesOpen = false; // (back from the race: Join)
+    g_fe.joinFocus = 0;
     ToCharacters();
     return true;
 }
@@ -735,10 +742,33 @@ bool LobbyPress(uint32_t port, uint16_t now) {
         }
         return false;
     }
+    if ((now & PAD_BUTTON_B) != 0 && g_fe.rulesOpen) {
+        g_fe.rulesOpen = false;
+        g_fe.joinFocus = 1;
+        Sfx(kSndBack, port);
+        RT_LOGF("eight-view", "front end: rules closed%c", 10);
+        return false;
+    }
     if ((now & PAD_BUTTON_B) != 0) {
         g_fe.joined &= ~bit;
         Sfx(kSndBack, port);
         RT_LOGF("eight-view", "front end: port %u left (%u in)%c", port + 1, JoinedCount(), 10);
+        return false;
+    }
+    if (!g_fe.rulesOpen) {
+        // Join: Go and Change rules side by side; any direction goes to the other, A takes it, Start is Go.
+        constexpr uint16_t kDirs = PAD_BUTTON_UP | PAD_BUTTON_DOWN | PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT;
+        if ((now & kDirs) != 0) {
+            g_fe.joinFocus ^= 1u;
+            Sfx(kSndMove, port);
+        } else if ((now & PAD_BUTTON_START) != 0 || ((now & PAD_BUTTON_A) != 0 && g_fe.joinFocus == 0)) {
+            TryStart(port);
+        } else if ((now & PAD_BUTTON_A) != 0) {
+            g_fe.rulesOpen = true;
+            g_fe.focus = kRowMode; // (mode first, then its rules)
+            Sfx(kSndRowOk, port);
+            RT_LOGF("eight-view", "front end: rules opened%c", 10);
+        }
         return false;
     }
     Move(now, port);
@@ -810,6 +840,12 @@ void TakeClicks() {
                 const bool pick = g_fe.stage[c.index] == kStageDrift;
                 Sfx(pick ? kSndOk : kSndBack, c.index, pick ? PickStep(c.index, kStageDrift) : -1);
                 g_fe.stage[c.index] = pick ? kStageDone : kStageDrift;
+            }
+            break;
+        case front_end::kClickRules: // Join's Change rules
+            if (g_fe.screen == 0 && !g_fe.rulesOpen) {
+                g_fe.joinFocus = 1;
+                (void)LobbyPress(port < PAD_MAX_CONTROLLERS && (g_fe.joined >> port & 1u) != 0 ? port : Picker(), PAD_BUTTON_A);
             }
             break;
         case front_end::kClickBack: { // the Back button: a B press, as from the player the mouse acts for
@@ -1045,8 +1081,8 @@ constexpr uint16_t kA = PAD_BUTTON_A, kB = PAD_BUTTON_B, kUp = PAD_BUTTON_UP, kD
                    kRight = PAD_BUTTON_RIGHT, kStart = PAD_BUTTON_START, kY = PAD_BUTTON_Y;
 constexpr DemoHold kDemo[] = {
     {0, 40, 0, 4, kA}, {0, 52, 1, 4, kA}, {0, 64, 2, 4, kA}, {0, 76, 3, 4, kA}, {0, 88, 4, 4, kA}, {0, 100, 5, 4, kA},
-    {0, 130, 0, 70, kDown}, {0, 230, 0, 35, kUp}, {0, 290, 0, 4, kUp}, {0, 320, 0, 4, kRight}, {0, 350, 0, 4, kLeft},
-    {0, 380, 1, 4, kUp}, {0, 410, 1, 4, kRight}, {0, 440, 1, 4, kLeft}, {0, 480, 0, 4, kStart},
+    {0, 112, 0, 4, kRight}, {0, 120, 0, 4, kA}, {0, 130, 0, 70, kDown}, {0, 230, 0, 35, kUp}, {0, 290, 0, 4, kUp}, {0, 320, 0, 4, kRight}, {0, 350, 0, 4, kLeft},
+    {0, 380, 1, 4, kUp}, {0, 410, 1, 4, kRight}, {0, 440, 1, 4, kLeft}, {0, 460, 0, 4, kB}, {0, 480, 0, 4, kStart},
     {1, 30, 0, 35, kRight}, {1, 32, 1, 4, kDown}, {1, 34, 2, 4, kLeft}, {1, 50, 3, 20, kDown}, {1, 52, 4, 4, kRight},
     {1, 54, 5, 4, kDown}, {1, 90, 0, 4, kA}, {1, 100, 1, 4, kA}, {1, 110, 2, 4, kA}, {1, 130, 0, 4, kRight},
     {1, 145, 0, 4, kRight}, {1, 165, 0, 4, kA}, {1, 185, 0, 4, kRight}, {1, 205, 0, 4, kA}, {1, 235, 0, 4, kB},
@@ -1376,6 +1412,8 @@ bool& Teams() { return g_fe.teams; }
 uint32_t& Course() { return g_fe.course; }
 uint32_t Joined() { return g_fe.joined; }
 uint32_t Focus() { return g_fe.focus; }
+bool RulesOpen() { return g_fe.rulesOpen; }
+uint32_t JoinFocus() { return g_fe.joinFocus; }
 uint32_t Mode() { return g_fe.mode; }
 std::array<uint32_t, 5> Rules() { return {g_fe.cls, g_fe.cpu, g_fe.items, g_fe.races, g_fe.courses}; }
 uint32_t DriftOf(uint32_t port) { return g_fe.drift[port]; }
