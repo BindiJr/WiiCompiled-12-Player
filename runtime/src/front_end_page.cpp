@@ -599,6 +599,46 @@ const char* PadArt(uint32_t port) {
     return gamepad == nullptr || PAD_HLE_IsGameCubePad(gamepad) ? "tt_gccon_body" : "tt_clacon_body";
 }
 
+// Every shown text inside its box (the rule: a text fits its plate by its own size, never by nudging): the band its
+// letters take (the line's middle, +-0.36 of the font's size; the width it measures) must lie inside the padding box
+// of the element that holds it and of that element's parent. Logged once a page (and TV), after its layout settles;
+// the FE checks expect "text inside its boxes".
+void CheckTextFits(const char* page) {
+    int texts = 0, past = 0;
+    const auto inside = [](Rml::Element* box, float top, float bottom, float left, float right) {
+        const Rml::Vector2f at = box->GetAbsoluteOffset(Rml::BoxArea::Padding);
+        const Rml::Vector2f size = box->GetBox().GetSize(Rml::BoxArea::Padding);
+        constexpr float kSlack = 1.0f;
+        return top >= at.y - kSlack && bottom <= at.y + size.y + kSlack && left >= at.x - kSlack && right <= at.x + size.x + kSlack;
+    };
+    std::vector<Rml::Element*> stack{g_doc};
+    while (!stack.empty()) {
+        Rml::Element* e = stack.back();
+        stack.pop_back();
+        for (int i = 0; i < e->GetNumChildren(); ++i) stack.push_back(e->GetChild(i));
+        auto* text = dynamic_cast<Rml::ElementText*>(e);
+        Rml::Element* owner = text != nullptr ? e->GetParentNode() : nullptr;
+        if (owner == nullptr || text->GetText().find_first_not_of(" \n") == Rml::String::npos || !owner->IsVisible(true)) continue;
+        const Rml::ComputedValues& v = owner->GetComputedValues();
+        const float font = v.font_size(), line = v.line_height().value;
+        const Rml::Vector2f at = owner->GetAbsoluteOffset(Rml::BoxArea::Content);
+        const Rml::Vector2f size = owner->GetBox().GetSize(Rml::BoxArea::Content);
+        const float width = static_cast<float>(Rml::ElementUtilities::GetStringWidth(owner, text->GetText()));
+        const float middle = at.y + line / 2.0f, top = middle - 0.36f * font, bottom = middle + 0.36f * font;
+        const float left = v.text_align() == Rml::Style::TextAlign::Center ? at.x + (size.x - width) / 2.0f
+                           : v.text_align() == Rml::Style::TextAlign::Right ? at.x + size.x - width
+                                                                            : at.x;
+        ++texts;
+        Rml::Element* parent = owner->GetParentNode();
+        if (!inside(owner, top, bottom, left, left + width) || (parent != nullptr && parent != g_doc && !inside(parent, top, bottom, left, left + width))) {
+            ++past;
+            const Rml::String& id = owner->GetId().empty() && parent != nullptr ? parent->GetId() : owner->GetId();
+            RT_LOGF("front-end", "front end: page: %s: text past its box: %s \"%s\"%c", page, id.c_str(), text->GetText().c_str(), 10);
+        }
+    }
+    RT_LOGF("front-end", "front end: page: %s (TV %u): %d texts, %s%c", page, g_tv + 1, texts, past == 0 ? "text inside its boxes" : "TEXT PAST ITS BOXES", 10);
+}
+
 void DrawLobby(uint32_t joined, uint32_t count) {
     char text[96];
     std::snprintf(text, sizeof(text), "Multiplayer (%uP)", count);
@@ -1287,6 +1327,17 @@ bool DrawRml(bool active) {
             DrawChars(joined);
         } else {
             DrawCourses(joined, front_end::Tvs() >= 2);
+        }
+        // (The text check, once a page and TV, 20 frames in: the page laid out, the fitted sizes settled.)
+        static uint32_t s_screen = ~0u, s_frames = 0, s_checked = 0;
+        if (tv == 0) {
+            s_frames = screen == s_screen ? s_frames + 1 : 0;
+            s_screen = screen;
+        }
+        const uint32_t bit = 1u << (screen * 2 + tv);
+        if (s_frames == 20 && screen < 3 && (s_checked & bit) == 0) {
+            s_checked |= bit;
+            CheckTextFits(screen == 0 ? "lobby" : screen == 1 ? "characters" : "courses");
         }
     }
     g_doc = main;
