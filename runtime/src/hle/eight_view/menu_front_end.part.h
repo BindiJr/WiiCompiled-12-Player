@@ -287,14 +287,18 @@ void SaveRules() {
 }
 uint32_t SeriesLength() { return kRaceCounts[g_fe.races % kRaceCounts.size()]; }
 uint32_t VehicleId(uint32_t weight, uint32_t slot) { return slot < 6 ? slot * 3 + weight : 0x12 + (slot - 6) * 3 + weight; }
-uint32_t PortVehicle(uint32_t port) { return VehicleId(kCards[g_fe.card[port]].weight, g_fe.slot[port]); }
-// The vehicle port p races: in battle the standard kart or bike of its weight class (ids 0-2, 18-20), as the game's
-// battle kart page offers, since only those have the teams' red and blue models (Race/Kart/<s|m|l>df_<kart|bike>_
-// <red|blue>-*.szs: another vehicle's has no file, a crash at the race's start).
-uint32_t RaceVehicle(uint32_t port) {
-    if (g_fe.mode < 2) return PortVehicle(port);
-    const uint32_t weight = kCards[g_fe.card[port]].weight;
-    return g_fe.slot[port] < 6 ? weight : 18 + weight;
+// Battle's vehicles (the user, Dec 19, and the game's battle kart page, its -allkart_BT archive): two, the standard kart
+// (slot 0) and the standard bike (slot 6) of the weight class, the only ones with the teams' red and blue race models
+// (Race/Kart/<s|m|l>df_<kart|bike>_<red|blue>-*.szs: another vehicle's has no file, a crash at the start). A VS pick
+// shows in battle as its kind's standard one.
+uint32_t SlotShown(uint32_t port) { return g_fe.mode >= 2 ? (g_fe.slot[port] < 6 ? 0u : 6u) : g_fe.slot[port]; }
+uint32_t PortVehicle(uint32_t port) { return VehicleId(kCards[g_fe.card[port]].weight, SlotShown(port)); }
+uint32_t RaceVehicle(uint32_t port) { return PortVehicle(port); }
+// The vehicle step's left / right: the 12 vehicles round, or in battle the kart and the bike.
+void StepVehicle(uint32_t port, int dir) {
+    uint32_t& s = g_fe.slot[port];
+    if (g_fe.mode >= 2) s = SlotShown(port) == 0 ? 6u : 0u;
+    else s = (s + (dir > 0 ? 1u : 11u)) % 12;
 }
 
 void ToCharacters() {
@@ -338,8 +342,8 @@ void CharsStep(uint32_t port, uint16_t now) {
             g_fe.screen = 0; // back to the lobby
         }
     } else if (st == kStageVehicle) {
-        if (left) { g_fe.slot[port] = (g_fe.slot[port] + 11) % 12; Sfx(kSndLeft, port); }
-        else if (right) { g_fe.slot[port] = (g_fe.slot[port] + 1) % 12; Sfx(kSndRight, port); }
+        if (left) { StepVehicle(port, -1); Sfx(kSndLeft, port); }
+        else if (right) { StepVehicle(port, 1); Sfx(kSndRight, port); }
         else if (a) { st = kStageDrift; Sfx(kSndOk, port, PickStep(port, kStageVehicle)); Sfx(kVoice | 1, port); }
         else if (b) { st = kStageCharacter; Sfx(kSndBack, port); }
     } else if (st == kStageDrift) {
@@ -720,6 +724,17 @@ void StartRace(CpuContext* ctx) {
     if (const mkw::Racedata racedata = mkw::Racedata::Get(); racedata.Valid()) {
         RT_LOGF("eight-view", "front end: menu racers:%s%c", RacerList(racedata.Menu()).c_str(), 10);
     }
+    if (g_fe.mode >= 2) { // (FEBATTLE8: every player on a standard kart or bike)
+        uint32_t odd = 0;
+        for (uint32_t r = 0; r < g_fe.players; ++r) {
+            const uint32_t v = mkw::Racedata::Get().Valid() ? mkw::Racedata::Get().Menu().Player(r).KartId().Get() : 0;
+            if (v > 2 && (v < 18 || v > 20)) {
+                ++odd;
+                RT_LOGF("eight-view", "front end: battle vehicles: player %u on vehicle %u, not a standard kart or bike%c", r + 1, v, 10);
+            }
+        }
+        if (odd == 0) RT_LOGF("eight-view", "front end: battle vehicles: every player on a standard kart or bike%c", 10);
+    }
     RT_LOGF("eight-view", "front end: start: %u players, %u TV%s%s, course 0x%02X, section 0x%02X, race %u of %u (%.2f s on our page)%c",
             g_fe.players, g_fe.tvs, g_fe.tvs > 1 ? "s" : "", g_fe.teams ? ", teams" : "", g_fe.course, section,
             g_fe.seriesRaces, SeriesLength(), g_fe.startAt - g_fe.pageShownAt, 10);
@@ -920,7 +935,7 @@ void TakeClicks(bool waiting) {
         case front_end::kClickVehicleRight:
             g_fe.mousePort = c.index;
             if (g_fe.stage[c.index] == kStageVehicle) {
-                g_fe.slot[c.index] = (g_fe.slot[c.index] + (c.kind == front_end::kClickVehicleRight ? 1 : 11)) % 12;
+                StepVehicle(c.index, c.kind == front_end::kClickVehicleRight ? 1 : -1);
                 Sfx(c.kind == front_end::kClickVehicleRight ? kSndRight : kSndLeft, c.index);
             }
             break;

@@ -297,7 +297,7 @@ $cases = @(
        Expect = @('front end: start: 12 players, 2 TVs, teams, .*section 0x27', 'front end: back on our page') }
     @{ Name = 'FEBATTLE8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit'; MKW_TEST_FRONT_END_MODE = '2' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
-       Expect = @('front end: start: 8 players, 1 TV, teams, course 0x[0-9A-F]{2}, section 0x2B', 'front end: test: Quit') }
+       Expect = @('front end: start: 8 players, 1 TV, teams, course 0x[0-9A-F]{2}, section 0x2B', 'front end: test: Quit', 'front end: battle vehicles: every player on a standard kart or bike'); Forbid = @('not a standard kart or bike') }
     @{ Name = 'FECOIN8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit'; MKW_TEST_FRONT_END_MODE = '3' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: start: 8 players, 1 TV, teams, course 0x[0-9A-F]{2}, section 0x2B', 'front end: test: Quit') }
