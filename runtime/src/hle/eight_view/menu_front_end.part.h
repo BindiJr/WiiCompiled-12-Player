@@ -277,6 +277,14 @@ void SaveRules() {
 uint32_t SeriesLength() { return kRaceCounts[g_fe.races % kRaceCounts.size()]; }
 uint32_t VehicleId(uint32_t weight, uint32_t slot) { return slot < 6 ? slot * 3 + weight : 0x12 + (slot - 6) * 3 + weight; }
 uint32_t PortVehicle(uint32_t port) { return VehicleId(kCards[g_fe.card[port]].weight, g_fe.slot[port]); }
+// The vehicle port p races: in battle the standard kart or bike of its weight class (ids 0-2, 18-20), as the game's
+// battle kart page offers, since only those have the teams' red and blue models (Race/Kart/<s|m|l>df_<kart|bike>_
+// <red|blue>-*.szs: another vehicle's has no file, a crash at the race's start).
+uint32_t RaceVehicle(uint32_t port) {
+    if (g_fe.mode < 2) return PortVehicle(port);
+    const uint32_t weight = kCards[g_fe.card[port]].weight;
+    return g_fe.slot[port] < 6 ? weight : 18 + weight;
+}
 
 void ToCharacters() {
     g_fe.screen = 1;
@@ -510,7 +518,7 @@ void WriteScenario() {
         if (player) {
             ports &= ports - 1;
             racer.CharacterId().Set(kCards[g_fe.card[port]].character);
-            racer.KartId().Set(PortVehicle(port));
+            racer.KartId().Set(RaceVehicle(port));
         } else {
             racer.CharacterId().Set(kPicks[r].character);
             racer.KartId().Set(kPicks[r].kart);
@@ -644,7 +652,7 @@ void SetDrifts(CpuContext* ctx) {
         } else {
             const uint32_t i = r - kNativeLocals;
             EightViewPickSet(ExtraPick::kCharacter, i, kCards[g_fe.card[port]].character);
-            EightViewPickSet(ExtraPick::kVehicle, i, PortVehicle(port));
+            EightViewPickSet(ExtraPick::kVehicle, i, RaceVehicle(port));
             EightViewPickSet(ExtraPick::kDrift, i, modern ? mkw::SectionParams::kDriftFirstButton : mkw::SectionParams::kDriftSecondButton);
         }
     }
@@ -683,10 +691,7 @@ void StartRace(CpuContext* ctx) {
     // CPU-pick fixes and the battle vehicles check it), and the race section for that many locals (0x20-0x23 VS,
     // 0x24-0x27 team VS, 0x28-0x2B battle).
     const uint32_t locals = std::min<uint32_t>(g_fe.players, kNativeLocals);
-    // (Not in battle: with the count at 4 the CPU picks change racers' characters and vehicles to battle ones at the
-    // race's setup, after the race has asked for their models: a driver model missing, a crash. The game's pages
-    // do that before the race; ours leave battle's CPUs as WriteScenario writes them.)
-    if (const mkw::SectionParams params = mkw::SectionParams::Get(); params.Valid() && g_fe.mode < 2) params.MenuPlayerCount().Set(locals);
+    if (const mkw::SectionParams params = mkw::SectionParams::Get(); params.Valid()) params.MenuPlayerCount().Set(locals);
     const uint32_t section = (g_fe.mode >= 2 ? kSectionBattle4 : g_fe.teams ? kSectionTeamVs4 : kSectionVs4) - (kNativeLocals - locals);
     ++g_fe.seriesRaces;
     g_fe.startAt = NowSeconds();
