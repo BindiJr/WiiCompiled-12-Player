@@ -710,11 +710,9 @@ void Watch(uint32_t joined) {
     const int screen = static_cast<int>(front_end::Screen());
     const float now = NowFrames();
     if (screen != g_seen.screen) {
-        // The page in: from the side it comes from (forward: the right; back: the left).
+        // The page in (also when our page first shows): from the side it comes from (forward: the right; back: the left).
         static const char* const kScreens[3] = {"lobby", "chars", "courses"};
-        if (g_seen.screen >= 0) {
-            Animate(kScreens[screen % 3], kAnimPageIn, screen > g_seen.screen ? 120.0f : -120.0f);
-        }
+        Animate(kScreens[screen % 3], kAnimPageIn, g_seen.screen < 0 || screen > g_seen.screen ? 120.0f : -120.0f);
         g_seen.screen = screen;
         g_seen.focusId.clear();
         for (uint32_t p = 0; p < 12; ++p) {
