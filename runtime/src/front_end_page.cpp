@@ -158,7 +158,9 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 #go.off { opacity: 0.45; }
 #rulesbtn { left: 92dp; top: 586dp; width: 600dp; text-align: center; }
 #rsum1 { left: 92dp; top: 360dp; width: 980dp; height: 96dp; line-height: 96dp; font-size: 83.1dp; }
-#rsum2 { left: 92dp; top: 460dp; width: 980dp; height: 112dp; line-height: 56dp; white-space: normal; }
+#rsum2, #rsum3 { left: 92dp; width: 980dp; height: 56dp; line-height: 56dp; font-size: 45.3dp; }
+#rsum2 { top: 456dp; }
+#rsum3 { top: 512dp; }
 .card { width: 128dp; height: 140dp; }
 .card img { left: 16dp; top: 22dp; width: 96dp; height: 96dp; }
 .player { width: 560dp; height: 116dp; }
@@ -399,7 +401,7 @@ std::string PageRml() {
     }
     lobby += "</div>";
     lobby += "<div class=\"stack\" id=\"jstack\">"
-             "<div class=\"t-lit\" id=\"rsum1\"></div><div class=\"t-white\" id=\"rsum2\"></div>"
+             "<div class=\"t-lit\" id=\"rsum1\"></div><div class=\"t-white\" id=\"rsum2\"></div><div class=\"t-white\" id=\"rsum3\"></div>"
              "<div class=\"row-opt opt t-white\" id=\"rulesbtn\">Change rules</div>"
              "<div class=\"pl lit p1 t-lit\" id=\"go\">Go</div><div class=\"frame\" id=\"jfr\"></div></div>";
     // Characters & Vehicles (mockup 2): the cards in the middle (5 x 5, pictures only), the players in rows down both
@@ -671,6 +673,7 @@ void CheckTextFits(const char* page) {
     RT_LOGF("front-end", "front end: page: %s (TV %u): %d texts, %s%c", page, g_tv + 1, texts, past == 0 ? "text inside its boxes" : "TEXT PAST ITS BOXES", 10);
 }
 
+void FitText(const std::string& id, int room, float base); // below
 void DrawLobby(uint32_t joined, uint32_t count) {
     char text[96];
     std::snprintf(text, sizeof(text), "Multiplayer (%uP)", count);
@@ -712,10 +715,14 @@ void DrawLobby(uint32_t joined, uint32_t count) {
         SetText("rsum1", text);
         std::string more = rules[1] == 3 ? std::string("No CPUs") : std::string(kRowOptions[2][rules[1] % 4]) + " CPUs";
         more += rules[2] == 3 ? ",  no items" : std::string(",  ") + kRowOptions[3][rules[2] % 4] + " items";
-        more += std::string(",  ") + std::to_string(races) + (races == 1 ? " race" : " races");
+        SetText("rsum2", more);
+        more = std::to_string(races) + (races == 1 ? " race" : " races");
         more += rules[4] == 0 ? ",  courses voted" : rules[4] == 1 ? ",  random courses" : ",  courses in order";
         more += front_end::Tvs() >= 2 ? ",  two TVs" : ",  one TV";
-        SetText("rsum2", more);
+        SetText("rsum3", more);
+        FitText("rsum1", 980, 83.1f);
+        FitText("rsum2", 980, 45.3f);
+        FitText("rsum3", 980, 45.3f);
         SetClass("go", "off", count < 2);
         if (front_end::JoinFocus() == 0) SetBox("jfr", 1104 - 3, 360 - 3, 724 + 6, 300 + 6);
         else SetBox("jfr", 92 - 3, 586 - 3, 600 + 6, 68);
