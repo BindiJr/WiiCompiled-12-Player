@@ -683,7 +683,10 @@ void StartRace(CpuContext* ctx) {
     // CPU-pick fixes and the battle vehicles check it), and the race section for that many locals (0x20-0x23 VS,
     // 0x24-0x27 team VS, 0x28-0x2B battle).
     const uint32_t locals = std::min<uint32_t>(g_fe.players, kNativeLocals);
-    if (const mkw::SectionParams params = mkw::SectionParams::Get(); params.Valid()) params.MenuPlayerCount().Set(locals);
+    // (Not in battle: with the count at 4 the CPU picks change racers' characters and vehicles to battle ones at the
+    // race's setup, after the race has asked for their models: a driver model missing, a crash. The game's pages
+    // do that before the race; ours leave battle's CPUs as WriteScenario writes them.)
+    if (const mkw::SectionParams params = mkw::SectionParams::Get(); params.Valid() && g_fe.mode < 2) params.MenuPlayerCount().Set(locals);
     const uint32_t section = (g_fe.mode >= 2 ? kSectionBattle4 : g_fe.teams ? kSectionTeamVs4 : kSectionVs4) - (kNativeLocals - locals);
     ++g_fe.seriesRaces;
     g_fe.startAt = NowSeconds();
