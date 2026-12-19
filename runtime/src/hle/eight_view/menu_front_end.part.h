@@ -48,6 +48,20 @@ uint32_t Tv(uint32_t port); // below
 // cursor's up, down, left and right to follow what is drawn.
 std::array<uint32_t, 2> g_cardColumns{5, 5};
 void SetCardColumns(uint32_t tv, uint32_t columns) { g_cardColumns[tv % 2] = columns; }
+// The 12-wide grid's order (the user's pick, Double Dash's roster): pairs in columns, the first above the second
+// (Mario / Luigi, Peach / Daisy, Yoshi / Birdo, Toad / Toadette, the babies, Koopa / Dry Bones, Donkey / Diddy Kong,
+// Bowser / Bowser Jr., Wario / Waluigi, Rosalina / King Boo, Funky Kong / Dry Bowser). Card indices (kCards) by
+// place, row by row.
+constexpr std::array<uint8_t, 24> kPairOrder{8, 10, 12, 4, 0, 2, 6, 18, 19, 16, 21, 22,
+                                             9, 11, 13, 5, 1, 3, 7, 14, 15, 17, 20, 23};
+// A card's place in the grid (the 12-wide grid's pairs, or the cards' own order).
+uint32_t CardPlace(uint32_t card, uint32_t columns) {
+    if (columns != 12) return card;
+    for (uint32_t i = 0; i < kPairOrder.size(); ++i) {
+        if (kPairOrder[i] == card) return i;
+    }
+    return card;
+}
 } // namespace front_end
 extern "C" void RealControllerHolder_SetDriftType_80520f2c(CpuContext* ctx); // race_input.part.h's hook
 namespace {
@@ -251,14 +265,14 @@ void CharsStep(uint32_t port, uint16_t now) {
         const uint32_t kCols = front_end::g_cardColumns[front_end::Tv(port) % 2], kN = static_cast<uint32_t>(kCards.size());
         const uint32_t rows = (kN + kCols - 1) / kCols;
         const auto length = [&](uint32_t r) { return std::min(kCols, kN - r * kCols); };
-        const uint32_t was = c;
-        uint32_t r = c / kCols, k = c % kCols;
+        const uint32_t was = c, place = front_end::CardPlace(c, kCols);
+        uint32_t r = place / kCols, k = place % kCols;
         if ((now & PAD_BUTTON_UP) != 0) r = (r + rows - 1) % rows;
         else if ((now & PAD_BUTTON_DOWN) != 0) r = (r + 1) % rows;
         k = std::min(k, length(r) - 1);
         if (left) k = (k + length(r) - 1) % length(r);
         else if (right) k = (k + 1) % length(r);
-        c = r * kCols + k;
+        c = kCols == 12 ? front_end::kPairOrder[r * kCols + k] : r * kCols + k;
         if (c != was) {
             Sfx(kSndMove, port);
         } else if (a && kCards[c].character == 0xFF) {

@@ -67,6 +67,7 @@ uint32_t SeriesRace();
 uint32_t SeriesRaces();
 uint32_t DriftOf(uint32_t port);
 void SetCardColumns(uint32_t tv, uint32_t columns);
+uint32_t CardPlace(uint32_t card, uint32_t columns);
 uint32_t RaceCount();
 enum : int {
     kClickOption, kClickRuleLeft, kClickRuleRight, kClickStart, kClickCard, kClickBox, kClickVehicleLeft,
@@ -808,7 +809,8 @@ struct Box4 {
 constexpr int kGridCols = 12, kMiniPitchX = 112, kMiniPitchY = 120;
 Box4 CardCell(uint32_t i, bool cards, int gridLeft) {
     if (!cards) return {620 + static_cast<int>(i % 5) * 138, 146 + static_cast<int>(i / 5) * 152, 128, 140};
-    return {gridLeft + static_cast<int>(i % kGridCols) * kMiniPitchX, 146 + static_cast<int>(i / kGridCols) * kMiniPitchY, 104, 112};
+    const uint32_t place = front_end::CardPlace(i, kGridCols); // (Double Dash's pairs in columns)
+    return {gridLeft + static_cast<int>(place % kGridCols) * kMiniPitchX, 146 + static_cast<int>(place / kGridCols) * kMiniPitchY, 104, 112};
 }
 
 // A tall card (MKW_FRONT_END_CARDS): everything on its centre line, top to bottom: the name, the driver (as large as
