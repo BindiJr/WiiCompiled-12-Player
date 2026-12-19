@@ -239,3 +239,84 @@ The fallback is a switch, `MKW_FRONT_END` (then a settings row), off by default 
 - the picks of players 5-12 written to the CPU entries (`Picks`);
 - licence rules and unlocks;
 - the pause and Quit path tried by hand.
+
+## 7. Sound, animation and behaviour (phase 1 polish, Dec 18, 2026)
+
+The user asked for our pages to sound, move and behave like the game's before the merge. Everything below is behind
+`MKW_FRONT_END=1`. With it off, the only new code that runs is one switch check per sound start (`MKW_TEST_SOUNDLOG`,
+`results_music.part.h`).
+
+### Sounds
+
+All through the game's own player: `Page::PlaySound(page, id, -1)` on the page at the top of the section's stack (the
+game's pages under ours stay up), and the pick voices through `PlayPickVoice`, the same call players 5-8's pick pages
+use (`0x80868ABC`: kind 0 the character, 1 the vehicle). The ids are the sound archive's (`revo_kart.brsar`, its
+symbol table), matched to what the game's own pages play (`menu_*_select.part.h`, and the `SNDREF` log):
+
+| Where | What | Id |
+|---|---|---|
+| Lobby | a controller joins / leaves | 32 `SE_UI_CTRL_ON` / 6 |
+| Lobby | up / down the rows (radio rows; Races is an up-down; Start a button) | 9 `SE_UI_RADIO_IN` / 15 `SE_UI_UD_IN` / 7 |
+| Lobby | left / right in a row; Races | 10 `SE_UI_RADIO_OPT_IN`; 17 / 18 `SE_UI_UD_LEFT` / `RIGHT` |
+| Lobby | A on a row (on to the next) | 11 `SE_UI_RADIO_OK` |
+| Lobby | Start; Start with fewer than 2 players | 8 `SE_UI_BTN_OK`; 14 `SE_UI_TAB_OK_NONE` (the can't buzz) |
+| Characters | cursor move; A on a character; A on the Mii card | 7 `SE_UI_BTN_IN`; 8 and the character's voice; 14 |
+| Vehicles | left / right; A | 17 / 18; 8 and the vehicle voice |
+| Drift | left / right; A | 7; 8 |
+| Any | B | 6 `SE_UI_PAGE_PREV` |
+| Courses | cup or course move; pick; a vote / a vote taken back | 7; 8; 68 `SE_UI_CRS_VOTE` / 6 |
+
+- The OK sound's note goes up with the order of picking, as on the game's pick pages (`PickSoundNote`).
+- With 12 players moving at once, one id plays at most every 3 frames and one voice every 8 frames
+  (`kSoundGap`, `kVoiceGap`).
+- **Music:** section 0x54 starts the game's menu music itself (85, `SEQ_O_SELECT`, logged when the section comes up,
+  with ours as with the game's). It keeps playing across our three pages, as nothing changes section. The start-up
+  mute (`AudioBackend::SetStartupHold`) lifts when the start-up cover goes, whatever the section, so it doesn't swallow
+  it. The game also starts 86 (`STRM_O_CRS_IN_FAN`) on its way to the character page; ours never passes there.
+- `MKW_TEST_SOUNDLOG=1` logs every sound start ("test: sound start N") and ours ("front end: sound N for player P").
+
+### Animations
+
+From the game's BRLAN keyframes (`MenuMulti.szs/button/anim`, `common_w004_menu_*` and `common_w006_chara_*`), the
+same hermite curves at 60 frames a second, in `front_end_page.cpp` (`Animate`, `StepAnims`, `Watch`):
+- **select** (`free_to_select`): the button grows from 0.9 to 1 in 3 frames; its light (a bright copy of its text
+  or picture, `text_light_01` / `chara_light_01`) flashes 1.849 wide and 0.603 tall, back to 1 over 29 frames, fading
+  out in 25. On the lobby's focus and frame, each player's card under their cursor (the card light), the vehicle, the
+  drift, the cup and the course.
+- **OK** (`text_light_01_ok` with `text_light_02_select`): the same, plus the text's pulse (1.054 wide at frame 5).
+  On a pick, a vote, the player's plate when they're done, and the Back plate on B.
+- **focus loop** (`fuchi_check_loop`, 200 frames): the light again at frame 100 of every 200 while the focus rests.
+- **page in** (`fade_in`, 11 frames): the page fades in and slides from the side it comes from.
+
+Not copied: the unfocused buttons' resting state (the game's are at 0.9 with a dark overlay; ours keep the approved
+look), and the focus frame's scrolling check pattern (`fuchi_pattern`).
+
+### Behaviour
+
+What changed to match the game:
+- The pads are read as the game's menus read them (`ReadExtraStep`): the D-pad if any of it is down, else the stick
+  (past 40, held while past 30); a held direction moves at once, then every 15 frames. Before: new presses only, no
+  stick.
+- The character grid wraps both ways, as the game's roster does; the lobby's rows wrap top to bottom.
+- One direction at a time per axis; A, B and a move in the same frame no longer all act.
+
+Left as planned changes: everyone picking at once, A on a lobby row moving to the next, the votes. Races still stops
+at its ends (the game's up-down does).
+
+### The turning 3D models (not built)
+
+What it would take, for the vehicle page's character and kart:
+- The models are the game's (`MenuDriverModel` and the kart model, through the model manager at `0x809C1988`), drawn
+  in the game's 3D pass, not RmlUi. They are loaded by section 0x54 already (the game's own pick pages are there).
+- Per player: a model slot, switched as the pick pages do (`SwitchState`: choosing, decided, the kart's spin), placed
+  where our row sits (a pane position mapped from our layout's dp).
+- 12 players need 3 banks of 4 (the bank code `ModelBankScope` does 2 today, for players 5-8).
+- Cost: up to 12 animated models a frame on our page, and their memory in the section's heap (to measure).
+- About 3-5 days, most of it the placement and the third bank.
+
+### Checks
+
+- `FE12` expects the sounds (moves, picks, both voices, a vote, a lobby row) in the log; the test presses a few
+  buttons on each page.
+- `SNDREF`: the game's own pick pages with scripted pads and `MKW_TEST_SOUNDLOG`, for the game's ids.
+- `MKW_CHECK_SCREEN_BURST=<count>,<ms>` (Pre-Playtest-Check): frame strips of the shown window after a log line.
