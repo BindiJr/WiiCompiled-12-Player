@@ -1234,8 +1234,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 ToCharacters();
                 for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
                     static constexpr uint32_t kMix[4] = {kStageDone, kStageDrift, kStageCharacter, kStageVehicle};
-                    // (MKW_TEST_FRONT_END_MODELS=5: everyone still choosing, for the pick layout's stages.)
-                    g_fe.stage[p] = EnvU("MKW_TEST_FRONT_END_MODELS", 0) == 5 ? kStageCharacter : kMix[p % 4];
+                    g_fe.stage[p] = kMix[p % 4];
                     g_fe.slot[p] = p % 12;
                     g_fe.drift[p] = p % 3 == 1 ? 0u : 1u; // a mix of Modern and Classic
                 }
