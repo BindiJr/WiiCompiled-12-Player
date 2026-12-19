@@ -19,6 +19,7 @@
 
 #include "hle/input/pad_hle.h"
 #include "env_switches.h"
+#include "runtime_log.h"
 
 #include <algorithm>
 #include <array>
@@ -29,6 +30,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace front_end {
@@ -151,6 +153,7 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 img.model { width: 116dp; height: 116dp; }
 /* Two TVs, each its own page (aurora's second context on the second display's window): the other TV's players as
    chips in the title bar (their colour's plate, lit once done; the tag and the character's face). */
+.player .vname { font-size: 36dp; line-height: 40dp; }
 .chip { width: 176dp; height: 64dp; }
 .chip .tag { left: 6dp; top: 14dp; }
 .chip img { left: 100dp; top: 4dp; width: 56dp; height: 56dp; }
@@ -265,6 +268,17 @@ std::string VehicleArt(uint32_t id) {
                                                 "sc",  "mc",  "lc",  "sd", "md", "ld", "se", "me", "le"};
     return std::string("game://Scene/UI/MenuSingle.szs/control/timg/st_") + kModels[id % 18] + (id < 18 ? "_kart.tpl" : "_bike.tpl");
 }
+// A vehicle id's name (the same ids).
+const char* VehicleName(uint32_t id) {
+    static constexpr const char* kNames[36] = {
+        "Standard Kart S", "Standard Kart M", "Standard Kart L", "Booster Seat",    "Classic Dragster", "Offroader",
+        "Mini Beast",      "Wild Wing",       "Flame Flyer",     "Cheep Charger",   "Super Blooper",    "Piranha Prowler",
+        "Tiny Titan",      "Daytripper",      "Jetsetter",       "Blue Falcon",     "Sprinter",         "Honeycoupe",
+        "Standard Bike S", "Standard Bike M", "Standard Bike L", "Bullet Bike",     "Mach Bike",        "Flame Runner",
+        "Bit Bike",        "Sugarscoot",      "Wario Bike",      "Quacker",         "Zip Zip",          "Shooting Star",
+        "Magikruiser",     "Sneakster",       "Spear",           "Jet Bubble",      "Dolphin Dasher",   "Phantom"};
+    return id < 36 ? kNames[id] : "";
+}
 
 std::string Hex(const uint8_t* c, double k, const char* alpha) {
     char out[16];
@@ -372,12 +386,13 @@ std::string PageRml() {
                       "<div class=\"player pl p%d hide\" id=\"row%d\" style=\"left: %ddp; top: %ddp;\">%s"
                       "<img class=\"face\" id=\"face%d\" src=\"\"/><div class=\"name t-dim\" id=\"who%d\"></div>"
                       "<img class=\"ride\" id=\"ride%d\" src=\"\"/><div class=\"vehicle t-dim\" id=\"veh%d\">Vehicle</div>"
+                      "<div class=\"vname t-white hide\" id=\"vn%d\"></div>"
                       "<div class=\"arrow varr p%d\" id=\"vl%d\"></div>"
                       "<div class=\"arrow varr right p%d\" id=\"vr%d\"></div>"
                       "<div class=\"dbox empty\" id=\"db%d\"><div class=\"t-dim\" id=\"dt%d\">Drift</div><div class=\"frame\"></div></div>"
                       "<div class=\"arrow darr p%d\" id=\"dl%d\"></div>"
                       "<div class=\"arrow darr right p%d\" id=\"dr%d\"></div></div>\n",
-                      p + 1, p, p % 2 == 0 ? 30 : 1890 - 560, 146 + (p / 2) * 125, Tag("", p + 1, 4, 13).c_str(), p, p, p, p, p + 1, p,
+                      p + 1, p, p % 2 == 0 ? 30 : 1890 - 560, 146 + (p / 2) * 125, Tag("", p + 1, 4, 13).c_str(), p, p, p, p, p, p + 1, p,
                       p + 1, p, p, p, p + 1, p, p + 1, p);
         cols[p % 2] += buf;
         std::snprintf(buf, sizeof(buf), "<img class=\"model hide\" id=\"mdl%d\" style=\"left: %ddp; top: %ddp;\" src=\"\"/>\n", p,
@@ -440,6 +455,23 @@ std::string PageRml() {
 }
 
 Rml::ElementDocument* g_doc = nullptr;
+
+// Every id on the page once (RmlUi's GetElementById finds the first of two: a clash moves the wrong element, as the
+// vote rows' vr<n> once moved the vehicle arrows). Logged once; the FE checks expect "no duplicates".
+void CheckIds(const std::string& rml) {
+    std::unordered_set<std::string> seen;
+    size_t count = 0, duplicates = 0;
+    for (size_t i = rml.find(" id=\""); i != std::string::npos; i = rml.find(" id=\"", i + 5)) {
+        const size_t end = rml.find('"', i + 5);
+        if (end == std::string::npos || end == i + 5) continue; // (a tag's empty id: no element to find)
+        ++count;
+        if (!seen.insert(rml.substr(i + 5, end - i - 5)).second) {
+            ++duplicates;
+            RT_LOGF("front-end", "front end: page: duplicate id %s%c", rml.substr(i + 5, end - i - 5).c_str(), 10);
+        }
+    }
+    RT_LOGF("front-end", "front end: page: %zu ids, %s%c", count, duplicates == 0 ? "no duplicates" : "DUPLICATES", 10);
+}
 // Two TVs with the second display's window up: TV 2's page, in aurora's second context (no input). The page's
 // drawing runs once a document, g_doc set to it, g_tv its TV.
 Rml::ElementDocument* g_doc2 = nullptr;
@@ -596,6 +628,52 @@ void DrawLobby(uint32_t joined, uint32_t count) {
     SetText("band", front_end::Refused() ? "2 players or more to start." : "A: join.  Pick the mode and the rules, then Start.");
 }
 
+// A font size that fits: the text's width at its base size (dp) within `room` dp, else smaller (measured each frame;
+// settles in a frame or two).
+void FitText(const std::string& id, int room, float base) {
+    Rml::Element* e = g_doc->GetElementById(id);
+    if (e == nullptr || !e->IsVisible()) return;
+    const float now = e->GetComputedValues().font_size();
+    const int width = Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML());
+    if (width <= 0 || now <= 0.0f) return;
+    const float scale = aurora::rmlui::get_ui_scale() > 0.0f ? aurora::rmlui::get_ui_scale() : 1.0f;
+    const float widthDp = static_cast<float>(width) / scale, nowDp = now / scale;
+    const float want = std::min(base, nowDp * static_cast<float>(room) / widthDp);
+    if (std::fabs(want - nowDp) > 0.5f) {
+        e->SetProperty("font-size", std::to_string(want) + "dp");
+    }
+}
+
+// A row's place; a big row (two TVs, height > 0) also its height and its pieces' places (else the CSS's).
+void PlaceRow(const std::string& n, int left, int top, int height) {
+    static const char* const kPieces[] = {"who", "ride", "veh", "vn", "vl", "vr", "db", "dl", "dr"};
+    Rml::Element* row = g_doc->GetElementById("row" + n);
+    if (row == nullptr) return;
+    if (height <= 0) {
+        SetBox("row" + n, left, top);
+        if (row->GetLocalProperty("height") != nullptr) {
+            row->RemoveProperty("width");
+            row->RemoveProperty("height");
+            for (const char* piece : kPieces) {
+                if (Rml::Element* e = g_doc->GetElementById(piece + n)) {
+                    e->RemoveProperty("left");
+                    e->RemoveProperty("top");
+                }
+            }
+        }
+        return;
+    }
+    SetBox("row" + n, left, top, 560, height);
+    // The tall row's pieces (CSS .player.tall), moved right of a model up to 240 dp and centred in the height.
+    const int s = std::min(height - 12, 240), x = s + 24 - 190, y = (height - 222) / 2;
+    const struct { const char* piece; int left, top; } kAt[] = {
+        {"who", 190, 12}, {"veh", 187, 67}, {"vl", 182, 76}, {"ride", 228, 73}, {"vr", 314, 76},
+        {"vn", 190, 124}, {"dl", 190, 170}, {"db", 230, 170}, {"dr", 408, 170}};
+    for (const auto& at : kAt) {
+        SetBox(at.piece + n, at.left + x, at.top + y);
+    }
+}
+
 void DrawChars(uint32_t joined) {
     SetText("title", "Characters &amp; Vehicles");
     // MKW_FRONT_END_MODEL_LAYOUT=tall (with MKW_FRONT_END_MODELS): taller rows at 8 players or fewer.
@@ -644,9 +722,15 @@ void DrawChars(uint32_t joined) {
         const std::string n = N(p);
         const uint32_t slot = g_perTv ? static_cast<uint32_t>(std::popcount(own & ((1u << p) - 1u))) : p;
         const int rowX = slot % 2 == 0 ? 30 : 1890 - 560;
-        const int rowY = tall ? 146 + static_cast<int>(slot / 2) * 190 : 146 + static_cast<int>(slot / 2) * 125;
-        SetBox("row" + n, rowX, rowY);
-        SetClasses("row" + n, std::string("player pl p") + N(p + 1) + (stage >= 3 ? " lit" : "") + (tall ? " tall" : "") + (in ? "" : " hide"));
+        // Two TVs, each its own page, 6 or fewer on it: big rows that fill the height (3, 2 or 1 a side), the model
+        // as large as fits up to the game's driver size, the vehicle's name under its picture.
+        const int sideRows = (std::popcount(own) + 1) / 2;
+        const bool big = g_perTv && sideRows <= 3;
+        const int bigH = big ? (760 - (sideRows - 1) * 10) / sideRows : 0;
+        const int rowY = big ? 146 + static_cast<int>(slot / 2) * (bigH + 10)
+                         : tall ? 146 + static_cast<int>(slot / 2) * 190 : 146 + static_cast<int>(slot / 2) * 125;
+        PlaceRow(n, rowX, rowY, big ? bigH : 0);
+        SetClasses("row" + n, std::string("player pl p") + N(p + 1) + (stage >= 3 ? " lit" : "") + (tall || big ? " tall" : "") + (in ? "" : " hide"));
         if (!in) {
             continue;
         }
@@ -665,9 +749,11 @@ void DrawChars(uint32_t joined) {
             }
             SetSrc("mdl" + n, source);
         }
-        // Its place: in the row, where the face is (116 dp, or 170 in tall rows).
-        const int s = tall ? 170 : 116;
-        SetBox("mdl" + n, rowX + (tall ? 6 : 44), rowY + (tall ? 5 : 6), s, s);
+        // Its place: in the row, where the face is (116 dp, or 170 in tall rows, or a big row's own size).
+        const int s = big ? std::min(bigH - 12, 240) : tall ? 170 : 116;
+        SetBox("mdl" + n, rowX + (big ? 8 : tall ? 6 : 44), rowY + (big ? (bigH - s) / 2 : tall ? 5 : 6), s, s);
+        SetText("vn" + n, VehicleName(front_end::VehicleOf(p)));
+        SetClass("vn" + n, "hide", !big || stage == 0);
         SetClass("mdl" + n, "hide", model == 0);
         SetClass("face" + n, "hide", model != 0);
         SetText("who" + n, kCardArt[card].name);
@@ -682,6 +768,10 @@ void DrawChars(uint32_t joined) {
         SetClasses("db" + n, stage < 2 ? "dbox empty" : stage == 2 ? "dbox opt picking" : "dbox opt picked");
         SetText("dt" + n, stage < 2 ? "Drift" : front_end::DriftOf(p) == 0 ? "Modern" : "Classic");
         SetClasses("dt" + n, stage < 2 ? "t-dim" : "t-lit");
+        // Text never past its box: the name and the vehicle's name shrink to fit the row's width.
+        const int textLeft = big ? s + 24 : tall ? 190 : 150;
+        FitText("who" + n, 560 - textLeft - 12, 56.7f);
+        FitText("vn" + n, 560 - textLeft - 12, 36.0f);
     }
     for (uint32_t i = 0; i < 25; ++i) {
         SetClasses("card" + N(i), first[i] >= 0 ? "card pl lit p" + N(static_cast<uint32_t>(first[i]) + 1) : std::string("card glass"));
@@ -1064,6 +1154,11 @@ bool DrawRml(bool active) {
             front_end_movie::SelfTest(test);
         }
         (void)front_end_font::Registered();
+        static bool s_checked = false;
+        if (!s_checked) {
+            s_checked = true;
+            CheckIds(PageRml());
+        }
         g_doc = context->LoadDocumentFromMemory(PageRml());
         if (g_doc == nullptr) {
             return false;
