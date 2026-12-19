@@ -149,7 +149,7 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 #start { line-height: 130dp; text-align: center; }
 #start.off { opacity: 0.45; }
 .card { width: 128dp; height: 140dp; }
-.card img { left: 30dp; top: 42dp; width: 92dp; height: 92dp; }
+.card img { left: 16dp; top: 22dp; width: 96dp; height: 96dp; }
 .player { width: 560dp; height: 116dp; }
 .player .tag { left: 4dp; top: 13dp; }
 .player img.face { left: 70dp; top: 34dp; width: 64dp; height: 64dp; }
@@ -161,7 +161,7 @@ img.model { width: 116dp; height: 116dp; }
 .chip { width: 176dp; height: 64dp; }
 /* MKW_FRONT_END_CARDS: the grid's small cards; a tall card's arrows and drift plate narrower; OK! on a done card. */
 .card.mini { width: 104dp; height: 112dp; }
-.card.mini img { left: 26dp; top: 34dp; width: 74dp; height: 74dp; }
+.card.mini img { left: 12dp; top: 16dp; width: 80dp; height: 80dp; }
 .player.card .arrow { width: 34dp; height: 28dp; }
 .player.card .dbox { width: 150dp; }
 .player.card .dbox .frame { width: 156dp; }
@@ -820,34 +820,37 @@ Box4 CardCell(uint32_t i, bool cards, int gridLeft) {
 // the card allows: the game's texture has wide empty sides, so its box may pass the card's edges), the vehicle's
 // picture between its arrows, its name, the drift plate between its arrows. A shelf card (the other TV's): the name,
 // the driver, the vehicle's name. Returns the driver's box (page coordinates).
-Box4 PlaceCard(const std::string& n, const Box4& b, bool shelf) {
+Box4 PlaceCard(const std::string& n, const Box4& b, bool shelf, int border) {
     SetBox("row" + n, b.x, b.y, b.w, b.h);
+    // (The pieces are placed inside the card's border: its box is the border's outside, its pieces start inside it,
+    // so centred on the inside's width, w, they are centred on the card as drawn.)
+    const int w = b.w - 2 * border, h = b.h - 2 * border;
     const auto centre = [&](const char* piece, int top, int height) {
-        SetBox(piece + n, 8, top, b.w - 16, height);
+        SetBox(piece + n, 8, top, w - 16, height);
         if (Rml::Element* e = g_doc->GetElementById(piece + n)) e->SetProperty("text-align", "center");
     };
     if (shelf) {
         centre("who", 40, 50);
-        centre("vn", b.h - 48, 40);
-        const int top = 92, bottom = b.h - 52, s = std::max(48, std::min(bottom - top, b.w * 8 / 5));
-        return {b.x + b.w / 2 - s / 2, b.y + bottom - s, s, s};
+        centre("vn", h - 48, 40);
+        const int top = 92, bottom = h - 52, s = std::max(48, std::min(bottom - top, w * 8 / 5));
+        return {b.x + border + w / 2 - s / 2, b.y + border + bottom - s, s, s};
     }
     constexpr int kPlateW = 150, kPlateH = 44, kArrowW = 34, kArrowH = 28, kRideW = 132, kRideH = 69;
-    const int plateTop = b.h - 14 - kPlateH;
-    SetBox("db" + n, b.w / 2 - kPlateW / 2, plateTop);
-    SetBox("dl" + n, b.w / 2 - kPlateW / 2 - 4 - kArrowW, plateTop + (kPlateH - kArrowH) / 2);
-    SetBox("dr" + n, b.w / 2 + kPlateW / 2 + 4, plateTop + (kPlateH - kArrowH) / 2);
+    const int plateTop = h - 14 - kPlateH;
+    SetBox("db" + n, w / 2 - kPlateW / 2, plateTop);
+    SetBox("dl" + n, w / 2 - kPlateW / 2 - 4 - kArrowW, plateTop + (kPlateH - kArrowH) / 2);
+    SetBox("dr" + n, w / 2 + kPlateW / 2 + 4, plateTop + (kPlateH - kArrowH) / 2);
     const int nameTop = plateTop - 8 - 40;
     centre("vn", nameTop, 40);
     const int rideTop = nameTop - 4 - kRideH;
-    SetBox("ride" + n, b.w / 2 - kRideW / 2, rideTop, kRideW, kRideH);
+    SetBox("ride" + n, w / 2 - kRideW / 2, rideTop, kRideW, kRideH);
     centre("veh", rideTop + (kRideH - 57) / 2, 57);
     if (Rml::Element* e = g_doc->GetElementById("veh" + n)) e->SetProperty("font-size", "45.3dp");
-    SetBox("vl" + n, b.w / 2 - kRideW / 2 - 6 - kArrowW, rideTop + (kRideH - kArrowH) / 2);
-    SetBox("vr" + n, b.w / 2 + kRideW / 2 + 6, rideTop + (kRideH - kArrowH) / 2);
+    SetBox("vl" + n, w / 2 - kRideW / 2 - 6 - kArrowW, rideTop + (kRideH - kArrowH) / 2);
+    SetBox("vr" + n, w / 2 + kRideW / 2 + 6, rideTop + (kRideH - kArrowH) / 2);
     centre("who", 44, 60);
-    const int top = 106, bottom = rideTop - 6, s = std::max(64, std::min({bottom - top, b.w * 2, 600}));
-    return {b.x + b.w / 2 - s / 2, b.y + bottom - s, s, s};
+    const int top = 106, bottom = rideTop - 6, s = std::max(64, std::min({bottom - top, w * 2, 600}));
+    return {b.x + border + w / 2 - s / 2, b.y + border + bottom - s, s, s};
 }
 
 void DrawChars(uint32_t joined) {
@@ -945,15 +948,15 @@ void DrawChars(uint32_t joined) {
         const int k = choosing ? onCard[card]++ : 99; // (99: no tag)
         // (A card's tags: up to 4 on the 5-wide grid; on the cards layout's small cards, smaller, 2 a line, up to 6:
         // the TV's own players, all on one character if they like.)
-        SetClass("ct" + N(p), "hide", k >= (cards ? 6 : 4));
+        SetClass("ct" + N(p), "hide", k >= 4);
         SetClass("ct" + N(p), "mini", cards);
-        if (k < (cards ? 6 : 4)) {
+        if (k < 4) {
             if (first[card] < 0) first[card] = static_cast<int>(p);
             const Box4 cell = CardCell(card, cards, gridLeft);
-            // (From the card's top left, the character's picture at its bottom right: the user's call, as the game's
-            // icons are drawn.)
-            if (cards) SetBox("ct" + N(p), cell.x + 2 + (k % 2) * 50, cell.y + 3 + (k / 2) * 28);
-            else SetBox("ct" + N(p), cell.x - 9 + (k % 2) * 68, cell.y - 6 + (k / 2) * 38);
+            // (The user's call: the first player's tag at the card's top left, over the centred picture, the next
+            // ones below it in player order; placed each frame, so one leaving moves the rest up.)
+            if (cards) SetBox("ct" + N(p), cell.x + 3, cell.y + 3 + k * 27);
+            else SetBox("ct" + N(p), cell.x + 3, cell.y + 3 + k * 34);
         }
         // The player's row (MKW_FRONT_END_MODEL_LAYOUT=tall: 4 taller rows a side when 8 or fewer play).
         const std::string n = N(p);
@@ -967,7 +970,7 @@ void DrawChars(uint32_t joined) {
         const bool big = !cards && bigH > 0;
         const int rowY = cards ? place[p].y : 146 + static_cast<int>(line) * (big ? bigH + 10 : tall ? 190 : 125);
         Box4 modelBox{};
-        if (cards && (in || far)) modelBox = PlaceCard(n, place[p], far);
+        if (cards && (in || far)) modelBox = PlaceCard(n, place[p], far, stage >= 3 ? 3 : 2); // (.pl's border: 3 dp lit)
         else PlaceRow(n, rowX, rowY, big ? bigH : 0, stage == 1, VehicleName(front_end::VehicleOf(p)));
         const bool rowIn = cards ? in || far : (shown >> p & 1u) != 0;
         SetClasses("row" + n, std::string("player pl p") + N(p + 1) + (stage >= 3 ? " lit" : "") + (!cards && (tall || big) ? " tall" : "") +
@@ -998,7 +1001,8 @@ void DrawChars(uint32_t joined) {
         const BigRow plan = PlanBigRow(big ? bigH : 0);
         if (cards) {
             SetBox("mdl" + n, modelBox.x, modelBox.y, modelBox.w, modelBox.h);
-            SetBox("face" + n, modelBox.x - rowX + modelBox.w / 2 - 32, modelBox.y - rowY + modelBox.h - 72);
+            const int border = stage >= 3 ? 3 : 2;
+            SetBox("face" + n, modelBox.x - rowX - border + modelBox.w / 2 - 32, modelBox.y - rowY - border + modelBox.h - 72);
         } else {
             const int s = big ? plan.model : tall ? 170 : 116;
             SetBox("mdl" + n, rowX + (big ? plan.modelCentre - s / 2 : tall ? 6 : 44), rowY + (big ? (bigH - s) / 2 : tall ? 5 : 6), s, s);
