@@ -279,7 +279,10 @@ img.model { width: 116dp; height: 116dp; }
 #pw-icon #pw-light { opacity: 0.5; }  /* (con_light: c1 alpha 128) */
 #pw-icon #pw-flash { left: -8.8dp; top: -43.5dp; width: 443.7dp; height: 443.7dp; opacity: 0; } /* con_light_01, 1.0957 */
 #pw-icon #pw-wflash { opacity: 0; } /* waku_light */
-#pw-icon #pw-bar { left: 98.9dp; top: 260.4dp; width: 228.6dp; height: 128.4dp; } /* (the 89 x 50 glyph, centred where the bar was) */
+/* The player's tag where the game draws its light bar (the user's call, Dec 19: at 12 players light patterns confuse;
+   "P6" as everywhere on our pages), the tag's look at 2.4x. Unlit while the controller is gone, as the controller. */
+#pw-icon #pw-tag { left: 119.7dp; top: 283.6dp; width: 187dp; height: 82dp; border-radius: 14dp; border: 5dp #141414;
+                   font-size: 86dp; line-height: 72dp; }
 )RCSS";
 #undef STRIPES
 
@@ -412,7 +415,7 @@ std::string PadWindowRml() {
          "<img id=\"pw-light\" src=\"" + std::string(kArt) + "tt_gccon_light.tpl\"/>"
          "<img id=\"pw-con\" src=\"" + std::string(kArt) + "tt_gccon_body.tpl\"/>"
          "<img id=\"pw-flash\" src=\"" + std::string(kArt) + "tt_gccon_body.tpl#white\"/>"
-         "<img id=\"pw-bar\" src=\"game://light-icon/0\"/>";
+         "<div id=\"pw-tag\" class=\"tag\">P1</div>";
     return r + "</div></div></div>";
 }
 
@@ -869,10 +872,18 @@ void DrawPadWindow(bool step) { // (step: once a frame, the first TV's draw)
     prop("pw-flash", "opacity", o);
     std::snprintf(o, sizeof(o), "%.3f", flash * 200.0 / 255.0 * 194.0 / 255.0);
     prop("pw-wflash", "opacity", o);
-    // The light bar: the player's icon from the connect screen (front_end_art.cpp LightIcon, M14's icon).
-    if (Rml::Element* e = g_doc->GetElementById("pw-bar"); e != nullptr) {
-        const std::string src = "game://light-icon/" + std::to_string(p);
-        if (e->GetAttribute<Rml::String>("src", "") != src) e->SetAttribute("src", src);
+    // The tag: "P<n>" in the player's colour once the controller is back; while it is gone unlit as the controller is
+    // (its colour and its text at the controller's 50 / 255, over the stripes at its 160 / 255 alpha).
+    {
+        if (Rml::Element* e = g_doc->GetElementById("pw-tag"); e != nullptr) {
+            const std::string text = "P" + std::to_string(p + 1);
+            if (e->GetInnerRML() != text) e->SetInnerRML(text);
+        }
+        const uint8_t* c = kColours[p];
+        const double k = back ? 1.0 : 50.0 / 255.0;
+        prop("pw-tag", "background-color", hex(static_cast<int>(c[0] * k), static_cast<int>(c[1] * k), static_cast<int>(c[2] * k)));
+        prop("pw-tag", "color", back ? std::string("#ffffff") : std::string("#323232"));
+        prop("pw-tag", "opacity", back ? std::string("1") : std::string("0.627"));
     }
 }
 
