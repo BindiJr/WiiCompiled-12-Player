@@ -86,9 +86,13 @@ extern "C" void ModelRenderer_OnInit_805f5230(CpuContext* ctx) {
         MKW_GUEST_NEXT(805F5230)(ctx);
         return;
     }
-    EightViewFrontEndSetPlayers(g_fe.players);
-    for (uint32_t i = 0; i < kExtraLocals; ++i) {
-        g_extrasRegistered[i] = kNativeLocals + i < g_fe.players;
+    // MKW_TEST_FRONT_END_MODELS=4: players 1-4's models only (no banks), to tell their costs and troubles apart.
+    static const bool s_four = EnvU("MKW_TEST_FRONT_END_MODELS", 0) == 4;
+    if (!s_four) {
+        EightViewFrontEndSetPlayers(g_fe.players);
+        for (uint32_t i = 0; i < kExtraLocals; ++i) {
+            g_extrasRegistered[i] = kNativeLocals + i < g_fe.players;
+        }
     }
     const mkw::SectionParams params = mkw::SectionParams::Get();
     if (!params.Valid()) {
