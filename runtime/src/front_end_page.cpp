@@ -71,6 +71,9 @@ uint32_t DriftOf(uint32_t port);
 void SetCardColumns(uint32_t tv, uint32_t columns);
 uint32_t CardPlace(uint32_t card, uint32_t columns);
 uint32_t RaceCount();
+int32_t WaitingPort();
+bool WaitingPadBack();
+bool PadWindowDrawn();
 enum : int {
     kClickOption, kClickRuleLeft, kClickRuleRight, kClickStart, kClickCard, kClickBox, kClickVehicleLeft,
     kClickVehicleRight, kClickVehicle, kClickDriftLeft, kClickDriftRight, kClickDrift, kClickBack, kClickCup, kClickCourse,
@@ -241,6 +244,43 @@ img.model { width: 116dp; height: 116dp; }
 #page.slant #rcol { transform: rotate(-1.2deg); transform-origin: 1610dp 520dp; }
 #page.slant #cstack { transform: rotate(-2deg); transform-origin: 700dp 500dp; }
 #page.slant #pstack { transform: rotate(2.5deg); transform-origin: 1620dp 500dp; }
+/* A player's controller gone (DrawPadWindow): the game's own reconnect window, drawn as the game draws it (its layouts
+   pad_recognize common_w056 (the bubble) and common_w055 (the controller's box), its art; placed as on a 1080p screen):
+   the screen washed white under a grey checker, the white bubble with its dark rim and blue inner glow, the game's
+   words in grey, and the box with the controller (shown once it is back) over the player's light pattern. */
+#padwait { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
+#pw-box { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; transform-origin: 960dp 521dp; } /* (the Window's centre) */
+#pw-wash { left: -2000dp; top: -2000dp; width: 5920dp; height: 5080dp; background-color: #f2f2f4a6; }
+.pw-ck { width: 90dp; height: 90dp; background-color: #7c7c8436; }
+/* The layouts' units at 1080 lines: 1 unit = 1080/456 dp. The bubble (w056 Window, 580 x 330 at y 8): its one frame
+   texture (tt_fukidashi_window_kado_common, the black rim and the blue glow fading to white, one texel a unit) in the
+   four corners, mirrored as the game mirrors it, its last row and column stretched along the edges, white inside. */
+@spritesheet pwkado {
+  src: game://Scene/UI/MenuMulti.szs/pad_recognize/timg/tt_fukidashi_window_kado_common.tpl;
+  resolution: 0.42222x;
+  pw-kc: 0px 0px 37px 37px;
+  pw-kt: 30px 0px 1px 37px;  /* (columns and rows past 24 are all alike; 30, not the last, which the filter blends */
+  pw-kl: 0px 30px 37px 1px;  /*  with the clear texels beyond it) */
+  pw-km: 30px 30px 1px 1px;
+}
+#pw-bubble { left: 273.2dp; top: 130.3dp; width: 1373.7dp; height: 781.6dp;
+             decorator: tiled-box(pw-kc, pw-kt, pw-kc flip-horizontal, pw-kl, pw-km, pw-kl flip-horizontal,
+                                  pw-kc flip-vertical, pw-kt flip-vertical, pw-kc rotate-180); }
+.pw-cki { background-color: #f7f9fb; } /* w056 check: tt_pattern_chek_alpha_nasi, 18 x 10 tiles over 527 x 287 */
+.pw-line { left: 340.3dp; width: 1239.4dp; height: 81.3dp; line-height: 81.3dp; text-align: center;
+           font-family: "KartTitle"; font-size: 97.8dp; } /* (w056 text: 41.3 units, lines 7 closer) */
+/* The box (w055, at w056 icon_set_null, y -42): waku 180 units, the stripes 156 (borderline), the controller 171
+   (con_null y 45 at 0.95, its pictures at y -32), the light bar (text_set_p, y -47). */
+#pw-icon { left: 746.8dp; top: 426.3dp; width: 426.3dp; height: 426.3dp; }
+#pw-icon img { left: 0dp; top: 0dp; width: 426.3dp; height: 426.3dp; }
+#pw-in { left: 28.4dp; top: 28.4dp; width: 369.5dp; height: 369.5dp; }
+#pw-icon #pw-con, #pw-icon #pw-light { left: 10.7dp; top: -24dp; width: 405dp; height: 405dp; }
+#pw-icon #pw-con { opacity: 0.627; } /* (con_00: c1 alpha 160) */
+#pw-icon #pw-light { opacity: 0.5; }  /* (con_light: c1 alpha 128) */
+#pw-icon #pw-flash { left: -8.8dp; top: -43.5dp; width: 443.7dp; height: 443.7dp; opacity: 0; } /* con_light_01, 1.0957 */
+#pw-icon #pw-wflash { opacity: 0; } /* waku_light */
+#pw-bar { left: 114.2dp; top: 293.4dp; width: 198dp; height: 62dp; border: 3dp #0a0a0a; border-radius: 6dp; background-color: #1c1c1e; }
+.pw-cell { top: 9dp; width: 38dp; height: 38dp; border-radius: 3dp; background-color: #3a3a3e; }
 )RCSS";
 #undef STRIPES
 
@@ -340,6 +380,45 @@ int Cascade() { return Slant() ? 22 : 0; }
 constexpr const char* kMovies[8] = {"kinoko", "flower", "star", "special", "koura", "banana", "konoha", "thunder"};
 int TileX(int c, int r) { return 60 + 92 + r * 300 + c * Cascade() / 3; }
 int TileY(int c) { return 136 + c * 94; }
+
+// The game's reconnect window (DrawPadWindow; menu_front_end.part.h PadWait): the wash's checker cells, the bubble with
+// the game's words (Common.bmg 9900, its three lines), the controller's box (common_w055: the frame tinted in the
+// player's colour, the GameCube controller, the light bar's four lights).
+std::string PadWindowRml() {
+    constexpr const char* kArt = "game://Scene/UI/MenuMulti.szs/pad_recognize/timg/";
+    std::string r = "<div id=\"padwait\" class=\"hide\"><div id=\"pw-wash\">";
+    char buf[200];
+    for (int y = 0; y < 12; ++y) {
+        for (int x = y % 2; x < 22; x += 2) {
+            std::snprintf(buf, sizeof(buf), "<div class=\"pw-ck\" style=\"left: %ddp; top: %ddp;\"></div>", 2000 + x * 90 - 30, 2000 + y * 90);
+            r += buf;
+        }
+    }
+    r += "</div><div id=\"pw-box\"><div id=\"pw-bubble\"></div>";
+    // w056 check (527 x 287 units at (1, 8)): 36 x 20 cells, every other one the faint grey.
+    constexpr double kU = 1080.0 / 456.0, kLeft = 960.0 + (1.0 - 263.5) * kU, kTop = 540.0 - (8.0 + 143.5) * kU;
+    constexpr double kCw = 527.0 / 36.0 * kU, kCh = 287.0 / 20.0 * kU;
+    for (int y = 0; y < 20; ++y) {
+        for (int x = (y + 1) % 2; x < 36; x += 2) {
+            std::snprintf(buf, sizeof(buf), "<div class=\"pw-cki\" style=\"left: %.1fdp; top: %.1fdp; width: %.1fdp; height: %.1fdp;\"></div>",
+                          kLeft + x * kCw, kTop + y * kCh, kCw, kCh);
+            r += buf;
+        }
+    }
+    r += "<div class=\"pw-line\" style=\"top: 200.2dp;\">Communication with the</div>"
+         "<div class=\"pw-line\" style=\"top: 281.5dp;\">controller has been interrupted.</div>"
+         "<div class=\"pw-line\" style=\"top: 362.8dp;\">Please press the A Button.</div>"
+         "<div id=\"pw-icon\"><div id=\"pw-in\"></div><img id=\"pw-waku\" src=\"" + std::string(kArt) + "tt_gccon_waku.tpl\"/>"
+         "<img id=\"pw-wflash\" src=\"" + std::string(kArt) + "tt_gccon_waku.tpl#white\"/>"
+         "<img id=\"pw-light\" src=\"" + std::string(kArt) + "tt_gccon_light.tpl\"/>"
+         "<img id=\"pw-con\" src=\"" + std::string(kArt) + "tt_gccon_body.tpl\"/>"
+         "<img id=\"pw-flash\" src=\"" + std::string(kArt) + "tt_gccon_body.tpl#white\"/><div id=\"pw-bar\">";
+    for (int k = 0; k < 4; ++k) {
+        std::snprintf(buf, sizeof(buf), "<div class=\"pw-cell\" id=\"pw-c%d\" style=\"left: %ddp;\"></div>", k, 9 + k * 46);
+        r += buf;
+    }
+    return r + "</div></div></div></div>";
+}
 
 std::string PageRml() {
     std::string css = kStyle;
@@ -490,7 +569,7 @@ std::string PageRml() {
            // The game's Back button (its menus' bottom left): the arrow, the red B (the button pictures' font) and Back,
            // in the title's grey, on the white plate. A click is a B press (menu_front_end.part.h).
            "<div id=\"back-shadow\"></div><div id=\"back\"><div class=\"inner\"></div><div class=\"arrow-glyph\">&#x2190;</div>"
-           "<div class=\"b\"></div><div class=\"word\">Back</div></div></div></body></rml>";
+           "<div class=\"b\"></div><div class=\"word\">Back</div></div>" + PadWindowRml() + "</div></body></rml>";
 }
 
 Rml::ElementDocument* g_doc = nullptr;
@@ -674,6 +753,134 @@ void CheckTextFits(const char* page) {
 }
 
 void FitText(const std::string& id, int room, float base); // below
+// A player's controller gone (menu_front_end.part.h PadWait): the game's window over the page (both TVs), driven as the
+// game drives its RecognizePad (pad_recognize/ctrl/RecognizePad.brctr, the w055 animations):
+// - Player/color_change: the frame (waku c1), the stripes (borderline c1) and the controller's glow (con_light c1) in
+//   the player's set: players 1-4 the game's own (yellow, blue, red, green), 5-12 their colour the same way;
+// - Loop/borderline_loop: the stripes scroll one tile every 24 frames;
+// - Validity: the controller dark grey while the pad is gone (disconnect: con_00 c1 50), white once back (connect);
+// - entry_light when it comes back: white copies of the controller and the frame fading out over 8 frames.
+// The light bar under it: the player's light pattern (aurora's kPattern, as their icon in a race: reconnect.part.h).
+// Opening and closing as the game's window does (measured frame by frame in a race's drop): it grows from its centre
+// over 6 frames and shrinks over 10, the wash fading with it.
+void DrawPadWindow(bool step) { // (step: once a frame, the first TV's draw)
+    static uint32_t s_frame = 0, s_backAt = 0, s_shown = 0, s_closing = 0;
+    static int32_t s_port = -1;
+    static bool s_back = false;
+    int32_t port = front_end::WaitingPort();
+    if (!step) {
+        port = s_port; // (the other TV: as the first drew it)
+    } else if (port >= 0) {
+        if (s_port < 0 || s_closing > 0) {
+            s_shown = 0;
+            s_closing = 0;
+        }
+        s_port = port;
+        ++s_shown;
+    } else if (s_port >= 0 && s_closing < 10) {
+        port = s_port; // (closing: the window as it was, shrinking)
+        ++s_closing;
+    } else {
+        s_port = -1;
+        s_closing = 0;
+        s_back = false;
+    }
+    SetClass("padwait", "hide", port < 0);
+    if (port < 0) {
+        return;
+    }
+    s_frame += step ? 1 : 0;
+    {
+        constexpr float kOpen[6] = {0.05f, 0.25f, 0.47f, 0.70f, 0.90f, 1.0f};
+        float k = s_closing > 0 ? 1.0f - std::pow(static_cast<float>(s_closing) / 10.0f, 1.9f) : kOpen[std::min<uint32_t>(s_shown, 6) - 1];
+        k = std::max(k, 0.0f);
+        char t[48];
+        std::snprintf(t, sizeof(t), "scale(%.3f)", k);
+        if (Rml::Element* e = g_doc->GetElementById("pw-box")) {
+            e->SetProperty("transform", t);
+        }
+        std::snprintf(t, sizeof(t), "%.3f", k);
+        if (Rml::Element* e = g_doc->GetElementById("pw-wash")) {
+            e->SetProperty("opacity", t);
+        }
+    }
+    auto prop = [](const char* id, const char* name, const std::string& value) {
+        if (Rml::Element* e = g_doc->GetElementById(id)) {
+            const std::string key = std::string("data-") + name;
+            if (e->GetAttribute<Rml::String>(key, "") != value) {
+                e->SetAttribute(key, value);
+                e->SetProperty(name, value);
+            }
+        }
+    };
+    auto hex = [](int r, int g, int b) {
+        char t[8];
+        std::snprintf(t, sizeof(t), "#%02x%02x%02x", r, g, b);
+        return std::string(t);
+    };
+    // The sets (common_w055_message_connect_{yellow,blue,red,green}.brlan): waku, borderline, con_light.
+    constexpr int kSets[4][3][3] = {{{255, 206, 50}, {100, 100, 71}, {255, 255, 50}},
+                                    {{50, 100, 255}, {0, 71, 100}, {50, 50, 193}},
+                                    {{230, 0, 0}, {100, 0, 0}, {230, 50, 50}},
+                                    {{0, 255, 100}, {0, 100, 71}, {50, 255, 100}}};
+    const int p = port % 12;
+    int set[3][3];
+    if (p < 4) {
+        std::memcpy(set, kSets[p], sizeof(set));
+    } else {
+        const uint8_t* c = kColours[p];
+        for (int k = 0; k < 3; ++k) {
+            set[0][k] = c[k];
+            set[1][k] = c[k] * 100 / 255;
+            set[2][k] = std::min(255, 50 + c[k] * 205 / 255);
+        }
+    }
+    prop("pw-waku", "image-color", hex(set[0][0], set[0][1], set[0][2]));
+    prop("pw-light", "image-color", hex(set[2][0], set[2][1], set[2][2]));
+    // The stripes: borderline's texture (tt_pattern_chek_bokashi, 20 tiles down its 156 units) is lit for 12 of its 32
+    // rows, falls off over 5, dark for the rest: lerp(black, c1, texel).
+    {
+        const double tile = 156.0 / 20.0 * 1080.0 / 456.0;
+        const double shift = tile * static_cast<double>(s_frame % 24) / 24.0;
+        static const float kFall[] = {1.0f, 238 / 255.0f, 213 / 255.0f, 180 / 255.0f, 131 / 255.0f, 57 / 255.0f, 0.0f};
+        std::string g = "repeating-linear-gradient(180deg";
+        char t[64];
+        const std::string lit = hex(set[1][0], set[1][1], set[1][2]);
+        auto stop = [&](const std::string& c, double row) {
+            std::snprintf(t, sizeof(t), ", %s %.2fdp", c.c_str(), -shift + tile * row / 32.0);
+            g += t;
+        };
+        stop(lit, 0.0);
+        stop(lit, 11.5);
+        for (int k = 1; k < 7; ++k) {
+            stop(hex(static_cast<int>(set[1][0] * kFall[k]), static_cast<int>(set[1][1] * kFall[k]), static_cast<int>(set[1][2] * kFall[k])), 11.5 + k);
+        }
+        stop("#000000", 32.0);
+        stop(lit, 32.0);
+        g += ")";
+        prop("pw-in", "decorator", g);
+    }
+    const bool back = s_closing > 0 || !step ? s_back : front_end::WaitingPadBack();
+    if (back && !s_back) {
+        s_backAt = s_frame;
+    }
+    s_back = back;
+    prop("pw-con", "image-color", back ? std::string("#ffffff") : std::string("#323232"));
+    const uint32_t since = s_frame - s_backAt;
+    const double flash = back && since < 8 ? 1.0 - since / 8.0 : 0.0;
+    char o[16];
+    std::snprintf(o, sizeof(o), "%.3f", flash * 248.0 / 255.0);
+    prop("pw-flash", "opacity", o);
+    std::snprintf(o, sizeof(o), "%.3f", flash * 200.0 / 255.0 * 194.0 / 255.0);
+    prop("pw-wflash", "opacity", o);
+    constexpr uint8_t kLightPattern[12] = {0x1, 0x3, 0x7, 0xF, 0x9, 0x5, 0xD, 0x6, 0xA, 0xB, 0xE, 0xC};
+    const uint8_t* c = kColours[p];
+    for (int k = 0; k < 4; ++k) {
+        const bool on = ((kLightPattern[p] >> k) & 1) != 0;
+        prop(("pw-c" + std::to_string(k)).c_str(), "background-color", on ? hex((c[0] + 255) / 2, (c[1] + 255) / 2, (c[2] + 255) / 2) : std::string("#3a3a3e"));
+    }
+}
+
 void DrawLobby(uint32_t joined, uint32_t count) {
     char text[96];
     std::snprintf(text, sizeof(text), "Multiplayer (%uP)", count);
@@ -1502,6 +1709,21 @@ bool DrawRml(bool active) {
         } else {
             DrawCourses(joined, front_end::Tvs() >= 2);
         }
+        // A player's controller gone: the game's own reconnect window is up (menu_front_end.part.h PadWait), drawn
+        // under our page, so the page steps aside until it has closed.
+        if (front_end::PadWindowDrawn()) {
+            DrawPadWindow(tv == 0);
+            // (The window's text check, once a wait and TV, 20 frames in.)
+            static uint32_t s_waitFrames = 0;
+            if (tv == 0) {
+                s_waitFrames = front_end::WaitingPort() >= 0 ? s_waitFrames + 1 : 0;
+            }
+            if (s_waitFrames == 20) {
+                CheckTextFits("reconnect window");
+            }
+        } else {
+            SetClass("page", "hide", front_end::WaitingPort() >= 0);
+        }
         // (The text check, once a page and TV, 20 frames in: the page laid out, the fitted sizes settled.)
         static uint32_t s_screen = ~0u, s_frames = 0, s_checked = 0;
         if (tv == 0) {
@@ -1530,6 +1752,9 @@ void DrawImGui() {
     ImGui::SetNextWindowBgAlpha(0.92f);
     if (ImGui::Begin("Front end (doc 102)", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize)) {
         ImGui::Text("Players in: %d (A on a controller joins, B leaves)", std::popcount(front_end::Joined()));
+        if (const int32_t wait = front_end::WaitingPort(); wait >= 0) {
+            ImGui::TextColored(ImVec4(1.0f, 0.88f, 0.3f, 1.0f), "Player %d's controller: communication interrupted. Press A.", wait + 1);
+        }
         int tvs = static_cast<int>(front_end::Tvs());
         if (ImGui::SliderInt("TVs", &tvs, 1, 2)) {
             front_end::Tvs() = static_cast<uint32_t>(tvs);
