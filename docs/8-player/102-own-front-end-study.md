@@ -443,3 +443,29 @@ menu size. Show the karts of the players picking right now, or 4 at a time in tu
   animates the row, with no light copy.
 - Clips (the game, ours with the flag, ours slanted): `notes\front-end-1\step1-lobby.mp4`, `step1-characters.mp4`,
   `step1-courses.mp4`.
+
+### 8.6 Step 2: the 32-course vote page with the movies (Dec 19, 2026)
+
+- **Page:** all 32 courses at once, 8 cups as rows of 4 tiles (mockup 3's grid). Each tile is its course's
+  400x144 band of the cup's movie, with the name on it, fitted to the tile.
+  - Every joined player has their own cursor. Left and right move between courses, up and down between cups,
+    both wrapping, with the menus' held repeat.
+  - A votes (the tag gets a white border). B takes the vote back; player 1's B with no vote goes back to the picks.
+    Y votes at random. The mouse moves the mouse player's cursor, and a click on a course votes.
+  - The right column has the preview: the course most players are on, or, once drawn, the winner. It also has the
+    vote list, the game's online rows: face, tag and course, in the order cast, then "..." for those still choosing.
+  - When everyone has voted, 90 frames later one vote is drawn at random (one ticket each, as online) and its race
+    starts. Step 3 puts the game's roulette here.
+- **Movies** (`runtime/src/front_end_movie.cpp`):
+  - The disc's `thp/course/<cup>.thp` is read as THP frames, then decoded by our own baseline JPEG decoder. THP's
+    scan has no byte stuffing; the scan ends at the frame's last FF D9.
+  - The decoder matches ffmpeg's frame to within 0.2 of 255 on average (3 at most).
+  - It takes 3 ms a frame on Mark, on a worker thread at 30 fps, for only the cups a cursor (or the preview) is on.
+    Other cups keep their last frame, dimmed.
+  - Textures are `movie://<cup>`, cropped per tile with `rect`. aurora gained
+    `aurora::rmlui::update_runtime_texture` (a provider's texture given new texels, uploaded when next drawn).
+  - Nothing runs unless the page is up. Test switch: `MKW_TEST_FRONT_END_MOVIE[=dump path]` decodes 60 frames and
+    logs the time.
+- **Checks:** FEDEMO now expects the votes and the draw. FEDEMO, FE8 and FE12 pass.
+- **Clips:** `notes\front-end-1\step2-courses-vs-game.mp4` (ours beside the game's Courses page),
+  `step2-demo-full.mp4`, `step2-courses.png`, `step2-voted.png`.
