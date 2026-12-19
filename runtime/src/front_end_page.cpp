@@ -153,6 +153,21 @@ img.model { width: 116dp; height: 116dp; }
 .player img.ride { left: 188dp; top: 63dp; width: 88dp; height: 46dp; }
 .player .vehicle { left: 147dp; width: 170dp; top: 57.65dp; line-height: 56.7dp; text-align: center; }
 .player .arrow { width: 49dp; height: 40dp; top: 66dp; }
+.player .varr { left: 142dp; }
+.player .varr.right { left: 274dp; }
+.player .darr { left: 300dp; }
+.player .darr.right { left: 518dp; }
+/* MKW_FRONT_END_MODEL_LAYOUT=tall, 8 players or fewer: taller rows, a full-size model, the drift under the vehicle. */
+.player.tall { height: 180dp; }
+.player.tall img.face { top: 60dp; }
+.player.tall .name { left: 190dp; top: 12dp; }
+.player.tall img.ride { left: 228dp; top: 73dp; }
+.player.tall .vehicle { left: 187dp; top: 67.65dp; }
+.player.tall .varr { left: 182dp; top: 76dp; }
+.player.tall .varr.right { left: 314dp; top: 76dp; }
+.player.tall .dbox { left: 230dp; top: 128dp; }
+.player.tall .darr { left: 190dp; top: 128dp; }
+.player.tall .darr.right { left: 408dp; top: 128dp; }
 .dbox { left: 340dp; top: 66dp; width: 186dp; height: 40dp; text-align: center; }
 .dbox div { left: 0dp; right: 0dp; top: -8.35dp; line-height: 56.7dp; }
 .dbox.empty { border: 1dp #5a5a5a96; }
@@ -344,7 +359,7 @@ std::string PageRml() {
                       i, 620 + (i % 5) * 138, 146 + (i / 5) * 152, kCardArt[i].code);
         chars += buf;
     }
-    std::string cols[2];
+    std::string cols[2], models[2];
     for (int p = 0; p < 12; ++p) {
         const std::string id = "ct" + std::to_string(p);
         chars += Tag(id.c_str(), p + 1, 0, 0);
@@ -352,19 +367,20 @@ std::string PageRml() {
                       "<div class=\"player pl p%d hide\" id=\"row%d\" style=\"left: %ddp; top: %ddp;\">%s"
                       "<img class=\"face\" id=\"face%d\" src=\"\"/><div class=\"name t-dim\" id=\"who%d\"></div>"
                       "<img class=\"ride\" id=\"ride%d\" src=\"\"/><div class=\"vehicle t-dim\" id=\"veh%d\">Vehicle</div>"
-                      "<div class=\"arrow p%d\" id=\"vl%d\" style=\"left: 142dp;\"></div>"
-                      "<div class=\"arrow right p%d\" id=\"vr%d\" style=\"left: 274dp;\"></div>"
+                      "<div class=\"arrow varr p%d\" id=\"vl%d\"></div>"
+                      "<div class=\"arrow varr right p%d\" id=\"vr%d\"></div>"
                       "<div class=\"dbox empty\" id=\"db%d\"><div class=\"t-dim\" id=\"dt%d\">Drift</div><div class=\"frame\"></div></div>"
-                      "<div class=\"arrow p%d\" id=\"dl%d\" style=\"left: 300dp;\"></div>"
-                      "<div class=\"arrow right p%d\" id=\"dr%d\" style=\"left: 518dp;\"></div></div>\n",
+                      "<div class=\"arrow darr p%d\" id=\"dl%d\"></div>"
+                      "<div class=\"arrow darr right p%d\" id=\"dr%d\"></div></div>\n",
                       p + 1, p, p % 2 == 0 ? 30 : 1890 - 560, 146 + (p / 2) * 125, Tag("", p + 1, 4, 13).c_str(), p, p, p, p, p + 1, p,
                       p + 1, p, p, p, p + 1, p, p + 1, p);
         cols[p % 2] += buf;
         std::snprintf(buf, sizeof(buf), "<img class=\"model hide\" id=\"mdl%d\" style=\"left: %ddp; top: %ddp;\" src=\"\"/>\n", p,
                       (p % 2 == 0 ? 30 : 1890 - 560) + 44, 146 + (p / 2) * 125 + 6);
-        cols[p % 2] += buf;
+        models[p % 2] += buf;
     }
-    chars += "<div class=\"stack\" id=\"lcol\">" + cols[0] + "</div><div class=\"stack\" id=\"rcol\">" + cols[1] + "</div>";
+    chars += "<div class=\"stack\" id=\"lcol\">" + cols[0] + models[0] + "</div><div class=\"stack\" id=\"rcol\">" + cols[1] + models[1] +
+             "</div>";
     // Courses (doc 102 section 8.2): the 8 cups as rows (the cup's icon, its 4 courses as tiles, each its band of the
     // cup's movie, the name on it), a cursor tag for each player; the preview and the vote list on the right.
     std::string courses = "<div class=\"stack\" id=\"cstack\">";
@@ -567,6 +583,14 @@ void DrawLobby(uint32_t joined, uint32_t count) {
 
 void DrawChars(uint32_t joined) {
     SetText("title", "Characters &amp; Vehicles");
+    // MKW_FRONT_END_MODEL_LAYOUT (with MKW_FRONT_END_MODELS): rows (default), tall (taller rows at 8 players or fewer),
+    // pick (the players picking a character get a big model over their row's grid side).
+    static const int layout = [] {
+        const char* v = EnvSwitches::Get("MKW_FRONT_END_MODEL_LAYOUT");
+        return v == nullptr ? 0 : std::strcmp(v, "tall") == 0 ? 1 : std::strcmp(v, "pick") == 0 ? 2 : 0;
+    }();
+    const bool tall = layout == 1 && std::popcount(joined) <= 8;
+    static std::array<float, 12> s_modelSize{};
     SetText("band", "Character, vehicle, then drift.  Everyone at once.");
     // Cards: lit in the colour of the first player choosing on it, with up to 4 of their tags at its foot.
     std::array<int, 25> onCard{};
@@ -584,9 +608,12 @@ void DrawChars(uint32_t joined) {
             const int cx = 620 + static_cast<int>(card % 5) * 138 + 30 + (k % 2) * 68, cy = 146 + static_cast<int>(card / 5) * 152 + 140 - 22 - (k / 2) * 38;
             SetBox("ct" + N(p), cx - 39, cy - 17);
         }
-        // The player's row.
+        // The player's row (MKW_FRONT_END_MODEL_LAYOUT=tall: 4 taller rows a side when 8 or fewer play).
         const std::string n = N(p);
-        SetClasses("row" + n, std::string("player pl p") + N(p + 1) + (stage >= 3 ? " lit" : "") + (in ? "" : " hide"));
+        const int rowX = p % 2 == 0 ? 30 : 1890 - 560;
+        const int rowY = tall ? 146 + static_cast<int>(p / 2) * 190 : 146 + static_cast<int>(p / 2) * 125;
+        SetBox("row" + n, rowX, rowY);
+        SetClasses("row" + n, std::string("player pl p") + N(p + 1) + (stage >= 3 ? " lit" : "") + (tall ? " tall" : "") + (in ? "" : " hide"));
         if (!in) {
             continue;
         }
@@ -605,8 +632,20 @@ void DrawChars(uint32_t joined) {
             }
             SetSrc("mdl" + n, source);
         }
+        // Its place: in the row (116 dp, or 170 in tall rows); with MKW_FRONT_END_MODEL_LAYOUT=pick, while the player
+        // picks their character, grown to 220 dp over the row's grid side (the face back in the row meanwhile).
+        const bool big = layout == 2 && stage == 0 && model != 0;
+        const float small = tall ? 170.0f : 116.0f;
+        float& size = s_modelSize[p];
+        size = size <= 0.0f ? small : size + ((big ? 220.0f : small) - size) * 0.25f;
+        if (std::fabs(size - (big ? 220.0f : small)) < 0.5f) size = big ? 220.0f : small;
+        const float t = (size - small) / (220.0f - small);
+        const float sx = static_cast<float>(rowX + (tall ? 6 : 44)), sy = static_cast<float>(rowY + (tall ? 5 : 6));
+        const float bx = (p % 2 == 0 ? 570.0f : 1350.0f) - 110.0f, by = static_cast<float>(rowY) + 58.0f - 110.0f;
+        const int s = static_cast<int>(size + 0.5f);
+        SetBox("mdl" + n, static_cast<int>(sx + (bx - sx) * t + 0.5f), static_cast<int>(sy + (by - sy) * t + 0.5f), s, s);
         SetClass("mdl" + n, "hide", model == 0);
-        SetClass("face" + n, "hide", model != 0);
+        SetClass("face" + n, "hide", model != 0 && !(layout == 2 && size > small + 1.0f));
         SetText("who" + n, kCardArt[card].name);
         SetClasses("who" + n, stage == 0 ? "name t-dim" : "name t-white");
         SetSrc("ride" + n, VehicleArt(front_end::VehicleOf(p)));
