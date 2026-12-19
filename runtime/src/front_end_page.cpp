@@ -168,7 +168,7 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 #prev.gold { border: 4dp #ecc046; }
 #prev img { left: 0dp; top: 0dp; width: 474dp; height: 167dp; }
 #pvname { left: 1380dp; width: 480dp; top: 314dp; text-align: center; line-height: 56.7dp; }
-#pfacts { left: 1380dp; width: 480dp; top: 41.6dp; text-align: right; white-space: pre; font-family: "KartTitle"; font-size: 64.2dp; line-height: 64.2dp; }
+#pfacts { left: 860dp; width: 1000dp; top: 41.6dp; text-align: right; white-space: pre; font-family: "KartTitle"; font-size: 64.2dp; line-height: 64.2dp; }
 .vrow { left: 1380dp; width: 480dp; height: 38dp; }
 .vrow img { left: 6dp; top: 1dp; width: 34dp; height: 34dp; }
 .vrow .tag { left: 46dp; top: 0dp; }
