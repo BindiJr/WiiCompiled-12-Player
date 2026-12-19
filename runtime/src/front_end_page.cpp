@@ -64,6 +64,7 @@ enum : int {
 void Clicked(int kind, uint32_t index);
 } // namespace front_end
 
+#include "front_end_movie.h"
 namespace front_end_art {
 void Register(); // front_end_art.cpp
 }
@@ -833,6 +834,10 @@ bool DrawRml(bool active) {
     Rml::Context* context = aurora::rmlui::get_context();
     if (g_doc == nullptr) {
         front_end_art::Register();
+        front_end_movie::Register();
+        if (const char* test = EnvSwitches::Get("MKW_TEST_FRONT_END_MOVIE")) {
+            front_end_movie::SelfTest(test);
+        }
         (void)front_end_font::Registered();
         g_doc = context->LoadDocumentFromMemory(PageRml());
         if (g_doc == nullptr) {
@@ -841,6 +846,7 @@ bool DrawRml(bool active) {
         g_doc->AddEventListener(Rml::EventId::Click, &g_clicks);
         g_doc->Show();
     }
+    front_end_movie::Pump();
     FeedMouse(context);
     // dp = the mockup's pixels: the window's height over 1080.
     const float height = static_cast<float>(context->GetDimensions().y);
