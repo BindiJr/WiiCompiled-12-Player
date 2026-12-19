@@ -278,6 +278,20 @@ $cases = @(
     @{ Name = 'FE8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: start: 8 players, 1 TV', 'front end: test: Quit', 'front end: drift \(M Modern, C Classic\): [MC]( [MC]){7}') ; Forbid = @('Dual display canvas on') }
+    # The front end's other modes and counts (doc 102 s1.4, the hidden-state pass): team VS to its results, battle and Coin
+    # Runners quit mid-round, 2 players (the 2-local race section 0x21).
+    @{ Name = 'FETEAM12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_MODE = '1'; MKW_TEST_DISPLAYS = '2' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)'
+       Expect = @('front end: start: 12 players, 2 TVs, teams, .*section 0x27', 'front end: back on our page') }
+    @{ Name = 'FEBATTLE8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit'; MKW_TEST_FRONT_END_MODE = '2' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
+       Expect = @('front end: start: 8 players, 1 TV, teams, course 0x[0-9A-F]{2}, section 0x2B', 'front end: test: Quit') }
+    @{ Name = 'FECOIN8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit'; MKW_TEST_FRONT_END_MODE = '3' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
+       Expect = @('front end: start: 8 players, 1 TV, teams, course 0x[0-9A-F]{2}, section 0x2B', 'front end: test: Quit') }
+    @{ Name = 'FE2'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '2'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 2; Timeout = 300; Until = 'front end: our page \(visit 2\)'
+       Expect = @('front end: start: 2 players, 1 TV, course 0x[0-9A-F]{2}, section 0x21', 'front end: test: Quit') }
     @{ Name = 'TEAM12'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '12' }
        Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
        Expect = @('\[menu-boot\] page 114: A \(Team Race\)', 'menu: solo testing: player 12 joins',

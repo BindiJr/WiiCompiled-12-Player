@@ -214,6 +214,7 @@ bool FrontEndOn() {
             RT_LOGF("eight-view", "front end: on (%u players, %u TV%s%s)%c", g_fe.players, g_fe.tvs, g_fe.tvs > 1 ? "s" : "",
                     g_fe.teams ? ", teams" : "", 10);
             LoadRules();
+            g_fe.mode = std::min<uint32_t>(EnvU("MKW_TEST_FRONT_END_MODE", g_fe.mode), 3); // (test: 1 team VS, 2 balloon, 3 coin)
         }
     }
     return g_fe.on == 1;
@@ -653,14 +654,37 @@ void SetDrifts(CpuContext* ctx) {
     RT_LOGF("eight-view", "front end: drift (M Modern, C Classic):%s%c", log.c_str(), 10);
 }
 
+// Players 1-N with no gaps (one left mid-lobby: the ones after move down, their controllers and picks with them).
+void CloseGaps() {
+    const uint32_t n = JoinedCount();
+    for (uint32_t r = 0; r < n; ++r) {
+        if ((g_fe.joined >> r & 1u) != 0) continue;
+        const uint32_t from = static_cast<uint32_t>(std::countr_zero(g_fe.joined & ~((1u << r) - 1u)));
+        PAD_HLE_TradePorts(from, r);
+        std::swap(g_fe.card[from], g_fe.card[r]);
+        std::swap(g_fe.slot[from], g_fe.slot[r]);
+        std::swap(g_fe.drift[from], g_fe.drift[r]);
+        std::swap(g_fe.stage[from], g_fe.stage[r]);
+        std::swap(g_fe.last[from], g_fe.last[r]);
+        g_fe.joined = (g_fe.joined & ~(1u << from)) | (1u << r);
+        RT_LOGF("eight-view", "front end: player %u is now player %u (port %u)%c", from + 1, r + 1, r + 1, 10);
+    }
+}
+
 void StartRace(CpuContext* ctx) {
+    CloseGaps();
     g_fe.players = std::clamp<uint32_t>(JoinedCount(), 2, kMaxLocals);
     g_fe.teams = g_fe.mode != 0;
     WriteScenario();
     SetMenuState();
     SetPadSlots(ctx);
     SetDrifts(ctx);
-    const uint32_t section = g_fe.mode >= 2 ? kSectionBattle4 : g_fe.teams ? kSectionTeamVs4 : kSectionVs4;
+    // The menu's local count (SectionParams +292), as the game's pages leave it: 2-4, or 4 with players 5-N (the
+    // CPU-pick fixes and the battle vehicles check it), and the race section for that many locals (0x20-0x23 VS,
+    // 0x24-0x27 team VS, 0x28-0x2B battle).
+    const uint32_t locals = std::min<uint32_t>(g_fe.players, kNativeLocals);
+    if (const mkw::SectionParams params = mkw::SectionParams::Get(); params.Valid()) params.MenuPlayerCount().Set(locals);
+    const uint32_t section = (g_fe.mode >= 2 ? kSectionBattle4 : g_fe.teams ? kSectionTeamVs4 : kSectionVs4) - (kNativeLocals - locals);
     ++g_fe.seriesRaces;
     g_fe.startAt = NowSeconds();
     if (const mkw::Racedata racedata = mkw::Racedata::Get(); racedata.Valid()) {
@@ -761,11 +785,26 @@ bool TryStart(uint32_t port) {
     ToCharacters();
     return true;
 }
-bool LobbyPress(uint32_t port, uint16_t now) {
+bool LobbyPress(uint32_t port, uint16_t now) { // (port: the player it moves to on a join)
     const uint32_t bit = 1u << port;
     if ((g_fe.joined & bit) == 0) {
         if ((now & (PAD_BUTTON_A | PAD_BUTTON_START)) != 0) {
-            g_fe.joined |= bit;
+            // Onto the lowest free player, as the game's connect page moves a joining controller onto the next
+            // player's port (menu_texts.part.h): the players stay 1-N with no gaps, so racer r is on port r (the
+            // race reads players 1-4 on ports 1-4, players 5-N on the extra ports 5-N).
+            const uint32_t lowest = static_cast<uint32_t>(std::countr_zero(~g_fe.joined));
+            if (lowest < port) {
+                PAD_HLE_TradePorts(port, lowest);
+                g_fe.last[lowest] = static_cast<uint16_t>(g_fe.last[port] | now); // (its A is no new press there)
+                g_fe.last[port] = 0;
+                std::swap(g_fe.dirs[port], g_fe.dirs[lowest]);
+                std::swap(g_fe.dirFor[port], g_fe.dirFor[lowest]);
+                RT_LOGF("eight-view", "front end: the controller on port %u joins as player %u (moved to port %u)%c", port + 1,
+                        lowest + 1, lowest + 1, 10);
+                port = lowest;
+            }
+            const uint32_t joinBit = 1u << port;
+            g_fe.joined |= joinBit;
             g_fe.joinedAt = g_fe.pageFrames;
             Sfx(kSndJoin, port);
             RT_LOGF("eight-view", "front end: port %u joined (%u in)%c", port + 1, JoinedCount(), 10);
@@ -1424,7 +1463,9 @@ extern "C" void SectionMgr_SetNextSection_80635a3c(CpuContext* ctx) {
     if (FrontEndOn()) {
         const uint32_t from = CurrentSection();
         const uint32_t to = ctx->gpr[4];
-        if (g_fe.racing && IsRaceSection(from) && !IsRaceSection(to) && to != kSectionMultiMenus) {
+        // (Race to race too, once the race is over: the game's own Next under its licence course rules would start
+        // the next race itself, past our page and our series.)
+        if (g_fe.racing && IsRaceSection(from) && to != kSectionMultiMenus && (!IsRaceSection(to) || RaceEnded())) {
             g_fe.backReason = RaceEnded() ? 1 : 2;
             RT_LOGF("eight-view", "front end: section 0x%02X -> 0x%02X asked (%s); our page (0x%02X) instead%c", from, to,
                     g_fe.backReason == 1 ? "race over" : "left mid-race", kSectionMultiMenus, 10);
