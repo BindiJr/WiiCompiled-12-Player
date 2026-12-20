@@ -80,7 +80,7 @@ function Format-Age([int]$s) {
 
 $W = 73
 function Bar([double]$frac, [int]$width = 30) {
-    $frac = [math]::Max(0, [math]::Min(1, $frac)); $n = [int][math]::Round($frac * $width)
+    $frac = [math]::Max(0.0, [math]::Min(1.0, $frac)); $n = [int][math]::Round($frac * $width)
     '[' + ('#' * $n) + ('.' * ($width - $n)) + ']'
 }
 function Clock([int]$s) { if ($s -ge 3600) { '{0}h {1:00}m' -f [int][math]::Floor($s / 3600), [int][math]::Floor(($s % 3600) / 60) } else { '{0:00}m {1:00}s' -f [int][math]::Floor($s / 60), ($s % 60) } }
@@ -98,7 +98,7 @@ function Show-Suite($sl, $games, [string]$where) {
     $total = [math]::Max(1, $cases.Count); $done = $results.Count
     $times = @($results.Values | Where-Object { $_.S -gt 0 } | ForEach-Object { $_.S })
     $avg = if ($times) { ($times | Measure-Object -Average).Average } else { 45 }
-    $runFrac = 0.0; foreach ($g in $running) { $runFrac += [math]::Min(0.95, $g.Secs / [math]::Max(1, $avg)) }
+    $runFrac = 0.0; foreach ($g in $running) { $runFrac += [math]::Min(0.95, $g.Secs / [math]::Max(1.0, $avg)) }
     $left = [math]::Max(0, $total - $done - $running.Count)
     $eta = [int](($left * $avg + ($running | ForEach-Object { [math]::Max(0, $avg - $_.Secs) } | Measure-Object -Sum).Sum) / [math]::Max(1, [math]::Max(1, $running.Count)))
     $fails = @($results.Values | Where-Object { $_.R -eq 'FAIL' }).Count
@@ -109,7 +109,7 @@ function Show-Suite($sl, $games, [string]$where) {
     Write-Host ("  OVERALL  {0}  {1,5:N1}%  ({2}/{3} done, {4} failed, elapsed {5}, ETA ~{6})" -f (Bar (($done + $runFrac) / $total)), (100.0 * ($done + $runFrac) / $total), $done, $cases.Count, $fails, (Clock $sl.JobSecs), (Clock $eta)) -ForegroundColor $col
     Write-Host ''
     foreach ($g in $running) {
-        $f = [math]::Min(0.99, $g.Secs / [math]::Max(1, $avg))
+        $f = [math]::Min(0.99, $g.Secs / [math]::Max(1.0, $avg))
         Write-Host ("  Case:    {0}  |  test game {1}" -f $g.Folder, $(if ($g.Headless) { 'headless' } else { 'in a window' }))
         Write-Host ("  CURRENT  {0}  {1,5:N1}%  (elapsed {2}, ~{3} left)" -f (Bar $f), (100 * $f), (Clock $g.Secs), (Clock ([math]::Max(0, [int]($avg - $g.Secs))))) -ForegroundColor Yellow
     }
@@ -183,7 +183,8 @@ while ($true) {
     $jobs = @()
     foreach ($pc in @(@{ St = $local; Name = 'this PC' }, @{ St = $mark; Name = 'Mark' })) {
         if (-not $pc.St) { continue }
-        foreach ($sl in $pc.St.Slots) { if ($sl.State -eq 'Running' -or ($sl.Done -and $sl.Since -lt 300 -and $sl.JobSecs -lt 3600))  # a finished job stays up 5 min; an old job file sharing a result file does not { $jobs += @{ Sl = $sl; St = $pc.St; Name = $pc.Name } } }
+        foreach ($sl in $pc.St.Slots) { # A finished job stays up 5 min; an old job file that shares a result file with a newer run does not.
+        if ($sl.State -eq 'Running' -or ($sl.Done -and $sl.Since -lt 300 -and $sl.JobSecs -lt 3600)) { $jobs += @{ Sl = $sl; St = $pc.St; Name = $pc.Name } } }
     }
     if (-not $jobs) { Write-Host '  No check job running.' -ForegroundColor DarkGray }
     foreach ($j in $jobs) { Show-Suite $j.Sl $j.St.Games $j.Name; Rule '-' }
