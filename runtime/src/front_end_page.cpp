@@ -1663,11 +1663,11 @@ void DrawPanels(uint32_t joined, bool tvs) {
     // L beside the left panel's head (left of its flag), R past the right one's.
     SetBox("pL", tvs ? 190 : 94, 147);
     SetBox("pR", 1665, 147);
-    std::string band = tvs ? "L / R: change screen.  A: OK." : "L / R: change team.  A: OK.  Y: random teams.";
+    std::string band = tvs ? "L / R: change screen.  A: OK.  B: undo." : "L / R: change team.  A: OK.  B: undo.  Y: random.";
     for (uint32_t k = 0; k < 2; ++k) {
         if (count[k] <= cap) continue;
         char text[96];
-        std::snprintf(text, sizeof(text), "%s has %u.  One of them moves over.", kHeads[tvs ? 1 : 0][k], count[k]);
+        std::snprintf(text, sizeof(text), "%s has %u.  One of them: B, then move over.", kHeads[tvs ? 1 : 0][k], count[k]);
         band = text;
     }
     SetText("band", band);

@@ -487,9 +487,9 @@ void RandomTeams(uint32_t port) {
     Sfx(kSndOk, port);
     RT_LOGF("eight-view", "front end: teams: random (player %u's Y)%c", port + 1, 10);
 }
-// A step of port p on Teams or Screens: L / R (or left / right) moves the box to that panel, also once picked (the
-// pick undone: a swap needs no one to unpick first, just each to move), A picks it (refused, the dull sound, when the
-// panel already has its most), B undoes the pick or goes back a page.
+// A step of port p on Teams or Screens: L / R (or left / right) moves the box to that panel while not picked (a pick
+// stays put: the user, Dec 19), A picks it (refused, the dull sound, when the panel already has its most), B undoes
+// the pick or goes back a page. A swap: each unpicks (B) and moves, one after the other; a panel one over shows it.
 void PanelStep(uint32_t port, uint16_t now) {
     const bool tvs = g_fe.screen == kScreenTvs;
     const uint32_t bit = 1u << port;
@@ -497,11 +497,10 @@ void PanelStep(uint32_t port, uint16_t now) {
     const bool picked = (g_fe.ready & bit) != 0;
     const bool toLeft = (now & (PAD_BUTTON_LEFT | PAD_TRIGGER_L)) != 0;
     const bool toRight = (now & (PAD_BUTTON_RIGHT | PAD_TRIGGER_R)) != 0;
-    if (toLeft || toRight) {
+    if (!picked && (toLeft || toRight)) {
         const uint32_t to = toLeft ? 0u : 1u;
         if (to != panel) {
             panel = to;
-            g_fe.ready &= ~bit;
             Sfx(kSndMove, port);
         }
     } else if ((now & PAD_BUTTON_A) != 0 && !picked) {
@@ -549,8 +548,8 @@ void EnterTestChars() {
     }
 }
 // The test on Teams / Screens: player 1 moves to the other panel, whose players pick (player 1's pick refused when
-// that fills it); the first of them moves to player 1's old panel (its pick undone by the move); player 1 picks; a
-// picture; the rest pick.
+// that fills it); the first of them tries to move (picked: stays), unpicks and moves to player 1's old panel; player 1
+// picks; a picture; the rest pick.
 void PanelsTest() {
     const bool tvs = g_fe.screen == kScreenTvs;
     const uint32_t f = g_fe.screenFrames, hold = std::max<uint32_t>(TestHold(), 40);
@@ -572,8 +571,11 @@ void PanelsTest() {
         }
     } else if (f == 10) {
         PanelStep(mover, PAD_BUTTON_A); // (refused with the other panel full)
+    } else if (f == 12 && s_partner < PAD_MAX_CONTROLLERS) {
+        PanelStep(s_partner, kTo[s_from]); // (picked: stays put)
+        if (Picked(s_partner)) PanelStep(s_partner, PAD_BUTTON_B);
     } else if (f == 14 && s_partner < PAD_MAX_CONTROLLERS) {
-        PanelStep(s_partner, kTo[s_from]); // (picked: moving undoes the pick, no B first)
+        PanelStep(s_partner, kTo[s_from]);
     } else if (f == 16 && !Picked(mover)) {
         PanelStep(mover, PAD_BUTTON_A);
     } else if (f == hold - 5 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
