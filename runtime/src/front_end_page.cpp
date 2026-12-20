@@ -64,7 +64,7 @@ bool Decided();
 bool ModelsOn();
 uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height);
 bool ModelShown(uint32_t port);
-bool KartShown(uint32_t port);
+bool PoseFits(uint32_t port, bool riding);
 uint32_t PickerPort();
 uint32_t SeriesRace();
 uint32_t SeriesRaces();
@@ -1581,7 +1581,7 @@ void DrawChars(uint32_t joined) {
         if (!cards) {
             // A player's own page (PlaceRow): the model once there, on their kart from the vehicle step; else the flat
             // pictures. The pieces of the other steps hidden; the plate-row pieces never shown.
-            const bool shown = model != 0 && (stage == 0 || front_end::KartShown(p));
+            const bool shown = model != 0 && front_end::PoseFits(p, stage != 0);
             const std::string col = " p" + N(p + 1);
             SetClass("mdl" + n, "hide", !shown);
             SetClass("face" + n, "hide", shown);

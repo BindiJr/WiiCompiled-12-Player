@@ -99,6 +99,11 @@ constexpr uint8_t kPoseUnknown = 0xff;
 // its kart's riding animations still on (the game's own pages leave them so): asking 0 then leaves it seated with no
 // kart. 1 is standing too and puts the standing animations back (driver model +12).
 constexpr uint8_t kStand = 1;
+// Each player's driver model as last posed (0 until then, or after a new character). The game keeps one driver model a
+// character, not a player (MenuDriverModel::SetPlayerCharacter hands a slot the character's): two players on the same
+// character share it, and its pose is whichever of them set it last. Our page shows the model for a player only while
+// its real state (+8) fits their step (PoseFits), else their flat picture.
+std::array<uint32_t, kMaxLocals> g_feModelPtr{};
 std::array<uint8_t, kMaxLocals> g_fePose = FilledArray<uint8_t, kMaxLocals>(kPoseUnknown);
 bool FrontEndPose(CpuContext* ctx, uint32_t p, uint32_t pose, uint32_t vehicle) {
     const bool extra = p >= kNativeLocals;
@@ -115,6 +120,7 @@ bool FrontEndPose(CpuContext* ctx, uint32_t p, uint32_t pose, uint32_t vehicle) 
     const uint32_t model = IsGuestPointer(drivers) ? Memory::Read32(drivers + kDriverSlots + 12 * s + 8) : 0u;
     bool done = false;
     const uint32_t director = IsGuestPointer(model) ? Memory::Read32(model + 4) : 0u;
+    if (IsGuestPointer(model)) g_feModelPtr[p] = model;
     if (IsGuestPointer(model) && (pose < 2 || Memory::Read32(model + 16) != 0)) {
         const CpuContext saved = *ctx;
         if (pose >= 2) Memory::Write32(model + 20, vehicle); // (as VehicleModelControl::OnUpdate does)
@@ -145,6 +151,12 @@ void FrontEndKartsStep(CpuContext* ctx, uint32_t mgr) {
         }
         const uint32_t vehicle = PortVehicle(p);
         const bool want = g_fe.stage[p] >= 1;
+        // (A model of their own, posed otherwise by a player who shared it till now: posed again.)
+        if (IsGuestPointer(g_feModelPtr[p]) && g_fePose[p] != kPoseUnknown && Memory::Read32(g_feModelPtr[p] + 8) != g_fePose[p]) {
+            bool shared = false;
+            for (uint32_t q = 0; q < kMaxLocals; ++q) shared = shared || (q != p && (g_fe.joined >> q & 1u) != 0 && g_feModelPtr[q] == g_feModelPtr[p]);
+            if (!shared) g_fePose[p] = kPoseUnknown;
+        }
         const bool extra = p >= kNativeLocals;
         const uint32_t s = extra ? (p - kNativeLocals) % kNativeLocals : p;
         std::optional<BankScope> bank;
@@ -257,6 +269,7 @@ void FrontEndModelsStep(CpuContext* ctx) {
         }
         g_feModel[p] = static_cast<int32_t>(character);
         g_fePose[p] = kPoseUnknown;
+        g_feModelPtr[p] = 0;
         RT_LOGF("eight-view", "front end: model %u: character %u%c", p + 1, character, 10);
     }
     // Each player's kart from the vehicle step on, the driver riding it (MKW_TEST_FRONT_END_MODELS=5: drivers only, to
@@ -316,6 +329,7 @@ extern "C" void ModelRenderer_OnInit_805f5230(CpuContext* ctx) {
     g_feKartVehicle.fill(-1);
     g_feKartShown.fill(-1);
     g_fePose.fill(kPoseUnknown);
+    g_feModelPtr.fill(0);
     uint32_t holders = 0;
     for (uint32_t i = 0; i < kMaxLocals; ++i) holders += FrontEndModelHolder(i) != 0 ? 1u : 0u;
     RT_LOGF("eight-view", "front end: models: %u textures for %u players%c", holders, g_fe.players, 10);
@@ -355,5 +369,10 @@ uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height) {
 }
 bool ModelShown(uint32_t port) { return port < kMaxLocals && g_feModel[port] >= 0; }
 // The driver on their kart (the kart shown, the driver posed on it): until then the row shows the flat pictures.
-bool KartShown(uint32_t port) { return port < kMaxLocals && g_feKartShown[port] == 1 && (g_fePose[port] == 2 || g_fePose[port] == 3); }
+// (The model's real state: a model shared with another player on the same character is in theirs as often as not.)
+bool PoseFits(uint32_t port, bool riding) {
+    if (port >= kMaxLocals || !IsGuestPointer(g_feModelPtr[port])) return false;
+    const uint32_t state = Memory::Read32(g_feModelPtr[port] + 8);
+    return riding ? g_feKartShown[port] == 1 && (state == 2 || state == 3) : state <= 1;
+}
 } // namespace front_end
