@@ -137,7 +137,10 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 #back .arrow-glyph { left: 35dp; top: -2.8dp; font-family: "KartTitle"; font-size: 75.6dp; line-height: 75.6dp; }
 #back .b { left: 80dp; top: -4dp; width: 64dp; height: 75dp; decorator: image(button-b); }
 #back .word { left: 137dp; top: -2.8dp; font-family: "KartTitle"; font-size: 75.6dp; line-height: 75.6dp; }
-#band { right: 100dp; top: 929.65dp; line-height: 56.7dp; white-space: pre; }
+/* (4 dp of padding each side, its right edge 4 dp further out, so the text stays where it was: the band's width is
+   its text's as the layout measures it, up to 2 px under what the text measures, e.g. "L / R: change screen.  A: OK.
+   B: undo." in a 1920x1080 window: 774 px of text in 772.) */
+#band { right: 96dp; padding: 0dp 4dp; top: 929.65dp; line-height: 56.7dp; white-space: pre; }
 .glass { border: 2dp #808088; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); }
 .opt { border: 2dp #6b6900; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); text-align: center; }
 /* The picked option (the game's Rules page, measured at 1080 lines): red running to orange down the button under a
