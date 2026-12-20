@@ -249,7 +249,9 @@ $cases = @(
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: start: 12 players, 2 TVs', 'front end: page: \d+ ids, no duplicates', 'front end: page: characters \(TV 1\): \d+ texts, text inside its boxes', 'front end: page: courses \(TV 1\): \d+ texts, text inside its boxes', 'Dual display canvas on', 'front end: back on our page',
                   'front end: drift \(M Modern, C Classic\): [MC]( [MC]){11}', 'picks: player 12: character .*drift .* \(shared pages\)',
-                  'front end: sound 7 for player 3', 'front end: sound: voice 0 \(character 0x0B\) for player 3', 'front end: sound: voice 1', 'front end: sound 8 for player 3 \(pick', 'front end: sound 68 for player 2', 'front end: sound 9 for player 1'); Forbid = @('text past its box') }
+                  'front end: sound 7 for player 3', 'front end: sound: voice 0 \(character 0x0B\) for player 3', 'front end: sound: voice 1', 'front end: sound 8 for player 3 \(pick', 'front end: sound 68 for player 2', 'front end: sound 9 for player 1',
+                  'front end: screens: player 1 can.t join TV 2: it has 6', 'front end: screens: TV 1 2 3 4 5 6 7, TV 2 1 8 9 10 11 12',
+                  'front end: screens: players 1-12 on TVs 2 1 1 1 1 1 1 2 2 2 2 2', 'front end: page: screens \(TV 1\): \d+ texts, text inside its boxes'); Forbid = @('text past its box', 'NOT all picked') }
     # Reference pictures of the game's own pages (doc 102 phase 1: our pages beside the game's). Each stops on its page
     # (the menu boot, 4 players); run with MKW_CHECK_SHOWN=1, MKW_CHECK_WINDOW=1920x1080, MKW_CHECK_SCREEN_ON=reached
     # and MKW_CAPTURE_DIR for a picture of the screen. REFCHARS12: the character select with 12 players.
@@ -263,6 +265,11 @@ $cases = @(
     @{ Name = 'REFCUPS'; Env = $short + @{ MKW_MENU_BOOT = 'cups'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
     @{ Name = 'REFCOURSES'; Env = $short + @{ MKW_MENU_BOOT = 'courses'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
     @{ Name = 'REFCHARS12'; Env = $short + @{ MKW_MENU_BOOT = 'characters'; MKW_TEST_MENU_PLAYERS = '12' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = '\[menu-boot\] reached' }
+    # The game's team page (4 and 12 players) and its Screen Settings panels on two TVs (12 players), for front-end-2's
+    # mockups: frames from the game's own capture (MKW_CAPTURE_FRAMES; with MKW_CAPTURE_DIR), as the walk stops on the page.
+    @{ Name = 'REFTEAMS'; CapSub = 'refteams'; Env = $short + @{ MKW_MENU_BOOT = 'teams'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '4'; MKW_CAPTURE_FRAMES = '2000,2250,2500,2750,3000,3250,3500,3750,4000,4250,4500,4750,5000,5250,5500,5750,6000' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 300; Until = 'frame-006000' }
+    @{ Name = 'REFTEAMS12'; CapSub = 'refteams12'; Env = $short + @{ MKW_MENU_BOOT = 'teams'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '12'; MKW_CAPTURE_FRAMES = '2000,2250,2500,2750,3000,3250,3500,3750,4000,4250,4500,4750,5000,5250,5500,5750,6000' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'frame-006000' }
+    @{ Name = 'REFPANELS'; CapSub = 'refpanels'; Env = $short + @{ MKW_MENU_BOOT = 'vsbattle'; MKW_TEST_MENU_PLAYERS = '12'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_SCREEN_COUNT = '2'; MKW_CAPTURE_FRAMES = '1500,1550,1600,1650,1700,1750,1800,1850,1900,1950,2000,2050,2100,2150,2200,2250,2300,2350,2400,2450,2500,2550,2600,2650,2700,2750,2800,2850,2900,2950,3000,3050,3100,3150,3200,3250,3300,3350,3400,3450,3500,3550,3600,3650,3700,3750,3800,3850,3900,3950,4000,4050,4100,4150,4200,4250,4300,4350,4400,4450,4500,4550,4600,4650,4700,4750,4800,4850,4900,4950,5000' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'frame-005000' }
     # The game's own menu sounds (doc 102 phase 1, our pages' sounds): its character, vehicle, drift, cup and course pages
     # walked with scripted pads 1-2 (moves, picks, a B), every sound id logged (MKW_TEST_SOUNDLOG). Runs out its time.
     @{ Name = 'SNDREF'; Env = $short + @{ MKW_MENU_BOOT = 'characters'; MKW_TEST_MENU_PLAYERS = '2'; MKW_TEST_SOUNDLOG = '1';
@@ -294,10 +301,18 @@ $cases = @(
     # Runners quit mid-round, 2 players (the 2-local race section 0x21).
     @{ Name = 'FETEAM12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_MODE = '1'; MKW_TEST_DISPLAYS = '2' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)'
-       Expect = @('front end: start: 12 players, 2 TVs, teams, .*section 0x27', 'front end: back on our page') }
+       Expect = @('front end: start: 12 players, 2 TVs, teams, .*section 0x27', 'front end: back on our page',
+                  'front end: teams: player 1 can.t join blue: it has 6', 'front end: teams: red 2 3 5 7 9 11, blue 1 4 6 8 10 12',
+                  'front end: race teams: B R R B R B R B R B R B \(the picks\)', 'front end: screens: TV 1 2 3 4 5 6 7, TV 2 1 8 9 10 11 12',
+                  'front end: page: teams \(TV 1\): \d+ texts, text inside its boxes'); Forbid = @('NOT the picks', 'NOT all picked', 'text past its box') }
+    # One display: two TVs as before, no Screens page (front-end-2).
+    @{ Name = 'FESCREENS1'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit'; MKW_TEST_DISPLAYS = '1' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)'
+       Expect = @('front end: start: 12 players, 2 TVs', 'front end: screens: players 1-12 on TVs 1 1 1 1 1 1 2 2 2 2 2 2', 'front end: test: Quit'); Forbid = @('front end: screens \(') }
     @{ Name = 'FEBATTLE8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit'; MKW_TEST_FRONT_END_MODE = '2' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
-       Expect = @('front end: start: 8 players, 1 TV, teams, course 0x[0-9A-F]{2}, section 0x2B', 'front end: test: Quit', 'front end: battle vehicles: every player on a standard kart or bike'); Forbid = @('not a standard kart or bike') }
+       Expect = @('front end: start: 8 players, 1 TV, teams, course 0x[0-9A-F]{2}, section 0x2B', 'front end: test: Quit', 'front end: battle vehicles: every player on a standard kart or bike',
+                  'front end: teams: red 2 3 5 7, blue 1 4 6 8', 'front end: race teams: B R R B R B R B .*\(the picks\)'); Forbid = @('not a standard kart or bike', 'NOT the picks', 'front end: screens \(') }
     @{ Name = 'FECOIN8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit'; MKW_TEST_FRONT_END_MODE = '3' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: start: 8 players, 1 TV, teams, course 0x[0-9A-F]{2}, section 0x2B', 'front end: test: Quit') }
