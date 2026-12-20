@@ -437,7 +437,7 @@ uint32_t JoinRank(uint32_t port) { return static_cast<uint32_t>(std::popcount(g_
 uint32_t& PanelOf(uint32_t port) { return g_fe.screen == kScreenTvs ? g_fe.tvOf[port] : g_fe.team[port]; }
 // A panel's most picks: a team's 6 (the game's kTeamMax), a TV's cells (Screen Settings' DisplayCells: 6 past 8
 // players, else 4).
-uint32_t PanelCap() { return g_fe.screen == kScreenTvs ? (JoinedCount() > kEightLocals ? 6u : 4u) : kTeamMax; }
+uint32_t FePanelCap() { return g_fe.screen == kScreenTvs ? (JoinedCount() > kEightLocals ? 6u : 4u) : kTeamMax; }
 uint32_t PanelCount(uint32_t panel, bool picked) {
     uint32_t n = 0;
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
@@ -503,10 +503,10 @@ void PanelStep(uint32_t port, uint16_t now) {
             Sfx(kSndMove, port);
         }
     } else if ((now & PAD_BUTTON_A) != 0 && !picked) {
-        if (PanelCount(panel, true) >= PanelCap()) {
+        if (PanelCount(panel, true) >= FePanelCap()) {
             Sfx(kSndCant, port);
             RT_LOGF("eight-view", "front end: %s: player %u can't join %s: it has %u%c", tvs ? "screens" : "teams", port + 1,
-                    tvs ? (panel == 0 ? "TV 1" : "TV 2") : (panel == 0 ? "red" : "blue"), PanelCap(), 10);
+                    tvs ? (panel == 0 ? "TV 1" : "TV 2") : (panel == 0 ? "red" : "blue"), FePanelCap(), 10);
         } else {
             Sfx(kSndOk, port, std::min(std::popcount(g_fe.ready & g_fe.joined), 7)); // (the note: picks before it)
             g_fe.ready |= bit;
@@ -2104,5 +2104,5 @@ uint32_t Tv(uint32_t port) {
 uint32_t TeamOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_fe.team[port] % 2 : 0u; }
 uint32_t TvOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_fe.tvOf[port] % 2 : 0u; }
 bool Picked(uint32_t port) { return port < PAD_MAX_CONTROLLERS && (g_fe.ready >> port & 1u) != 0; }
-uint32_t PanelCap() { return ::PanelCap(); }
+uint32_t PanelCap() { return FePanelCap(); }
 } // namespace front_end
