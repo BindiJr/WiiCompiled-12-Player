@@ -916,7 +916,11 @@ void CheckTextFits(const char* page) {
         if (!inside(owner, top, bottom, left, left + width) || (parent != nullptr && parent != g_doc && !inside(parent, top, bottom, left, left + width))) {
             ++past;
             const Rml::String& id = owner->GetId().empty() && parent != nullptr ? parent->GetId() : owner->GetId();
-            RT_LOGF("front-end", "front end: page: %s: text past its box: %s \"%s\"%c", page, id.c_str(), text->GetText().c_str(), 10);
+            // (The numbers: the text's left and width, the box's left and width, in the window's pixels.)
+            const Rml::Vector2f boxAt = owner->GetAbsoluteOffset(Rml::BoxArea::Padding);
+            const Rml::Vector2f boxSize = owner->GetBox().GetSize(Rml::BoxArea::Padding);
+            RT_LOGF("front-end", "front end: page: %s: text past its box: %s \"%s\" (text x %.1f w %.1f, box x %.1f w %.1f, dp %.3f)%c",
+                    page, id.c_str(), text->GetText().c_str(), left, width, boxAt.x, boxSize.x, owner->GetContext()->GetDensityIndependentPixelRatio(), 10);
         }
     }
     RT_LOGF("front-end", "front end: page: %s (TV %u): %d texts, %s%c", page, g_tv + 1, texts, past == 0 ? "text inside its boxes" : "TEXT PAST ITS BOXES", 10);
