@@ -882,7 +882,7 @@ void ChangeSection(CpuContext* ctx, uint32_t section) {
     ctx->gpr[3] = mgr;
     ctx->gpr[4] = section;
     ctx->gpr[5] = 0;
-    MKW_GUEST_FUNC(80635A3C)(ctx); // (the original, not our hook below)
+    MKW_GUEST_NEXT(80635A3C)(ctx); // (the translation under our hook below, not the hook itself)
     ctx->gpr[3] = mgr;
     ctx->gpr[4] = 0;
     ctx->gpr[5] = 0xFF;
