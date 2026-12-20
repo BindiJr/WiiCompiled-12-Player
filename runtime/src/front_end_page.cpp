@@ -1267,16 +1267,23 @@ void DrawLobby(uint32_t joined, uint32_t count) {
 void FitText(const std::string& id, int room, float base) {
     Rml::Element* e = g_doc->GetElementById(id);
     if (e == nullptr || !e->IsVisible()) return;
+    const float scale = aurora::rmlui::get_ui_scale() > 0.0f ? aurora::rmlui::get_ui_scale() : 1.0f;
+    // (Measured once a text, room and size: settled, the same ask is skipped; the measure is the costly part.)
+    char ask[64];
+    std::snprintf(ask, sizeof(ask), "|%d|%.2f|%.4f", room, base, scale);
+    const Rml::String key = e->GetInnerRML() + ask;
+    if (e->GetAttribute<Rml::String>("data-fit", "") == key) return;
     const float now = e->GetComputedValues().font_size();
     const int width = Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML());
     if (width <= 0 || now <= 0.0f) return;
-    const float scale = aurora::rmlui::get_ui_scale() > 0.0f ? aurora::rmlui::get_ui_scale() : 1.0f;
     const float widthDp = static_cast<float>(width) / scale, nowDp = now / scale;
     // (5% spare: the font's outline and the measure's rounding; a text just past its box is drawn from its left edge,
     // no longer centred.)
     const float want = std::min(base, nowDp * static_cast<float>(room) * 0.95f / widthDp);
     if (std::fabs(want - nowDp) > 0.5f) {
         e->SetProperty("font-size", std::to_string(want) + "dp");
+    } else {
+        e->SetAttribute("data-fit", key);
     }
 }
 
