@@ -90,6 +90,9 @@ void EightViewMenuAfterPadIcon(CpuContext* ctx, uint32_t control) {
 // A reconnect window (eight_view_mode.cpp, any player 1-12, in menus and races): their icon, set as on the connect
 // boxes, with SectionPad slot 4's id lent for the call only (a race's slot 4 is a pad 5-8's).
 void EightViewSetReconnectGridIcon(CpuContext* ctx, uint32_t control, uint32_t player) {
+    if (g_padControlVtable == 0 && IsGuestPointer(control)) {
+        g_padControlVtable = Memory::Read32(control); // (a race the connect screen never came before: its windows' colours)
+    }
     if (!g_settingGridIcon && player < kMaxLocals && EightViewIndicatorGrids(ctx, control) != 0) {
         SetGridIcon(ctx, control, player, true);
     }

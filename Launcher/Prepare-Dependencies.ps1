@@ -85,6 +85,13 @@ $packages = @(
         Pins = @(@{ File = $auroraExtern; Text = 'https://github.com/pnggroup/libpng/archive/refs/tags/v1.6.58.tar.gz' })
     },
     [pscustomobject]@{
+        # Our own front end (doc 102): RmlUi, aurora's fork, built only when AURORA_ENABLE_RMLUI is on.
+        Name = 'rmlui'; File = 'RmlUi-f00a0fee38391b2f927114e11bea18dc0a7dba1e.tar.gz'
+        Sha256 = '6d9fd1164b7873c9dfba72d724753bda9e3db8280c9af802eed8e2a12035f152'
+        Uris = @('https://github.com/encounter/RmlUi/archive/f00a0fee38391b2f927114e11bea18dc0a7dba1e.tar.gz')
+        Pins = @(@{ File = $auroraExtern; Text = 'https://github.com/encounter/RmlUi/archive/f00a0fee38391b2f927114e11bea18dc0a7dba1e.tar.gz' })
+    },
+    [pscustomobject]@{
         Name = 'sqlite3'; File = 'sqlite-amalgamation-3510300.zip'
         Sha256 = 'acb1e6f5d832484bf6d32b681e858c38add8b2acdfd42ac5df24b8afb46552b4'
         Uris = @('https://sqlite.org/2026/sqlite-amalgamation-3510300.zip')

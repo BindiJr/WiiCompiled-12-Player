@@ -20,6 +20,7 @@
 #include "gx_worker.h"
 #include "memory.h"
 #include "mkw/guest_types.h"
+#include "runtime_config.h"
 #include "runtime_log.h"
 
 #include <dolphin/pad.h>
@@ -32,9 +33,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <string>
 #include <vector>
+#include <mutex>
 
 #include <SDL3/SDL_timer.h>
+#include <bit>
 
 uint32_t EightViewMenuPlayers(); // eight_view_mode.cpp: the main menu's 2-8 Players pick (0 = none)
 uint32_t EightViewMenuTwelvePlayers(); // eight_view_mode.cpp: a 9-12 Players pick (0 = none; menus then run as 8)
@@ -272,3 +277,4 @@ void PlaceGrid(uint32_t page) {
 #include "eight_view/menu_screen_count.part.h"
 #include "eight_view/menu_screen_panels.part.h"
 #include "eight_view/menu_front_end.part.h"
+#include "eight_view/menu_front_end_models.part.h"

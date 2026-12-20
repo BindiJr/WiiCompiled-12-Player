@@ -315,7 +315,8 @@ else()
     set(AURORA_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(AURORA_ENABLE_DVD OFF CACHE BOOL "" FORCE)
     set(AURORA_ENABLE_THP OFF CACHE BOOL "" FORCE)
-    set(AURORA_ENABLE_RMLUI OFF CACHE BOOL "" FORCE)
+    # RmlUi draws our own front end (docs/8-player/102); its source is vendored (Prepare-Dependencies.ps1: rmlui).
+    set(AURORA_ENABLE_RMLUI ON CACHE BOOL "" FORCE)
     set(AURORA_ENABLE_CARD OFF CACHE BOOL "" FORCE)
     # The runtime implements the Wii SDK itself; Aurora stays on its GameCube SDK.
     set(AURORA_TARGET_RVL OFF CACHE BOOL "" FORCE)

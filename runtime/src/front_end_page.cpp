@@ -1,9 +1,37 @@
-// Our own front end, phase 0 (docs/8-player/102-own-front-end-study.md): the page, a rough ImGui window. The state
-// and the hand-off are in hle/eight_view/menu_front_end.part.h; this only draws while that says our page is up
-// (MKW_FRONT_END=1 and the multiplayer menu section showing). Phase 1 replaces it with the designed page.
+// Our own front end (docs/8-player/102-own-front-end-study.md): the page. The state and the hand-off are in
+// hle/eight_view/menu_front_end.part.h; this only draws while that says our page is up (MKW_FRONT_END=1 and the
+// multiplayer menu section showing). Drawn with RmlUi (aurora's) when the build has it, else a rough ImGui window.
+// With the front end off nothing here loads: no font, no document, and aurora skips RmlUi's pass while no document
+// is open, so the frame costs what it did without RmlUi.
 #include <imgui.h>
 
+#ifdef AURORA_ENABLE_RMLUI
+#include <aurora/rmlui.hpp>
+#include <RmlUi/Core.h>
+#endif
+
+#include <aurora/aurora.h>
+#include <dolphin/pad.h>
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_timer.h>
+#include <SDL3/SDL_video.h>
+
+#include "hle/input/pad_hle.h"
+#include "env_switches.h"
+#include "runtime_log.h"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <unordered_set>
+#include <vector>
 
 namespace front_end {
 bool Active();
@@ -12,23 +40,2012 @@ uint32_t& Players();
 uint32_t& Tvs();
 bool& Teams();
 uint32_t& Course();
+uint32_t Joined();
+uint32_t Focus();
+bool RulesOpen();
+uint32_t JoinFocus();
+uint32_t Mode();
+std::array<uint32_t, 5> Rules();
+bool Refused();
+uint32_t Tv(uint32_t port);
+uint32_t Screen();
+uint32_t CardOf(uint32_t port);
+uint32_t StageOf(uint32_t port);
+uint32_t VehicleOf(uint32_t port);
+uint32_t MousePort();
+uint32_t CupCourse(uint32_t cup, uint32_t row);
+uint32_t CursorOf(uint32_t port);
+int32_t VoteOf(uint32_t port);
+uint32_t VoteOrderOf(uint32_t port);
+bool VoteIn();
+int32_t Drawn();
+int32_t RouletteRow();
+bool Decided();
+bool ModelsOn();
+uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height);
+bool ModelShown(uint32_t port);
+uint32_t PickerPort();
+uint32_t SeriesRace();
+uint32_t SeriesRaces();
+uint32_t DriftOf(uint32_t port);
+void SetCardColumns(uint32_t tv, uint32_t columns);
+uint32_t CardPlace(uint32_t card, uint32_t columns);
+uint32_t RaceCount();
+int32_t WaitingPort();
+bool WaitingPadBack();
+bool PadWindowDrawn();
+enum : int {
+    kClickOption, kClickRuleLeft, kClickRuleRight, kClickStart, kClickCard, kClickBox, kClickVehicleLeft,
+    kClickVehicleRight, kClickVehicle, kClickDriftLeft, kClickDriftRight, kClickDrift, kClickBack, kClickCup, kClickCourse,
+    kClickRules
+};
+void Clicked(int kind, uint32_t index);
 } // namespace front_end
+void* GuestToHostPtr(uint32_t addr, size_t len); // hle/gx: an EFB copy's destination as aurora keys it
+
+#include "front_end_movie.h"
+namespace front_end_art {
+void Register(); // front_end_art.cpp
+}
+namespace front_end_font {
+bool Registered(); // front_end_font.cpp: the game's font is RmlUi's (keeps that file linked)
+bool RasterText(std::string_view text, float inkH, int w, int h, std::vector<float>& cover, std::vector<float>& fill);
+}
 
 namespace settings_overlay::front_end_page {
+namespace {
 
-void Draw() noexcept {
-    if (!front_end::Active()) {
+#ifdef AURORA_ENABLE_RMLUI
+// The pages, doc 102's redo mockups (frontend-study/redo/mock2.py; approved Dec 2026). Sizes are the mockups' pixels
+// at 1920x1080, in dp: while the page is up aurora's UI scale is the window's height / 1080, so the page is the
+// mockup at any window size (centred, 16:9). The game's own art from the disc (game://, front_end_art.cpp) and its
+// own font and text styles (front_end_font.cpp). Type: four sizes by role, as the font's cell height (cap * 51 / 27):
+// TITLE 64.2dp (the page title), LARGE 83.1dp (Start, course names), BODY 56.7dp (everything else), SMALL 45.3dp
+// (the player tags). Every cell is sized from the longest text it holds (mock2.py checks it), so text never squeezes.
+// Plates: the game's see-through glass with its horizontal lines; a player's in their colour (the fill a dark tint,
+// the frame the colour); a rules option dark with an olive frame, the picked one the game's red checker.
+#define STRIPES "repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp)"
+constexpr const char* kStyle = R"RCSS(
+body { width: 100%; height: 100%; font-family: "KartWhite"; font-size: 56.7dp; color: #ffffffff; background-color: #00000000; }
+@spritesheet buttons {
+  src: gamefont://e/2;
+  button-b: 176px 0px 43px 51px;
+}
+#page { position: absolute; left: 50%; top: 50%; width: 1920dp; height: 1080dp; margin-left: -960dp; margin-top: -540dp; }
+div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
+.hide { display: none; }
+.t-lit { font-family: "KartLit"; }
+.t-dim { font-family: "KartDim"; }
+.t-white { font-family: "KartWhite"; }
+.t-focus { font-family: "KartFocus"; }
+.t-grey { font-family: "KartGrey"; }
+.t-ok { font-family: "KartOk"; }
+.t-revise { font-family: "KartRevise"; }
+.large { font-size: 83.1dp; }
+#title { left: 94dp; top: 41.6dp; font-family: "KartTitle"; font-size: 64.2dp; line-height: 64.2dp; }
+#back-shadow { left: 138dp; top: 946dp; width: 306dp; height: 72dp; border-radius: 14dp; background-color: #8e8e8e; }
+#back { left: 136dp; top: 940dp; width: 306dp; height: 72dp; border-radius: 14dp; border: 3dp #bebebe;
+        decorator: vertical-gradient(#e8e8e8 #dcdcdc); }
+#back .inner { left: 21dp; top: 7dp; width: 252dp; height: 50dp; border-radius: 6dp; background-color: #f3f3f3; }
+/* (the game's own button at the game's own size: cap 40, the B glyph at the text's scale) */
+#back .arrow-glyph { left: 35dp; top: -2.8dp; font-family: "KartTitle"; font-size: 75.6dp; line-height: 75.6dp; }
+#back .b { left: 80dp; top: -4dp; width: 64dp; height: 75dp; decorator: image(button-b); }
+#back .word { left: 137dp; top: -2.8dp; font-family: "KartTitle"; font-size: 75.6dp; line-height: 75.6dp; }
+#band { right: 100dp; top: 929.65dp; line-height: 56.7dp; white-space: pre; }
+.glass { border: 2dp #808088; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); }
+.opt { border: 2dp #6b6900; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); text-align: center; }
+/* The picked option (the game's Rules page, measured at 1080 lines): red running to orange down the button under a
+   black checker of 8 dp cells (the game's tt_pattern_chek texture's dark half, at half its texels as the game draws
+   it), in a dark olive frame, the text white. */
+.opt.picked { border: 3dp #686200;
+              decorator: image(game://Scene/UI/MenuMulti.szs/button/timg/tt_pattern_chek_alpha_nasi_32x32.tpl#ink repeat),
+                         vertical-gradient(#9d0800 #9d4e00); }
+/* The game's OK and Revise (its connect screen, measured): OK a dark gold plate with lighter bands every 19 dp, a dim
+   gold top edge, a bright yellow bottom one, the sides glowing yellow down the middle; Revise black with faint grey
+   bands, a thin olive top edge, the sides olive. Their side glows are the .sd children. */
+.okb { border-top: 6dp #7a6400; border-bottom: 6dp #c4c200;
+       decorator: repeating-linear-gradient(180deg, #3a2f00 0dp, #3a2f00 12dp, #524718 13dp, #524718 18dp, #3a2f00 19dp); }
+.rvb { border-top: 3dp #7a7a00; border-bottom: 3dp #2b2506;
+       decorator: repeating-linear-gradient(180deg, #000000e6 0dp, #000000e6 4dp, #0f0f0fe6 4dp, #0f0f0fe6 6dp); }
+.sd { top: -6dp; bottom: -6dp; width: 6dp; display: none; }
+.sd.l { left: -6dp; }
+.sd.r { right: -6dp; }
+.okb .sd { display: block; decorator: linear-gradient(180deg, #090800 0%, #c8c800 30%, #c8c800 48%, #a58500 52%, #a58500 70%, #111100 100%); }
+.rvb .sd { display: block; top: -3dp; bottom: -3dp; decorator: linear-gradient(180deg, #0b0b00 0%, #645100 25%, #7a7a00 50%, #7a7a00 66%, #0d0b00 100%); }
+/* The row's underline running on past its label, fading out to the right (the game's Rules page). */
+.uline { left: 530dp; width: 1300dp; height: 3dp; decorator: horizontal-gradient(#5b5b04 #5b5b0400); }
+.frame { border: 3dp #ffec3c; }
+/* A player's tag: "P1" inside its plate with room above and below (its 30 dp inside; the font's capitals take about
+   0.7 of its size). */
+.tag { width: 78dp; height: 34dp; border-radius: 6dp; border: 2dp #141414; text-align: center; font-size: 36dp; line-height: 30dp; }
+.arrow { decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl); }
+.arrow.right { decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl flip-horizontal); }
+#lobby, #chars, #courses { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; display: none; }
+#page.on-lobby #lobby, #page.on-chars #chars, #page.on-courses #courses { display: block; }
+.tile { top: 146dp; width: 140dp; height: 150dp; }
+.tile img.pad { left: 18dp; top: 32dp; width: 104dp; height: 104dp; }
+.tile img.a { left: 44dp; top: 58dp; width: 52dp; height: 52dp; }
+.tile .tag { left: 31dp; top: 7dp; }
+.tile.out img.pad { opacity: 0.22; }
+.tile.out .tag { opacity: 0.45; }
+.tile.in img.a { display: none; }
+/* The rules: the game's Rules page (its rows, sizes and places at 1920 x 1080, the label plates, the options, Race
+   Count's framed arrows, the OK bar; the focused row's pick grown as the game grows it), no players' strip. */
+.label { left: 95dp; width: 435dp; height: 66dp; background-color: #000000c8; border-bottom: 3dp #5b5b04; }
+.label div { left: 28dp; top: 0dp; line-height: 64dp; font-size: 75dp; }
+.row-opt { width: 344dp; height: 62dp; line-height: 58dp; }
+.row-opt.picked { line-height: 56dp; }
+#lstack .row-opt { width: 275dp; height: 70dp; line-height: 62dp; font-size: 53dp; } /* (the game's: "Aggressive" 184 dp wide) */
+#lstack #races { font-size: 70dp; }
+/* The Rules page's boxes as the game's (measured): 4 dp dark olive frames, the unpicked ones letting more of the flag
+   through. */
+#lstack .opt { border: 4dp #574d00; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#10101299 #0c0c0e99); }
+#lstack .opt.picked { border: 4dp #574d00;
+                      decorator: image(game://Scene/UI/MenuMulti.szs/button/timg/tt_pattern_chek_alpha_nasi_32x32.tpl#ink repeat),
+                                 vertical-gradient(#9d0800 #9d4e00); }
+#lstack .row-opt.picked { line-height: 62dp; }
+#lstack .row-opt.grown, #lstack #races.grown { line-height: 82dp; border: 5dp #c8c800; } /* (the focused pick: the game's bright yellow frame) */
+.abox { width: 90dp; height: 50dp; border: 3dp #c8c8dc; background-color: #0c0c10e0; }
+.abox .arrow { left: 26dp; top: -1dp; width: 32dp; height: 46dp; image-color: #dcdcff; }
+#start { line-height: 112dp; text-align: center; font-size: 98dp; }
+#start.okb { line-height: 106dp; }
+#start.off { opacity: 0.45; }
+#page.rules .tile, #page.rules .jb { display: none; }
+/* Join (quick start): the game's 12-box connect screen (Controller Registration with 12 players, M14): a box per player
+   in 4 x 3, each the reconnect window's box (w055: the frame, the stripes, the controller's glow, the controller) at
+   0.516, unlit until the player joins; on the right last time's rules, Go (the game's OK) and Change rules (Revise). */
+.jb { width: 426.3dp; height: 426.3dp; transform-origin: 0dp 0dp; transform: scale(0.516); }
+.jb img { left: 0dp; top: 0dp; width: 426.3dp; height: 426.3dp; }
+.jb .jb-in { left: 28.4dp; top: 28.4dp; width: 369.5dp; height: 369.5dp; }
+.jb .jb-con, .jb .jb-light { left: 10.7dp; top: -24dp; width: 405dp; height: 405dp; }
+.jb .jb-con { opacity: 0.627; }
+.jb .jb-light { opacity: 0.5; }
+.jb .jb-flash { left: -8.8dp; top: -43.5dp; width: 443.7dp; height: 443.7dp; opacity: 0; }
+.jb .jb-wflash { opacity: 0; }
+.jb .jb-a { left: 150dp; top: 120dp; width: 126dp; height: 126dp; }
+.jb.in .jb-a { display: none; }
+.jb .tag { left: 119.7dp; top: 283.6dp; width: 187dp; height: 82dp; border-radius: 14dp; border: 5dp #141414; font-size: 86dp; line-height: 72dp; }
+#page.join #lstack { display: none; }
+#page.rules #jstack { display: none; }
+#go { left: 1212dp; top: 372dp; width: 570dp; height: 152dp; line-height: 146dp; text-align: center; font-size: 108dp; }
+#go.okb { line-height: 140dp; }
+#go.off { opacity: 0.45; }
+#rulesbtn { left: 1242dp; top: 562dp; width: 512dp; height: 134dp; line-height: 128dp; text-align: center; font-size: 75dp; }
+#rulesbtn.okb { line-height: 122dp; }
+#rsum1 { left: 1160dp; top: 168dp; width: 680dp; height: 84dp; line-height: 84dp; font-size: 75dp; }
+#rsum2, #rsum3 { left: 1160dp; width: 680dp; height: 50dp; line-height: 50dp; font-size: 41dp; }
+#rsum2 { top: 252dp; }
+#rsum3 { top: 302dp; }
+.card { width: 128dp; height: 140dp; }
+.card img { left: 16dp; top: 22dp; width: 96dp; height: 96dp; }
+.player { width: 560dp; height: 116dp; }
+.player .tag { left: 4dp; top: 13dp; }
+.player img.face { left: 70dp; top: 34dp; width: 64dp; height: 64dp; }
+/* MKW_FRONT_END_MODELS: the player's driver, the game's own model (its 256x256 texture), where the face is. */
+img.model { width: 116dp; height: 116dp; }
+/* Two TVs, each its own page (aurora's second context on the second display's window): the other TV's players as
+   chips in the title bar (their colour's plate, lit once done; the tag and the character's face). */
+.player .vname { font-size: 36dp; line-height: 40dp; }
+.chip { width: 176dp; height: 64dp; }
+/* MKW_FRONT_END_CARDS: the grid's small cards; a tall card's arrows and drift plate narrower; OK! on a done card. */
+.card.mini { width: 104dp; height: 112dp; }
+.card.mini img { left: 12dp; top: 16dp; width: 80dp; height: 80dp; }
+.player.card .tag { left: 3dp; top: 3dp; }
+.player.card .arrow { width: 34dp; height: 28dp; }
+.player.card .dbox { width: 150dp; }
+.player.card .dbox .frame { width: 156dp; }
+.okstamp { font-family: "KartTitle"; font-size: 72dp; line-height: 80dp; text-align: center; color: #ffe14a; }
+/* Two TVs: the other TV's players down the right, a step back. */
+.player.far, img.model.far { opacity: 0.72; }
+.chip .tag { left: 6dp; top: 14dp; }
+.chip img { left: 100dp; top: 4dp; width: 56dp; height: 56dp; }
+.player .name { left: 150dp; top: 1.65dp; line-height: 56.7dp; }
+.player img.ride { left: 188dp; top: 63dp; width: 88dp; height: 46dp; }
+.player .vehicle { left: 147dp; width: 170dp; top: 57.65dp; line-height: 56.7dp; text-align: center; }
+.player .arrow { width: 49dp; height: 40dp; top: 66dp; }
+.player .varr { left: 142dp; }
+.player .varr.right { left: 274dp; }
+.player .darr { left: 300dp; }
+.player .darr.right { left: 518dp; }
+/* MKW_FRONT_END_MODEL_LAYOUT=tall, 8 players or fewer: taller rows, a full-size model, the drift under the vehicle. */
+.player.tall { height: 180dp; }
+.player.tall img.face { top: 60dp; }
+.player.tall .name { left: 190dp; top: 12dp; }
+.player.tall img.ride { left: 228dp; top: 73dp; }
+.player.tall .vehicle { left: 187dp; top: 67.65dp; }
+.player.tall .varr { left: 182dp; top: 76dp; }
+.player.tall .varr.right { left: 314dp; top: 76dp; }
+.player.tall .dbox { left: 230dp; top: 126dp; }
+.player.tall .darr { left: 190dp; top: 128dp; }
+.player.tall .darr.right { left: 408dp; top: 128dp; }
+/* The drift plate: its word inside it, centred top to bottom (a size it fits: the game's own Drift plates hold their
+   word with room above and below). */
+.dbox { left: 340dp; top: 64dp; width: 186dp; height: 44dp; text-align: center; }
+.dbox div { left: 0dp; right: 0dp; top: 0dp; height: 44dp; font-size: 40dp; line-height: 44dp; }
+.dbox.empty { border: 1dp #5a5a5a96; }
+.dbox .frame { left: -5dp; top: -5dp; width: 192dp; height: 50dp; display: none; }
+.dbox.picking .frame { display: block; }
+/* Courses (doc 102 section 8.2): 8 cups as rows of 4 tiles, each its course's band of the cup's movie; the
+   preview and the vote list on the right. */
+.cup { left: 60dp; width: 84dp; height: 84dp; }
+.ctile { width: 292dp; height: 84dp; }
+.ctile img.mv { left: 0dp; top: 0dp; width: 288dp; height: 80dp; }
+.ctile.pl img.mv { left: -1dp; top: -1dp; width: 288dp; height: 80dp; }
+.ctile .dim { left: 0dp; top: 0dp; width: 288dp; height: 80dp; background-color: #0a0a0e80; }
+.ctile.live .dim { display: none; }
+.ctile .cname { left: 0dp; width: 288dp; top: 36dp; height: 44dp; text-align: center; font-size: 45.3dp; line-height: 44dp; }
+.ctile.gold { border: 4dp #ecc046; }
+.tag.locked { border: 3dp #ffffff; }
+.tag.more { background-color: #3c3c44; }
+.tag.mini { width: 50dp; height: 26dp; border-radius: 5dp; font-size: 27dp; line-height: 23dp; }
+/* Arenas (battle's course page): the battle cups (Wii, Retro) as two columns, each its icon and its 5 arenas down it,
+   each tile its arena's strip of the cup's movie (thp/battle: a 336 x 250 picture an arena), as the game's course
+   buttons show a band; the names the course tiles' size. */
+#agrid, #cgrid { left: 0dp; top: 0dp; }
+#agrid { display: none; }
+#page.arenas #agrid { display: block; }
+#page.arenas #cgrid { display: none; }
+.acup { width: 84dp; height: 84dp; top: 140dp; }
+.atile { width: 584dp; height: 124dp; }
+.atile img.mv, .atile .dim { width: 580dp; height: 120dp; }
+.atile.pl img.mv { width: 580dp; height: 120dp; }
+.atile .cname { width: 580dp; top: 76dp; }
+#prev { left: 1380dp; top: 136dp; width: 480dp; height: 173dp; border: 3dp #808088; }
+#prev.gold { border: 4dp #ecc046; }
+#prev img { left: 0dp; top: 0dp; width: 474dp; height: 167dp; }
+#pvname { left: 1380dp; width: 480dp; top: 314dp; text-align: center; line-height: 56.7dp; }
+#pfacts { left: 860dp; width: 1000dp; top: 41.6dp; text-align: right; white-space: pre; font-family: "KartTitle"; font-size: 64.2dp; line-height: 64.2dp; }
+.vrow { left: 1380dp; width: 480dp; height: 38dp; }
+.vrow img { left: 6dp; top: 1dp; width: 34dp; height: 34dp; }
+.vrow .tag { left: 46dp; top: 0dp; }
+.vrow .vname { left: 134dp; width: 340dp; top: 0dp; font-size: 45.3dp; line-height: 36dp; }
+.vrow.gold { border: 3dp #ecc046; decorator: vertical-gradient(#c89a28f0 #8a6814f0); }
+.stack { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
+/* The slanted look (MKW_FRONT_END_LOOK=slant, doc 102 section 8.4): as the game's pages, whole stacks of buttons turn
+   a few degrees and step over each other on the flag; the buttons themselves stay square. */
+#page.slant #lstack { transform: rotate(-1.5deg); transform-origin: 1000dp 560dp; }
+#page.slant #lcol { transform: rotate(1.2deg); transform-origin: 310dp 520dp; }
+#page.slant #rcol { transform: rotate(-1.2deg); transform-origin: 1610dp 520dp; }
+#page.slant #cstack { transform: rotate(-2deg); transform-origin: 700dp 500dp; }
+#page.slant #pstack { transform: rotate(2.5deg); transform-origin: 1620dp 500dp; }
+/* A player's controller gone (DrawPadWindow): the game's own reconnect window, drawn as the game draws it (its layouts
+   pad_recognize common_w056 (the bubble) and common_w055 (the controller's box), its art; placed as on a 1080p screen):
+   the screen washed white under a grey checker, the white bubble with its dark rim and blue inner glow, the game's
+   words in grey, and the box with the controller (shown once it is back) over the player's light pattern. */
+#padwait { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
+#pw-box { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; transform-origin: 960dp 521dp; } /* (the Window's centre) */
+#pw-wash { left: -2000dp; top: -2000dp; width: 5920dp; height: 5080dp; background-color: #f2f2f4a6; }
+.pw-ck { width: 90dp; height: 90dp; background-color: #7c7c8436; }
+/* The layouts' units at 1080 lines: 1 unit = 1080/456 dp. The bubble (w056 Window, 580 x 330 at y 8): its one frame
+   texture (tt_fukidashi_window_kado_common, the black rim and the blue glow fading to white, one texel a unit) in the
+   four corners, mirrored as the game mirrors it, its last row and column stretched along the edges, white inside. */
+@spritesheet pwkado {
+  src: game://Scene/UI/MenuMulti.szs/pad_recognize/timg/tt_fukidashi_window_kado_common.tpl;
+  resolution: 0.42222x;
+  pw-kc: 0px 0px 37px 37px;
+  pw-kt: 30px 0px 1px 37px;  /* (columns and rows past 24 are all alike; 30, not the last, which the filter blends */
+  pw-kl: 0px 30px 37px 1px;  /*  with the clear texels beyond it) */
+  pw-km: 30px 30px 1px 1px;
+}
+#pw-bubble { left: 273.2dp; top: 130.3dp; width: 1373.7dp; height: 781.6dp;
+             decorator: tiled-box(pw-kc, pw-kt, pw-kc flip-horizontal, pw-kl, pw-km, pw-kl flip-horizontal,
+                                  pw-kc flip-vertical, pw-kt flip-vertical, pw-kc rotate-180); }
+.pw-cki { background-color: #f7f9fb; } /* w056 check: tt_pattern_chek_alpha_nasi, 18 x 10 tiles over 527 x 287 */
+.pw-line { left: 340.3dp; width: 1239.4dp; height: 81.3dp; line-height: 81.3dp; text-align: center;
+           font-family: "KartTitle"; font-size: 97.8dp; } /* (w056 text: 41.3 units, lines 7 closer) */
+/* The box (w055, at w056 icon_set_null, y -42): waku 180 units, the stripes 156 (borderline), the controller 171
+   (con_null y 45 at 0.95, its pictures at y -32), the light bar (text_set_p, y -47). */
+#pw-icon { left: 746.8dp; top: 426.3dp; width: 426.3dp; height: 426.3dp; }
+#pw-icon img { left: 0dp; top: 0dp; width: 426.3dp; height: 426.3dp; }
+#pw-in { left: 28.4dp; top: 28.4dp; width: 369.5dp; height: 369.5dp; }
+#pw-icon #pw-con, #pw-icon #pw-light { left: 10.7dp; top: -24dp; width: 405dp; height: 405dp; }
+#pw-icon #pw-con { opacity: 0.627; } /* (con_00: c1 alpha 160) */
+#pw-icon #pw-light { opacity: 0.5; }  /* (con_light: c1 alpha 128) */
+#pw-icon #pw-flash { left: -8.8dp; top: -43.5dp; width: 443.7dp; height: 443.7dp; opacity: 0; } /* con_light_01, 1.0957 */
+#pw-icon #pw-wflash { opacity: 0; } /* waku_light */
+/* The player's tag where the game draws its light bar (the user's call, Dec 19: at 12 players light patterns confuse;
+   "P6" as everywhere on our pages), the tag's look at 2.4x. Unlit while the controller is gone, as the controller. */
+#pw-icon #pw-tag { left: 119.7dp; top: 283.6dp; width: 187dp; height: 82dp; border-radius: 14dp; border: 5dp #141414;
+                   font-size: 86dp; line-height: 72dp; }
+)RCSS";
+#undef STRIPES
+
+// The players' colours: 1-4 the game's (its HUD and controller page: yellow, blue, red, green), 5-12 the fork's
+// (divider.part.h kExtraHudColours; 12 black draws with its light colour on the dark page). 13: the unlit courses.
+constexpr uint8_t kColours[13][3] = {{240, 200, 0},   {20, 130, 240}, {225, 30, 30},   {40, 190, 70},  {150, 70, 255},
+                                     {255, 130, 0},   {0, 190, 160},  {255, 80, 170},  {150, 90, 40},  {170, 240, 30},
+                                     {235, 235, 240}, {110, 110, 125}, {150, 130, 40}};
+constexpr const char* kRowNames[7] = {"Mode", "Class", "CPU", "Items", "Courses", "Races", "Screens"};
+const char* const kRowOptions[7][4] = {{"VS", "Team VS", "Balloon Battle", "Coin Runners"},
+                                       {"50cc", "100cc", "150cc", "Mirror"},
+                                       {"Easy", "Normal", "Hard", "None"},
+                                       {"Balanced", "Aggressive", "Strategic", "None"},
+                                       {"Choose", "Random", "In Order"},
+                                       {},
+                                       {"One TV", "Two TVs"}};
+constexpr uint32_t kRowCount = 7, kRowRaces = 5, kRowScreens = 6, kRowStart = 7;
+constexpr int kRowY = 158, kRowPitch = 86, kOptX = 538, kOptW = 275, kOptPitch = 332, kOkY = 762, kOkH = 118;
+// What the band says for the focused row's pick (the game's Rules page explains its focused option there).
+const char* const kRowHelp[7][4] = {{"Race against everyone.", "Race as two teams, red and blue.", "Pop the other team's balloons.", "Grab the most coins for your team."},
+                                    {"50cc: an easy pace.", "100cc: a faster race.", "150cc: top speed, for experts.", "Mirror: 150cc on mirrored courses."},
+                                    {"CPU racers take it easy.", "CPU racers at a normal level.", "CPU racers race hard.", "No CPU racers: only the players."},
+                                    {"Every item, as usual.", "More powerful items.", "Items that reward a plan.", "No items."},
+                                    {"Everyone votes for each course.", "A random course each race.", "The cups' courses, in order."},
+                                    {},
+                                    {"Every player on one TV.", "The players split across two TVs."}};
+
+// The cards (menu_front_end.part.h kCards, the same order): the game's 64x64 icon and the name.
+struct CardArt {
+    const char* code;
+    const char* name;
+};
+// The cards shown: the first 24 (no Mii card: the user's call, Dec 19).
+constexpr int kCardCount = 24;
+constexpr CardArt kCardArt[25] = {
+    {"baby_mario", "Baby Mario"}, {"baby_luigi", "Baby Luigi"}, {"baby_peach", "Baby Peach"}, {"baby_daisy", "Baby Daisy"},
+    {"kinopio", "Toad"},          {"kinopico", "Toadette"},     {"noko", "Koopa Troopa"},     {"karon", "Dry Bones"},
+    {"mario", "Mario"},           {"luigi", "Luigi"},           {"peach", "Peach"},           {"daisy", "Daisy"},
+    {"yoshi", "Yoshi"},           {"catherine", "Birdo"},       {"didy", "Diddy Kong"},       {"koopa_jr", "Bowser Jr."},
+    {"wario", "Wario"},           {"waluigi", "Waluigi"},       {"donky", "Donkey Kong"},     {"koopa", "Bowser"},
+    {"teresa", "King Boo"},       {"roseta", "Rosalina"},       {"funky", "Funky Kong"},      {"hone_koopa", "Dry Bowser"},
+    {"mii_suit_a", "Mii"}};
+// The cups (menu_front_end.part.h kCups' order): the game's cup icon and the name; the courses' names by id.
+struct CupArt {
+    const char* code;
+    const char* name;
+};
+constexpr CupArt kCupArt[8] = {{"kinoko", "Mushroom"}, {"flower", "Flower"}, {"star", "Star"},     {"oukan", "Special"},
+                               {"koura", "Shell"},     {"banana", "Banana"}, {"konoha", "Leaf"}, {"thunder", "Lightning"}};
+const char* CourseName(uint32_t id) {
+    static constexpr const char* kNames[32] = {
+        "Mario Circuit",    "Moo Moo Meadows",    "Mushroom Gorge",      "Grumble Volcano",     "Toad's Factory",
+        "Coconut Mall",     "DK Summit",          "Wario's Gold Mine",   "Luigi Circuit",       "Daisy Circuit",
+        "Moonview Highway", "Maple Treeway",      "Bowser's Castle",     "Rainbow Road",        "Dry Dry Ruins",
+        "Koopa Cape",       "GCN Peach Beach",    "GCN Mario Circuit",   "GCN Waluigi Stadium", "GCN DK Mountain",
+        "DS Yoshi Falls",   "DS Desert Hills",    "DS Peach Gardens",    "DS Delfino Square",   "SNES Mario Circuit 3",
+        "SNES Ghost Valley 2", "N64 Mario Raceway", "N64 Sherbet Land",  "N64 Bowser's Castle", "N64 DK's Jungle Parkway",
+        "GBA Bowser Castle 3", "GBA Shy Guy Beach"};
+    return id < 32 ? kNames[id] : "";
+}
+
+// A vehicle id's picture (the game's model names, StaticR.rel's table: ids 0x00-0x11 karts, 0x12-0x23 bikes).
+std::string VehicleArt(uint32_t id) {
+    static constexpr const char* kModels[18] = {"sdf", "mdf", "ldf", "sa", "ma", "la", "sb", "mb", "lb",
+                                                "sc",  "mc",  "lc",  "sd", "md", "ld", "se", "me", "le"};
+    return std::string("game://Scene/UI/MenuSingle.szs/control/timg/st_") + kModels[id % 18] + (id < 18 ? "_kart.tpl" : "_bike.tpl");
+}
+// A vehicle id's name (the same ids).
+const char* VehicleName(uint32_t id) {
+    static constexpr const char* kNames[36] = {
+        "Standard Kart S", "Standard Kart M", "Standard Kart L", "Booster Seat",    "Classic Dragster", "Offroader",
+        "Mini Beast",      "Wild Wing",       "Flame Flyer",     "Cheep Charger",   "Super Blooper",    "Piranha Prowler",
+        "Tiny Titan",      "Daytripper",      "Jetsetter",       "Blue Falcon",     "Sprinter",         "Honeycoupe",
+        "Standard Bike S", "Standard Bike M", "Standard Bike L", "Bullet Bike",     "Mach Bike",        "Flame Runner",
+        "Bit Bike",        "Sugarscoot",      "Wario Bike",      "Quacker",         "Zip Zip",          "Shooting Star",
+        "Magikruiser",     "Sneakster",       "Spear",           "Jet Bubble",      "Dolphin Dasher",   "Phantom"};
+    return id < 36 ? kNames[id] : "";
+}
+
+std::string Hex(const uint8_t* c, double k, const char* alpha) {
+    char out[16];
+    auto v = [k](uint8_t x) { return std::min(255, static_cast<int>(x * k + 0.5)); };
+    std::snprintf(out, sizeof(out), "#%02x%02x%02x%s", v(c[0]), v(c[1]), v(c[2]), alpha);
+    return out;
+}
+
+std::string Tag(const char* id, int player, int left, int top) {
+    char buf[160];
+    std::snprintf(buf, sizeof(buf), "<div class=\"tag p%d\" id=\"%s\" style=\"left: %ddp; top: %ddp;\">P%d</div>", player, id, left, top,
+                  player);
+    return buf;
+}
+
+// MKW_FRONT_END_LOOK=slant: the slanted look (the course rows also step right, Cascade() a row).
+bool Slant() {
+    static const bool s_slant = [] {
+        const char* v = EnvSwitches::Get("MKW_FRONT_END_LOOK");
+        return v != nullptr && std::strcmp(v, "slant") == 0;
+    }();
+    return s_slant;
+}
+int Cascade() { return Slant() ? 22 : 0; }
+
+// The courses' grid (mockup 3): the cup icon's column, then 4 tiles of 292 x 84, a row every 94.
+constexpr const char* kMovies[10] = {"kinoko", "flower", "star",    "special",    "koura",
+                                     "banana", "konoha", "thunder", "battle_wii", "battle_retro"};
+// The arenas (ids 0x20-0x29, the game's order: the Wii cup's 5, the Retro cup's 5), and their grid: a cup a column.
+const char* ArenaName(uint32_t i) {
+    static constexpr const char* kNames[10] = {"Block Plaza",          "Delfino Pier",        "Funky Stadium",
+                                               "Chain Chomp Wheel",    "Thwomp Desert",       "SNES Battle Course 4",
+                                               "GBA Battle Course 3",  "N64 Skyscraper",      "GCN Cookie Land",
+                                               "DS Twilight House"};
+    return kNames[i % 10];
+}
+int ArenaX(uint32_t i) { return 152 + static_cast<int>(i / 5) * 600; }
+int ArenaY(uint32_t i) { return 236 + static_cast<int>(i % 5) * 132; }
+// Arena i's picture in its cup's movie: the cell (its column, then its row), and the strip a tile shows.
+std::string ArenaRect(uint32_t i, uint32_t height) {
+    const uint32_t r = i % 5, x = r / 3 * front_end_movie::kArenaW, y = r % 3 * front_end_movie::kArenaH;
+    return std::to_string(x) + " " + std::to_string(y + (front_end_movie::kArenaH - height) / 2) + " " +
+           std::to_string(front_end_movie::kArenaW) + " " + std::to_string(height);
+}
+int TileX(int c, int r) { return 60 + 92 + r * 300 + c * Cascade() / 3; }
+int TileY(int c) { return 136 + c * 94; }
+
+// The game's reconnect window (DrawPadWindow; menu_front_end.part.h PadWait): the wash's checker cells, the bubble with
+// the game's words (Common.bmg 9900, its three lines), the controller's box (common_w055: the frame tinted in the
+// player's colour, the GameCube controller, the light bar's four lights).
+std::string PadWindowRml() {
+    constexpr const char* kArt = "game://Scene/UI/MenuMulti.szs/pad_recognize/timg/";
+    std::string r = "<div id=\"padwait\" class=\"hide\"><div id=\"pw-wash\">";
+    char buf[200];
+    for (int y = 0; y < 12; ++y) {
+        for (int x = y % 2; x < 22; x += 2) {
+            std::snprintf(buf, sizeof(buf), "<div class=\"pw-ck\" style=\"left: %ddp; top: %ddp;\"></div>", 2000 + x * 90 - 30, 2000 + y * 90);
+            r += buf;
+        }
+    }
+    r += "</div><div id=\"pw-box\"><div id=\"pw-bubble\"></div>";
+    // w056 check (527 x 287 units at (1, 8)): 36 x 20 cells, every other one the faint grey.
+    constexpr double kU = 1080.0 / 456.0, kLeft = 960.0 + (1.0 - 263.5) * kU, kTop = 540.0 - (8.0 + 143.5) * kU;
+    constexpr double kCw = 527.0 / 36.0 * kU, kCh = 287.0 / 20.0 * kU;
+    for (int y = 0; y < 20; ++y) {
+        for (int x = (y + 1) % 2; x < 36; x += 2) {
+            std::snprintf(buf, sizeof(buf), "<div class=\"pw-cki\" style=\"left: %.1fdp; top: %.1fdp; width: %.1fdp; height: %.1fdp;\"></div>",
+                          kLeft + x * kCw, kTop + y * kCh, kCw, kCh);
+            r += buf;
+        }
+    }
+    r += "<div class=\"pw-line\" style=\"top: 200.2dp;\">Communication with the</div>"
+         "<div class=\"pw-line\" style=\"top: 281.5dp;\">controller has been interrupted.</div>"
+         "<div class=\"pw-line\" style=\"top: 362.8dp;\">Please press the A Button.</div>"
+         "<div id=\"pw-icon\"><div id=\"pw-in\"></div><img id=\"pw-waku\" src=\"" + std::string(kArt) + "tt_gccon_waku.tpl\"/>"
+         "<img id=\"pw-wflash\" src=\"" + std::string(kArt) + "tt_gccon_waku.tpl#white\"/>"
+         "<img id=\"pw-light\" src=\"" + std::string(kArt) + "tt_gccon_light.tpl\"/>"
+         "<img id=\"pw-con\" src=\"" + std::string(kArt) + "tt_gccon_body.tpl\"/>"
+         "<img id=\"pw-flash\" src=\"" + std::string(kArt) + "tt_gccon_body.tpl#white\"/>"
+         "<div id=\"pw-tag\" class=\"tag\">P1</div>";
+    return r + "</div></div></div>";
+}
+
+std::string PageRml() {
+    std::string css = kStyle;
+    char buf[1400];
+    // Per player: the plate (unlit: a dark tint, the frame the colour dimmed; lit: lighter, the frame the colour),
+    // the tag and the arrows (the game's arrow in a light tint of the colour).
+    for (int p = 0; p < 13; ++p) {
+        const uint8_t* c = kColours[p];
+        const uint8_t light[3] = {static_cast<uint8_t>(115 + c[0] * 0.55), static_cast<uint8_t>(115 + c[1] * 0.55),
+                                  static_cast<uint8_t>(115 + c[2] * 0.55)};
+        std::snprintf(buf, sizeof(buf),
+                      ".pl.p%d { border: 2dp %s; decorator: " "repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, "
+                      "#00000000 2dp, #00000000 4dp)" ", vertical-gradient(%s %s); }\n"
+                      ".pl.lit.p%d { border: 3dp %s; decorator: " "repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, "
+                      "#00000000 2dp, #00000000 4dp)" ", vertical-gradient(%s %s); }\n"
+                      ".tag.p%d { background-color: %s; }\n.arrow.p%d { image-color: %s; }\n",
+                      p + 1, Hex(c, 0.55, "").c_str(), Hex(c, 0.34 * 1.15, "c8").c_str(), Hex(c, 0.34 * 0.85, "c8").c_str(), p + 1,
+                      Hex(c, 1, "").c_str(), Hex(c, 0.5 * 1.15, "e1").c_str(), Hex(c, 0.5 * 0.85, "e1").c_str(), p + 1,
+                      Hex(c, 1, "").c_str(), p + 1, Hex(light, 1, "").c_str());
+        css += buf;
+    }
+    // The lobby (mockup 1): the 12 controllers, then the rules rows (the game's Rules page), Races, Screens, Start.
+    std::string lobby;
+    for (int p = 0; p < 12; ++p) {
+        // (the game's 12-box connect screen at 1080 lines: columns 253 dp apart from 118, rows 216 apart from 168)
+        constexpr const char* kPr = "game://Scene/UI/MenuMulti.szs/pad_recognize/timg/";
+        std::snprintf(buf, sizeof(buf),
+                      "<div class=\"jb\" id=\"jb%d\" style=\"left: %ddp; top: %ddp;\"><div class=\"jb-in\" id=\"jbin%d\"></div>"
+                      "<img class=\"jb-waku\" id=\"jbw%d\" src=\"%stt_gccon_waku.tpl\"/><img class=\"jb-wflash\" id=\"jbwf%d\" src=\"%stt_gccon_waku.tpl#white\"/>"
+                      "<img class=\"jb-light\" id=\"jbl%d\" src=\"%stt_gccon_light.tpl\"/><img class=\"jb-con\" id=\"art%d\" src=\"%stt_gccon_body.tpl\"/>"
+                      "<img class=\"jb-flash\" id=\"jbf%d\" src=\"%stt_gccon_body.tpl#white\"/>"
+                      "<img class=\"jb-a\" src=\"game://Scene/UI/Race.szs/game_image/timg/tt_remokon_new_a.tpl\"/>"
+                      "<div class=\"tag\" id=\"jbt%d\">P%d</div></div>\n",
+                      p, 118 + (p % 4) * 253, 168 + (p / 4) * 216, p, p, kPr, p, kPr, p, kPr, p, kPr, p, kPr, p, p + 1);
+        lobby += buf;
+    }
+    lobby += "<div class=\"stack\" id=\"lstack\">";
+    for (uint32_t r = 0; r < kRowCount; ++r) {
+        const int y = kRowY + static_cast<int>(r) * kRowPitch;
+        std::snprintf(buf, sizeof(buf), "<div class=\"uline\" id=\"ul%u\"></div><div class=\"label\" id=\"lp%u\" style=\"top: %ddp;\"><div id=\"lab%u\">%s</div></div>\n", r, r,
+                      y + 2, r, kRowNames[r]);
+        lobby += buf;
+        for (uint32_t k = 0; k < 4 && kRowOptions[r][k] != nullptr; ++k) {
+            std::snprintf(buf, sizeof(buf), "<div class=\"row-opt opt\" id=\"o%u\" style=\"left: %ddp; top: %ddp;\">%s</div>\n", r * 8 + k,
+                          kOptX + static_cast<int>(k) * kOptPitch, y, kRowOptions[r][k]);
+            lobby += buf;
+        }
+    }
+    {
+        // Race Count: the value between two framed arrows (the game's: the arrows' boxes at 647 and 1600, the value
+        // 965-1380); OK across the page under the rows.
+        const int y = kRowY + static_cast<int>(kRowRaces) * kRowPitch;
+        std::snprintf(buf, sizeof(buf),
+                      "<div class=\"row-opt opt picked t-white\" id=\"races\" style=\"left: 965dp; top: %ddp; width: 415dp;\"></div>\n"
+                      "<div class=\"abox\" id=\"rl%u\" style=\"left: 647dp; top: %ddp;\"><div class=\"arrow\"></div></div>\n"
+                      "<div class=\"abox\" id=\"rr%u\" style=\"left: 1600dp; top: %ddp;\"><div class=\"arrow right\"></div></div>\n",
+                      y, kRowRaces, y + 10, kRowRaces, y + 10);
+        lobby += buf;
+        std::snprintf(buf, sizeof(buf),
+                      "<div class=\"rvb t-revise\" id=\"start\" style=\"left: 442dp; top: %ddp; width: 1036dp; height: %ddp;\">OK<div class=\"sd l\"></div><div class=\"sd r\"></div></div>\n"
+                      "<div class=\"frame hide\" id=\"fr\"></div>\n",
+                      kOkY, kOkH);
+        lobby += buf;
+    }
+    lobby += "</div>";
+    lobby += "<div class=\"stack\" id=\"jstack\">"
+             "<div class=\"t-lit\" id=\"rsum1\"></div><div class=\"t-white\" id=\"rsum2\"></div><div class=\"t-white\" id=\"rsum3\"></div>"
+             "<div class=\"rvb t-revise\" id=\"rulesbtn\">Change rules<div class=\"sd l\"></div><div class=\"sd r\"></div></div>"
+             "<div class=\"okb t-ok\" id=\"go\">Go<div class=\"sd l\"></div><div class=\"sd r\"></div></div><div class=\"frame\" id=\"jfr\"></div></div>";
+    // Characters & Vehicles (mockup 2): the cards in the middle (5 x 5, pictures only), the players in rows down both
+    // sides (odd left, even right): tag, character and name; the vehicle, then the drift, each a step with arrows.
+    std::string chars;
+    for (int i = 0; i < kCardCount; ++i) {
+        std::snprintf(buf, sizeof(buf),
+                      "<div class=\"card glass\" id=\"card%d\" style=\"left: %ddp; top: %ddp;\">"
+                      "<img src=\"game://Scene/UI/MenuMulti.szs/button/timg/tt_%s_64x64.tpl\"/></div>\n",
+                      i, 620 + (i % 5) * 138, 146 + (i / 5) * 152, kCardArt[i].code);
+        chars += buf;
+    }
+    std::string cols[2], models[2];
+    for (int p = 0; p < 12; ++p) {
+        const std::string id = "ct" + std::to_string(p);
+        chars += Tag(id.c_str(), p + 1, 0, 0);
+        std::snprintf(buf, sizeof(buf),
+                      "<div class=\"player pl p%d hide\" id=\"row%d\" style=\"left: %ddp; top: %ddp;\">%s"
+                      "<img class=\"face\" id=\"face%d\" src=\"\"/><div class=\"name t-dim\" id=\"who%d\"></div>"
+                      "<img class=\"ride\" id=\"ride%d\" src=\"\"/><div class=\"vehicle t-dim\" id=\"veh%d\">Vehicle</div>"
+                      "<div class=\"vname t-white hide\" id=\"vn%d\"></div>"
+                      "<div class=\"arrow varr p%d\" id=\"vl%d\"></div>"
+                      "<div class=\"arrow varr right p%d\" id=\"vr%d\"></div>"
+                      "<div class=\"dbox empty\" id=\"db%d\"><div class=\"t-dim\" id=\"dt%d\">Drift</div><div class=\"frame\"></div></div>"
+                      "<div class=\"arrow darr p%d\" id=\"dl%d\"></div>"
+                      "<div class=\"arrow darr right p%d\" id=\"dr%d\"></div></div>\n",
+                      p + 1, p, p % 2 == 0 ? 30 : 1890 - 560, 146 + (p / 2) * 125, Tag("", p + 1, 4, 13).c_str(), p, p, p, p, p, p + 1, p,
+                      p + 1, p, p, p, p + 1, p, p + 1, p);
+        cols[p % 2] += buf;
+        // (After the model: MKW_FRONT_END_CARDS's OK!, drawn over the driver's feet.)
+        std::snprintf(buf, sizeof(buf),
+                      "<img class=\"model hide\" id=\"mdl%d\" style=\"left: %ddp; top: %ddp;\" src=\"\"/>"
+                      "<div class=\"okstamp hide\" id=\"ok%d\">OK!</div>\n",
+                      p, (p % 2 == 0 ? 30 : 1890 - 560) + 44, 146 + (p / 2) * 125 + 6, p);
+        models[p % 2] += buf;
+    }
+    chars += "<div class=\"stack\" id=\"lcol\">" + cols[0] + models[0] + "</div><div class=\"stack\" id=\"rcol\">" + cols[1] + models[1] +
+             "</div>";
+    for (int p = 0; p < 12; ++p) {
+        std::snprintf(buf, sizeof(buf), "<div class=\"chip pl p%d hide\" id=\"oc%d\">%s<img id=\"ocf%d\" src=\"\"/></div>\n", p + 1, p,
+                      Tag("", p + 1, 0, 0).c_str(), p);
+        chars += buf;
+    }
+    // Courses (doc 102 section 8.2): the 8 cups as rows (the cup's icon, its 4 courses as tiles, each its band of the
+    // cup's movie, the name on it), a cursor tag for each player; the preview and the vote list on the right.
+    std::string courses = "<div class=\"stack\" id=\"cstack\"><div id=\"agrid\">";
+    for (uint32_t c = 0; c < 2; ++c) {
+        std::snprintf(buf, sizeof(buf), "<img class=\"acup\" id=\"acup%u\" style=\"left: %ddp;\" src=\"game://Scene/UI/MenuMulti.szs/button/timg/%s.tpl\"/>\n",
+                      c, ArenaX(c * 5) + 250, c == 0 ? "tt_wii_icon_128" : "tt_classic_icon_sphere_128");
+        courses += buf;
+    }
+    for (uint32_t i = 0; i < 10; ++i) {
+        std::snprintf(buf, sizeof(buf),
+                      "<div class=\"ctile atile glass\" id=\"arena%u\" style=\"left: %ddp; top: %ddp;\">"
+                      "<img class=\"mv\" src=\"movie://%s\" rect=\"%s\"/><div class=\"dim\"></div>"
+                      "<div class=\"cname t-white\" id=\"an%u\">%s</div></div>\n",
+                      i, ArenaX(i), ArenaY(i), kMovies[8 + i / 5], ArenaRect(i, 70).c_str(), i, ArenaName(i));
+        courses += buf;
+    }
+    courses += "</div><div id=\"cgrid\">";
+    for (int c = 0; c < 8; ++c) {
+        std::snprintf(buf, sizeof(buf),
+                      "<img class=\"cup\" id=\"cup%d\" style=\"left: %ddp; top: %ddp;\" "
+                      "src=\"game://Scene/UI/MenuMulti.szs/button/timg/tt_cup_icon_%s_00.tpl\"/>\n",
+                      c, 60 + c * Cascade() / 3, 136 + c * 94, kCupArt[c].code);
+        courses += buf;
+        for (int r = 0; r < 4; ++r) {
+            const int i = c * 4 + r;
+            std::snprintf(buf, sizeof(buf),
+                          "<div class=\"ctile glass\" id=\"course%d\" style=\"left: %ddp; top: %ddp;\">"
+                          "<img class=\"mv\" src=\"movie://%s\" rect=\"0 %u 400 %u\"/><div class=\"dim\"></div>"
+                          "<div class=\"cname t-white\" id=\"cn%d\">%s</div></div>\n",
+                          i, TileX(c, r), TileY(c), kMovies[c], r * front_end_movie::kBandHeight, front_end_movie::kBandHeight, i,
+                          CourseName(front_end::CupCourse(static_cast<uint32_t>(c), static_cast<uint32_t>(r))));
+            courses += buf;
+        }
+    }
+    courses += "</div>";
+    for (int p = 0; p < 12; ++p) {
+        const std::string id = "cur" + std::to_string(p);
+        courses += Tag(id.c_str(), p + 1, 0, 0);
+    }
+    for (int i = 0; i < 32; ++i) { // (more than 4 on a tile: 3 tags and "+N")
+        std::snprintf(buf, sizeof(buf), "<div class=\"tag more hide\" id=\"more%d\"></div>\n", i);
+        courses += buf;
+    }
+    courses += "</div><div class=\"stack\" id=\"pstack\"><div id=\"prev\"><img id=\"pvimg\" src=\"movie://kinoko\" rect=\"0 0 400 144\"/></div>"
+               "<div class=\"t-lit\" id=\"pvname\"></div><div id=\"pfacts\"></div>";
+    for (int k = 0; k < 12; ++k) {
+        std::snprintf(buf, sizeof(buf),
+                      "<div class=\"vrow glass hide\" id=\"vote%d\" style=\"top: %ddp;\"><img id=\"vote-face%d\" src=\"\"/>%s"
+                      "<div class=\"vname t-white\" id=\"vote-name%d\"></div></div>\n",
+                      k, 380 + k * 40, k, Tag(("vote-tag" + std::to_string(k)).c_str(), k + 1, 46, 0).c_str(), k);
+        courses += buf;
+    }
+    courses += "</div>";
+    return "<rml><head><style>" + css +
+           "</style></head><body><div id=\"page\" class=\"on-lobby" + std::string(Slant() ? " slant" : "") + "\"><div id=\"title\"></div>"
+           "<div id=\"lobby\">" + lobby + "</div><div id=\"chars\">" + chars + "</div><div id=\"courses\">" + courses +
+           "</div><div id=\"band\"></div>"
+           // The game's Back button (its menus' bottom left): the arrow, the red B (the button pictures' font) and Back,
+           // in the title's grey, on the white plate. A click is a B press (menu_front_end.part.h).
+           "<div id=\"back-shadow\"></div><div id=\"back\"><div class=\"inner\"></div><div class=\"arrow-glyph\">&#x2190;</div>"
+           "<div class=\"b\"></div><div class=\"word\">Back</div></div>" + PadWindowRml() + "</div></body></rml>";
+}
+
+Rml::ElementDocument* g_doc = nullptr;
+
+// Every id on the page once (RmlUi's GetElementById finds the first of two: a clash moves the wrong element, as the
+// vote rows' vr<n> once moved the vehicle arrows). Logged once; the FE checks expect "no duplicates".
+void CheckIds(const std::string& rml) {
+    std::unordered_set<std::string> seen;
+    size_t count = 0, duplicates = 0;
+    for (size_t i = rml.find(" id=\""); i != std::string::npos; i = rml.find(" id=\"", i + 5)) {
+        const size_t end = rml.find('"', i + 5);
+        if (end == std::string::npos || end == i + 5) continue; // (a tag's empty id: no element to find)
+        ++count;
+        if (!seen.insert(rml.substr(i + 5, end - i - 5)).second) {
+            ++duplicates;
+            RT_LOGF("front-end", "front end: page: duplicate id %s%c", rml.substr(i + 5, end - i - 5).c_str(), 10);
+        }
+    }
+    RT_LOGF("front-end", "front end: page: %zu ids, %s%c", count, duplicates == 0 ? "no duplicates" : "DUPLICATES", 10);
+}
+// Two TVs with the second display's window up: TV 2's page, in aurora's second context (no input). The page's
+// drawing runs once a document, g_doc set to it, g_tv its TV.
+Rml::ElementDocument* g_doc2 = nullptr;
+uint32_t g_tv = 0;
+bool g_perTv = false;
+
+// The mouse's clicks: the clicked element (or the nearest one above it with an id we know) to front_end::Clicked.
+bool IdNumber(const Rml::String& id, const char* prefix, uint32_t& out) {
+    const size_t n = std::strlen(prefix);
+    if (id.size() <= n || id.compare(0, n, prefix) != 0 || id[n] < '0' || id[n] > '9') {
+        return false;
+    }
+    char* end = nullptr;
+    out = static_cast<uint32_t>(std::strtoul(id.c_str() + n, &end, 10));
+    return end != nullptr && *end == 0;
+}
+class ClickListener final : public Rml::EventListener {
+public:
+    void ProcessEvent(Rml::Event& event) override {
+        for (Rml::Element* e = event.GetTargetElement(); e != nullptr; e = e->GetParentNode()) {
+            const Rml::String& id = e->GetId();
+            uint32_t n = 0;
+            if (id == "start" || id == "go") return front_end::Clicked(front_end::kClickStart, 0);
+            if (id == "rulesbtn") return front_end::Clicked(front_end::kClickRules, 0);
+            if (id == "back") return front_end::Clicked(front_end::kClickBack, 0);
+            if (IdNumber(id, "o", n)) return front_end::Clicked(front_end::kClickOption, n);
+            if (IdNumber(id, "rl", n)) return front_end::Clicked(front_end::kClickRuleLeft, n);
+            if (IdNumber(id, "rr", n)) return front_end::Clicked(front_end::kClickRuleRight, n);
+            if (IdNumber(id, "vl", n)) return front_end::Clicked(front_end::kClickVehicleLeft, n);
+            if (IdNumber(id, "vr", n)) return front_end::Clicked(front_end::kClickVehicleRight, n);
+            if (IdNumber(id, "ride", n) || IdNumber(id, "face", n)) return front_end::Clicked(front_end::kClickVehicle, n);
+            if (IdNumber(id, "dl", n)) return front_end::Clicked(front_end::kClickDriftLeft, n);
+            if (IdNumber(id, "dr", n)) return front_end::Clicked(front_end::kClickDriftRight, n);
+            if (IdNumber(id, "db", n)) return front_end::Clicked(front_end::kClickDrift, n);
+            if (IdNumber(id, "row", n)) return front_end::Clicked(front_end::kClickBox, n);
+            if (IdNumber(id, "card", n)) return front_end::Clicked(front_end::kClickCard, n);
+            if (IdNumber(id, "cup", n)) return front_end::Clicked(front_end::kClickCup, n);
+            if (IdNumber(id, "course", n)) return front_end::Clicked(front_end::kClickCourse, n);
+            if (IdNumber(id, "acup", n)) return front_end::Clicked(front_end::kClickCup, n);
+            if (IdNumber(id, "arena", n)) return front_end::Clicked(front_end::kClickCourse, n);
+        }
+    }
+};
+ClickListener g_clicks;
+
+// The mouse to RmlUi (aurora feeds it nothing): its place in the context's pixels, and the left button.
+void FeedMouse(Rml::Context* context) {
+    SDL_Window* window = aurora_get_window();
+    int ww = 0, wh = 0;
+    if (window == nullptr || !SDL_GetWindowSize(window, &ww, &wh) || ww <= 0 || wh <= 0) {
         return;
     }
+    float mx = 0, my = 0;
+    const SDL_MouseButtonFlags buttons = SDL_GetMouseState(&mx, &my);
+    const Rml::Vector2i dims = context->GetDimensions();
+    const int x = static_cast<int>(mx * static_cast<float>(dims.x) / static_cast<float>(ww));
+    const int y = static_cast<int>(my * static_cast<float>(dims.y) / static_cast<float>(wh));
+    static int s_x = -1, s_y = -1;
+    static bool s_down = false;
+    if (x != s_x || y != s_y) {
+        s_x = x;
+        s_y = y;
+        context->ProcessMouseMove(x, y, 0);
+    }
+    const bool down = (buttons & SDL_BUTTON_LMASK) != 0;
+    if (down != s_down) {
+        s_down = down;
+        if (down) {
+            context->ProcessMouseButtonDown(0, 0);
+        } else {
+            context->ProcessMouseButtonUp(0, 0);
+        }
+    }
+}
+
+// Changes only when the value differs (RmlUi lays out again on any change).
+void SetText(const std::string& id, const std::string& text) {
+    if (Rml::Element* e = g_doc->GetElementById(id); e != nullptr && e->GetInnerRML() != text) {
+        e->SetInnerRML(text);
+    }
+}
+void SetClass(const std::string& id, const char* cls, bool on) {
+    if (Rml::Element* e = g_doc->GetElementById(id); e != nullptr && e->IsClassSet(cls) != on) {
+        e->SetClass(cls, on);
+    }
+}
+void SetClasses(const std::string& id, const std::string& classes) {
+    if (Rml::Element* e = g_doc->GetElementById(id); e != nullptr && e->GetClassNames() != classes) {
+        e->SetClassNames(classes);
+    }
+}
+void SetSrc(const std::string& id, const std::string& src) {
+    if (Rml::Element* e = g_doc->GetElementById(id); e != nullptr && e->GetAttribute<Rml::String>("src", "") != src) {
+        e->SetAttribute("src", src);
+    }
+}
+void SetBox(const std::string& id, int left, int top, int width = -1, int height = -1) {
+    Rml::Element* e = g_doc->GetElementById(id);
+    if (e == nullptr) {
+        return;
+    }
+    char want[64];
+    std::snprintf(want, sizeof(want), "%d %d %d %d", left, top, width, height);
+    if (e->GetAttribute<Rml::String>("data-box", "") == want) {
+        return;
+    }
+    e->SetAttribute("data-box", Rml::String(want));
+    e->SetProperty("left", std::to_string(left) + "dp");
+    e->SetProperty("top", std::to_string(top) + "dp");
+    if (width >= 0) {
+        e->SetProperty("width", std::to_string(width) + "dp");
+        e->SetProperty("height", std::to_string(height) + "dp");
+    }
+}
+std::string N(uint32_t i) { return std::to_string(i); }
+
+// The pad picture for a port: the GameCube pad for GameCube pads, the keyboard and the bridge pads with none;
+// the Classic Controller for any other gamepad.
+const char* PadArt(uint32_t port) {
+    const s32 index = PADGetIndexForPort(port);
+    SDL_Gamepad* gamepad = index >= 0 ? PADGetSDLGamepadForIndex(static_cast<u32>(index)) : nullptr;
+    return gamepad == nullptr || PAD_HLE_IsGameCubePad(gamepad) ? "tt_gccon_body" : "tt_clacon_body";
+}
+
+// Every shown text inside its box (the rule: a text fits its plate by its own size, never by nudging): the band its
+// letters take (the line's middle, +-0.36 of the font's size; the width it measures) must lie inside the padding box
+// of the element that holds it and of that element's parent. Logged once a page (and TV), after its layout settles;
+// the FE checks expect "text inside its boxes".
+void CheckTextFits(const char* page) {
+    int texts = 0, past = 0;
+    const auto inside = [](Rml::Element* box, float top, float bottom, float left, float right) {
+        const Rml::Vector2f at = box->GetAbsoluteOffset(Rml::BoxArea::Padding);
+        const Rml::Vector2f size = box->GetBox().GetSize(Rml::BoxArea::Padding);
+        constexpr float kSlack = 1.0f;
+        return top >= at.y - kSlack && bottom <= at.y + size.y + kSlack && left >= at.x - kSlack && right <= at.x + size.x + kSlack;
+    };
+    std::vector<Rml::Element*> stack{g_doc};
+    while (!stack.empty()) {
+        Rml::Element* e = stack.back();
+        stack.pop_back();
+        for (int i = 0; i < e->GetNumChildren(); ++i) stack.push_back(e->GetChild(i));
+        auto* text = dynamic_cast<Rml::ElementText*>(e);
+        Rml::Element* owner = text != nullptr ? e->GetParentNode() : nullptr;
+        if (owner == nullptr || text->GetText().find_first_not_of(" \n") == Rml::String::npos || !owner->IsVisible(true)) continue;
+        const Rml::ComputedValues& v = owner->GetComputedValues();
+        const float font = v.font_size(), line = v.line_height().value;
+        const Rml::Vector2f at = owner->GetAbsoluteOffset(Rml::BoxArea::Content);
+        const Rml::Vector2f size = owner->GetBox().GetSize(Rml::BoxArea::Content);
+        const float width = static_cast<float>(Rml::ElementUtilities::GetStringWidth(owner, text->GetText()));
+        const float middle = at.y + line / 2.0f, top = middle - 0.36f * font, bottom = middle + 0.36f * font;
+        const float left = v.text_align() == Rml::Style::TextAlign::Center ? at.x + (size.x - width) / 2.0f
+                           : v.text_align() == Rml::Style::TextAlign::Right ? at.x + size.x - width
+                                                                            : at.x;
+        ++texts;
+        Rml::Element* parent = owner->GetParentNode();
+        if (!inside(owner, top, bottom, left, left + width) || (parent != nullptr && parent != g_doc && !inside(parent, top, bottom, left, left + width))) {
+            ++past;
+            const Rml::String& id = owner->GetId().empty() && parent != nullptr ? parent->GetId() : owner->GetId();
+            RT_LOGF("front-end", "front end: page: %s: text past its box: %s \"%s\"%c", page, id.c_str(), text->GetText().c_str(), 10);
+        }
+    }
+    RT_LOGF("front-end", "front end: page: %s (TV %u): %d texts, %s%c", page, g_tv + 1, texts, past == 0 ? "text inside its boxes" : "TEXT PAST ITS BOXES", 10);
+}
+
+void FitText(const std::string& id, int room, float base); // below
+// A player's controller gone (menu_front_end.part.h PadWait): the game's window over the page (both TVs), driven as the
+// game drives its RecognizePad (pad_recognize/ctrl/RecognizePad.brctr, the w055 animations):
+// - Player/color_change: the frame (waku c1), the stripes (borderline c1) and the controller's glow (con_light c1) in
+//   the player's set: players 1-4 the game's own (yellow, blue, red, green), 5-12 their colour the same way;
+// - Loop/borderline_loop: the stripes scroll one tile every 24 frames;
+// - Validity: the controller dark grey while the pad is gone (disconnect: con_00 c1 50), white once back (connect);
+// - entry_light when it comes back: white copies of the controller and the frame fading out over 8 frames.
+// The light bar under it: the player's light pattern (aurora's kPattern, as their icon in a race: reconnect.part.h).
+// Opening and closing as the game's window does (measured frame by frame in a race's drop): it grows from its centre
+// over 6 frames and shrinks over 10, the wash fading with it.
+void DrawPadWindow(bool step) { // (step: once a frame, the first TV's draw)
+    static uint32_t s_frame = 0, s_backAt = 0, s_shown = 0, s_closing = 0;
+    static int32_t s_port = -1;
+    static bool s_back = false;
+    int32_t port = front_end::WaitingPort();
+    if (!step) {
+        port = s_port; // (the other TV: as the first drew it)
+    } else if (port >= 0) {
+        if (s_port < 0 || s_closing > 0) {
+            s_shown = 0;
+            s_closing = 0;
+        }
+        s_port = port;
+        ++s_shown;
+    } else if (s_port >= 0 && s_closing < 10) {
+        port = s_port; // (closing: the window as it was, shrinking)
+        ++s_closing;
+    } else {
+        s_port = -1;
+        s_closing = 0;
+        s_back = false;
+    }
+    SetClass("padwait", "hide", port < 0);
+    if (port < 0) {
+        return;
+    }
+    s_frame += step ? 1 : 0;
+    {
+        constexpr float kOpen[6] = {0.05f, 0.25f, 0.47f, 0.70f, 0.90f, 1.0f};
+        float k = s_closing > 0 ? 1.0f - std::pow(static_cast<float>(s_closing) / 10.0f, 1.9f) : kOpen[std::min<uint32_t>(s_shown, 6) - 1];
+        k = std::max(k, 0.0f);
+        char t[48];
+        std::snprintf(t, sizeof(t), "scale(%.3f)", k);
+        if (Rml::Element* e = g_doc->GetElementById("pw-box")) {
+            e->SetProperty("transform", t);
+        }
+        std::snprintf(t, sizeof(t), "%.3f", k);
+        if (Rml::Element* e = g_doc->GetElementById("pw-wash")) {
+            e->SetProperty("opacity", t);
+        }
+    }
+    auto prop = [](const char* id, const char* name, const std::string& value) {
+        if (Rml::Element* e = g_doc->GetElementById(id)) {
+            const std::string key = std::string("data-") + name;
+            if (e->GetAttribute<Rml::String>(key, "") != value) {
+                e->SetAttribute(key, value);
+                e->SetProperty(name, value);
+            }
+        }
+    };
+    auto hex = [](int r, int g, int b) {
+        char t[8];
+        std::snprintf(t, sizeof(t), "#%02x%02x%02x", r, g, b);
+        return std::string(t);
+    };
+    // The sets (common_w055_message_connect_{yellow,blue,red,green}.brlan): waku, borderline, con_light.
+    constexpr int kSets[4][3][3] = {{{255, 206, 50}, {100, 100, 71}, {255, 255, 50}},
+                                    {{50, 100, 255}, {0, 71, 100}, {50, 50, 193}},
+                                    {{230, 0, 0}, {100, 0, 0}, {230, 50, 50}},
+                                    {{0, 255, 100}, {0, 100, 71}, {50, 255, 100}}};
+    const int p = port % 12;
+    int set[3][3];
+    if (p < 4) {
+        std::memcpy(set, kSets[p], sizeof(set));
+    } else {
+        const uint8_t* c = kColours[p];
+        for (int k = 0; k < 3; ++k) {
+            set[0][k] = c[k];
+            set[1][k] = c[k] * 100 / 255;
+            set[2][k] = std::min(255, 50 + c[k] * 205 / 255);
+        }
+    }
+    prop("pw-waku", "image-color", hex(set[0][0], set[0][1], set[0][2]));
+    prop("pw-light", "image-color", hex(set[2][0], set[2][1], set[2][2]));
+    // The stripes: borderline's texture (tt_pattern_chek_bokashi, 20 tiles down its 156 units) is lit for 12 of its 32
+    // rows, falls off over 5, dark for the rest: lerp(black, c1, texel).
+    {
+        const double tile = 156.0 / 20.0 * 1080.0 / 456.0;
+        const double shift = tile * static_cast<double>(s_frame % 24) / 24.0;
+        static const float kFall[] = {1.0f, 238 / 255.0f, 213 / 255.0f, 180 / 255.0f, 131 / 255.0f, 57 / 255.0f, 0.0f};
+        std::string g = "repeating-linear-gradient(180deg";
+        char t[64];
+        const std::string lit = hex(set[1][0], set[1][1], set[1][2]);
+        auto stop = [&](const std::string& c, double row) {
+            std::snprintf(t, sizeof(t), ", %s %.2fdp", c.c_str(), -shift + tile * row / 32.0);
+            g += t;
+        };
+        stop(lit, 0.0);
+        stop(lit, 11.5);
+        for (int k = 1; k < 7; ++k) {
+            stop(hex(static_cast<int>(set[1][0] * kFall[k]), static_cast<int>(set[1][1] * kFall[k]), static_cast<int>(set[1][2] * kFall[k])), 11.5 + k);
+        }
+        stop("#000000", 32.0);
+        stop(lit, 32.0);
+        g += ")";
+        prop("pw-in", "decorator", g);
+    }
+    const bool back = s_closing > 0 || !step ? s_back : front_end::WaitingPadBack();
+    if (back && !s_back) {
+        s_backAt = s_frame;
+    }
+    s_back = back;
+    prop("pw-con", "image-color", back ? std::string("#ffffff") : std::string("#323232"));
+    const uint32_t since = s_frame - s_backAt;
+    const double flash = back && since < 8 ? 1.0 - since / 8.0 : 0.0;
+    char o[16];
+    std::snprintf(o, sizeof(o), "%.3f", flash * 248.0 / 255.0);
+    prop("pw-flash", "opacity", o);
+    std::snprintf(o, sizeof(o), "%.3f", flash * 200.0 / 255.0 * 194.0 / 255.0);
+    prop("pw-wflash", "opacity", o);
+    // The tag: "P<n>" in the player's colour once the controller is back; while it is gone unlit as the controller is
+    // (its colour and its text at the controller's 50 / 255, over the stripes at its 160 / 255 alpha).
+    {
+        if (Rml::Element* e = g_doc->GetElementById("pw-tag"); e != nullptr) {
+            const std::string text = "P" + std::to_string(p + 1);
+            if (e->GetInnerRML() != text) e->SetInnerRML(text);
+        }
+        const uint8_t* c = kColours[p];
+        const double k = back ? 1.0 : 50.0 / 255.0;
+        prop("pw-tag", "background-color", hex(static_cast<int>(c[0] * k), static_cast<int>(c[1] * k), static_cast<int>(c[2] * k)));
+        prop("pw-tag", "color", back ? std::string("#ffffff") : std::string("#323232"));
+        prop("pw-tag", "opacity", back ? std::string("1") : std::string("0.627"));
+    }
+}
+
+// A player's colour set in the game's w055 box (common_w055_message_connect_{yellow,blue,red,green}.brlan: waku,
+// borderline, con_light): players 1-4 the game's own, 5-12 their colour the same way.
+void PlayerSet(int p, int set[3][3]) {
+    constexpr int kSets[4][3][3] = {{{255, 206, 50}, {100, 100, 71}, {255, 255, 50}},
+                                    {{50, 100, 255}, {0, 71, 100}, {50, 50, 193}},
+                                    {{230, 0, 0}, {100, 0, 0}, {230, 50, 50}},
+                                    {{0, 255, 100}, {0, 100, 71}, {50, 255, 100}}};
+    if (p < 4) {
+        std::memcpy(set, kSets[p], sizeof(kSets[p]));
+        return;
+    }
+    const uint8_t* c = kColours[p % 12];
+    for (int k = 0; k < 3; ++k) {
+        set[0][k] = c[k];
+        set[1][k] = c[k] * 100 / 255;
+        set[2][k] = std::min(255, 50 + c[k] * 205 / 255);
+    }
+}
+std::string HexRgb(int r, int g, int b) {
+    char t[8];
+    std::snprintf(t, sizeof(t), "#%02x%02x%02x", std::clamp(r, 0, 255), std::clamp(g, 0, 255), std::clamp(b, 0, 255));
+    return t;
+}
+void SetProp(const std::string& id, const char* name, const std::string& value) {
+    if (Rml::Element* e = g_doc->GetElementById(id)) {
+        const std::string key = std::string("data-") + name;
+        if (e->GetAttribute<Rml::String>(key, "") != value) {
+            e->SetAttribute(key, value);
+            e->SetProperty(name, value);
+        }
+    }
+}
+// The stripes (w055 borderline: tt_pattern_chek_bokashi, lit 12 of its 32 rows, falling off over 5, dark the rest),
+// scrolled `shift` of a tile; for a box of `scale` (1 the reconnect window's).
+std::string StripesFor(const int lit[3], double shift) {
+    const double tile = 156.0 / 20.0 * 1080.0 / 456.0;
+    static const float kFall[] = {1.0f, 238 / 255.0f, 213 / 255.0f, 180 / 255.0f, 131 / 255.0f, 57 / 255.0f, 0.0f};
+    std::string g = "repeating-linear-gradient(180deg";
+    char t[64];
+    auto stop = [&](const std::string& c, double row) {
+        std::snprintf(t, sizeof(t), ", %s %.2fdp", c.c_str(), -shift * tile + tile * row / 32.0);
+        g += t;
+    };
+    const std::string l = HexRgb(lit[0], lit[1], lit[2]);
+    stop(l, 0.0);
+    stop(l, 11.5);
+    for (int k = 1; k < 7; ++k) stop(HexRgb(static_cast<int>(lit[0] * kFall[k]), static_cast<int>(lit[1] * kFall[k]), static_cast<int>(lit[2] * kFall[k])), 11.5 + k);
+    stop("#000000", 32.0);
+    stop(l, 32.0);
+    return g + ")";
+}
+// Join's 12 boxes: a joined player's lit in their set (the frame, the scrolling stripes, the glow, the controller white,
+// the tag lit; joining flashes white copies of the controller and the frame for 8 frames, the game's entry_light); a
+// free one unlit (grey, the controller dark, the A to press, no tag yet), as the reconnect window's gone box.
+void DrawJoinBoxes(uint32_t joined) {
+    static uint32_t s_frame = 0, s_was = 0;
+    static std::array<uint32_t, 12> s_joinedAt{};
+    ++s_frame;
+    const double shift = static_cast<double>(s_frame % 24) / 24.0;
+    for (int p = 0; p < 12; ++p) {
+        const std::string n = N(static_cast<uint32_t>(p));
+        const bool in = (joined >> p & 1u) != 0;
+        if (in && (s_was >> p & 1u) == 0) s_joinedAt[p] = s_frame;
+        SetClass("jb" + n, "in", in);
+        int set[3][3];
+        PlayerSet(p, set);
+        if (!in) {
+            const int grey[3][3] = {{128, 128, 136}, {40, 40, 44}, {60, 60, 64}};
+            std::memcpy(set, grey, sizeof(grey));
+        }
+        SetProp("jbw" + n, "image-color", HexRgb(set[0][0], set[0][1], set[0][2]));
+        SetProp("jbl" + n, "image-color", HexRgb(set[2][0], set[2][1], set[2][2]));
+        SetProp("jbin" + n, "decorator", StripesFor(set[1], in ? shift : 0.0));
+        SetSrc("art" + n, std::string("game://Scene/UI/MenuMulti.szs/pad_recognize/timg/") + (in ? PadArt(static_cast<uint32_t>(p)) : "tt_gccon_body") + ".tpl");
+        SetProp("art" + n, "image-color", in ? std::string("#ffffff") : std::string("#323232"));
+        const uint32_t since = s_frame - s_joinedAt[p];
+        const double flash = in && since < 8 ? 1.0 - since / 8.0 : 0.0;
+        char o[16];
+        std::snprintf(o, sizeof(o), "%.3f", flash * 248.0 / 255.0);
+        SetProp("jbf" + n, "opacity", o);
+        std::snprintf(o, sizeof(o), "%.3f", flash * 200.0 / 255.0 * 194.0 / 255.0);
+        SetProp("jbwf" + n, "opacity", o);
+        const uint8_t* c = kColours[p];
+        const double k = in ? 1.0 : 50.0 / 255.0;
+        SetProp("jbt" + n, "background-color", HexRgb(static_cast<int>(c[0] * k), static_cast<int>(c[1] * k), static_cast<int>(c[2] * k)));
+        SetProp("jbt" + n, "color", in ? std::string("#ffffff") : std::string("#323232"));
+        SetClass("jbt" + n, "hide", !in); // (the tag once the player has pressed A: the user, Dec 19)
+    }
+    s_was = joined;
+}
+
+void DrawLobby(uint32_t joined, uint32_t count) {
+    char text[96];
+    std::snprintf(text, sizeof(text), "Multiplayer (%uP)", count);
+    SetText("title", front_end::RulesOpen() ? std::string("Rules") : std::string(text));
+    DrawJoinBoxes(joined);
+    const std::array<uint32_t, 5> rules = front_end::Rules(); // class, CPU, items, races, courses
+    const uint32_t picked[7] = {front_end::Mode(), rules[0], rules[1], rules[2], rules[4], 0, front_end::Tvs() >= 2 ? 1u : 0u};
+    const uint32_t focus = front_end::Focus();
+    const bool battle = front_end::Mode() >= 2;
+    // The rows shown, packed from the top (battle: no Class; its Courses row the arenas).
+    uint32_t slot = 0;
+    for (uint32_t r = 0; r < kRowCount; ++r) {
+        const bool shown = !(battle && r == 1);
+        const int y = kRowY + static_cast<int>(slot) * kRowPitch;
+        SetClass("lp" + N(r), "hide", !shown);
+        SetBox("lp" + N(r), 95, y - 2);
+        SetClasses("lab" + N(r), r == focus ? "t-focus" : "t-dim");
+        SetClass("ul" + N(r), "hide", !shown);
+        SetBox("ul" + N(r), 530, y + 61);
+        SetText("lab" + N(r), r == kRowRaces && battle ? "Battles" : r == 4 && battle ? "Arenas" : kRowNames[r]);
+        uint32_t column = 0;
+        for (uint32_t k = 0; k < 4 && kRowOptions[r][k] != nullptr; ++k) {
+            const std::string id = "o" + N(r * 8 + k);
+            const bool on = shown;
+            const bool grown = on && r == focus && k == picked[r];
+            SetClasses(id, std::string(k == picked[r] ? "row-opt opt picked t-white" : "row-opt opt t-grey") + (grown ? " grown" : "") +
+                               (on ? "" : " hide"));
+            if (!on) continue;
+            const int x = kOptX + static_cast<int>(column++) * kOptPitch;
+            // (the focused pick grown about its centre as the game's: 352 x 92 for 275 x 70)
+            if (grown) SetBox(id, x - 38, y - 11, 351, 92);
+            else SetBox(id, x, y, kOptW, 70);
+            FitText(id, grown ? 331 : 259, grown ? 67.0f : 53.0f);
+        }
+        if (r == kRowRaces) {
+            SetClass("races", "grown", focus == kRowRaces);
+            if (focus == kRowRaces) SetBox("races", 965 - 38, y - 11, 491, 92);
+            else SetBox("races", 965, y, 415, 70);
+            SetBox("rl" + N(r), 647, y + 10);
+            SetBox("rr" + N(r), 1600, y + 10);
+        }
+        slot += shown ? 1 : 0;
+    }
+    const uint32_t races = front_end::RaceCount();
+    std::snprintf(text, sizeof(text), "%s: %u", battle ? "Battles" : "Races", races);
+    SetText("races", text);
+    SetClass("races", "grown", focus == kRowRaces);
+    SetClasses("start", std::string(focus == kRowStart ? "okb t-ok" : "rvb t-revise") + (count < 2 ? " off" : ""));
+    SetBox("start", 442, kRowY + static_cast<int>(slot) * kRowPitch + 4, 1036, kOkH);
+    // Join: last time's rules in two lines, Go and Change rules, the frame on the one picked.
+    const bool open = front_end::RulesOpen();
+    SetClass("page", "rules", open);
+    SetClass("page", "join", !open);
+    if (!open) {
+        if (battle) std::snprintf(text, sizeof(text), "%s", kRowOptions[0][front_end::Mode() % 4]);
+        else std::snprintf(text, sizeof(text), "%s,  %s", kRowOptions[0][front_end::Mode() % 4], kRowOptions[1][rules[0] % 4]);
+        SetText("rsum1", text);
+        std::string more = rules[1] == 3 ? std::string("No CPUs") : std::string(kRowOptions[2][rules[1] % 4]) + " CPUs";
+        more += rules[2] == 3 ? ",  no items" : std::string(",  ") + kRowOptions[3][rules[2] % 4] + " items";
+        SetText("rsum2", more);
+        more = std::to_string(races) + (battle ? (races == 1 ? " battle" : " battles") : (races == 1 ? " race" : " races"));
+        if (battle) more += rules[4] == 0 ? ",  arenas voted" : rules[4] == 2 ? ",  arenas in order" : ",  random arenas";
+        else more += rules[4] == 0 ? ",  courses voted" : rules[4] == 1 ? ",  random courses" : ",  courses in order";
+        more += front_end::Tvs() >= 2 ? ",  two TVs" : ",  one TV";
+        SetText("rsum3", more);
+        FitText("rsum1", 680, 75.0f);
+        FitText("rsum2", 680, 41.0f);
+        FitText("rsum3", 680, 41.0f);
+        // (as the game's OK and Revise: the focused one the lit plate, the other dark with its text dim)
+        const bool goFocus = front_end::JoinFocus() == 0;
+        SetClasses("go", std::string(goFocus ? "okb t-ok" : "rvb t-revise") + (count < 2 ? " off" : ""));
+        SetClasses("rulesbtn", goFocus ? "rvb t-revise" : "okb t-ok");
+        SetClass("jfr", "hide", true);
+        SetText("band", front_end::Refused() ? "2 players or more to start." : "A: join.  Go, or change the rules.");
+        return;
+    }
+    // The band: what the focused pick does (as the game's Rules page), or why it can't start.
+    std::string help = "Start with these rules.";
+    if (focus == kRowRaces) help = battle ? "How many battles to play." : "How many races in the series.";
+    else if (focus < kRowCount && kRowHelp[focus][picked[focus] % 4] != nullptr) help = kRowHelp[focus][picked[focus] % 4];
+    if (battle && focus == 4) help = picked[4] == 0 ? "Everyone votes for each arena." : picked[4] == 2 ? "The arenas, in order." : "A random arena each battle.";
+    if (battle && focus == 0 && picked[0] < 2) help = kRowHelp[0][picked[0]];
+    SetText("band", front_end::Refused() ? "2 players or more to start." : help);
+}
+
+// A font size that fits: the text's width at its base size (dp) within `room` dp, else smaller (measured each frame;
+// settles in a frame or two).
+void FitText(const std::string& id, int room, float base) {
+    Rml::Element* e = g_doc->GetElementById(id);
+    if (e == nullptr || !e->IsVisible()) return;
+    const float now = e->GetComputedValues().font_size();
+    const int width = Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML());
+    if (width <= 0 || now <= 0.0f) return;
+    const float scale = aurora::rmlui::get_ui_scale() > 0.0f ? aurora::rmlui::get_ui_scale() : 1.0f;
+    const float widthDp = static_cast<float>(width) / scale, nowDp = now / scale;
+    // (5% spare: the font's outline and the measure's rounding; a text just past its box is drawn from its left edge,
+    // no longer centred.)
+    const float want = std::min(base, nowDp * static_cast<float>(room) * 0.95f / widthDp);
+    if (std::fabs(want - nowDp) > 0.5f) {
+        e->SetProperty("font-size", std::to_string(want) + "dp");
+    }
+}
+
+// A big row's plan (two TVs, rows taller than the usual 116 dp): the model in a column on the left, as large as the row
+// allows (the game's texture has wide empty sides, so it may pass the column), and a text column on the right with
+// one centre line, the way the game's own pages put a player's things on one axis (Vehicles, Drift):
+//   stacked (240 dp or more):  name / vehicle picture between its arrows / vehicle name / drift plate between its arrows
+//   compact (less):            name / vehicle picture and its name side by side / drift plate
+// The gaps between the lines are equal; every line is centred on the column's axis.
+struct BigRow {
+    int model, modelCentre; // the model's size and its centre's x
+    int column, width;      // the text column's left edge and width
+    bool stacked;
+};
+BigRow PlanBigRow(int height) {
+    if (height >= 240) return {std::min(height - 12, 360), 140, 280, 268, true};
+    const int model = std::min(height - 12, 200);
+    return {model, 90, 170, 380, false};
+}
+
+// A row's place; a big row (height > 0) also its height and its pieces' places (else the CSS's).
+// (picking: the vehicle being chosen, its arrows shown; vehicle: its name, to set the compact line's width.)
+void PlaceRow(const std::string& n, int left, int top, int height, bool picking, const char* vehicle) {
+    static const char* const kPieces[] = {"who", "ride", "veh", "vn", "vl", "vr", "db", "dl", "dr", "face"};
+    Rml::Element* row = g_doc->GetElementById("row" + n);
+    if (row == nullptr) return;
+    const auto clear = [](Rml::Element* e) {
+        e->RemoveProperty("left");
+        e->RemoveProperty("top");
+        e->RemoveProperty("width");
+        e->RemoveProperty("height");
+        e->RemoveProperty("text-align");
+        e->RemoveAttribute("data-box");
+        if (e->GetId().rfind("veh", 0) == 0) e->RemoveProperty("font-size");
+    };
+    if (height <= 0) {
+        if (row->GetLocalProperty("height") != nullptr) {
+            clear(row);
+            for (const char* piece : kPieces) {
+                if (Rml::Element* e = g_doc->GetElementById(piece + n)) clear(e);
+            }
+        }
+        SetBox("row" + n, left, top);
+        return;
+    }
+    SetBox("row" + n, left, top, 560, height);
+    // ("Vehicle", before one is chosen: a step below the name, the game's second size.)
+    if (Rml::Element* e = g_doc->GetElementById("veh" + n)) e->SetProperty("font-size", "45.3dp");
+    const BigRow plan = PlanBigRow(height);
+    const int axis = plan.column + plan.width / 2, x0 = plan.column, w = plan.width;
+    constexpr int kName = 60, kArrowW = 49, kArrowH = 40, kPlateW = 186, kPlateH = 44, kLine = 40;
+    // (Text boxes span the column, centred; the font's line box sits 8 dp above a plate's top, as .dbox div's.)
+    const auto text = [&](const char* piece, int top, int lineHeight) {
+        SetBox(piece + n, x0, top, w, lineHeight);
+        if (Rml::Element* e = g_doc->GetElementById(piece + n)) e->SetProperty("text-align", "center");
+    };
+    if (plan.stacked) {
+        constexpr int kRideW = 132, kRideH = 69;
+        const int content = kName + kRideH + kLine + kPlateH, gap = (height - content) / 5;
+        int y = gap;
+        text("who", y, kName);
+        y += kName + gap;
+        SetBox("ride" + n, axis - kRideW / 2, y, kRideW, kRideH);
+        text("veh", y + (kRideH - 57) / 2, 57);
+        SetBox("vl" + n, axis - kRideW / 2 - 16 - kArrowW, y + (kRideH - kArrowH) / 2);
+        SetBox("vr" + n, axis + kRideW / 2 + 16, y + (kRideH - kArrowH) / 2);
+        y += kRideH;
+        text("vn", y, kLine);
+        y += kLine + gap;
+        SetBox("db" + n, axis - kPlateW / 2, y);
+        SetBox("dl" + n, axis - kPlateW / 2 - 8 - kArrowW, y + (kPlateH - kArrowH) / 2);
+        SetBox("dr" + n, axis + kPlateW / 2 + 8, y + (kPlateH - kArrowH) / 2);
+        return;
+    }
+    // Compact: the vehicle's line is its picture then its name, the pair centred on the axis, the name flush against
+    // the picture; while the vehicle is being picked, its arrows either side of the picture.
+    constexpr int kRideW = 100, kRideH = 52, kNameMax = 170, kSpace = 10;
+    int kNameW = kNameMax;
+    if (Rml::Element* e = g_doc->GetElementById("vn" + n)) {
+        const float scale = aurora::rmlui::get_ui_scale() > 0.0f ? aurora::rmlui::get_ui_scale() : 1.0f;
+        const int measured = static_cast<int>(static_cast<float>(Rml::ElementUtilities::GetStringWidth(e, Rml::String(vehicle))) / scale + 0.5f);
+        if (measured > 0) kNameW = std::min(measured, kNameMax);
+    }
+    const int arrows = picking ? kArrowW : 0;
+    const int content = kName + kRideH + kPlateH, gap = std::max(2, (height - content) / 4);
+    int y = gap;
+    text("who", y, kName);
+    y += kName + gap;
+    const int pair = arrows + kRideW + arrows + kSpace + kNameW, px = axis - pair / 2;
+    SetBox("vl" + n, px, y + (kRideH - kArrowH) / 2);
+    SetBox("ride" + n, px + arrows, y, kRideW, kRideH);
+    SetBox("vr" + n, px + arrows + kRideW, y + (kRideH - kArrowH) / 2);
+    text("veh", y + (kRideH - 57) / 2, 57);
+    SetBox("vn" + n, px + 2 * arrows + kRideW + kSpace, y + (kRideH - kLine) / 2, kNameMax, kLine);
+    if (Rml::Element* e = g_doc->GetElementById("vn" + n)) e->SetProperty("text-align", "left");
+    y += kRideH + gap;
+    SetBox("db" + n, axis - kPlateW / 2, y);
+    SetBox("dl" + n, axis - kPlateW / 2 - 8 - kArrowW, y + (kPlateH - kArrowH) / 2);
+    SetBox("dr" + n, axis + kPlateW / 2 + 8, y + (kPlateH - kArrowH) / 2);
+}
+
+// MKW_FRONT_END_CARDS's grid: 2 rows of 12 small cards (the cursor follows: front_end::SetCardColumns).
+struct Box4 {
+    int x, y, w, h;
+};
+constexpr int kGridCols = 12, kMiniPitchX = 112, kMiniPitchY = 120;
+Box4 CardCell(uint32_t i, bool cards, int gridLeft) {
+    if (!cards) return {620 + static_cast<int>(i % 5) * 138, 146 + static_cast<int>(i / 5) * 152, 128, 140};
+    const uint32_t place = front_end::CardPlace(i, kGridCols); // (Double Dash's pairs in columns)
+    return {gridLeft + static_cast<int>(place % kGridCols) * kMiniPitchX, 146 + static_cast<int>(place / kGridCols) * kMiniPitchY, 104, 112};
+}
+
+// A tall card (MKW_FRONT_END_CARDS): everything on its centre line, top to bottom: the name, the driver (as large as
+// the card allows: the game's texture has wide empty sides, so its box may pass the card's edges), the vehicle's
+// picture between its arrows, its name, the drift plate between its arrows. A shelf card (the other TV's): the name,
+// the driver, the vehicle's name. Returns the driver's box (page coordinates).
+Box4 PlaceCard(const std::string& n, const Box4& b, bool shelf, int border) {
+    SetBox("row" + n, b.x, b.y, b.w, b.h);
+    // (The pieces are placed inside the card's border: its box is the border's outside, its pieces start inside it,
+    // so centred on the inside's width, w, they are centred on the card as drawn.)
+    const int w = b.w - 2 * border, h = b.h - 2 * border;
+    const auto centre = [&](const char* piece, int top, int height) {
+        SetBox(piece + n, 8, top, w - 16, height);
+        if (Rml::Element* e = g_doc->GetElementById(piece + n)) e->SetProperty("text-align", "center");
+    };
+    if (shelf) {
+        centre("who", 40, 50);
+        centre("vn", h - 48, 40);
+        const int top = 92, bottom = h - 52, s = std::max(48, std::min(bottom - top, w * 8 / 5));
+        return {b.x + border + w / 2 - s / 2, b.y + border + bottom - s, s, s};
+    }
+    constexpr int kPlateW = 150, kPlateH = 44, kArrowW = 34, kArrowH = 28, kRideW = 132, kRideH = 69;
+    const int plateTop = h - 14 - kPlateH;
+    SetBox("db" + n, w / 2 - kPlateW / 2, plateTop);
+    SetBox("dl" + n, w / 2 - kPlateW / 2 - 4 - kArrowW, plateTop + (kPlateH - kArrowH) / 2);
+    SetBox("dr" + n, w / 2 + kPlateW / 2 + 4, plateTop + (kPlateH - kArrowH) / 2);
+    const int nameTop = plateTop - 8 - 40;
+    centre("vn", nameTop, 40);
+    const int rideTop = nameTop - 4 - kRideH;
+    SetBox("ride" + n, w / 2 - kRideW / 2, rideTop, kRideW, kRideH);
+    centre("veh", rideTop + (kRideH - 57) / 2, 57);
+    if (Rml::Element* e = g_doc->GetElementById("veh" + n)) e->SetProperty("font-size", "45.3dp");
+    SetBox("vl" + n, w / 2 - kRideW / 2 - 6 - kArrowW, rideTop + (kRideH - kArrowH) / 2);
+    SetBox("vr" + n, w / 2 + kRideW / 2 + 6, rideTop + (kRideH - kArrowH) / 2);
+    centre("who", 44, 60);
+    const int top = 106, bottom = rideTop - 6, s = std::max(64, std::min({bottom - top, w * 2, 600}));
+    return {b.x + border + w / 2 - s / 2, b.y + border + bottom - s, s, s};
+}
+
+void DrawChars(uint32_t joined) {
+    SetText("title", "Characters &amp; Vehicles");
+    // MKW_FRONT_END_MODEL_LAYOUT=tall (with MKW_FRONT_END_MODELS): taller rows at 8 players or fewer.
+    static const bool tallOn = [] {
+        const char* v = EnvSwitches::Get("MKW_FRONT_END_MODEL_LAYOUT");
+        return v != nullptr && std::strcmp(v, "tall") == 0;
+    }();
+    // Two TVs, each its own page (g_perTv): this TV's players in the rows, in port order from the top left; the
+    // other TV's as chips in the title bar.
+    uint32_t own = joined;
+    if (g_perTv) {
+        own = 0;
+        for (uint32_t p = 0; p < 12; ++p) {
+            if ((joined >> p & 1u) != 0 && front_end::Tv(p) == g_tv) own |= 1u << p;
+        }
+    }
+    const bool tall = tallOn && std::popcount(own) <= 8;
+    // Two TVs: this TV's players down the left, the other TV's down the right (dimmed) (the user's pick, Dec 19);
+    // MKW_FRONT_END_TV_LAYOUT=chips: this TV's on both sides, the other TV's as chips in the title bar.
+    static const bool sidesOn = [] {
+        const char* v = EnvSwitches::Get("MKW_FRONT_END_TV_LAYOUT");
+        return v == nullptr || std::strcmp(v, "chips") != 0;
+    }();
+    const bool sides = g_perTv && sidesOn;
+    const uint32_t others = joined & ~own, shown = sides ? joined : own;
+    // The big rows' height (0: the usual rows): two TVs, 3 or fewer a side (sides: 5 or fewer in the longer column).
+    const int perColumn = sides ? std::max(std::popcount(own), std::popcount(others)) : (std::popcount(own) + 1) / 2;
+    const int bigH = g_perTv && perColumn >= 1 && perColumn <= (sides ? 5 : 3) ? (760 - (perColumn - 1) * 10) / perColumn : 0;
+    // MKW_FRONT_END_CARDS=1 (the user's tall-cards idea, Dec 19): on a TV with 6 or fewer of its players, tall cards
+    // along the bottom and the grid above in 2 rows of 12, gone once nobody on the TV is choosing a character (the
+    // cards then take the height); a done player's card narrower, with OK!; on two TVs the other TV's players on a
+    // dimmed shelf at the right.
+    static const bool cardsOn = EnvSwitches::Get("MKW_FRONT_END_CARDS") != nullptr;
+    const bool cards = cardsOn && std::popcount(own) >= 1 && std::popcount(own) <= 6;
+    front_end::SetCardColumns(g_tv, cards ? kGridCols : 5);
+    const bool shelf = cards && g_perTv && others != 0;
+    bool anyChoosing = false;
+    for (uint32_t p = 0; p < 12; ++p) anyChoosing |= (own >> p & 1u) != 0 && front_end::StageOf(p) == 0;
+    const int areaRight = shelf ? 1530 : 1890, gridLeft = 30 + (areaRight - 30 - (kGridCols * kMiniPitchX - 8)) / 2;
+    std::array<Box4, 12> place{};
+    if (cards) {
+        const int top = anyChoosing ? 146 + 2 * kMiniPitchY + 14 : 146, bottom = 906, gap = 16;
+        float sum = 0;
+        int count = 0;
+        for (uint32_t p = 0; p < 12; ++p) {
+            if ((own >> p & 1u) == 0) continue;
+            sum += front_end::StageOf(p) >= 3 ? 0.62f : 1.0f;
+            ++count;
+        }
+        const float unit = std::min(340.0f, static_cast<float>(areaRight - 30 - gap * (count - 1)) / sum);
+        float used = 0;
+        for (uint32_t p = 0; p < 12; ++p) {
+            if ((own >> p & 1u) != 0) used += unit * (front_end::StageOf(p) >= 3 ? 0.62f : 1.0f);
+        }
+        float x = 30 + (static_cast<float>(areaRight - 30 - gap * (count - 1)) - used) / 2;
+        for (uint32_t p = 0; p < 12; ++p) {
+            if ((own >> p & 1u) == 0) continue;
+            const int w = static_cast<int>(unit * (front_end::StageOf(p) >= 3 ? 0.62f : 1.0f));
+            place[p] = {static_cast<int>(x), top, w, bottom - top};
+            x += static_cast<float>(w + gap);
+        }
+        if (shelf) {
+            const int m = std::popcount(others), columns = m > 1 ? 2 : 1, rows = (m + columns - 1) / columns;
+            const int cw = (340 - 16 * (columns - 1)) / columns, ch = (760 - 12 * (rows - 1)) / rows;
+            int j = 0;
+            for (uint32_t p = 0; p < 12; ++p) {
+                if ((others >> p & 1u) == 0) continue;
+                place[p] = {1550 + (j % columns) * (cw + 16), 146 + (j / columns) * (ch + 12), cw, ch};
+                ++j;
+            }
+        }
+    }
+    SetText("band", "Character, vehicle, then drift.  Everyone at once.");
+    int chip = 0;
+    for (uint32_t p = 0; p < 12; ++p) {
+        const bool other = g_perTv && !sides && !cards && (others >> p & 1u) != 0;
+        SetClasses("oc" + N(p), std::string("chip pl p") + N(p + 1) + (front_end::StageOf(p) >= 3 ? " lit" : "") + (other ? "" : " hide"));
+        if (other) {
+            SetBox("oc" + N(p), 700 + chip++ * 196, 36);
+            SetSrc("ocf" + N(p), std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOf(p) % kCardCount].code +
+                                     "_64x64.tpl");
+        }
+    }
+    // Cards: lit in the colour of the first player choosing on it, with up to 4 of their tags at its foot.
+    std::array<int, 25> onCard{};
+    std::array<int, 25> first{};
+    first.fill(-1);
+    for (uint32_t p = 0; p < 12; ++p) {
+        const bool in = (own >> p & 1u) != 0;
+        const uint32_t card = front_end::CardOf(p) % kCardCount;
+        const uint32_t stage = front_end::StageOf(p);
+        const bool choosing = in && stage == 0;
+        const int k = choosing ? onCard[card]++ : 99; // (99: no tag)
+        // (A card's tags: up to 4 on the 5-wide grid; on the cards layout's small cards, smaller, 2 a line, up to 6:
+        // the TV's own players, all on one character if they like.)
+        SetClass("ct" + N(p), "hide", k >= 4);
+        SetClass("ct" + N(p), "mini", cards);
+        if (k < 4) {
+            if (first[card] < 0) first[card] = static_cast<int>(p);
+            const Box4 cell = CardCell(card, cards, gridLeft);
+            // (The user's call: the first player's tag at the card's top left, over the centred picture, the next
+            // ones below it in player order; placed each frame, so one leaving moves the rest up.)
+            if (cards) SetBox("ct" + N(p), cell.x + 3, cell.y + 3 + k * 27);
+            else SetBox("ct" + N(p), cell.x + 3, cell.y + 3 + k * 34);
+        }
+        // The player's row (MKW_FRONT_END_MODEL_LAYOUT=tall: 4 taller rows a side when 8 or fewer play).
+        const std::string n = N(p);
+        // Two TVs, each its own page: big rows that fill the height (PlanBigRow); sides: a column each.
+        const bool far = (sides || shelf) && (others >> p & 1u) != 0;
+        const uint32_t group = far ? others : sides || g_perTv ? own : joined;
+        const uint32_t index = static_cast<uint32_t>(std::popcount(group & ((1u << p) - 1u)));
+        const uint32_t line = sides ? index : g_perTv ? index / 2 : p / 2;
+        const bool right = sides ? far : (g_perTv ? index : p) % 2 != 0;
+        const int rowX = cards ? place[p].x : right ? 1890 - 560 : 30;
+        const bool big = !cards && bigH > 0;
+        const int rowY = cards ? place[p].y : 146 + static_cast<int>(line) * (big ? bigH + 10 : tall ? 190 : 125);
+        Box4 modelBox{};
+        if (cards && (in || far)) modelBox = PlaceCard(n, place[p], far, stage >= 3 ? 3 : 2); // (.pl's border: 3 dp lit)
+        else PlaceRow(n, rowX, rowY, big ? bigH : 0, stage == 1, VehicleName(front_end::VehicleOf(p)));
+        const bool rowIn = cards ? in || far : (shown >> p & 1u) != 0;
+        SetClasses("row" + n, std::string("player pl p") + N(p + 1) + (stage >= 3 ? " lit" : "") + (!cards && (tall || big) ? " tall" : "") +
+                                  (cards ? " card" : "") + (far ? " far" : "") + (rowIn ? "" : " hide"));
+        SetClass("mdl" + n, "far", far);
+        if (!rowIn) {
+            SetClass("mdl" + n, "hide", true);
+            continue;
+        }
+        SetSrc("face" + n, std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[card].code + "_64x64.tpl");
+        // The driver's model in place of the face, once the game draws it (its texture's EFB copy, aurora's
+        // register_copy_texture; the source names the address: a new scene's models have new textures).
+        uint32_t width = 0, height = 0;
+        const uint32_t model = front_end::ModelShown(p) ? front_end::ModelBuffer(p, &width, &height) : 0u;
+        if (model != 0) {
+            char source[40];
+            std::snprintf(source, sizeof(source), "efb://model%u-%08x", p, model);
+            static std::array<uint32_t, 12> s_registered{};
+            if (s_registered[p] != model) {
+                s_registered[p] = model;
+                aurora::rmlui::register_copy_texture(source, GuestToHostPtr(model, 0), width, height);
+            }
+            SetSrc("mdl" + n, source);
+        }
+        // Its place: in the row, where the face is (116 dp, or 170 in tall rows, or a big row's own size).
+        // (A big row's: up to 360 dp, centred 145 dp in: the game's texture has wide empty sides, so the driver shows
+        // about the game's own size and its empty sides may pass the row's edge.) A card's: PlaceCard's.
+        const BigRow plan = PlanBigRow(big ? bigH : 0);
+        if (cards) {
+            SetBox("mdl" + n, modelBox.x, modelBox.y, modelBox.w, modelBox.h);
+            const int border = stage >= 3 ? 3 : 2;
+            SetBox("face" + n, modelBox.x - rowX - border + modelBox.w / 2 - 32, modelBox.y - rowY - border + modelBox.h - 72);
+        } else {
+            const int s = big ? plan.model : tall ? 170 : 116;
+            SetBox("mdl" + n, rowX + (big ? plan.modelCentre - s / 2 : tall ? 6 : 44), rowY + (big ? (bigH - s) / 2 : tall ? 5 : 6), s, s);
+        }
+        SetText("vn" + n, VehicleName(front_end::VehicleOf(p)));
+        SetClass("vn" + n, "hide", !(big || cards) || stage == 0);
+        SetClass("mdl" + n, "hide", model == 0);
+        SetClass("face" + n, "hide", model != 0);
+        SetText("who" + n, kCardArt[card].name);
+        SetClasses("who" + n, stage == 0 ? "name t-dim" : "name t-white");
+        SetSrc("ride" + n, VehicleArt(front_end::VehicleOf(p)));
+        SetClass("ride" + n, "hide", stage == 0 || (far && cards));
+        SetClass("veh" + n, "hide", stage != 0 || (far && cards));
+        SetClass("vl" + n, "hide", stage != 1 || (far && cards));
+        SetClass("vr" + n, "hide", stage != 1 || (far && cards));
+        SetClass("dl" + n, "hide", stage != 2 || (far && cards));
+        SetClass("dr" + n, "hide", stage != 2 || (far && cards));
+        SetClasses("db" + n, std::string(stage < 2 ? "dbox empty" : stage == 2 ? "dbox opt picking" : "dbox opt picked") + ((far && cards) ? " hide" : ""));
+        SetText("dt" + n, stage < 2 ? "Drift" : front_end::DriftOf(p) == 0 ? "Modern" : "Classic");
+        SetClasses("dt" + n, stage < 2 ? "t-dim" : "t-lit");
+        // OK! on a done player's card, at the driver's feet.
+        const bool ok = cards && !far && stage >= 3;
+        SetClass("ok" + n, "hide", !ok);
+        if (ok) SetBox("ok" + n, place[p].x, modelBox.y + modelBox.h - 84, place[p].w, 80);
+        // Text never past its box: the name and the vehicle's name shrink to fit the row's width.
+        const int room = cards ? place[p].w - 16 : 0;
+        FitText("who" + n, cards ? room : big ? plan.width - 8 : 560 - (tall ? 190 : 150) - 12, cards && far ? 45.3f : 56.7f);
+        FitText("vn" + n, cards ? room : big ? (plan.stacked ? plan.width - 8 : 170) : 560 - (tall ? 190 : 150) - 12, 36.0f);
+    }
+    for (uint32_t i = 0; i < static_cast<uint32_t>(kCardCount); ++i) {
+        const Box4 cell = CardCell(i, cards, gridLeft);
+        SetBox("card" + N(i), cell.x, cell.y);
+        SetClasses("card" + N(i), (first[i] >= 0 ? "card pl lit p" + N(static_cast<uint32_t>(first[i]) + 1) : std::string("card glass")) +
+                                      (cards ? " mini" : "") + (cards && !anyChoosing ? " hide" : ""));
+    }
+}
+
+void SetAttr(const std::string& id, const char* name, const std::string& value) {
+    if (Rml::Element* e = g_doc->GetElementById(id); e != nullptr && e->GetAttribute<Rml::String>(name, "") != value) {
+        e->SetAttribute(name, value);
+    }
+}
+
+// The course names on their tiles: one size for all 32 (the grid's one text size), the largest at which the
+// longest fits; measured once the page has laid them out.
+void FitNames() {
+    static std::array<Rml::ElementDocument*, 2> s_done{};
+    if (s_done[g_tv % 2] == g_doc) return;
+    float scale = 1.0f;
+    for (uint32_t i = 0; i < 32; ++i) {
+        Rml::Element* e = g_doc->GetElementById("cn" + N(i));
+        if (e == nullptr || e->GetClientWidth() <= 0) return;
+        const int width = Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML());
+        if (width <= 0) return;
+        const float room = e->GetClientWidth() * (276.0f / 288.0f);
+        scale = std::min(scale, room / static_cast<float>(width));
+    }
+    s_done[g_tv % 2] = g_doc;
+    for (uint32_t i = 0; i < 10; ++i) {
+        if (Rml::Element* e = g_doc->GetElementById("an" + N(i))) e->SetProperty("font-size", std::to_string(45.3f * scale) + "dp");
+    }
+    for (uint32_t i = 0; i < 32; ++i) {
+        g_doc->GetElementById("cn" + N(i))->SetProperty("font-size", std::to_string(45.3f * scale) + "dp");
+    }
+}
+
+float NowFrames();
+
+void DrawCourses(uint32_t joined, bool two) {
+    // Battle: the arena page, the same vote over the 10 arenas (front_end::Picks).
+    const bool bt = front_end::Mode() >= 2;
+    const uint32_t picks = bt ? 10u : 32u;
+    SetClass("page", "arenas", bt);
+    SetText("title", bt ? "Arenas" : "Courses");
+    const auto tileId = [&](uint32_t i) { return (bt ? "arena" : "course") + N(i); };
+    const auto tileX = [&](uint32_t i) { return bt ? ArenaX(i) : TileX(static_cast<int>(i / 4), static_cast<int>(i % 4)); };
+    const auto tileY = [&](uint32_t i) { return bt ? ArenaY(i) : TileY(static_cast<int>(i / 4)); };
+    const auto name = [&](uint32_t i) { return bt ? ArenaName(i) : CourseName(front_end::CupCourse(i / 4, i % 4)); };
+    const int perTile = bt ? 7 : 4; // (the tags a tile's top holds; more: one fewer and "+N")
+    const bool in = front_end::VoteIn();
+    const int32_t drawn = front_end::Drawn();
+    const bool decided = front_end::Decided();
+    const int32_t gold = front_end::RouletteRow(); // the vote list's row under the roulette's light (-1 none)
+    // Where each player is: their vote, else their cursor.
+    std::array<int32_t, 12> at{};
+    std::array<int, 32> count{};
+    for (uint32_t p = 0; p < 12; ++p) {
+        const int32_t v = front_end::VoteOf(p);
+        at[p] = (joined >> p & 1u) == 0 ? -1 : v >= 0 ? v : static_cast<int32_t>(front_end::CursorOf(p));
+        if (at[p] >= 0) ++count[static_cast<uint32_t>(at[p])];
+    }
+    // The vote list's order (the game's online vote rows): the votes in the order cast, then those still choosing.
+    std::array<uint32_t, 12> order{};
+    uint32_t n = 0;
+    for (uint32_t pass = 0; pass < 2; ++pass) {
+        for (uint32_t p = 0; p < 12; ++p) {
+            if ((joined >> p & 1u) == 0 || (front_end::VoteOf(p) >= 0) != (pass == 0)) continue;
+            order[n++] = p;
+        }
+        if (pass == 0) {
+            std::sort(order.begin(), order.begin() + n,
+                      [](uint32_t a, uint32_t b) { return front_end::VoteOrderOf(a) < front_end::VoteOrderOf(b); });
+        }
+    }
+    // The preview: the vote under the roulette's light, the drawn one once decided, else the course most players
+    // are on (the first such).
+    int32_t shown = decided && drawn >= 0 && drawn < 12 ? front_end::VoteOf(static_cast<uint32_t>(drawn))
+                    : gold >= 0 && static_cast<uint32_t>(gold) < n ? front_end::VoteOf(order[static_cast<uint32_t>(gold)])
+                                                                   : -1;
+    if (shown < 0) {
+        shown = 0;
+        for (int i = 1; i < static_cast<int>(picks); ++i) shown = count[static_cast<uint32_t>(i)] > count[static_cast<uint32_t>(shown)] ? i : shown;
+    }
+    const uint32_t sh = static_cast<uint32_t>(shown) % picks;
+    const uint32_t sc = bt ? 8 + sh / 5 : sh / 4, sr = sh % 4;
+    uint32_t want = 1u << sc;
+    // The tags in a strip along the tile's top, above the name: up to 4; more, and the first 3 and "+N".
+    std::array<int, 32> placed{};
+    std::array<uint32_t, 32> last{};
+    for (uint32_t p = 0; p < 12; ++p) {
+        const uint32_t i = at[p] >= 0 ? static_cast<uint32_t>(at[p]) : 0;
+        const int k = at[p] >= 0 ? placed[i]++ : 0;
+        if (at[p] < 0 || (count[i] > perTile && k >= perTile - 1)) {
+            SetClass("cur" + N(p), "hide", true);
+            if (at[p] >= 0) last[i] = p;
+            continue;
+        }
+        last[i] = p;
+        want |= in ? 0u : 1u << (bt ? 8 + i / 5 : i / 4);
+        SetClasses("cur" + N(p), "tag p" + N(p + 1) + (front_end::VoteOf(p) >= 0 ? " locked" : ""));
+        SetBox("cur" + N(p), tileX(i) + 2 + k * 71, tileY(i) + 1);
+    }
+    FitNames();
+    const std::string tileClass = bt ? "ctile atile" : "ctile";
+    for (uint32_t i = 0; i < 32; ++i) {
+        const bool more = i < picks && count[i] > perTile;
+        SetClass("more" + N(i), "hide", !more);
+        if (more) {
+            SetText("more" + N(i), "+" + N(static_cast<uint32_t>(count[i] - (perTile - 1))));
+            SetBox("more" + N(i), tileX(i) + 2 + (perTile - 1) * 71, tileY(i) + 1);
+        }
+        if (i >= picks) continue;
+        const bool here = placed[i] > 0 && !in;
+        const bool lit = in && i == sh;
+        SetClasses(tileId(i), lit ? tileClass + " gold live" : here ? tileClass + " pl lit p" + N(last[i] + 1) + " live" : tileClass + " glass");
+    }
+    front_end_movie::Want(want);
+    SetSrc("pvimg", std::string("movie://") + kMovies[sc]);
+    SetAttr("pvimg", "rect", bt ? ArenaRect(sh, 121) : "0 " + N(sr * front_end_movie::kBandHeight) + " 400 " + N(front_end_movie::kBandHeight));
+    SetClass("prev", "gold", decided);
+    SetText("pvname", name(sh));
+    // The vote list. The roulette's light: the row gold; decided, the drawn row flashes (the game's decision_color,
+    // 50 frames: bright, dim, bright).
+    const float flash = 0.55f + 0.45f * std::cos(NowFrames() * 6.2831853f / 50.0f);
+    for (uint32_t k = 0; k < 12; ++k) {
+        SetClass("vote" + N(k), "hide", k >= n);
+        if (k >= n) continue;
+        const uint32_t p = order[k];
+        const int32_t v = front_end::VoteOf(p);
+        const bool lit = static_cast<int32_t>(k) == gold;
+        SetClasses("vote" + N(k), v < 0 ? std::string("vrow glass") : lit ? std::string("vrow gold") : "vrow pl p" + N(p + 1));
+        if (Rml::Element* row = g_doc->GetElementById("vote" + N(k))) {
+            const float opacity = decided && lit ? flash : 1.0f;
+            if (std::fabs(row->GetProperty<float>("opacity") - opacity) > 0.01f) row->SetProperty("opacity", std::to_string(opacity));
+        }
+        SetSrc("vote-face" + N(k), std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOf(p) % kCardCount].code + "_64x64.tpl");
+        SetClasses("vote-tag" + N(k), "tag p" + N(p + 1));
+        SetText("vote-tag" + N(k), "P" + N(p + 1));
+        SetText("vote-name" + N(k), v >= 0 ? name(static_cast<uint32_t>(v) % picks) : "...");
+        SetClasses("vote-name" + N(k), v >= 0 ? (static_cast<int32_t>(k) == gold ? "vname t-lit" : "vname t-white") : "vname t-dim");
+    }
+    char text[96];
+    SetText("band", decided ? std::string(name(sh)) + "!"
+                    : in    ? std::string("The vote decides...")
+                    : bt    ? std::string("Everyone: pick an arena, A to vote.  B: take it back.  Y: random.")
+                               : std::string("Everyone: pick a course, A to vote.  B: take it back.  Y: random."));
+    const std::array<uint32_t, 5> rules = front_end::Rules();
+    const uint32_t mode = front_end::Mode() % 4;
+    if (bt) std::snprintf(text, sizeof(text), "Battle %u of %u   %s%s", front_end::SeriesRace(), front_end::SeriesRaces(), kRowOptions[0][mode], two ? "   Two TVs" : "");
+    else std::snprintf(text, sizeof(text), "Race %u of %u   %s %s%s", front_end::SeriesRace(), front_end::SeriesRaces(),
+                       kRowOptions[1][rules[0] % 4], kRowOptions[0][mode], two ? "   Two TVs" : "");
+    SetText("pfacts", text);
+}
+
+
+// ---- The game's menu animations (its BRLAN files, frontend-study/x/MenuMulti/button/anim) ----------------------
+// Keyframes as the game has them (frame, value, slope; NW4R's hermite curves), at 60 frames a second:
+//  - select (common_w004_menu_free_to_select / w006_chara_free_to_select, 4 frames): the button grows from 0.9 to
+//    1 in 3 frames, and its light (text_light_01 / chara_light_01, a bright copy of its text or picture) flashes:
+//    stretched 1.849 wide and 0.603 tall, back to 1 over 29 frames while it fades from 255 to 0 in 25;
+//  - ok (text_light_01_ok, 31 frames): the same grow and light when a button is chosen, and the text's own pulse
+//    (text_light_02_select: 1.054 wide at frame 5, 1.012 at 11, 1 at 30; 0.852 tall at 1, back to 1 at 30);
+//  - the focused button's loop (fuchi_check_loop, 200 frames): the light and the grow again at frame 100;
+//  - the page in (fade_in, 11 frames).
+// Each is a light element (a copy of the button, drawn over it, no plate) and the button's own transform.
+struct Key {
+    float frame, value, slope;
+};
+float Curve(const Key* keys, size_t n, float f) {
+    if (f <= keys[0].frame) return keys[0].value;
+    for (size_t i = 0; i + 1 < n; ++i) {
+        const Key& a = keys[i];
+        const Key& b = keys[i + 1];
+        if (f > b.frame) continue;
+        const float span = b.frame - a.frame;
+        if (span <= 0.0f) return b.value;
+        const float t = (f - a.frame) / span, t2 = t * t, t3 = t2 * t;
+        return (2 * t3 - 3 * t2 + 1) * a.value + (-2 * t3 + 3 * t2) * b.value + (t3 - 2 * t2 + t) * a.slope * span +
+               (t3 - t2) * b.slope * span;
+    }
+    return keys[n - 1].value;
+}
+constexpr Key kGrow[] = {{0, 0.9f, 0.033f}, {3, 1.0f, 0.033f}};
+constexpr Key kLightW[] = {{0, 1, 0}, {1, 1.849f, 0.441f}, {1, 1.849f, 0.027f}, {30, 1, -0.029f}};
+constexpr Key kLightH[] = {{0, 1, -0.397f}, {1, 0.603f, -0.397f}, {1, 0.603f, 0.027f}, {30, 1, 0}};
+constexpr Key kLightAlpha[] = {{0, 255, -10.2f}, {25, 0, 0}};
+constexpr Key kPulseW[] = {{0, 1, 0}, {5, 1.054f, 0}, {11, 1.012f, -0.002f}, {30, 1, 0}};
+constexpr Key kPulseH[] = {{0, 1, -0.148f}, {1, 0.852f, -0.397f}, {1, 0.852f, 0.014f}, {21, 0.993f, 0.001f}, {30, 1, 0}};
+constexpr float kPageInFrames = 11;
+template <size_t N> float Curve(const Key (&keys)[N], float f) { return Curve(keys, N, f); }
+
+enum AnimKind { kAnimSelect, kAnimOk, kAnimPageIn };
+struct Anim {
+    Rml::Element* target = nullptr;
+    Rml::Element* light = nullptr;
+    AnimKind kind = kAnimSelect;
+    float start = 0;
+    float slide = 0; // the page in: from this many dp to the side
+};
+std::vector<Anim> g_anims;
+float NowFrames() { return static_cast<float>(SDL_GetTicks()) * 0.06f; }
+
+void EndAnim(Anim& a) {
+    if (a.light != nullptr && a.light->GetParentNode() != nullptr) {
+        a.light->GetParentNode()->RemoveChild(a.light);
+    }
+    a.light = nullptr;
+    if (a.target != nullptr) {
+        a.target->RemoveProperty("transform");
+        if (a.kind == kAnimPageIn) a.target->RemoveProperty("opacity");
+    }
+}
+void Animate(const std::string& id, AnimKind kind, float slide = 0) {
+    Rml::Element* target = g_doc != nullptr ? g_doc->GetElementById(id) : nullptr;
+    if (target == nullptr) {
+        return;
+    }
+    for (Anim& a : g_anims) { // a new one on the same button replaces the one playing
+        if (a.target == target) {
+            EndAnim(a);
+            a.target = nullptr;
+        }
+    }
+    std::erase_if(g_anims, [](const Anim& a) { return a.target == nullptr; });
+    Anim a{target, nullptr, kind, NowFrames(), slide};
+    // (No light for the focus frame, a plate only, a player's row, whose parts have ids of their own, or a course row:
+    // grown as one piece, a light as wide as the row drew its name a second time, well off the first.)
+    const bool light = id != "fr" && id.rfind("row", 0) != 0 && id.rfind("course", 0) != 0;
+    if (kind != kAnimPageIn && light && target->GetParentNode() != nullptr) {
+        // The light: a copy of the button without its plate, over it, letting the mouse through.
+        Rml::ElementPtr copy = target->Clone();
+        copy->SetId("");
+        copy->SetProperty("decorator", "none");
+        copy->SetProperty("border-width", "0dp");
+        copy->SetProperty("background-color", "#00000000");
+        copy->SetProperty("font-family", "KartWhite");
+        copy->SetProperty("pointer-events", "none");
+        copy->SetProperty("opacity", "0");
+        a.light = target->GetParentNode()->AppendChild(std::move(copy));
+    }
+    g_anims.push_back(a);
+}
+void StepAnims() {
+    const float now = NowFrames();
+    char buf[64];
+    for (Anim& a : g_anims) {
+        const float f = now - a.start;
+        float sx = 1, sy = 1;
+        bool done = false;
+        if (a.kind == kAnimPageIn) {
+            const float t = std::min(f / kPageInFrames, 1.0f);
+            std::snprintf(buf, sizeof(buf), "%.3f", t);
+            a.target->SetProperty("opacity", buf);
+            std::snprintf(buf, sizeof(buf), "translateX(%.1fdp)", a.slide * (1.0f - t) * (1.0f - t));
+            a.target->SetProperty("transform", buf);
+            done = f >= kPageInFrames;
+        } else {
+            sx = sy = Curve(kGrow, f);
+            if (a.kind == kAnimOk) {
+                sx *= Curve(kPulseW, f);
+                sy *= Curve(kPulseH, f);
+            }
+            std::snprintf(buf, sizeof(buf), "scale(%.4f, %.4f)", sx, sy);
+            a.target->SetProperty("transform", buf);
+            if (a.light != nullptr) {
+                std::snprintf(buf, sizeof(buf), "scale(%.4f, %.4f)", Curve(kLightW, f), Curve(kLightH, f));
+                a.light->SetProperty("transform", buf);
+                std::snprintf(buf, sizeof(buf), "%.3f", Curve(kLightAlpha, f) / 255.0f);
+                a.light->SetProperty("opacity", buf);
+            }
+            done = f >= 30;
+        }
+        if (done) {
+            EndAnim(a);
+            a.target = nullptr;
+        }
+    }
+    std::erase_if(g_anims, [](const Anim& a) { return a.target == nullptr; });
+}
+
+// What changed since the last frame, and the game's animation for it.
+struct Seen {
+    int screen = -1;
+    std::string focusId;
+    float focusAt = 0;
+    uint32_t loops = 0;
+    std::array<uint32_t, 12> card{}, stage{}, vehicle{}, drift{};
+    std::array<int32_t, 12> vote{};
+    std::array<uint32_t, 12> cursor{};
+};
+Seen g_seen;
+void Watch(uint32_t joined) {
+    const int screen = static_cast<int>(front_end::Screen());
+    const float now = NowFrames();
+    // B (a page or a step back): the Back plate lights, as the game's does on B (its select light).
+    bool back = g_seen.screen >= 0 && screen < g_seen.screen;
+    for (uint32_t p = 0; p < 12 && screen == 1 && screen == g_seen.screen; ++p) {
+        back = back || ((joined >> p & 1u) != 0 && front_end::StageOf(p) < g_seen.stage[p]);
+    }
+    if (back) {
+        Animate("back", kAnimOk);
+    }
+    if (screen != g_seen.screen) {
+        // The page in (also when our page first shows): from the side it comes from (forward: the right; back: the left).
+        static const char* const kScreens[3] = {"lobby", "chars", "courses"};
+        Animate(kScreens[screen % 3], kAnimPageIn, g_seen.screen < 0 || screen > g_seen.screen ? 120.0f : -120.0f);
+        g_seen.screen = screen;
+        g_seen.focusId.clear();
+        for (uint32_t p = 0; p < 12; ++p) {
+            g_seen.card[p] = front_end::CardOf(p) % kCardCount;
+            g_seen.stage[p] = front_end::StageOf(p);
+            g_seen.vehicle[p] = front_end::VehicleOf(p);
+            g_seen.drift[p] = front_end::DriftOf(p);
+            g_seen.vote[p] = front_end::VoteOf(p);
+            g_seen.cursor[p] = front_end::CursorOf(p);
+        }
+        return;
+    }
+    // The one focus (the lobby's row pick, the course): select when it moves, its loop's light every 200 frames.
+    std::string focusId;
+    if (screen == 0) {
+        const uint32_t focus = front_end::Focus();
+        const std::array<uint32_t, 5> rules = front_end::Rules();
+        const uint32_t picked[7] = {front_end::Mode(), rules[0], rules[1], rules[2], rules[4], 0, front_end::Tvs() >= 2 ? 1u : 0u};
+        focusId = focus == kRowStart ? "start" : focus == kRowRaces ? "races" : "o" + std::to_string(focus * 8 + picked[focus]);
+    }
+    if (focusId != g_seen.focusId) {
+        if (!focusId.empty() && !g_seen.focusId.empty()) {
+            Animate(focusId, kAnimSelect);
+            if (screen == 0) Animate("fr", kAnimSelect);
+        }
+        g_seen.focusId = focusId;
+        g_seen.focusAt = now;
+        g_seen.loops = 0;
+    } else if (!focusId.empty() && now - g_seen.focusAt >= 100.0f + 200.0f * static_cast<float>(g_seen.loops)) {
+        ++g_seen.loops;
+        Animate(focusId, kAnimSelect);
+    }
+    if (screen == 1) {
+        for (uint32_t p = 0; p < 12; ++p) {
+            if ((joined >> p & 1u) == 0) continue;
+            const std::string n = std::to_string(p);
+            const uint32_t card = front_end::CardOf(p) % kCardCount, stage = front_end::StageOf(p);
+            const uint32_t vehicle = front_end::VehicleOf(p), drift = front_end::DriftOf(p);
+            if (card != g_seen.card[p] && stage == 0) Animate("card" + std::to_string(card), kAnimSelect); // the card light
+            if (stage > g_seen.stage[p]) { // a pick: its OK
+                Animate(stage == 1 ? "card" + std::to_string(card) : stage == 2 ? "ride" + n : stage == 3 ? "dt" + n : "row" + n, kAnimOk);
+                if (stage == 1) Animate("face" + n, kAnimOk);
+                if (stage == 3) Animate("row" + n, kAnimOk); // done: the player's plate lights
+            } else if (stage == 1 && vehicle != g_seen.vehicle[p]) {
+                Animate("ride" + n, kAnimSelect);
+            } else if (stage == 2 && drift != g_seen.drift[p]) {
+                Animate("dt" + n, kAnimSelect);
+            }
+            g_seen.card[p] = card;
+            g_seen.stage[p] = stage;
+            g_seen.vehicle[p] = vehicle;
+            g_seen.drift[p] = drift;
+        }
+    } else if (screen == 2) {
+        for (uint32_t p = 0; p < 12; ++p) { // a cursor's move: the tile's select; a vote: the tag's OK
+            if ((joined >> p & 1u) == 0) continue;
+            const int32_t v = front_end::VoteOf(p);
+            const uint32_t cursor = front_end::CursorOf(p);
+            if (cursor != g_seen.cursor[p]) Animate("course" + std::to_string(cursor), kAnimSelect);
+            if (v != g_seen.vote[p] && v >= 0) Animate("cur" + std::to_string(p), kAnimOk);
+            g_seen.vote[p] = v;
+            g_seen.cursor[p] = cursor;
+        }
+    }
+}
+
+bool DrawRml(bool active) {
+    if (!aurora::rmlui::is_initialized()) {
+        return false;
+    }
+    // Two TVs with the second display's window up: each TV its own page (TV 2's in aurora's second context).
+    const bool perTv = active && front_end::Tvs() >= 2 && aurora::rmlui::second_context_shown();
+    if (!perTv && g_doc2 != nullptr) {
+        g_doc2->Close();
+        g_doc2 = nullptr;
+    }
+    if (!active) {
+        if (g_doc != nullptr) {
+            g_anims.clear();
+            g_seen = {};
+            g_doc->Close(); // (closed, aurora skips RmlUi's pass again)
+            g_doc = nullptr;
+            aurora::rmlui::set_ui_scale(0.0f);
+        }
+        return true;
+    }
+    Rml::Context* context = aurora::rmlui::get_context();
+    if (g_doc == nullptr) {
+        front_end_art::Register();
+        front_end_movie::Register();
+        if (const char* test = EnvSwitches::Get("MKW_TEST_FRONT_END_MOVIE")) {
+            front_end_movie::SelfTest(test);
+        }
+        (void)front_end_font::Registered();
+        static bool s_checked = false;
+        if (!s_checked) {
+            s_checked = true;
+            CheckIds(PageRml());
+        }
+        g_doc = context->LoadDocumentFromMemory(PageRml());
+        if (g_doc == nullptr) {
+            return false;
+        }
+        g_doc->AddEventListener(Rml::EventId::Click, &g_clicks);
+        g_doc->Show();
+    }
+    if (perTv && g_doc2 == nullptr) {
+        g_doc2 = aurora::rmlui::get_second_context()->LoadDocumentFromMemory(PageRml());
+        if (g_doc2 != nullptr) {
+            g_doc2->Show();
+        }
+    }
+    front_end_movie::Pump();
+    FeedMouse(context);
+    // dp = the mockup's pixels: the window's height over 1080.
+    const float height = static_cast<float>(context->GetDimensions().y);
+    if (height > 0.0f) {
+        aurora::rmlui::set_ui_scale(height / 1080.0f);
+    }
+    const uint32_t joined = front_end::Joined();
+    const uint32_t count = static_cast<uint32_t>(std::popcount(joined));
+    const uint32_t screen = front_end::Screen();
+    Rml::ElementDocument* const main = g_doc;
+    for (uint32_t tv = 0; tv < (g_doc2 != nullptr ? 2u : 1u); ++tv) {
+        g_doc = tv == 0 ? main : g_doc2;
+        g_tv = tv;
+        g_perTv = g_doc2 != nullptr;
+        SetClass("page", "on-lobby", screen == 0);
+        SetClass("page", "on-chars", screen == 1);
+        SetClass("page", "on-courses", screen == 2);
+        if (screen == 0) {
+            DrawLobby(joined, count);
+        } else if (screen == 1) {
+            DrawChars(joined);
+        } else {
+            DrawCourses(joined, front_end::Tvs() >= 2);
+        }
+        // A player's controller gone: the game's own reconnect window is up (menu_front_end.part.h PadWait), drawn
+        // under our page, so the page steps aside until it has closed.
+        if (front_end::PadWindowDrawn()) {
+            DrawPadWindow(tv == 0);
+            // (The window's text check, once a wait and TV, 20 frames in.)
+            static uint32_t s_waitFrames = 0;
+            if (tv == 0) {
+                s_waitFrames = front_end::WaitingPort() >= 0 ? s_waitFrames + 1 : 0;
+            }
+            if (s_waitFrames == 20) {
+                CheckTextFits("reconnect window");
+            }
+        } else {
+            SetClass("page", "hide", front_end::WaitingPort() >= 0);
+        }
+        // (The text check, once a page and TV, 20 frames in: the page laid out, the fitted sizes settled.)
+        static uint32_t s_screen = ~0u, s_frames = 0, s_checked = 0;
+        if (tv == 0) {
+            s_frames = screen == s_screen ? s_frames + 1 : 0;
+            s_screen = screen;
+        }
+        const uint32_t bit = 1u << (screen * 2 + tv);
+        if (s_frames == 20 && screen < 3 && (s_checked & bit) == 0) {
+            s_checked |= bit;
+            CheckTextFits(screen == 0 ? "lobby" : screen == 1 ? "characters" : "courses");
+        }
+    }
+    g_doc = main;
+    g_tv = 0;
+    Watch(joined);
+    StepAnims();
+    return true;
+}
+#endif
+} // namespace
+
+#ifdef AURORA_ENABLE_RMLUI
+// A player's P-tag as the Join boxes draw it (.jb .tag: a rounded box in the player's colour, a dark frame, "P<n>"
+// in white in the game's font), drawn w x h into rgba (straight alpha), for the game's own connect boxes and its
+// reconnect window (eight_view reconnect.part.h; the user, Dec 19: "switch to ptags too"). False when the font
+// isn't read.
+bool DrawPlayerTag(uint32_t player, int w, int h, std::vector<uint8_t>& rgba) {
+    if (player >= 12) return false;
+    // (.jb .tag 187 x 82, frame 5, corners 14, at the cell's width)
+    const float tw = static_cast<float>(w) - 3.0f, k = tw / 187.0f, th = 82.0f * k, frame = std::max(1.5f, 5.0f * k),
+                r = 14.0f * k;
+    std::vector<float> cover, fill;
+    if (!front_end_font::RasterText("P" + std::to_string(player + 1), th * 0.7f, w, h, cover, fill)) return false;
+    const uint8_t* c = kColours[player];
+    rgba.assign(size_t(w) * h * 4, 0);
+    const float cx = w / 2.0f, cy = h / 2.0f;
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            // The rounded box's distance (negative inside).
+            const float qx = std::fabs(x + 0.5f - cx) - (tw / 2 - r), qy = std::fabs(y + 0.5f - cy) - (th / 2 - r);
+            const float d = std::hypot(std::max(qx, 0.0f), std::max(qy, 0.0f)) + std::min(std::max(qx, qy), 0.0f) - r;
+            const float box = std::clamp(0.5f - d, 0.0f, 1.0f), inner = std::clamp(0.5f - (d + frame), 0.0f, 1.0f);
+            float rgb[3];
+            for (int i = 0; i < 3; ++i) rgb[i] = c[i] * inner + 20.0f * (1 - inner);
+            const size_t at = size_t(y) * w + x;
+            const float a = cover[at], f = fill[at];
+            for (int i = 0; i < 3; ++i) rgb[i] = rgb[i] * (1 - a) + 255.0f * f + 16.0f * (a - f);
+            const float alpha = std::max(box, a);
+            uint8_t* o = &rgba[at * 4];
+            for (int i = 0; i < 3; ++i) o[i] = static_cast<uint8_t>(std::clamp(rgb[i], 0.0f, 255.0f) + 0.5f);
+            o[3] = static_cast<uint8_t>(alpha * 255.0f + 0.5f);
+        }
+    }
+    return true;
+}
+#else
+bool DrawPlayerTag(uint32_t, int, int, std::vector<uint8_t>&) { return false; }
+#endif
+namespace {
+
+void DrawImGui() {
     const ImGuiIO& io = ImGui::GetIO();
     const ImVec2 size(io.DisplaySize.x * 0.42f, io.DisplaySize.y * 0.5f);
     ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - size.x) / 2, (io.DisplaySize.y - size.y) / 2), ImGuiCond_Always);
     ImGui::SetNextWindowSize(size, ImGuiCond_Always);
     ImGui::SetNextWindowBgAlpha(0.92f);
-    if (ImGui::Begin("Front end (doc 102, phase 0)", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize)) {
-        int players = static_cast<int>(front_end::Players());
-        if (ImGui::SliderInt("Players", &players, 2, 12)) {
-            front_end::Players() = static_cast<uint32_t>(players);
+    if (ImGui::Begin("Front end (doc 102)", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize)) {
+        ImGui::Text("Players in: %d (A on a controller joins, B leaves)", std::popcount(front_end::Joined()));
+        if (const int32_t wait = front_end::WaitingPort(); wait >= 0) {
+            ImGui::TextColored(ImVec4(1.0f, 0.88f, 0.3f, 1.0f), "Player %d's controller: communication interrupted. Press A.", wait + 1);
         }
         int tvs = static_cast<int>(front_end::Tvs());
         if (ImGui::SliderInt("TVs", &tvs, 1, 2)) {
@@ -46,6 +2063,20 @@ void Draw() noexcept {
         ImGui::TextWrapped("Player 1: A or Start starts too. The game's menu pages under this get no input.");
     }
     ImGui::End();
+}
+
+} // namespace
+
+void Draw() noexcept {
+    const bool active = front_end::Active();
+#ifdef AURORA_ENABLE_RMLUI
+    if (DrawRml(active)) {
+        return;
+    }
+#endif
+    if (active) {
+        DrawImGui();
+    }
 }
 
 } // namespace settings_overlay::front_end_page

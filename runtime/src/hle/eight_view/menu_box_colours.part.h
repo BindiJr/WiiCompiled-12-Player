@@ -26,6 +26,11 @@ struct ColourSpot {
 };
 std::vector<ColourSpot> g_colourMap;
 size_t g_colourMapPanes = 0;
+// The reconnect window's own map, when the connect screen hasn't been seen (a race from our front end, or a boot
+// straight into a race): its coloured spots (saturation 0.15 or more: player 1's colour), each at its lit brightness
+// (255 its brightest component, as RecolourBox reads "lit"). Without it players 5-12's window kept player 1's yellow.
+std::vector<ColourSpot> g_windowMap;
+size_t g_windowMapPanes = 0;
 
 uint32_t SpotAddress(uint32_t pane, uint8_t kind, uint8_t index) {
     if (kind == 2) {
@@ -93,17 +98,67 @@ void LearnColourMap(uint32_t one, uint32_t two) {
 // now: the game draws a missing pad's window darker and lights it once the pad is back, and writing
 // the full colour every draw showed player 5-8's window lit while their pad was still gone (user
 // playtest, Dec 5, 2026).
+void LearnWindowMap(uint32_t window) {
+    std::vector<uint32_t> panes;
+    EightViewCollectPanes(Memory::Read32(window + kCtrlRootPane), panes);
+    g_windowMap.clear();
+    for (uint32_t i = 0; i < panes.size(); ++i) {
+        for (uint8_t kind = 0; kind < 3; ++kind) {
+            for (uint8_t c = 0; c < (kind == 0 ? 3 : 4); ++c) {
+                const uint32_t addr = SpotAddress(panes[i], kind, c);
+                if (addr == 0) {
+                    continue;
+                }
+                ColourSpot spot{i, kind, c, {}};
+                int hi = 0, lo = 255;
+                for (uint32_t k = 0; k < 3; ++k) {
+                    spot.rgb[k] = ReadComponent(addr, kind, k);
+                    hi = std::max(hi, spot.rgb[k]);
+                    lo = std::min(lo, spot.rgb[k]);
+                }
+                if (hi < 16 || (hi - lo) * 100 < hi * 15) {
+                    continue;
+                }
+                for (int& v : spot.rgb) {
+                    v = v * 255 / hi;
+                }
+                g_windowMap.push_back(spot);
+            }
+        }
+    }
+    g_windowMapPanes = panes.size();
+    RT_LOGF("eight-view", "menu: %u player-colour spots learned from the reconnect window%c", static_cast<uint32_t>(g_windowMap.size()), 10);
+}
+
 void RecolourBox(uint32_t box, int slot, bool ownShade) {
     std::vector<uint32_t> panes;
     EightViewCollectPanes(Memory::Read32(box + kCtrlRootPane), panes);
-    if (panes.size() != g_colourMapPanes) {
+    const bool own = !g_colourMap.empty();
+    const std::vector<ColourSpot>& map = own ? g_colourMap : g_windowMap;
+    if (panes.size() != (own ? g_colourMapPanes : g_windowMapPanes)) {
         return;
     }
     int16_t colourA[4], colourB[4];
     EightViewSlotColours(kNativeLocals + static_cast<uint32_t>(slot), colourA, colourB);
     const bool dark = std::max({colourA[0], colourA[1], colourA[2]}) < 80;
     constexpr float kOutlineFrom = 0.6f; // spots at least this bright in the box's own shade
-    for (const ColourSpot& spot : g_colourMap) {
+    // The box's most coloured spot (its rim) is the player's colour itself, as their tag: the retint multiplies a spot's
+    // saturation by the colour's, so each spot's is first divided by the rim's (P9's rim was a paler, yellower brown
+    // than its tag: the user, Dec 19, 2026). Every spot keeps its share of the rim's.
+    auto sat = [](const float* c) {
+        const float hi = std::max({c[0], c[1], c[2]}), lo = std::min({c[0], c[1], c[2]});
+        return hi > 0.0f ? (hi - lo) / hi : 0.0f;
+    };
+    float rimSat = 0.0f;
+    for (const ColourSpot& spot : map) {
+        const uint32_t addr = SpotAddress(panes[spot.pane], spot.kind, spot.index);
+        float c[3];
+        for (uint32_t k = 0; k < 3; ++k) {
+            c[k] = static_cast<float>(ownShade && addr != 0 ? ReadComponent(addr, spot.kind, k) : spot.rgb[k]);
+        }
+        rimSat = std::max(rimSat, sat(c));
+    }
+    for (const ColourSpot& spot : map) {
         const uint32_t addr = SpotAddress(panes[spot.pane], spot.kind, spot.index);
         if (addr == 0) {
             continue;
@@ -124,6 +179,12 @@ void RecolourBox(uint32_t box, int slot, bool ownShade) {
         // A dark player colour (12, black) would vanish on the screen's black: the box's bright parts
         // (its rim and glow) are drawn light grey instead, a light outline around a black box.
         const float spotV = std::max({rgb[0], rgb[1], rgb[2]}) / 255.0f;
+        if (const float s = sat(rgb); rimSat > 0.15f && s >= 0.15f) { // (greys stay grey: the retint leaves them)
+            const float f = std::min(1.0f / rimSat, 1.0f / s), hi = spotV * 255.0f;
+            for (uint32_t k = 0; k < 3; ++k) {
+                rgb[k] = hi - (hi - rgb[k]) * f; // its saturation times f, its hue and brightness kept
+            }
+        }
         EightViewRetint(rgb[0], rgb[1], rgb[2], slot);
         if (dark && spotV >= kOutlineFrom) {
             rgb[0] = rgb[1] = spotV * 215.0f;
@@ -163,10 +224,13 @@ void EightViewMenuBeforeLayoutDraw(uint32_t control) {
     // back when the pad has been back a moment, while the window may still be up (waiting for A, or
     // closing), and it turned player 1's yellow then (user playtest, Dec 5, 2026).
     static int32_t s_lastPad = -1;
-    if (g_padControlVtable != 0 && !g_colourMap.empty() && Memory::Read32(control) == g_padControlVtable &&
+    if (g_padControlVtable != 0 && Memory::Read32(control) == g_padControlVtable &&
         Memory::Read32(control + kPadControlPlayer) == EightViewPads::kBorrowedSlot) {
         const int32_t holder = EightViewBorrowedSlotPad();
         if (holder >= 0 && holder < static_cast<int32_t>(kExtraLocals)) {
+            if (g_colourMap.empty() && g_windowMap.empty()) {
+                LearnWindowMap(control); // (its colours are the animation's again at each draw: the game sets them just before)
+            }
             s_lastPad = holder;
         }
         if (s_lastPad >= 0) {

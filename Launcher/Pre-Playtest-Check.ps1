@@ -75,6 +75,27 @@ if ($switches.ContainsKey('MKW_CHECK_WINDOW')) {
     $checkWindow = $switches['MKW_CHECK_WINDOW'] -split 'x'
     $switches.Remove('MKW_CHECK_WINDOW')
 }
+# MKW_CHECK_SHOWN=1 and MKW_CHECK_SCREEN_ON=<patterns> (switches for this script, not the game): see Start-Case
+# and Save-ScreenPictures.
+$checkShown = $switches['MKW_CHECK_SHOWN'] -eq '1'
+$screenOn = "$($switches['MKW_CHECK_SCREEN_ON'])"
+# MKW_CHECK_SCREEN_BURST=<count>,<ms>: instead of one picture 1 s after each pattern, <count> pictures <ms> apart from
+# the moment it shows (a frame strip: screen-<case>-<n>-<k>.png).
+$screenBurst = @("$($switches['MKW_CHECK_SCREEN_BURST'])" -split ',' | Where-Object { $_ } | ForEach-Object { [int]$_ })
+$switches.Remove('MKW_CHECK_SHOWN')
+$switches.Remove('MKW_CHECK_SCREEN_ON')
+$switches.Remove('MKW_CHECK_SCREEN_BURST')
+# MKW_CHECK_RECORD=<seconds> (with MKW_CHECK_SHOWN=1): a video of the game's window, from the moment it has one, by
+# ffmpeg's gdigrab (about 21 fps at 1920x1080 on Mark) (MKW_CHECK_FFMPEG, default C:\mkw\toolkit\ffmpeg\ffmpeg.exe), as record-<case>.mp4 in
+# MKW_CAPTURE_DIR (else the case's folder). No sound.
+$recordSeconds = [int]"0$($switches['MKW_CHECK_RECORD'])"
+$ffmpeg = if ($switches['MKW_CHECK_FFMPEG']) { $switches['MKW_CHECK_FFMPEG'] } else { 'C:\mkw\toolkit\ffmpeg\ffmpeg.exe' }
+$switches.Remove('MKW_CHECK_RECORD')
+# MKW_CHECK_MENU_LINGER=<seconds> (default 3): how long a menu case (Until) stays on its page after its line, e.g. to
+# record the page in motion.
+$menuLinger = if ($switches['MKW_CHECK_MENU_LINGER']) { [int]$switches['MKW_CHECK_MENU_LINGER'] } else { 3 }
+$switches.Remove('MKW_CHECK_MENU_LINGER')
+$switches.Remove('MKW_CHECK_FFMPEG')
 if ($switches.ContainsKey('MKW_CHECK_COURSE')) {
     if (-not $Course) { $Course = $switches['MKW_CHECK_COURSE'] }
     $switches.Remove('MKW_CHECK_COURSE')
@@ -226,10 +247,63 @@ $cases = @(
     # the race starts with everything set by us, then back through the results to our page. FE8: 8 on one TV, Quit.
     @{ Name = 'FE12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)'
-       Expect = @('front end: start: 12 players, 2 TVs', 'Dual display canvas on', 'front end: back on our page') }
+       Expect = @('front end: start: 12 players, 2 TVs', 'front end: page: \d+ ids, no duplicates', 'front end: page: characters \(TV 1\): \d+ texts, text inside its boxes', 'front end: page: courses \(TV 1\): \d+ texts, text inside its boxes', 'Dual display canvas on', 'front end: back on our page',
+                  'front end: drift \(M Modern, C Classic\): [MC]( [MC]){11}', 'picks: player 12: character .*drift .* \(shared pages\)',
+                  'front end: sound 7 for player 3', 'front end: sound: voice 0 \(character 0x0B\) for player 3', 'front end: sound: voice 1', 'front end: sound 8 for player 3 \(pick', 'front end: sound 68 for player 2', 'front end: sound 9 for player 1'); Forbid = @('text past its box') }
+    # Reference pictures of the game's own pages (doc 102 phase 1: our pages beside the game's). Each stops on its page
+    # (the menu boot, 4 players); run with MKW_CHECK_SHOWN=1, MKW_CHECK_WINDOW=1920x1080, MKW_CHECK_SCREEN_ON=reached
+    # and MKW_CAPTURE_DIR for a picture of the screen. REFCHARS12: the character select with 12 players.
+    @{ Name = 'REFCONNECT'; Env = $short + @{ MKW_MENU_BOOT = 'connect'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
+    @{ Name = 'REFVSB'; Env = $short + @{ MKW_MENU_BOOT = 'vsbattle'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
+    @{ Name = 'REFMODE'; Env = $short + @{ MKW_MENU_BOOT = 'mode'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
+    @{ Name = 'REFRULES'; Env = $short + @{ MKW_MENU_BOOT = 'rules'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
+    @{ Name = 'REFCHARS'; Env = $short + @{ MKW_MENU_BOOT = 'characters'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
+    @{ Name = 'REFKARTS'; Env = $short + @{ MKW_MENU_BOOT = 'karts'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
+    @{ Name = 'REFDRIFT'; Env = $short + @{ MKW_MENU_BOOT = 'drift'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
+    @{ Name = 'REFCUPS'; Env = $short + @{ MKW_MENU_BOOT = 'cups'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
+    @{ Name = 'REFCOURSES'; Env = $short + @{ MKW_MENU_BOOT = 'courses'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
+    @{ Name = 'REFCHARS12'; Env = $short + @{ MKW_MENU_BOOT = 'characters'; MKW_TEST_MENU_PLAYERS = '12' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = '\[menu-boot\] reached' }
+    # The game's own menu sounds (doc 102 phase 1, our pages' sounds): its character, vehicle, drift, cup and course pages
+    # walked with scripted pads 1-2 (moves, picks, a B), every sound id logged (MKW_TEST_SOUNDLOG). Runs out its time.
+    @{ Name = 'SNDREF'; Env = $short + @{ MKW_MENU_BOOT = 'characters'; MKW_TEST_MENU_PLAYERS = '2'; MKW_TEST_SOUNDLOG = '1';
+                                          MKW_TEST_PADS = '900:1:RIGHT,945:1:RIGHT,990:1:DOWN,1035:1:A,1035:2:A,1080:1:LEFT,1125:1:A,1125:2:A,1170:1:RIGHT,1215:1:A,1215:2:A,1260:1:RIGHT,1305:1:A,1305:2:A,1350:1:DOWN,1395:1:A,1395:2:A,1440:1:B,1485:1:A,1485:2:A,1530:1:A,1530:2:A,1575:1:A,1575:2:A,1620:1:RIGHT,1665:1:RIGHT,1710:1:DOWN,1755:1:A,1755:2:A,1800:1:LEFT,1845:1:A,1845:2:A,1890:1:RIGHT,1935:1:A,1935:2:A,1980:1:RIGHT,2025:1:A,2025:2:A,2070:1:DOWN,2115:1:A,2115:2:A,2160:1:B,2205:1:A,2205:2:A,2250:1:A,2250:2:A,2295:1:A,2295:2:A,2340:1:RIGHT,2385:1:RIGHT,2430:1:DOWN,2475:1:A,2475:2:A,2520:1:LEFT,2565:1:A,2565:2:A,2610:1:RIGHT,2655:1:A,2655:2:A,2700:1:RIGHT,2745:1:A,2745:2:A,2790:1:DOWN,2835:1:A,2835:2:A,2880:1:B,2925:1:A,2925:2:A,2970:1:A,2970:2:A,3015:1:A,3015:2:A,3060:1:RIGHT,3105:1:RIGHT,3150:1:DOWN,3195:1:A,3195:2:A,3240:1:LEFT,3285:1:A,3285:2:A,3330:1:RIGHT,3375:1:A,3375:2:A,3420:1:RIGHT,3465:1:A,3465:2:A,3510:1:DOWN,3555:1:A,3555:2:A,3600:1:B,3645:1:A,3645:2:A,3690:1:A,3690:2:A,3735:1:A,3735:2:A,3780:1:RIGHT,3825:1:RIGHT,3870:1:DOWN,3915:1:A,3915:2:A,3960:1:LEFT,4005:1:A,4005:2:A,4050:1:RIGHT,4095:1:A,4095:2:A,4140:1:RIGHT,4185:1:A,4185:2:A,4230:1:DOWN,4275:1:A,4275:2:A,4320:1:B,4365:1:A,4365:2:A,4410:1:A,4410:2:A,4455:1:A,4455:2:A,4500:1:RIGHT,4545:1:RIGHT,4590:1:DOWN,4635:1:A,4635:2:A,4680:1:LEFT,4725:1:A,4725:2:A,4770:1:RIGHT,4815:1:A,4815:2:A,4860:1:RIGHT,4905:1:A,4905:2:A,4950:1:DOWN,4995:1:A,4995:2:A,5040:1:B,5085:1:A,5085:2:A,5130:1:A,5130:2:A,5175:1:A,5175:2:A,5220:1:RIGHT,5265:1:RIGHT,5310:1:DOWN,5355:1:A,5355:2:A,5400:1:LEFT,5445:1:A,5445:2:A,5490:1:RIGHT,5535:1:A,5535:2:A,5580:1:RIGHT,5625:1:A,5625:2:A,5670:1:DOWN,5715:1:A,5715:2:A,5760:1:B,5805:1:A,5805:2:A,5850:1:A,5850:2:A,5895:1:A,5895:2:A' }
+       Args = @('--headless', '--race-players=2', '--race=0x08'); Screens = 2; Timeout = 150; Until = 'SNDREF runs out its time' }
+    # Our front end played through by pads on a script (MKW_TEST_FRONT_END_DEMO: 6 players join, held moves, picks, a B,
+    # votes), for a recording (MKW_CHECK_SHOWN=1, MKW_CHECK_RECORD=<seconds>). Ends at the race's start.
+    @{ Name = 'FEDEMO'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '6'; MKW_TEST_FRONT_END_DEMO = '1'; MKW_TEST_SOUNDLOG = '1' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 6; Timeout = 240; Until = 'front end: start: '
+       Expect = @('front end: port 6 joined', 'front end: sound 9 for player 1', 'front end: sound: voice 0', 'front end: sound: voice 1',
+                  'front end: sound 68 for player', 'front end: sound 6 for player 1', 'front end: characters and vehicles \(6 players\)',
+                  'front end: vote: P5 ', 'front end: sound 69 for player', 'front end: sound 70 for player', 'front end: the vote draws P\d+''s [0-9A-F]{2} \(6 votes, \d+ hops\)') }
+    # Our front end and a controller that drops out: the game's reconnect window ("Communication with the controller has
+    # been interrupted"). The demo's 6 players join; at lobby frame 200 one port reads as unplugged for 90 frames; the window
+    # asks for it, its A closes it, and the demo plays on to the race's start. FEDROP / FEDROP2 (player 6 / 2): the window
+    # drawn over our page as the game draws its own (its layouts, art, animations and sounds). Also expected: the window's
+    # sounds (30 opening, 32 the pad back, 31 closing). (MKW_FRONT_END_PADWAIT=game, the game's own window over a lent
+    # slot, has no check: in this section the game never opens it, Dec 19, 2026.)
+    @{ Name = 'FEDROP'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '6'; MKW_TEST_FRONT_END_DEMO = '1'; MKW_TEST_FE_PAD_DROP = '200,6'; MKW_TEST_SOUNDLOG = '1' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 6; Timeout = 240; Until = 'front end: start: '
+       Expect = @('front end: test: port 6 unplugged', 'front end: player 6''s controller went away', 'front end: page: reconnect window \(TV 1\): \d+ texts, text inside its boxes', 'front end: player 6 pressed A; the window closes', 'front end: player 6''s reconnect window let go \(A pressed\)', 'front end: sound 30 for player 6', 'front end: sound 31 for player 6', 'front end: characters and vehicles \(6 players\)'); Forbid = @('text past its box') }
+    @{ Name = 'FEDROP2'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '6'; MKW_TEST_FRONT_END_DEMO = '1'; MKW_TEST_FE_PAD_DROP = '200,2' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 6; Timeout = 240; Until = 'front end: start: '
+       Expect = @('front end: test: port 2 unplugged', 'front end: player 2''s controller went away', 'front end: page: reconnect window \(TV 1\): \d+ texts, text inside its boxes', 'front end: player 2 pressed A; the window closes', 'front end: player 2''s reconnect window let go \(A pressed\)', 'front end: characters and vehicles \(6 players\)'); Forbid = @('text past its box') }
     @{ Name = 'FE8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
-       Expect = @('front end: start: 8 players, 1 TV', 'front end: test: Quit') ; Forbid = @('Dual display canvas on') }
+       Expect = @('front end: start: 8 players, 1 TV', 'front end: test: Quit', 'front end: drift \(M Modern, C Classic\): [MC]( [MC]){7}') ; Forbid = @('Dual display canvas on') }
+    # The front end's other modes and counts (doc 102 s1.4, the hidden-state pass): team VS to its results, battle and Coin
+    # Runners quit mid-round, 2 players (the 2-local race section 0x21).
+    @{ Name = 'FETEAM12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_MODE = '1'; MKW_TEST_DISPLAYS = '2' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)'
+       Expect = @('front end: start: 12 players, 2 TVs, teams, .*section 0x27', 'front end: back on our page') }
+    @{ Name = 'FEBATTLE8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit'; MKW_TEST_FRONT_END_MODE = '2' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
+       Expect = @('front end: start: 8 players, 1 TV, teams, course 0x[0-9A-F]{2}, section 0x2B', 'front end: test: Quit', 'front end: battle vehicles: every player on a standard kart or bike'); Forbid = @('not a standard kart or bike') }
+    @{ Name = 'FECOIN8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit'; MKW_TEST_FRONT_END_MODE = '3' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
+       Expect = @('front end: start: 8 players, 1 TV, teams, course 0x[0-9A-F]{2}, section 0x2B', 'front end: test: Quit') }
+    @{ Name = 'FE2'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '2'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 2; Timeout = 300; Until = 'front end: our page \(visit 2\)'
+       Expect = @('front end: start: 2 players, 1 TV, course 0x[0-9A-F]{2}, section 0x21', 'front end: test: Quit') }
     @{ Name = 'TEAM12'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '12' }
        Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
        Expect = @('\[menu-boot\] page 114: A \(Team Race\)', 'menu: solo testing: player 12 joins',
@@ -454,6 +528,9 @@ function Start-Case($case, $slot) {
             "window_height = 720`nresolution_multiplier = 1`nmsaa = 1`nper_pixel_lighting = false`n")
     }
     $caseEnv = @{}
+    # Our front end is on by default (Dec 19, 2026): a case that doesn't name it runs the game's own menus, as it
+    # always did (MKW_FRONT_END=0); the FE cases set MKW_FRONT_END=1.
+    $caseEnv['MKW_FRONT_END'] = '0'
     foreach ($k in $case.Env.Keys) { $caseEnv[$k] = [string]$case.Env[$k] }
     foreach ($k in $switches.Keys) { $caseEnv[$k] = $switches[$k] }
     if ($Fast -gt 1 -and -not $caseEnv.ContainsKey('MKW_TEST_FAST')) { $caseEnv['MKW_TEST_FAST'] = "$Fast" }
@@ -463,6 +540,11 @@ function Start-Case($case, $slot) {
     }
     $t0 = Get-Date
     $caseArgs = @($case.Args)
+    # MKW_CHECK_SHOWN=1: the game's window shown (no --headless), e.g. for MKW_CHECK_SCREEN_ON's screen pictures.
+    if ($checkShown) {
+        $caseArgs = @($caseArgs | Where-Object { $_ -ne '--headless' })
+        $caseEnv['MKW_ALLOW_TEST_SWITCHES'] = '1' # test switches count outside --headless only with this
+    }
     # A VS course for VS cases; a battle arena (0x20-0x29) for battle cases (boot_race.cpp takes --race= with --race-battle).
     $isBattle = [bool]($caseArgs -match '^--race-battle')
     $isArena = $Course -and ([Convert]::ToInt32(($Course -replace '^0x', ''), 16) -ge 0x20)
@@ -474,18 +556,124 @@ function Start-Case($case, $slot) {
     return [pscustomobject]@{
         Case = $case; Slot = $slot; Dir = $dir; Exe = (Join-Path $dir 'WiiCompiled.exe'); Proc = $proc; T0 = $t0
         Deadline = $t0.AddSeconds($limit); RunDir = $null; Log = $null; EndedAt = $null; ExitedEarly = $false; SettleAt = $null
-        ResultsAt = $null
+        ResultsAt = $null; GrabAt = @{}; Grabbed = @{}; Recorder = $null
+    }
+}
+
+# MKW_CHECK_SCREEN_ON='<pattern>;<pattern>' (with MKW_CHECK_SHOWN=1): a picture of the real screen 1 s after each
+# pattern first shows in the case's log, as screen-<case>-<n>.png in MKW_CAPTURE_DIR (else the case's folder). What
+# the players see, overlays included (a frame capture has the game's frame and the overlay layers apart).
+function Save-ScreenPictures($s) {
+    $patterns = @($screenOn -split ';' | Where-Object { $_ })
+    if ($patterns.Count -eq 0 -or -not $s.Log -or -not (Test-Path -LiteralPath $s.Log)) { return }
+    $text = $null
+    for ($i = 0; $i -lt $patterns.Count; $i++) {
+        if ($s.Grabbed.ContainsKey($i)) { continue }
+        if (-not $s.GrabAt.ContainsKey($i)) {
+            if ($null -eq $text) { $text = Get-Content -LiteralPath $s.Log -Raw }
+            if ($text -match $patterns[$i]) { $s.GrabAt[$i] = (Get-Date).AddSeconds($(if ($screenBurst.Count -ge 2) { 0 } else { 1 })) }
+            continue
+        }
+        if ((Get-Date) -lt $s.GrabAt[$i]) { continue }
+        $s.Grabbed[$i] = $true
+        $dir = if ($switches['MKW_CAPTURE_DIR']) { $switches['MKW_CAPTURE_DIR'] } else { $s.Dir }
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        $path = Join-Path $dir "screen-$($s.Case.Name)-$($i + 1).png"
+        try {
+            Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+            if (-not ('MkwWin' -as [type])) {
+                Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class MkwWin {
+    [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
+    [StructLayout(LayoutKind.Sequential)] public struct P { public int X, Y; }
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out R r);
+    [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref P p);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+}
+'@
+            }
+            # the game window's client area (the whole screen if it has no window)
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $s.Proc.Refresh()
+            $h = $s.Proc.MainWindowHandle
+            if ($h -ne [IntPtr]::Zero) {
+                [void][MkwWin]::SetForegroundWindow($h); Start-Sleep -Milliseconds 300
+                $r = New-Object MkwWin+R; $p = New-Object MkwWin+P
+                if ([MkwWin]::GetClientRect($h, [ref]$r) -and [MkwWin]::ClientToScreen($h, [ref]$p) -and $r.Rt -gt 0) {
+                    $b = New-Object System.Drawing.Rectangle $p.X, $p.Y, $r.Rt, $r.B
+                }
+            }
+            if ($screenBurst.Count -ge 2) {
+                # the strip: grabbed into memory first (a PNG save takes longer than the gap), then saved
+                $shots = New-Object System.Collections.ArrayList
+                $clock = [System.Diagnostics.Stopwatch]::StartNew()
+                for ($k = 0; $k -lt $screenBurst[0]; $k++) {
+                    while ($clock.ElapsedMilliseconds -lt $k * $screenBurst[1]) { Start-Sleep -Milliseconds 2 }
+                    $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+                    $g = [System.Drawing.Graphics]::FromImage($bmp)
+                    $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+                    $g.Dispose()
+                    [void]$shots.Add(@($clock.ElapsedMilliseconds, $bmp))
+                }
+                for ($k = 0; $k -lt $shots.Count; $k++) {
+                    $one = Join-Path $dir ("screen-$($s.Case.Name)-$($i + 1)-{0:D3}-{1}ms.png" -f $k, $shots[$k][0])
+                    $shots[$k][1].Save($one, [System.Drawing.Imaging.ImageFormat]::Png)
+                    $shots[$k][1].Dispose()
+                }
+                Write-Host "  screen pictures: $($shots.Count) from $path"
+                continue
+            }
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            Write-Host "  screen picture: $path"
+        } catch { Write-Host "  screen picture failed: $_" }
     }
 }
 
 # Advances a running case; $true once it is ready to be judged (game stopped, files landed).
+function Start-Recording($s) {
+    $s.Proc.Refresh()
+    $h = $s.Proc.MainWindowHandle
+    if ($h -eq [IntPtr]::Zero) { return }
+    if (-not ('MkwRec' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class MkwRec {
+    [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
+    [StructLayout(LayoutKind.Sequential)] public struct P { public int X, Y; }
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out R r);
+    [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref P p);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+}
+'@
+    }
+    $r = New-Object MkwRec+R; $p = New-Object MkwRec+P
+    if (-not ([MkwRec]::GetClientRect($h, [ref]$r) -and [MkwRec]::ClientToScreen($h, [ref]$p) -and $r.Rt -ge 640)) { return }
+    [void][MkwRec]::SetForegroundWindow($h)
+    $dir = if ($switches['MKW_CAPTURE_DIR']) { $switches['MKW_CAPTURE_DIR'] } else { $s.Dir }
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $out = Join-Path $dir "record-$($s.Case.Name).mp4"
+    $w = $r.Rt - ($r.Rt % 2); $hh = $r.B - ($r.B % 2)
+    # (gdigrab manages about 21 frames a second at 1920x1080 on Mark, stamped in real time; ddagrab hung there.)
+    $ffArgs = "-hide_banner -nostdin -loglevel error -y -f gdigrab -framerate 60 -draw_mouse 0 -offset_x $($p.X) -offset_y $($p.Y) " +
+              "-video_size ${w}x${hh} -i desktop -t $recordSeconds -c:v libx264 -preset ultrafast -crf 20 -pix_fmt yuv420p `"$out`""
+    $s.Recorder = Start-Process -FilePath $ffmpeg -ArgumentList $ffArgs -PassThru -WindowStyle Hidden -RedirectStandardError "$out.log"
+    Write-Host "  recording ${w}x${hh} at $($p.X),$($p.Y) for $recordSeconds s: $out"
+}
+
 function Step-Case($s) {
     if ($s.SettleAt) { return (Get-Date) -ge $s.SettleAt }
+    if ($recordSeconds -gt 0 -and $checkShown -and -not $s.Recorder -and -not $s.Proc.HasExited) { Start-Recording $s }
     if (-not $s.RunDir) {
         $s.RunDir = Find-TestRunFolder @(Join-Path $s.Dir 'UserData\Logs') $s.Proc.Id $s.T0
         if ($s.RunDir) { $s.Log = Join-Path $s.RunDir 'console.log' }
     }
     $done = $false
+    if ($screenOn) { Save-ScreenPictures $s }
     if ($s.Proc.HasExited) { $s.ExitedEarly = $true; $done = $true }
     elseif ((Get-Date) -ge $s.Deadline) { $done = $true }
     else {
@@ -498,7 +686,7 @@ function Step-Case($s) {
         # Expect line is in, then 1 s more; at most 8 s. A menu case (Until): 3 s on its page.
         if ($s.EndedAt) {
             $since = ((Get-Date) - $s.EndedAt).TotalSeconds
-            if ($s.Case.ContainsKey('Until')) { if ($since -ge 3) { $done = $true } }
+            if ($s.Case.ContainsKey('Until')) { if ($since -ge $menuLinger) { $done = $true } }
             elseif ($since -ge 8) { $done = $true }
             elseif ($s.ResultsAt) { if (((Get-Date) - $s.ResultsAt).TotalSeconds -ge 1) { $done = $true } }
             else {

@@ -573,6 +573,14 @@ extern "C" void SoundArchivePlayer_SetupSoundImpl_800a1820(CpuContext* ctx) {
     const uint32_t entryLr = static_cast<uint32_t>(ctx->lr);
     const uint32_t entrySp = ctx->gpr[1];
     MKW_GUEST_NEXT(800A1820)(ctx);
+    // MKW_TEST_SOUNDLOG: every sound started (the menus' sounds, voices and music; for comparing our front end's
+    // sounds with the game's pages), the first 3000.
+    static const bool s_soundLog = EnvSwitches::Get("MKW_TEST_SOUNDLOG") != nullptr;
+    static uint32_t s_soundLogged = 0;
+    if (s_soundLog && s_soundLogged < 3000) {
+        ++s_soundLogged;
+        RT_LOGF("eight-view", "test: sound start %u (%s)%c", soundId, ctx->gpr[3] == 0 ? "started" : "not started", 10);
+    }
     if (AudioTraceRaceEnd()) {
         TraceRaceEndSound(archivePlayer, entryLr, entrySp, soundId, ctx->gpr[3]);
         return;
