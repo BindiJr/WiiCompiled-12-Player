@@ -553,6 +553,7 @@ void PanelsTest() {
     const uint32_t f = g_fe.screenFrames, hold = std::max<uint32_t>(TestHold(), 40);
     const uint32_t mover = Picker();
     if (mover >= PAD_MAX_CONTROLLERS) return;
+    const auto Picked = [](uint32_t p) { return (g_fe.ready >> p & 1u) != 0; };
     static uint32_t s_from = 0, s_partner = PAD_MAX_CONTROLLERS;
     const uint16_t kTo[2] = {static_cast<uint16_t>(tvs ? PAD_TRIGGER_L : PAD_BUTTON_LEFT), static_cast<uint16_t>(tvs ? PAD_TRIGGER_R : PAD_BUTTON_RIGHT)};
     if (f == 5) {
