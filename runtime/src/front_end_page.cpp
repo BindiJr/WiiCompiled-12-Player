@@ -137,7 +137,10 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 #back .arrow-glyph { left: 35dp; top: -2.8dp; font-family: "KartTitle"; font-size: 75.6dp; line-height: 75.6dp; }
 #back .b { left: 80dp; top: -4dp; width: 64dp; height: 75dp; decorator: image(button-b); }
 #back .word { left: 137dp; top: -2.8dp; font-family: "KartTitle"; font-size: 75.6dp; line-height: 75.6dp; }
-#band { right: 100dp; top: 929.65dp; line-height: 56.7dp; white-space: pre; }
+/* (4 dp of padding each side, its right edge 4 dp further out, so the text stays where it was: the band's width is
+   its text's as the layout measures it, up to 2 px under what the text measures, e.g. "L / R: change screen.  A: OK.
+   B: undo." in a 1920x1080 window: 774 px of text in 772.) */
+#band { right: 96dp; padding: 0dp 4dp; top: 929.65dp; line-height: 56.7dp; white-space: pre; }
 .glass { border: 2dp #808088; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); }
 .opt { border: 2dp #6b6900; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); text-align: center; }
 /* The picked option (the game's Rules page, measured at 1080 lines): red running to orange down the button under a
@@ -916,7 +919,11 @@ void CheckTextFits(const char* page) {
         if (!inside(owner, top, bottom, left, left + width) || (parent != nullptr && parent != g_doc && !inside(parent, top, bottom, left, left + width))) {
             ++past;
             const Rml::String& id = owner->GetId().empty() && parent != nullptr ? parent->GetId() : owner->GetId();
-            RT_LOGF("front-end", "front end: page: %s: text past its box: %s \"%s\"%c", page, id.c_str(), text->GetText().c_str(), 10);
+            // (The numbers: the text's left and width, the box's left and width, in the window's pixels.)
+            const Rml::Vector2f boxAt = owner->GetAbsoluteOffset(Rml::BoxArea::Padding);
+            const Rml::Vector2f boxSize = owner->GetBox().GetSize(Rml::BoxArea::Padding);
+            RT_LOGF("front-end", "front end: page: %s: text past its box: %s \"%s\" (text x %.1f w %.1f, box x %.1f w %.1f, dp %.3f)%c",
+                    page, id.c_str(), text->GetText().c_str(), left, width, boxAt.x, boxSize.x, owner->GetContext()->GetDensityIndependentPixelRatio(), 10);
         }
     }
     RT_LOGF("front-end", "front end: page: %s (TV %u): %d texts, %s%c", page, g_tv + 1, texts, past == 0 ? "text inside its boxes" : "TEXT PAST ITS BOXES", 10);
