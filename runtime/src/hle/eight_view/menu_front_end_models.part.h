@@ -334,4 +334,6 @@ uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height) {
     return IsGuestPointer(buffer) ? buffer : 0u;
 }
 bool ModelShown(uint32_t port) { return port < kMaxLocals && g_feModel[port] >= 0; }
+// The driver on their kart (the kart shown, the driver posed on it): until then the row shows the flat pictures.
+bool KartShown(uint32_t port) { return port < kMaxLocals && g_feKartShown[port] == 1 && g_fePose[port] >= 2; }
 } // namespace front_end
