@@ -1671,7 +1671,8 @@ void DrawPanels(uint32_t joined, bool tvs) {
     for (uint32_t k = 0; k < 2; ++k) {
         if (count[k] <= cap) continue;
         char text[96];
-        std::snprintf(text, sizeof(text), "%s has %u.  One of them: B, then move over.", kHeads[tvs ? 1 : 0][k], count[k]);
+        std::snprintf(text, sizeof(text), "%s takes %u.  %u to move to %s.", kHeads[tvs ? 1 : 0][k], cap, count[k] - cap,
+                      kHeads[tvs ? 1 : 0][k ^ 1u]);
         band = text;
     }
     SetText("band", band);
