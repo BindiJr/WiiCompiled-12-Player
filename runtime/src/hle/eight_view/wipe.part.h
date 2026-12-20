@@ -564,9 +564,9 @@ extern "C" void MainLayout_Draw_805e9268(CpuContext* ctx) {
     constexpr float kGrow = 1.25f;
     const float cx = cellX + cellW / 2.0f;
     const float cy = cellTop - cellH / 2.0f;
-    const float sx = CellScale() * kGrow; // cell width / quarter width, grown
+    const float sx = CellScale(target) * kGrow; // cell width / quarter width, grown
     const float sy = rowScale * kGrow;
-    const float bx = kGrow * (cellX - CellScale() * quadX) + (1.0f - kGrow) * cx;
+    const float bx = kGrow * (cellX - CellScale(target) * quadX) + (1.0f - kGrow) * cx;
     const float by = kGrow * (cellTop - rowScale * quadTop) + (1.0f - kGrow) * cy;
 
     struct PanesTag;

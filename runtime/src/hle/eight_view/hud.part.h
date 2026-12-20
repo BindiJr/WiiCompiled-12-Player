@@ -84,6 +84,7 @@ constexpr float kPointFromBottom = 60.0f;
 constexpr float kAddPointIn = 142.0f;
 constexpr float kAddPointUp = 45.0f;
 float ElementScale() { return TunedElement(); } // the grid table (screens.part.h, doc 71 option B), as F10 tunes it
+float ElementScale(uint32_t screen) { return TunedElement(screen); } // the same for a screen's own display (an uneven split)
 // The race HUD size setting (F10, [eight_player] hud_size; MKW_HUD_SIZE wins for a run): one factor on the item,
 // lap and place sizes the solver aims for at 6-12 screens (hud_layout.part.h); the solver still shrinks what doesn't
 // fit its cell. 100% is the sizes as before. Read each frame, so F10 changes show at once. (doc 40 H1)
@@ -464,17 +465,17 @@ void PlaceOuterEdge(uint32_t pane, const std::string& name, const Rect& cell, ui
     if (!rank && !lap && !item && !point && !addPoint) {
         return;
     }
-    const float k = HudCellScale();
+    const float k = HudCellScale(screen);
     // 4x2: the cell's outer side. 3x2: the left side in every cell (user playtest Dec 1, 2026: the
     // right column should match the others).
-    const bool leftHalf = HudColumns() == 3 || HudColumnSide(screen) < 0;
+    const bool leftHalf = HudColumns(screen) == 3 || HudColumnSide(screen) < 0;
     const float left = cell.x;
     const float right = cell.x + cell.w;
     const float top = cell.top;
     const float bottom = cell.top - cell.h;
     float x = 0.0f;
     float y = 0.0f;
-    if (rank && HudGrid().compact) {
+    if (rank && HudGrid(screen).compact) {
         // Compact grids (8 and 12 screens): the place beside the "1/3" on the bottom line, not stacked on it (user,
         // Dec 9, 2026: the two fought over the corner). The lap keeps the outer corner, the place sits inward of it,
         // as Mario Kart 8 Deluxe's split screens keep position and lap apart.
@@ -495,14 +496,14 @@ void PlaceOuterEdge(uint32_t pane, const std::string& name, const Rect& cell, ui
     } else {
         x = leftHalf ? left + kItemFromSide * k : right - kItemFromSide * k;
         y = top - kItemFromTop * k;
-        if (g_topCentreShown && HudColumns() == 3 && HudColumnSide(screen) == 0) {
+        if (g_topCentreShown && HudColumns(screen) == 3 && HudColumnSide(screen) == 0) {
             y -= kItemBelowTopCentre * k;
         }
     }
     Pane(pane).TransX().Set(x);
     Pane(pane).TransY().Set(y);
     // PlaceInCell already scaled the pane by the cell scale; enlarge to the element scale.
-    const float grow = ElementScale() * HudSizeFactor() / k;
+    const float grow = ElementScale(screen) * HudSizeFactor() / k;
     Pane(pane).ScaleX().Set(Pane(pane).ScaleX().Get() * grow);
     Pane(pane).ScaleY().Set(Pane(pane).ScaleY().Get() * grow);
 }
@@ -812,7 +813,7 @@ void DrawSharedHud(CpuContext* ctx) {
                 CentreCountInCell(pane, c.name, cl, fromX, fromY);
                 continue; // the game's own arrangement: no outer-edge placement, compact lap or solver
             }
-            PlaceInCell(pane, q, cl, HudCellScale());
+            PlaceInCell(pane, q, cl, HudCellScale(owner));
             CentreCountInCell(pane, c.name, cl, fromX, fromY);
             PlaceOuterEdge(pane, c.name, cl, owner);
             // (MKW_EIGHT_VIEW_HUDLOG: the countdown / FINISH control's placement, once per slot at the countdown and
@@ -833,7 +834,7 @@ void DrawSharedHud(CpuContext* ctx) {
             // LAP (race_null's "lap_text", the widest thing in the cell), the digits a little smaller so the place
             // stays the biggest thing in the cell (user, Dec 9, 2026: 1.3x felt too large next to the place), and
             // on the left-hand side moved out into the word's place so they keep to the cell's outer edge.
-            if (HudGrid().compact && c.name.rfind("CtrlRaceLap", 0) == 0) {
+            if (HudGrid(owner).compact && c.name.rfind("CtrlRaceLap", 0) == 0) {
                 const uint32_t group = FindChildPane(pane, "race_null");
                 const uint32_t word = group != 0 ? FindChildPane(group, "lap_text") : 0;
                 if (word != 0) {
@@ -844,7 +845,7 @@ void DrawSharedHud(CpuContext* ctx) {
                     Pane(word).ScaleY().Set(0.0f);
                     constexpr float kLapDigitsGrow = 0.85f;
                     const float k = Pane(pane).ScaleX().Get();
-                    const bool leftSide = HudColumns() == 3 || HudColumnSide(owner) < 0;
+                    const bool leftSide = HudColumns(owner) == 3 || HudColumnSide(owner) < 0;
                     // The word's left edge and the digits' (the group's other children), in the group's units.
                     const auto left = [](uint32_t p) {
                         return Pane(p).TransX().Get() - 0.5f * Pane(p).Width().Get() * Pane(p).ScaleX().Get();
@@ -871,7 +872,7 @@ void DrawSharedHud(CpuContext* ctx) {
                     // down, and out on the right-hand side (the left-hand slide above already reaches the edge).
                     constexpr float kLapCornerDown = -10.0f; // negative: up; 14 down touched the black border (user, Dec 9)
                     constexpr float kLapCornerOut = 12.0f;
-                    const float cellK = HudCellScale();
+                    const float cellK = HudCellScale(owner);
                     Pane(pane).TransY().Set(Pane(pane).TransY().Get() - kLapCornerDown * cellK);
                     if (!leftSide) {
                         Pane(pane).TransX().Set(Pane(pane).TransX().Get() + kLapCornerOut * cellK);
@@ -902,7 +903,7 @@ void DrawSharedHud(CpuContext* ctx) {
                 const float margin = s.v[1] + kParkedSlide * scaleBefore - q.top; // above the quadrant
                 const float yAfter = Pane(pane).TransY().Get();
                 const float fy = std::max(0.0f, (cl.top + margin - yAfter) / (kParkedSlide * scaleAfter));
-                const float fx = scaleBefore / scaleAfter * HudCellScale();
+                const float fx = scaleBefore / scaleAfter * HudCellScale(owner);
                 Pane(slide).TransX().Set(Pane(slide).TransX().Get() * fx);
                 Pane(slide).TransY().Set(Pane(slide).TransY().Get() * fy);
             }
@@ -994,7 +995,7 @@ void DrawSharedHud(CpuContext* ctx) {
                 Pane(pane).TransY().Set(sv.v[1]);
                 Pane(pane).ScaleX().Set(sv.v[2]);
                 Pane(pane).ScaleY().Set(sv.v[3]);
-                PlaceInCell(pane, quadrant(static_cast<uint32_t>(from)), cell(screen), HudCellScale());
+                PlaceInCell(pane, quadrant(static_cast<uint32_t>(from)), cell(screen), HudCellScale(screen));
                 CentreCountInCell(pane, c.name, cell(screen), sv.v[0], sv.v[1]);
                 PlaceOuterEdge(pane, c.name, cell(screen), screen);
                 any = true;

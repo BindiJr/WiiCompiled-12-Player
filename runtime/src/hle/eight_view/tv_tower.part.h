@@ -184,12 +184,11 @@ void UpdateTvBoard(CpuContext* ctx) {
     }
     EightViewTvBoard board;
     const uint32_t tv = g_tvFirst;
-    const float cols = static_cast<float>(GridColumns());
-    board.cellX = static_cast<float>(GridColumn(tv)) / cols;
+    board.cellX = ColumnLeftShare(GridColumn(tv));
     const CellPos cell = CellAt(tv);
     const float rows = static_cast<float>(cell.rows);
     board.cellY = static_cast<float>(cell.row) / rows;
-    board.cellW = 1.0f / cols;
+    board.cellW = ColumnWidthShare(GridColumn(tv));
     board.cellH = 1.0f / rows;
     board.stage = stage;
     const mkw::RaceCamera camera = cameras.Camera(tv);

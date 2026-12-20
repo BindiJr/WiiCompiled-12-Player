@@ -397,13 +397,13 @@ std::array<SolvedElem, 3> SolveCell(uint32_t owner, const Rect& cell, const std:
                                     const std::array<float, 3>& base, bool* fits, bool* stacked, bool battle = false) {
     const float margin = std::max(g_hudTune.marginMin, g_hudTune.marginShare * cell.h);
     const float gap = g_hudTune.gapShare * cell.h;
-    const bool outerLeft = HudColumns() == 3 || HudColumnSide(owner) < 0;
+    const bool outerLeft = HudColumns(owner) == 3 || HudColumnSide(owner) < 0;
     const float left = cell.x, right = cell.x + cell.w, top = cell.top, bottom = cell.top - cell.h;
     const LayerBox safe{left + margin, right - margin, bottom + margin, top - margin};
-    const float element = ElementScale() * HudSizeFactor(); // the HUD size setting (hud.part.h)
+    const float element = ElementScale(owner) * HudSizeFactor(); // the HUD size setting (hud.part.h)
     // The compact grids' lap is "1/3" at 0.85 of the place (user, Dec 9); the 6-screen grid keeps "LAP 1/3" at the
     // element size, as before.
-    std::array<float, 3> size{element, element * (HudGrid().compact && !battle ? g_hudTune.lapRel : 1.0f), element}; // x the 4-player scale
+    std::array<float, 3> size{element, element * (HudGrid(owner).compact && !battle ? g_hudTune.lapRel : 1.0f), element}; // x the 4-player scale
     const auto place = [&](bool stack) {
         std::array<SolvedElem, 3> out{};
         const float outerX = outerLeft ? safe.x0 : safe.x1;
@@ -590,7 +590,7 @@ bool ApplyHudSolver(uint32_t pane, const HudControl& c, uint32_t owner, const Re
         battle |= e >= 0 && (o.name.rfind("CtrlRacePoint", 0) == 0 || o.name.rfind("BattleAddPoint", 0) == 0);
         const MeasuredControl* m = e >= 0 ? MeasuredOf(o.ctrl) : nullptr;
         if (m != nullptr && g_baseScale[owner][static_cast<size_t>(e)] > 0.0f) {
-            const InkBox& b = e == static_cast<int>(HudElem::Lap) && HudGrid().compact ? m->compact : m->box;
+            const InkBox& b = e == static_cast<int>(HudElem::Lap) && HudGrid(owner).compact ? m->compact : m->box;
             if (!b.Empty()) {
                 box[static_cast<size_t>(e)] = &b;
                 base[static_cast<size_t>(e)] = g_baseScale[owner][static_cast<size_t>(e)];
@@ -615,7 +615,7 @@ bool ApplyHudSolver(uint32_t pane, const HudControl& c, uint32_t owner, const Re
     static uint32_t s_logged = 0;
     const int logFrom = battle ? static_cast<int>(HudElem::Lap) : static_cast<int>(HudElem::Item);
     static uint32_t s_loggedUnfit = 0; // (and once more the first time a cell doesn't fit or had to shrink)
-    const bool shrunk = solved[0].scale > 0.0f && base[0] > 0.0f && solved[0].scale < base[0] * ElementScale() * HudSizeFactor() * 0.99f;
+    const bool shrunk = solved[0].scale > 0.0f && base[0] > 0.0f && solved[0].scale < base[0] * ElementScale(owner) * HudSizeFactor() * 0.99f;
     const bool again = (!fits || shrunk) && owner < 32 && (s_loggedUnfit & (1u << owner)) == 0 && (s_logged & (1u << owner)) != 0;
     if (HudLogOn() && elem == logFrom && owner < 32 && ((s_logged & (1u << owner)) == 0 || again)) {
         if (again) {
