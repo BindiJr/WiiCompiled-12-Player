@@ -259,8 +259,8 @@ $cases = @(
        Expect = @('front end: start: 12 players, 2 TVs', 'front end: page: \d+ ids, no duplicates', 'front end: page: characters \(TV 1\): \d+ texts, text inside its boxes', 'front end: page: courses \(TV 1\): \d+ texts, text inside its boxes', 'Dual display canvas on', 'front end: back on our page',
                   'front end: drift \(M Modern, C Classic\): [MC]( [MC]){11}', 'picks: player 12: character .*drift .* \(shared pages\)',
                   'front end: sound 7 for player 3', 'front end: sound: voice 0 \(character 0x0B\) for player 3', 'front end: sound: voice 1', 'front end: sound 8 for player 3 \(pick', 'front end: sound 68 for player 2', 'front end: sound 9 for player 1',
-                  'front end: screens: player 1 can.t join TV 2: it has 6', 'front end: screens: TV 1 2 3 4 5 6 7, TV 2 1 8 9 10 11 12',
-                  'front end: screens: players 1-12 on TVs 2 1 1 1 1 1 1 2 2 2 2 2', 'front end: page: screens \(TV 1\): \d+ texts, text inside its boxes'); Forbid = @('text past its box', 'NOT all picked') }
+                  'front end: screens: TV 1 2 3 4 5 6 7, TV 2 1 8 9 10 11 12',
+                  'front end: screens: players 1-12 on TVs 2 1 1 1 1 1 1 2 2 2 2 2', 'front end: page: screens \(TV 1\): \d+ texts, text inside its boxes'); Forbid = @('text past its box', 'NOT all picked', 'screens: player \d+ can.t join') }
     # Reference pictures of the game's own pages (doc 102 phase 1: our pages beside the game's). Each stops on its page
     # (the menu boot, 4 players); run with MKW_CHECK_SHOWN=1, MKW_CHECK_WINDOW=1920x1080, MKW_CHECK_SCREEN_ON=reached
     # and MKW_CAPTURE_DIR for a picture of the screen. REFCHARS12: the character select with 12 players.
