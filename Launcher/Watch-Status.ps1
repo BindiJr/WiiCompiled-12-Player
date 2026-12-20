@@ -39,6 +39,11 @@ $probe = {
     $build = @($procs | Where-Object { $_.Name -match '^(ninja|cmake|clang|clang\+\+|clang-cl|lld-link|ld\.lld|ccache|cl|link|dotnet)\.exe$' })
     $buildSummary = @($build | Group-Object Name | ForEach-Object { "$($_.Name -replace '\.exe$','') x$($_.Count)" })
     $buildSecs = if ($build) { ($build | ForEach-Object { Age $_ } | Measure-Object -Maximum).Maximum } else { 0 }
+    # Work another PC started here over SSH (Remote-Build / Remote-Check run inline scripts, so no .ps1 name shows):
+    # PowerShell sessions whose parent is sshd, other than this probe.
+    $remote = @($procs | Where-Object { $_.Name -match '^(powershell|pwsh)\.exe$' -and $byId[[int]$_.ParentProcessId].Name -eq 'sshd.exe' -and "$($_.CommandLine)" -notmatch 'watch-status-probe' })
+    $remoteSecs = if ($remote) { ($remote | ForEach-Object { Age $_ } | Measure-Object -Maximum).Maximum } else { 0 }
+    $sync = @($procs | Where-Object { $_.Name -match '^(git|robocopy|tar|7z|scp)\.exe$' } | Group-Object Name | ForEach-Object { "$($_.Name -replace '\.exe$','') x$($_.Count)" })
     $games = @($procs | Where-Object { $_.Name -eq 'WiiCompiled.exe' } | ForEach-Object {
         $dir = if ($_.ExecutablePath) { Split-Path (Split-Path $_.ExecutablePath -Parent) -Leaf } else { '?' }
         $cl = "$($_.CommandLine)"
@@ -68,7 +73,7 @@ $probe = {
         }
     }
     [pscustomobject]@{
-        Host = $env:COMPUTERNAME; Scripts = $scripts; Build = $buildSummary; BuildSecs = $buildSecs; Games = $games; Slots = $slots
+        Host = $env:COMPUTERNAME; Remote = $remote.Count; RemoteSecs = $remoteSecs; Sync = $sync; Scripts = $scripts; Build = $buildSummary; BuildSecs = $buildSecs; Games = $games; Slots = $slots
     } | ConvertTo-Json -Depth 5 -Compress
 }
 
@@ -147,6 +152,8 @@ function Show-Activity($st, [string]$where, $ownedGames) {
         $a = if ($s.Args.Length -gt 44) { $s.Args.Substring(0, 41) + '...' } else { $s.Args }
         Write-Host ('    {0,-20} {1,8}  {2}' -f $s.Name, (Clock $s.Secs), $a); $any = $true
     }
+    if ($st.Remote) { Write-Host ('    {0,-20} {1,8}  {2} session(s) started from another PC over SSH' -f 'remote job', (Clock $st.RemoteSecs), $st.Remote) -ForegroundColor Yellow; $any = $true }
+    if ($st.Sync) { Write-Host ('    {0,-20} {1,8}  {2}' -f 'copying / syncing', '', ($st.Sync -join ', ')) -ForegroundColor Yellow; $any = $true }
     if ($st.Build) { Write-Host ('    {0,-20} {1,8}  {2}' -f 'building', (Clock $st.BuildSecs), ($st.Build -join ', ')) -ForegroundColor Yellow; $any = $true }
     foreach ($g in $st.Games) {
         if ($ownedGames -contains $g.Folder) { continue }
