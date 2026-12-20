@@ -435,9 +435,9 @@ void AfterPicks() {
 // Teams and Screens (kScreenTeams, kScreenTvs). A port's place among the joined (0 the first).
 uint32_t JoinRank(uint32_t port) { return static_cast<uint32_t>(std::popcount(g_fe.joined & ((1u << port) - 1u))); }
 uint32_t& PanelOf(uint32_t port) { return g_fe.screen == kScreenTvs ? g_fe.tvOf[port] : g_fe.team[port]; }
-// A panel's most picks: a team's 6 (the game's kTeamMax), a TV's cells (Screen Settings' DisplayCells: 6 past 8
-// players, else 4).
-uint32_t FePanelCap() { return g_fe.screen == kScreenTvs ? (JoinedCount() > kEightLocals ? 6u : 4u) : kTeamMax; }
+// A panel's most picks: a team's 6 (the game's kTeamMax), a TV's 8 (Screen Settings' DisplayCells: a display's
+// most, 4x2; past half the race's screens the two displays get uneven grids, screens.part.h ComputeDualSplit).
+uint32_t FePanelCap() { return g_fe.screen == kScreenTvs ? kBankedScreens : kTeamMax; }
 uint32_t PanelCount(uint32_t panel, bool picked) {
     uint32_t n = 0;
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {

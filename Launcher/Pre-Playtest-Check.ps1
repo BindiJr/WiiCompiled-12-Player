@@ -239,6 +239,14 @@ $cases = @(
        Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
        Expect = @('screen count: How many screens\? shown', 'screen count: test: A on Two Screens', 'screen settings: players 1-12 on screens',
                   'Dual display canvas on') }
+    # Uneven two-display split (doc 91): Screen Settings puts 8 on display 1 and 4 on display 2 (and the other way):
+    # each display its own grid, 4x2 and 2x2.
+    @{ Name = 'SCREENS84'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '12'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_SCREEN_COUNT = '2'; MKW_TEST_SCREEN_CHOICE = '111111112222' }
+       Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
+       Expect = @('screen settings: players 1-12 on screens', 'dual display: 12 screens, uneven: 8 left \(4x2\), 4 right \(2x2\)', 'Dual display canvas on') }
+    @{ Name = 'SCREENS48'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '12'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_SCREEN_COUNT = '2'; MKW_TEST_SCREEN_CHOICE = '111122222222' }
+       Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
+       Expect = @('screen settings: players 1-12 on screens', 'dual display: 12 screens, uneven: 4 left \(2x2\), 8 right \(4x2\)', 'Dual display canvas on') }
     @{ Name = 'SCREENS1'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_TEST_MENU_PLAYERS = '8'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_SCREEN_COUNT = '1' }
        Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 8; Timeout = 400
        Expect = @('screen count: test: A on One Screen', 'screen count: One Screen; the page is VS / Battle again', 'menu-boot\] course picked')
