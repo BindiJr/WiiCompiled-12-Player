@@ -95,6 +95,10 @@ std::array<int8_t, kMaxLocals> g_feKartShown = FilledArray<int8_t, kMaxLocals>(-
 // (kPoseUnknown: the game may leave a driver riding, from its own pages or a race's way back, or put it so with a new
 // character: set once whatever it is.)
 constexpr uint8_t kPoseUnknown = 0xff;
+// Standing: 1, not 0. SwitchState does nothing when the state is the one asked for, and a driver can be in state 0 with
+// its kart's riding animations still on (the game's own pages leave them so): asking 0 then leaves it seated with no
+// kart. 1 is standing too and puts the standing animations back (driver model +12).
+constexpr uint8_t kStand = 1;
 std::array<uint8_t, kMaxLocals> g_fePose = FilledArray<uint8_t, kMaxLocals>(kPoseUnknown);
 bool FrontEndPose(CpuContext* ctx, uint32_t p, uint32_t pose, uint32_t vehicle) {
     const bool extra = p >= kNativeLocals;
@@ -169,15 +173,16 @@ void FrontEndKartsStep(CpuContext* ctx, uint32_t mgr) {
         const uint8_t loaded = extra ? Bank().kart[s * 16 + 9] : Memory::Read8(karts + 8 + 16 * s + 9);
         if (loaded == 0) {
             // (No kart yet: a player still on the character step stands all the same.)
-            if (!want && g_fePose[p] != 0) {
+            if (!want && g_fePose[p] != kStand) {
                 bank.reset();
-                if (FrontEndPose(ctx, p, 0, 0)) g_fePose[p] = 0;
+                if (FrontEndPose(ctx, p, kStand, 0)) g_fePose[p] = kStand;
             }
             continue;
         }
         const bool ask = g_feKartVehicle[p] != static_cast<int32_t>(vehicle);
         const bool show = g_feKartShown[p] != (want ? 1 : 0);
-        const uint8_t pose = !want ? 0u : g_fe.stage[p] >= 2 ? 3u : 2u;
+        // (Picked: 3 from 2 only, as the game's page goes; from standing, 2 first.)
+        const uint8_t pose = !want ? kStand : g_fe.stage[p] >= 2 && (g_fePose[p] == 2 || g_fePose[p] == 3) ? 3u : 2u;
         if (!ask && !show) {
             bank.reset();
             if (g_fePose[p] != pose && FrontEndPose(ctx, p, pose, vehicle)) g_fePose[p] = pose;
@@ -222,8 +227,8 @@ void FrontEndModelsStep(CpuContext* ctx) {
         }
         // Off the kart first: a riding driver uses its kart archive's animations, which the new character's archive
         // replaces (menu_kart_select.part.h, DetachExtraDriverAnims).
-        if (g_fePose[p] != 0 && FrontEndPose(ctx, p, 0, 0)) g_fePose[p] = 0;
-        if (g_fePose[p] != 0) continue;
+        if (g_fePose[p] != kStand && FrontEndPose(ctx, p, kStand, 0)) g_fePose[p] = kStand;
+        if (g_fePose[p] != kStand) continue;
         const CpuContext saved = *ctx;
         if (p < kNativeLocals) {
             if (p >= Memory::Read8(mgr + 33)) continue;
