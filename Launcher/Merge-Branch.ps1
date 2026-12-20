@@ -122,6 +122,15 @@ try {
         $fp = & dotnet test (Join-Path $R 'translator\Translator.sln') -c Release --no-build --filter 'FullyQualifiedName~HookFingerprintTableTests' 2>&1
         if ($LASTEXITCODE -ne 0) { $fp | Select-String 'Error Message' -Context 0,1 | ForEach-Object { "$_" }; Fail 'hook fingerprint table (regenerate: doc 84)' }
         'hook fingerprint table: pass'
+        # The rest of GitHub's "Translator (build + test)" job (about 1.5 min): several of its tests read runtime/src
+        # (wrappers must call MKW_GUEST_NEXT, region addresses, ...), so a runtime-only branch can still fail it.
+        # Dec 20: CI had failed on every push since Dec 18 without any merge noticing.
+        $tt = & dotnet test (Join-Path $R 'translator\Translator.sln') -c Release --no-build --filter 'FullyQualifiedName!~HookFingerprintTableTests' 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            $tt | Select-String '^\s+Failed |Error Message' -Context 0,1 | Select-Object -First 12 | ForEach-Object { "$_" }
+            Fail 'translator tests (the CI "Translator (build + test)" job)'
+        }
+        'translator tests: pass'
     }
     if (-not $NoMergePlay) {
         $mp = Join-Path $env:LOCALAPPDATA 'Programs\WiiCompiled\MergePlay'
