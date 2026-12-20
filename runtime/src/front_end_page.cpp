@@ -193,7 +193,7 @@ img.pflag { top: 139dp; width: 78dp; height: 78dp; }
 #pok { top: 720dp; width: 540dp; height: 100dp; line-height: 94dp; text-align: center; font-size: 86dp; }
 #pok.okb { line-height: 88dp; }
 #pok.off { opacity: 0.45; }
-/* The game's GameCube L and R (its race HUD's button pictures): L to the left panel, R to the right. */
+/* The game's Classic Controller L and R (its race HUD's button pictures; the user's pick, Dec 19): L to the left panel, R to the right. */
 img.plr { top: 147dp; width: 64dp; height: 64dp; }
 .tile { top: 146dp; width: 140dp; height: 150dp; }
 .tile img.pad { left: 18dp; top: 32dp; width: 104dp; height: 104dp; }
@@ -722,8 +722,8 @@ std::string PageRml() {
                       p + 1, p, p, p + 1, p + 1);
         panels += buf;
     }
-    panels += "<img class=\"plr\" id=\"pL\" src=\"game://Scene/UI/Race.szs/game_image/timg/fm_gc_con_new_l.tpl\"/>"
-              "<img class=\"plr\" id=\"pR\" src=\"game://Scene/UI/Race.szs/game_image/timg/fm_gc_con_new_r.tpl\"/>";
+    panels += "<img class=\"plr\" id=\"pL\" src=\"game://Scene/UI/Race.szs/game_image/timg/fm_cla_con_new_l.tpl\"/>"
+              "<img class=\"plr\" id=\"pR\" src=\"game://Scene/UI/Race.szs/game_image/timg/fm_cla_con_new_r.tpl\"/>";
     panels += "<div class=\"rvb t-revise\" id=\"prand\">Random Teams<div class=\"sd l\"></div><div class=\"sd r\"></div></div>"
               "<div class=\"okb t-ok off\" id=\"pok\">OK<div class=\"sd l\"></div><div class=\"sd r\"></div></div>";
     return "<rml><head><style>" + css +
