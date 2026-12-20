@@ -261,6 +261,13 @@ $cases = @(
                   'front end: sound 7 for player 3', 'front end: sound: voice 0 \(character 0x0B\) for player 3', 'front end: sound: voice 1', 'front end: sound 8 for player 3 \(pick', 'front end: sound 68 for player 2', 'front end: sound 9 for player 1',
                   'front end: screens: player 1 can.t join TV 2: it has 8', 'front end: screens: TV 1 2 3 4 5, TV 2 1 6 7 8 9 10 11 12',
                   'front end: screens: players 1-12 on TVs 2 1 1 1 1 2 2 2 2 2 2 2', 'dual display: 12 screens, uneven: 4 left \(2x2\), 8 right \(4x2\)', 'front end: page: screens \(TV 1\): \d+ texts, text inside its boxes'); Forbid = @('text past its box', 'NOT all picked') }
+    # FE12 with the 3D models (MKW_FRONT_END_MODELS=1): each player's driver, then from the vehicle step the driver on their kart
+    # in the game's vehicle-page poses (2 choosing, 3 picked), players 1-12 (the game's 4 model slots and both banks).
+    @{ Name = 'FEMODELS12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_MODELS = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)'
+       Expect = @('front end: start: 12 players, 2 TVs', 'front end: models: 12 textures for 12 players', 'front end: model 1: character', 'front end: model 12: character',
+                  'front end: kart 1: vehicle \d+ shown', 'front end: kart 12: vehicle \d+ shown', 'front end: model 4: pose 2', 'front end: model 8: pose 2', 'front end: model 12: pose 2',
+                  'front end: model 1: pose 3', 'front end: model 5: pose 3', 'front end: model 9: pose 3', 'front end: model 12: pose 3', 'front end: back on our page') }
     # Reference pictures of the game's own pages (doc 102 phase 1: our pages beside the game's). Each stops on its page
     # (the menu boot, 4 players); run with MKW_CHECK_SHOWN=1, MKW_CHECK_WINDOW=1920x1080, MKW_CHECK_SCREEN_ON=reached
     # and MKW_CAPTURE_DIR for a picture of the screen. REFCHARS12: the character select with 12 players.
