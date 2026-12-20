@@ -30,6 +30,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -780,6 +781,18 @@ void CheckIds(const std::string& rml) {
 // Two TVs with the second display's window up: TV 2's page, in aurora's second context (no input). The page's
 // drawing runs once a document, g_doc set to it, g_tv its TV.
 Rml::ElementDocument* g_doc2 = nullptr;
+// The page's elements by id, found once a document (RmlUi's GetElementById walks the whole tree each time, some 700
+// elements, and the characters page asks a few hundred times a frame). Its elements stay while it is open (the
+// lights' copies come and go, without ids); emptied when a document is loaded or closed.
+std::unordered_map<const Rml::ElementDocument*, std::unordered_map<std::string, Rml::Element*>> g_ids;
+Rml::Element* Find(const std::string& id) {
+    if (g_doc == nullptr) return nullptr;
+    auto& ids = g_ids[g_doc];
+    if (const auto it = ids.find(id); it != ids.end()) return it->second;
+    Rml::Element* const e = g_doc->GetElementById(id);
+    ids.emplace(id, e);
+    return e;
+}
 uint32_t g_tv = 0;
 bool g_perTv = false;
 
@@ -859,27 +872,27 @@ void FeedMouse(Rml::Context* context) {
 
 // Changes only when the value differs (RmlUi lays out again on any change).
 void SetText(const std::string& id, const std::string& text) {
-    if (Rml::Element* e = g_doc->GetElementById(id); e != nullptr && e->GetInnerRML() != text) {
+    if (Rml::Element* e = Find(id); e != nullptr && e->GetInnerRML() != text) {
         e->SetInnerRML(text);
     }
 }
 void SetClass(const std::string& id, const char* cls, bool on) {
-    if (Rml::Element* e = g_doc->GetElementById(id); e != nullptr && e->IsClassSet(cls) != on) {
+    if (Rml::Element* e = Find(id); e != nullptr && e->IsClassSet(cls) != on) {
         e->SetClass(cls, on);
     }
 }
 void SetClasses(const std::string& id, const std::string& classes) {
-    if (Rml::Element* e = g_doc->GetElementById(id); e != nullptr && e->GetClassNames() != classes) {
+    if (Rml::Element* e = Find(id); e != nullptr && e->GetClassNames() != classes) {
         e->SetClassNames(classes);
     }
 }
 void SetSrc(const std::string& id, const std::string& src) {
-    if (Rml::Element* e = g_doc->GetElementById(id); e != nullptr && e->GetAttribute<Rml::String>("src", "") != src) {
+    if (Rml::Element* e = Find(id); e != nullptr && e->GetAttribute<Rml::String>("src", "") != src) {
         e->SetAttribute("src", src);
     }
 }
 void SetBox(const std::string& id, int left, int top, int width = -1, int height = -1) {
-    Rml::Element* e = g_doc->GetElementById(id);
+    Rml::Element* e = Find(id);
     if (e == nullptr) {
         return;
     }
@@ -994,16 +1007,16 @@ void DrawPadWindow(bool step) { // (step: once a frame, the first TV's draw)
         k = std::max(k, 0.0f);
         char t[48];
         std::snprintf(t, sizeof(t), "scale(%.3f)", k);
-        if (Rml::Element* e = g_doc->GetElementById("pw-box")) {
+        if (Rml::Element* e = Find("pw-box")) {
             e->SetProperty("transform", t);
         }
         std::snprintf(t, sizeof(t), "%.3f", k);
-        if (Rml::Element* e = g_doc->GetElementById("pw-wash")) {
+        if (Rml::Element* e = Find("pw-wash")) {
             e->SetProperty("opacity", t);
         }
     }
     auto prop = [](const char* id, const char* name, const std::string& value) {
-        if (Rml::Element* e = g_doc->GetElementById(id)) {
+        if (Rml::Element* e = Find(id)) {
             const std::string key = std::string("data-") + name;
             if (e->GetAttribute<Rml::String>(key, "") != value) {
                 e->SetAttribute(key, value);
@@ -1074,7 +1087,7 @@ void DrawPadWindow(bool step) { // (step: once a frame, the first TV's draw)
     // The tag: "P<n>" in the player's colour once the controller is back; while it is gone unlit as the controller is
     // (its colour and its text at the controller's 50 / 255, over the stripes at its 160 / 255 alpha).
     {
-        if (Rml::Element* e = g_doc->GetElementById("pw-tag"); e != nullptr) {
+        if (Rml::Element* e = Find("pw-tag"); e != nullptr) {
             const std::string text = "P" + std::to_string(p + 1);
             if (e->GetInnerRML() != text) e->SetInnerRML(text);
         }
@@ -1110,7 +1123,7 @@ std::string HexRgb(int r, int g, int b) {
     return t;
 }
 void SetProp(const std::string& id, const char* name, const std::string& value) {
-    if (Rml::Element* e = g_doc->GetElementById(id)) {
+    if (Rml::Element* e = Find(id)) {
         const std::string key = std::string("data-") + name;
         if (e->GetAttribute<Rml::String>(key, "") != value) {
             e->SetAttribute(key, value);
@@ -1265,7 +1278,7 @@ void DrawLobby(uint32_t joined, uint32_t count) {
 // A font size that fits: the text's width at its base size (dp) within `room` dp, else smaller (measured each frame;
 // settles in a frame or two).
 void FitText(const std::string& id, int room, float base) {
-    Rml::Element* e = g_doc->GetElementById(id);
+    Rml::Element* e = Find(id);
     if (e == nullptr || !e->IsVisible()) return;
     const float scale = aurora::rmlui::get_ui_scale() > 0.0f ? aurora::rmlui::get_ui_scale() : 1.0f;
     // (Measured once a text, room and size: settled, the same ask is skipped; the measure is the costly part.)
@@ -1394,7 +1407,7 @@ Box4 PlaceCard(const std::string& n, const Box4& b, bool shelf, int border) {
     const int w = b.w - 2 * border, h = b.h - 2 * border;
     const auto centre = [&](const char* piece, int top, int height) {
         SetBox(piece + n, 8, top, w - 16, height);
-        if (Rml::Element* e = g_doc->GetElementById(piece + n)) e->SetProperty("text-align", "center");
+        if (Rml::Element* e = Find(piece + n)) e->SetProperty("text-align", "center");
     };
     if (shelf) {
         centre("who", 40, 50);
@@ -1412,7 +1425,7 @@ Box4 PlaceCard(const std::string& n, const Box4& b, bool shelf, int border) {
     const int rideTop = nameTop - 4 - kRideH;
     SetBox("ride" + n, w / 2 - kRideW / 2, rideTop, kRideW, kRideH);
     centre("veh", rideTop + (kRideH - 57) / 2, 57);
-    if (Rml::Element* e = g_doc->GetElementById("veh" + n)) e->SetProperty("font-size", "45.3dp");
+    if (Rml::Element* e = Find("veh" + n)) e->SetProperty("font-size", "45.3dp");
     SetBox("vl" + n, w / 2 - kRideW / 2 - 6 - kArrowW, rideTop + (kRideH - kArrowH) / 2);
     SetBox("vr" + n, w / 2 + kRideW / 2 + 6, rideTop + (kRideH - kArrowH) / 2);
     centre("who", 44, 60);
@@ -1632,7 +1645,7 @@ void DrawChars(uint32_t joined) {
 }
 
 void SetAttr(const std::string& id, const char* name, const std::string& value) {
-    if (Rml::Element* e = g_doc->GetElementById(id); e != nullptr && e->GetAttribute<Rml::String>(name, "") != value) {
+    if (Rml::Element* e = Find(id); e != nullptr && e->GetAttribute<Rml::String>(name, "") != value) {
         e->SetAttribute(name, value);
     }
 }
@@ -1644,7 +1657,7 @@ void FitNames() {
     if (s_done[g_tv % 2] == g_doc) return;
     float scale = 1.0f;
     for (uint32_t i = 0; i < 32; ++i) {
-        Rml::Element* e = g_doc->GetElementById("cn" + N(i));
+        Rml::Element* e = Find("cn" + N(i));
         if (e == nullptr || e->GetClientWidth() <= 0) return;
         const int width = Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML());
         if (width <= 0) return;
@@ -1653,10 +1666,10 @@ void FitNames() {
     }
     s_done[g_tv % 2] = g_doc;
     for (uint32_t i = 0; i < 10; ++i) {
-        if (Rml::Element* e = g_doc->GetElementById("an" + N(i))) e->SetProperty("font-size", std::to_string(45.3f * scale) + "dp");
+        if (Rml::Element* e = Find("an" + N(i))) e->SetProperty("font-size", std::to_string(45.3f * scale) + "dp");
     }
     for (uint32_t i = 0; i < 32; ++i) {
-        g_doc->GetElementById("cn" + N(i))->SetProperty("font-size", std::to_string(45.3f * scale) + "dp");
+        Find("cn" + N(i))->SetProperty("font-size", std::to_string(45.3f * scale) + "dp");
     }
 }
 
@@ -1817,7 +1830,7 @@ void DrawCourses(uint32_t joined, bool two) {
         const int32_t v = front_end::VoteOf(p);
         const bool lit = static_cast<int32_t>(k) == gold;
         SetClasses("vote" + N(k), v < 0 ? std::string("vrow glass") : lit ? std::string("vrow gold") : "vrow pl p" + N(p + 1));
-        if (Rml::Element* row = g_doc->GetElementById("vote" + N(k))) {
+        if (Rml::Element* row = Find("vote" + N(k))) {
             const float opacity = decided && lit ? flash : 1.0f;
             if (std::fabs(row->GetProperty<float>("opacity") - opacity) > 0.01f) row->SetProperty("opacity", std::to_string(opacity));
         }
@@ -1899,7 +1912,7 @@ void EndAnim(Anim& a) {
     }
 }
 void Animate(const std::string& id, AnimKind kind, float slide = 0) {
-    Rml::Element* target = g_doc != nullptr ? g_doc->GetElementById(id) : nullptr;
+    Rml::Element* target = g_doc != nullptr ? Find(id) : nullptr;
     if (target == nullptr) {
         return;
     }
@@ -2083,6 +2096,7 @@ bool DrawRml(bool active) {
     const bool perTv = active && front_end::Tvs() >= 2 && aurora::rmlui::second_context_shown();
     if (!perTv && g_doc2 != nullptr) {
         g_doc2->Close();
+        g_ids.clear();
         g_doc2 = nullptr;
     }
     if (!active) {
@@ -2090,6 +2104,7 @@ bool DrawRml(bool active) {
             g_anims.clear();
             g_seen = {};
             g_doc->Close(); // (closed, aurora skips RmlUi's pass again)
+            g_ids.clear();
             g_doc = nullptr;
             aurora::rmlui::set_ui_scale(0.0f);
         }
@@ -2108,6 +2123,7 @@ bool DrawRml(bool active) {
             s_checked = true;
             CheckIds(PageRml());
         }
+        g_ids.clear();
         g_doc = context->LoadDocumentFromMemory(PageRml());
         if (g_doc == nullptr) {
             return false;
@@ -2116,6 +2132,7 @@ bool DrawRml(bool active) {
         g_doc->Show();
     }
     if (perTv && g_doc2 == nullptr) {
+        g_ids.clear();
         g_doc2 = aurora::rmlui::get_second_context()->LoadDocumentFromMemory(PageRml());
         if (g_doc2 != nullptr) {
             g_doc2->Show();
