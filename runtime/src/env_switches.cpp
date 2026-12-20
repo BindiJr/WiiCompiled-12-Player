@@ -107,7 +107,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_FRONT_END_CARDS", Tier::OptIn},
     {"MKW_FRONT_END_COURSE", Tier::OptIn},
     {"MKW_FRONT_END_LOOK", Tier::OptIn},
-    {"MKW_FRONT_END_MODELS", Tier::OptIn},
+    {"MKW_FRONT_END_MODELS", Tier::Kill}, // (on by default: 0 the faces only)
     {"MKW_FRONT_END_MODEL_LAYOUT", Tier::OptIn},
     {"MKW_FRONT_END_PADWAIT", Tier::OptIn},
     {"MKW_FRONT_END_PLAYERS", Tier::OptIn},

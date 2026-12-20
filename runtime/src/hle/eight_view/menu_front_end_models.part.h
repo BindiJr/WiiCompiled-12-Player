@@ -1,7 +1,7 @@
 // Part of eight_view_menu.cpp: our own front end's 3D models (docs/8-player/102-own-front-end-study.md section 8.8).
 // Included once from eight_view_menu.cpp, after menu_front_end.part.h. Not a standalone header.
 //
-// MKW_FRONT_END_MODELS=1 (with MKW_FRONT_END; off by default): every player's driver on our Characters & Vehicles
+// MKW_FRONT_END_MODELS (with MKW_FRONT_END; on by default, 0 off): every player's driver on our Characters & Vehicles
 // page, as the game's own pick pages show theirs. The game draws each menu model into a 256x256 texture of its own
 // (RendererMenu::DrawModels: model i into the middle of the frame, copied into texture i); our page shows those
 // copies (front_end_page.cpp, aurora's register_copy_texture). Players 1-4's are the game's 4 model slots, players
@@ -24,8 +24,9 @@ uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height); // below
 namespace {
 bool FrontEndModels() {
     static const bool s_on = [] {
+        // On by default since Dec 20, 2026 (the user: "Merge, models on"); MKW_FRONT_END_MODELS=0 the faces only.
         const char* v = EnvSwitches::Get("MKW_FRONT_END_MODELS");
-        return v != nullptr && std::strcmp(v, "0") != 0;
+        return v == nullptr || *v == 0 || std::strcmp(v, "0") != 0;
     }();
     return s_on && FrontEndOn();
 }
