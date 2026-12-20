@@ -193,6 +193,8 @@ img.pflag { top: 139dp; width: 78dp; height: 78dp; }
 #pok { top: 720dp; width: 540dp; height: 100dp; line-height: 94dp; text-align: center; font-size: 86dp; }
 #pok.okb { line-height: 88dp; }
 #pok.off { opacity: 0.45; }
+/* The game's GameCube L and R (its race HUD's button pictures): L to the left panel, R to the right. */
+img.plr { top: 147dp; width: 64dp; height: 64dp; }
 .tile { top: 146dp; width: 140dp; height: 150dp; }
 .tile img.pad { left: 18dp; top: 32dp; width: 104dp; height: 104dp; }
 .tile img.a { left: 44dp; top: 58dp; width: 52dp; height: 52dp; }
@@ -720,6 +722,8 @@ std::string PageRml() {
                       p + 1, p, p, p + 1, p + 1);
         panels += buf;
     }
+    panels += "<img class=\"plr\" id=\"pL\" src=\"game://Scene/UI/Race.szs/game_image/timg/fm_gc_con_new_l.tpl\"/>"
+              "<img class=\"plr\" id=\"pR\" src=\"game://Scene/UI/Race.szs/game_image/timg/fm_gc_con_new_r.tpl\"/>";
     panels += "<div class=\"rvb t-revise\" id=\"prand\">Random Teams<div class=\"sd l\"></div><div class=\"sd r\"></div></div>"
               "<div class=\"okb t-ok off\" id=\"pok\">OK<div class=\"sd l\"></div><div class=\"sd r\"></div></div>";
     return "<rml><head><style>" + css +
@@ -1629,6 +1633,7 @@ void DrawPanels(uint32_t joined, bool tvs) {
         char text[32];
         std::snprintf(text, sizeof(text), "%u / %u", count[k], cap);
         SetText("pcn" + n, text);
+        SetClasses("pcn" + n, count[k] > cap ? "pcn t-red" : "pcn t-white"); // (one too many: someone moves over)
         SetProp("ph" + n, "border-color", kFrames[tvs ? 1 : 0][k]);
         SetProp("pn" + n, "border-color", kPanelFrames[tvs ? 1 : 0][k]);
         SetClasses("pht" + n, kText[tvs ? 1 : 0][k]);
@@ -1655,7 +1660,17 @@ void DrawPanels(uint32_t joined, bool tvs) {
     const bool all = picked == static_cast<uint32_t>(std::popcount(joined)) && picked > 0;
     SetClasses("pok", std::string("okb t-ok") + (all ? "" : " off"));
     SetBox("pok", tvs ? 690 : 1055, 720);
-    SetText("band", tvs ? "L / R: move to the other screen.  A: OK." : "Left / right: change team.  A: OK.  Y: random teams.");
+    // L beside the left panel's head (left of its flag), R past the right one's.
+    SetBox("pL", tvs ? 190 : 94, 147);
+    SetBox("pR", 1665, 147);
+    std::string band = tvs ? "L / R: change screen.  A: OK." : "L / R: change team.  A: OK.  Y: random teams.";
+    for (uint32_t k = 0; k < 2; ++k) {
+        if (count[k] <= cap) continue;
+        char text[96];
+        std::snprintf(text, sizeof(text), "%s has %u.  One of them moves over.", kHeads[tvs ? 1 : 0][k], count[k]);
+        band = text;
+    }
+    SetText("band", band);
 }
 
 void DrawCourses(uint32_t joined, bool two) {
