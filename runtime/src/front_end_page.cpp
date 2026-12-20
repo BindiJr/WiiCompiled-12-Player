@@ -74,6 +74,10 @@ uint32_t RaceCount();
 int32_t WaitingPort();
 bool WaitingPadBack();
 bool PadWindowDrawn();
+uint32_t TeamOf(uint32_t port);
+uint32_t TvOf(uint32_t port);
+bool Picked(uint32_t port);
+uint32_t PanelCap();
 enum : int {
     kClickOption, kClickRuleLeft, kClickRuleRight, kClickStart, kClickCard, kClickBox, kClickVehicleLeft,
     kClickVehicleRight, kClickVehicle, kClickDriftLeft, kClickDriftRight, kClickDrift, kClickBack, kClickCup, kClickCourse,
@@ -121,6 +125,8 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .t-grey { font-family: "KartGrey"; }
 .t-ok { font-family: "KartOk"; }
 .t-revise { font-family: "KartRevise"; }
+.t-red { font-family: "KartRed"; }
+.t-blue { font-family: "KartBlue"; }
 .large { font-size: 83.1dp; }
 #title { left: 94dp; top: 41.6dp; font-family: "KartTitle"; font-size: 64.2dp; line-height: 64.2dp; }
 #back-shadow { left: 138dp; top: 946dp; width: 306dp; height: 72dp; border-radius: 14dp; background-color: #8e8e8e; }
@@ -160,8 +166,39 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .tag { width: 78dp; height: 34dp; border-radius: 6dp; border: 2dp #141414; text-align: center; font-size: 36dp; line-height: 30dp; }
 .arrow { decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl); }
 .arrow.right { decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl flip-horizontal); }
-#lobby, #chars, #courses { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; display: none; }
-#page.on-lobby #lobby, #page.on-chars #chars, #page.on-courses #courses { display: block; }
+#lobby, #chars, #courses, #panels { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; display: none; }
+#page.on-lobby #lobby, #page.on-chars #chars, #page.on-courses #courses, #page.on-teams #panels, #page.on-tvs #panels { display: block; }
+/* Teams and Screens (front-end-2, the user's mockups): two panels, Red / Blue or Screen 1 / 2, each player's box in
+   theirs (its plate in the player's colour, lit once picked; the character or the controller; the tag; A until picked). */
+.pnl { top: 178dp; width: 850dp; height: 484dp; background-color: #0000006e; border: 2dp #6e6e6e; }
+/* (the head: the game's see-through striped plate, framed in the team's colour, as its team cards) */
+.phead { top: 144dp; width: 460dp; height: 68dp; border: 3dp #808088; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012b4 #0c0c0eb4); }
+.phead .pht { left: 30dp; top: 0dp; width: 300dp; height: 66dp; line-height: 64dp; font-size: 56dp; }
+.phead .pcn { left: 326dp; top: 0dp; width: 110dp; height: 66dp; line-height: 64dp; font-size: 41dp; text-align: right; }
+img.pflag { top: 139dp; width: 78dp; height: 78dp; }
+.pbox { width: 196dp; height: 196dp; }
+.pbox img.pf { left: 43dp; top: 27dp; width: 110dp; height: 110dp; }
+.pbox img.pa { left: 150dp; top: 8dp; width: 38dp; height: 38dp; }
+.pbox .tag { left: 59dp; top: 153dp; }
+.pbox.s1 { width: 160dp; height: 160dp; }
+.pbox.s1 img.pf { left: 37dp; top: 20dp; width: 86dp; height: 86dp; }
+.pbox.s1 img.pa { left: 116dp; top: 6dp; width: 36dp; height: 36dp; }
+.pbox.s1 .tag { left: 41dp; top: 118dp; }
+.pbox.s2 { width: 124dp; height: 124dp; }
+.pbox.s2 img.pf { left: 31dp; top: 10dp; width: 62dp; height: 62dp; }
+.pbox.s2 img.pa { left: 88dp; top: 4dp; width: 32dp; height: 32dp; }
+.pbox.s2 .tag { left: 23dp; top: 84dp; }
+.pbox.picked img.pa { display: none; }
+/* Screens: the controller as big in its box as the Join boxes draw it (405 of 426, a little high). */
+.pbox.pad img.pf { left: 8dp; top: -6dp; width: 180dp; height: 180dp; }
+.pbox.pad.s1 img.pf { left: 7dp; top: -5dp; width: 146dp; height: 146dp; }
+.pbox.pad.s2 img.pf { left: 5dp; top: -4dp; width: 114dp; height: 114dp; }
+#prand { left: 330dp; top: 720dp; width: 540dp; height: 100dp; line-height: 94dp; text-align: center; font-size: 64dp; }
+#pok { top: 720dp; width: 540dp; height: 100dp; line-height: 94dp; text-align: center; font-size: 86dp; }
+#pok.okb { line-height: 88dp; }
+#pok.off { opacity: 0.45; }
+/* The game's Classic Controller L and R (its race HUD's button pictures; the user's pick, Dec 19): L to the left panel, R to the right. */
+img.plr { top: 147dp; width: 64dp; height: 64dp; }
 .tile { top: 146dp; width: 140dp; height: 150dp; }
 .tile img.pad { left: 18dp; top: 32dp; width: 104dp; height: 104dp; }
 .tile img.a { left: 44dp; top: 58dp; width: 52dp; height: 52dp; }
@@ -670,10 +707,33 @@ std::string PageRml() {
         courses += buf;
     }
     courses += "</div>";
+    // Teams / Screens: the two panels and a box per player (placed each frame), Random Teams and OK.
+    std::string panels;
+    for (int k = 0; k < 2; ++k) {
+        std::snprintf(buf, sizeof(buf),
+                      "<div class=\"pnl\" id=\"pn%d\" style=\"left: %ddp;\"></div>"
+                      "<div class=\"phead\" id=\"ph%d\" style=\"left: %ddp;\"><div class=\"pht t-white\" id=\"pht%d\"></div>"
+                      "<div class=\"pcn t-white\" id=\"pcn%d\"></div></div>"
+                      "<img class=\"pflag\" id=\"pfl%d\" style=\"left: %ddp;\" src=\"game://Scene/UI/MenuMulti.szs/button/timg/fm_team_color_flag_%s_00.tpl\"/>\n",
+                      k, k == 0 ? 70 : 1000, k, (k == 0 ? 70 : 1000) + 195, k, k, k, (k == 0 ? 70 : 1000) + 96, k == 0 ? "red" : "blue");
+        panels += buf;
+    }
+    for (int p = 0; p < 12; ++p) {
+        std::snprintf(buf, sizeof(buf),
+                      "<div class=\"pbox pl p%d hide\" id=\"pb%d\"><img class=\"pf\" id=\"pbf%d\" src=\"\"/>"
+                      "<img class=\"pa\" src=\"game://Scene/UI/Race.szs/game_image/timg/tt_remokon_new_a.tpl\"/>"
+                      "<div class=\"tag p%d\">P%d</div></div>\n", // (no place of its own: .pbox .tag's, by the box's size)
+                      p + 1, p, p, p + 1, p + 1);
+        panels += buf;
+    }
+    panels += "<img class=\"plr\" id=\"pL\" src=\"game://Scene/UI/Race.szs/game_image/timg/fm_cla_con_new_l.tpl\"/>"
+              "<img class=\"plr\" id=\"pR\" src=\"game://Scene/UI/Race.szs/game_image/timg/fm_cla_con_new_r.tpl\"/>";
+    panels += "<div class=\"rvb t-revise\" id=\"prand\">Random Teams<div class=\"sd l\"></div><div class=\"sd r\"></div></div>"
+              "<div class=\"okb t-ok off\" id=\"pok\">OK<div class=\"sd l\"></div><div class=\"sd r\"></div></div>";
     return "<rml><head><style>" + css +
            "</style></head><body><div id=\"page\" class=\"on-lobby" + std::string(Slant() ? " slant" : "") + "\"><div id=\"title\"></div>"
            "<div id=\"lobby\">" + lobby + "</div><div id=\"chars\">" + chars + "</div><div id=\"courses\">" + courses +
-           "</div><div id=\"band\"></div>"
+           "</div><div id=\"panels\">" + panels + "</div><div id=\"band\"></div>"
            // The game's Back button (its menus' bottom left): the arrow, the red B (the button pictures' font) and Back,
            // in the title's grey, on the white plate. A click is a B press (menu_front_end.part.h).
            "<div id=\"back-shadow\"></div><div id=\"back\"><div class=\"inner\"></div><div class=\"arrow-glyph\">&#x2190;</div>"
@@ -1556,6 +1616,68 @@ void FitNames() {
 
 float NowFrames();
 
+// Teams (screen 3) and Screens (4): each panel's boxes in rows of 3 (big), or 4 when more than 6 hover there.
+void DrawPanels(uint32_t joined, bool tvs) {
+    SetText("title", tvs ? "Screen Settings" : "Team Settings");
+    const uint32_t cap = front_end::PanelCap();
+    static const char* const kHeads[2][2] = {{"Red Team", "Blue Team"}, {"Screen 1", "Screen 2"}};
+    static const char* const kFrames[2][2] = {{"#d23c32", "#3c8cf0"}, {"#c8c800", "#c8c800"}};
+    static const char* const kPanelFrames[2][2] = {{"#742820", "#24508c"}, {"#6b6900", "#6b6900"}};
+    static const char* const kText[2][2] = {{"pht t-red", "pht t-blue"}, {"pht t-lit", "pht t-lit"}};
+    uint32_t members[2][12], count[2] = {}, picked = 0;
+    for (uint32_t p = 0; p < 12; ++p) {
+        if ((joined >> p & 1u) == 0) continue;
+        const uint32_t k = tvs ? front_end::TvOf(p) : front_end::TeamOf(p);
+        members[k][count[k]++] = p;
+        picked += front_end::Picked(p) ? 1 : 0;
+    }
+    for (uint32_t k = 0; k < 2; ++k) {
+        const std::string n = N(k);
+        SetText("pht" + n, kHeads[tvs ? 1 : 0][k]);
+        char text[32];
+        std::snprintf(text, sizeof(text), "%u / %u", count[k], cap);
+        SetText("pcn" + n, text);
+        SetClasses("pcn" + n, count[k] > cap ? "pcn t-red" : "pcn t-white"); // (one too many: someone moves over)
+        SetProp("ph" + n, "border-color", kFrames[tvs ? 1 : 0][k]);
+        SetProp("pn" + n, "border-color", kPanelFrames[tvs ? 1 : 0][k]);
+        SetClasses("pht" + n, kText[tvs ? 1 : 0][k]);
+        SetClass("pfl" + n, "hide", tvs);
+        const uint32_t cols = count[k] > 6 ? 4 : 3, size = count[k] > 8 ? 124 : count[k] > 6 ? 160 : 196;
+        const uint32_t gapX = cols == 3 ? 60 : 30, gapY = count[k] > 8 ? 14 : 22;
+        const int left = (k == 0 ? 70 : 1000) + static_cast<int>(850 - cols * size - (cols - 1) * gapX) / 2;
+        const int top = count[k] > 8 ? 222 : 240;
+        for (uint32_t i = 0; i < count[k]; ++i) {
+            const uint32_t p = members[k][i];
+            const std::string b = "pb" + N(p);
+            SetBox(b, left + static_cast<int>(i % cols * (size + gapX)), top + static_cast<int>(i / cols * (size + gapY)));
+            SetClasses(b, "pbox pl p" + N(p + 1) + (tvs ? " pad" : "") + (size == 160 ? " s1" : size == 124 ? " s2" : "") +
+                              (front_end::Picked(p) ? " lit picked" : ""));
+            SetSrc("pbf" + N(p), tvs ? std::string("game://Scene/UI/MenuMulti.szs/pad_recognize/timg/") + PadArt(p) + ".tpl"
+                                     : std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") +
+                                           kCardArt[front_end::CardOf(p) % kCardCount].code + "_64x64.tpl");
+        }
+    }
+    for (uint32_t p = 0; p < 12; ++p) {
+        if ((joined >> p & 1u) == 0) SetClass("pb" + N(p), "hide", true);
+    }
+    SetClass("prand", "hide", tvs);
+    const bool all = picked == static_cast<uint32_t>(std::popcount(joined)) && picked > 0;
+    SetClasses("pok", std::string("okb t-ok") + (all ? "" : " off"));
+    SetBox("pok", tvs ? 690 : 1055, 720);
+    // L beside the left panel's head (left of its flag), R past the right one's.
+    SetBox("pL", tvs ? 190 : 94, 147);
+    SetBox("pR", 1665, 147);
+    std::string band = tvs ? "L / R: change screen.  A: OK.  B: undo." : "L / R: change team.  A: OK.  B: undo.  Y: random.";
+    for (uint32_t k = 0; k < 2; ++k) {
+        if (count[k] <= cap) continue;
+        char text[96];
+        std::snprintf(text, sizeof(text), "%s takes %u.  %u to move to %s.", kHeads[tvs ? 1 : 0][k], cap, count[k] - cap,
+                      kHeads[tvs ? 1 : 0][k ^ 1u]);
+        band = text;
+    }
+    SetText("band", band);
+}
+
 void DrawCourses(uint32_t joined, bool two) {
     // Battle: the arena page, the same vote over the 10 arenas (front_end::Picks).
     const bool bt = front_end::Mode() >= 2;
@@ -1807,13 +1929,19 @@ struct Seen {
     std::array<uint32_t, 12> card{}, stage{}, vehicle{}, drift{};
     std::array<int32_t, 12> vote{};
     std::array<uint32_t, 12> cursor{};
+    std::array<uint32_t, 12> panel{}, picked{};
 };
 Seen g_seen;
+// The pages in the order they come (lobby, Screens, characters, Teams, courses), for which way a page slides in.
+int PageOrder(int screen) {
+    static constexpr int kOrder[5] = {0, 2, 4, 3, 1};
+    return screen >= 0 && screen < 5 ? kOrder[screen] : screen;
+}
 void Watch(uint32_t joined) {
     const int screen = static_cast<int>(front_end::Screen());
     const float now = NowFrames();
     // B (a page or a step back): the Back plate lights, as the game's does on B (its select light).
-    bool back = g_seen.screen >= 0 && screen < g_seen.screen;
+    bool back = g_seen.screen >= 0 && PageOrder(screen) < PageOrder(g_seen.screen);
     for (uint32_t p = 0; p < 12 && screen == 1 && screen == g_seen.screen; ++p) {
         back = back || ((joined >> p & 1u) != 0 && front_end::StageOf(p) < g_seen.stage[p]);
     }
@@ -1822,8 +1950,8 @@ void Watch(uint32_t joined) {
     }
     if (screen != g_seen.screen) {
         // The page in (also when our page first shows): from the side it comes from (forward: the right; back: the left).
-        static const char* const kScreens[3] = {"lobby", "chars", "courses"};
-        Animate(kScreens[screen % 3], kAnimPageIn, g_seen.screen < 0 || screen > g_seen.screen ? 120.0f : -120.0f);
+        static const char* const kScreens[5] = {"lobby", "chars", "courses", "panels", "panels"};
+        Animate(kScreens[screen % 5], kAnimPageIn, g_seen.screen < 0 || PageOrder(screen) > PageOrder(g_seen.screen) ? 120.0f : -120.0f);
         g_seen.screen = screen;
         g_seen.focusId.clear();
         for (uint32_t p = 0; p < 12; ++p) {
@@ -1833,6 +1961,8 @@ void Watch(uint32_t joined) {
             g_seen.drift[p] = front_end::DriftOf(p);
             g_seen.vote[p] = front_end::VoteOf(p);
             g_seen.cursor[p] = front_end::CursorOf(p);
+            g_seen.panel[p] = screen == 4 ? front_end::TvOf(p) : front_end::TeamOf(p);
+            g_seen.picked[p] = front_end::Picked(p) ? 1u : 0u;
         }
         return;
     }
@@ -1876,6 +2006,15 @@ void Watch(uint32_t joined) {
             g_seen.stage[p] = stage;
             g_seen.vehicle[p] = vehicle;
             g_seen.drift[p] = drift;
+        }
+    } else if (screen >= 3) {
+        for (uint32_t p = 0; p < 12; ++p) { // a box moved: its select; picked: its OK
+            if ((joined >> p & 1u) == 0) continue;
+            const uint32_t panel = screen == 4 ? front_end::TvOf(p) : front_end::TeamOf(p), picked = front_end::Picked(p) ? 1u : 0u;
+            if (picked > g_seen.picked[p]) Animate("pb" + std::to_string(p), kAnimOk);
+            else if (panel != g_seen.panel[p]) Animate("pb" + std::to_string(p), kAnimSelect);
+            g_seen.panel[p] = panel;
+            g_seen.picked[p] = picked;
         }
     } else if (screen == 2) {
         for (uint32_t p = 0; p < 12; ++p) { // a cursor's move: the tile's select; a vote: the tag's OK
@@ -1954,10 +2093,14 @@ bool DrawRml(bool active) {
         SetClass("page", "on-lobby", screen == 0);
         SetClass("page", "on-chars", screen == 1);
         SetClass("page", "on-courses", screen == 2);
+        SetClass("page", "on-teams", screen == 3);
+        SetClass("page", "on-tvs", screen == 4);
         if (screen == 0) {
             DrawLobby(joined, count);
         } else if (screen == 1) {
             DrawChars(joined);
+        } else if (screen >= 3) {
+            DrawPanels(joined, screen == 4);
         } else {
             DrawCourses(joined, front_end::Tvs() >= 2);
         }
@@ -1983,9 +2126,10 @@ bool DrawRml(bool active) {
             s_screen = screen;
         }
         const uint32_t bit = 1u << (screen * 2 + tv);
-        if (s_frames == 20 && screen < 3 && (s_checked & bit) == 0) {
+        if (s_frames == 20 && screen < 5 && (s_checked & bit) == 0) {
             s_checked |= bit;
-            CheckTextFits(screen == 0 ? "lobby" : screen == 1 ? "characters" : "courses");
+            static const char* const kNames[5] = {"lobby", "characters", "courses", "teams", "screens"};
+            CheckTextFits(kNames[screen]);
         }
     }
     g_doc = main;

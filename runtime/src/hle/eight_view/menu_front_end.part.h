@@ -117,12 +117,21 @@ struct FrontEnd {
     uint32_t waitFrames = 0;
     // Characters & Vehicles (doc 102 redo mockup 2): everyone at once. Per port: the card their cursor is on
     // (kCards), their stage (kStage*), vehicle slot (0-5 karts, 6-11 bikes) and drift (0 Modern, 1 Classic).
-    uint32_t screen = 0; // 0 the lobby, 1 Characters & Vehicles
+    uint32_t screen = 0; // 0 the lobby, 1 Characters & Vehicles, 2 Courses, 3 Teams, 4 Screens (kScreen*)
     std::array<uint32_t, PAD_MAX_CONTROLLERS> card{8, 9, 10, 12, 11, 4, 0, 5, 19, 18, 16, 22};
     std::array<uint32_t, PAD_MAX_CONTROLLERS> stage{};
     std::array<uint32_t, PAD_MAX_CONTROLLERS> slot{};
     std::array<uint32_t, PAD_MAX_CONTROLLERS> drift{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
     uint32_t allDone = 0;   // frames everyone has been done (the race starts after a moment)
+    uint32_t testCharsAt = 0; // the test: the page frame Characters & Vehicles came up (its timed steps count from it)
+    // Teams and Screens (front-end-2, the user's mockups): each player's box in a panel, Red / Blue or TV 1 / TV 2.
+    // Per port: the team (0 red, 1 blue) and the TV (0, 1); A picks (ready: the bit), as the game's team page, which
+    // lets a box hover anywhere and refuses the pick when the panel is full. The joined set each was made for (other
+    // joins: the even split again).
+    std::array<uint32_t, PAD_MAX_CONTROLLERS> team{};
+    std::array<uint32_t, PAD_MAX_CONTROLLERS> tvOf{};
+    uint32_t ready = 0;
+    uint32_t teamsFor = 0, tvsFor = 0;
     uint32_t mousePort = 0; // the mouse acts for the player box it last clicked
     // Courses (doc 102 section 8.2): every player's cursor (cup * 4 + course) and vote (the same, -1 none), the
     // vote's place in the order (1 first, 0 none). When all are in, the roulette: the port whose vote is drawn, the
@@ -157,6 +166,8 @@ struct FrontEnd {
 FrontEnd g_fe;
 // The lobby's rows, top to bottom.
 enum : uint32_t { kRowMode, kRowClass, kRowCpu, kRowItems, kRowCourses, kRowRaces, kRowScreens, kRowStart, kRows };
+// The pages (g_fe.screen).
+enum : uint32_t { kScreenLobby, kScreenChars, kScreenCourses, kScreenTeams, kScreenTvs };
 // A player's steps on Characters & Vehicles.
 enum : uint32_t { kStageCharacter, kStageVehicle, kStageDrift, kStageDone };
 constexpr uint32_t kCpuNone = 3;
@@ -224,6 +235,7 @@ bool FrontEndOn() {
             if (g_fe.testStart > 0) { // (a longer hold holds the lobby longer too)
                 g_fe.testStart += std::max<uint32_t>(EnvU("MKW_TEST_FRONT_END_HOLD", 50), 50) - 50;
             }
+            g_fe.testCharsAt = g_fe.testStart;
             const char* back = EnvSwitches::Get("MKW_TEST_FRONT_END_BACK");
             g_fe.testBack = back == nullptr ? 0 : std::strcmp(back, "quit") == 0 ? 2 : 1;
             RT_LOGF("eight-view", "front end: on (%u players, %u TV%s%s)%c", g_fe.players, g_fe.tvs, g_fe.tvs > 1 ? "s" : "",
@@ -305,6 +317,9 @@ void StepVehicle(uint32_t port, int dir) {
     else s = (s + (dir > 0 ? 1u : 11u)) % 12;
 }
 
+bool TvsPageShown();
+void ToTvs();
+bool TeamsMode() { return g_fe.mode != 0; } // Team VS and the battles: the Teams page after the picks
 void ToCharacters() {
     g_fe.screen = 1;
     g_fe.stage = {};
@@ -343,7 +358,8 @@ void CharsStep(uint32_t port, uint16_t now) {
             st = kStageVehicle;
         } else if (b) {
             Sfx(kSndBack, port);
-            g_fe.screen = 0; // back to the lobby
+            if (TvsPageShown()) ToTvs(); // back to Screens (as they were left)
+            else g_fe.screen = 0;        // back to the lobby
         }
     } else if (st == kStageVehicle) {
         if (left) { StepVehicle(port, -1); Sfx(kSndLeft, port); }
@@ -416,6 +432,179 @@ void AfterPicks() {
         g_fe.startWanted = true;
     }
 }
+// Teams and Screens (kScreenTeams, kScreenTvs). A port's place among the joined (0 the first).
+uint32_t JoinRank(uint32_t port) { return static_cast<uint32_t>(std::popcount(g_fe.joined & ((1u << port) - 1u))); }
+uint32_t& PanelOf(uint32_t port) { return g_fe.screen == kScreenTvs ? g_fe.tvOf[port] : g_fe.team[port]; }
+// A panel's most picks: a team's 6 (the game's kTeamMax), a TV's cells (Screen Settings' DisplayCells: 6 past 8
+// players, else 4).
+uint32_t FePanelCap() { return g_fe.screen == kScreenTvs ? (JoinedCount() > kEightLocals ? 6u : 4u) : kTeamMax; }
+uint32_t PanelCount(uint32_t panel, bool picked) {
+    uint32_t n = 0;
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        n += (g_fe.joined >> p & 1u) != 0 && PanelOf(p) == panel && (!picked || (g_fe.ready >> p & 1u) != 0) ? 1 : 0;
+    }
+    return n;
+}
+// The even split, in join order: teams alternate (as the race had them before this page), the TVs the first half and
+// the second (as Screen Settings' start, doc 91).
+void EvenTeams() {
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) g_fe.team[p] = JoinRank(p) % 2;
+    g_fe.teamsFor = g_fe.joined;
+}
+void EvenTvs() {
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) g_fe.tvOf[p] = JoinRank(p) >= (JoinedCount() + 1) / 2 ? 1u : 0u;
+    g_fe.tvsFor = g_fe.joined;
+}
+// Screens shows with two TVs on two displays (MKW_TEST_DISPLAYS=2 fakes one); one display: as before, no page.
+bool TvsPageShown() { return g_fe.tvs >= 2 && DisplayCount() >= 2; }
+void ToPanels(uint32_t screen) {
+    g_fe.screen = screen;
+    g_fe.ready = 0;
+    g_fe.allDone = 0;
+    g_fe.screenFrames = 0;
+    if (screen == kScreenTeams && g_fe.teamsFor != g_fe.joined) EvenTeams();
+    if (screen == kScreenTvs && g_fe.tvsFor != g_fe.joined) EvenTvs();
+    RT_LOGF("eight-view", "front end: %s (%u players, %u / %u)%c", screen == kScreenTvs ? "screens" : "teams", JoinedCount(),
+            PanelCount(0, false), PanelCount(1, false), 10);
+}
+void ToTeams() { ToPanels(kScreenTeams); }
+void ToTvs() { ToPanels(kScreenTvs); }
+// Y on Teams (player 1): everyone shuffled into two even teams, the picks undone.
+void RandomTeams(uint32_t port) {
+    std::array<uint32_t, PAD_MAX_CONTROLLERS> order{};
+    uint32_t n = 0;
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        if ((g_fe.joined >> p & 1u) != 0) order[n++] = p;
+    }
+    uint64_t seed = SDL_GetTicks() * 2654435761ull + 12345u;
+    for (uint32_t i = n; i > 1; --i) {
+        seed = seed * 6364136223846793005ull + 1442695040888963407ull;
+        std::swap(order[i - 1], order[static_cast<uint32_t>(seed >> 33) % i]);
+    }
+    const uint32_t first = static_cast<uint32_t>(seed >> 40) & 1u; // (an odd player out on either team)
+    for (uint32_t i = 0; i < n; ++i) g_fe.team[order[i]] = (i + first) % 2;
+    g_fe.ready = 0;
+    Sfx(kSndOk, port);
+    RT_LOGF("eight-view", "front end: teams: random (player %u's Y)%c", port + 1, 10);
+}
+// A step of port p on Teams or Screens: L / R (or left / right) moves the box to that panel while not picked (a pick
+// stays put: the user, Dec 19), A picks it (refused, the dull sound, when the panel already has its most), B undoes
+// the pick or goes back a page. A swap: each unpicks (B) and moves, one after the other; a panel one over shows it.
+void PanelStep(uint32_t port, uint16_t now) {
+    const bool tvs = g_fe.screen == kScreenTvs;
+    const uint32_t bit = 1u << port;
+    uint32_t& panel = PanelOf(port);
+    const bool picked = (g_fe.ready & bit) != 0;
+    const bool toLeft = (now & (PAD_BUTTON_LEFT | PAD_TRIGGER_L)) != 0;
+    const bool toRight = (now & (PAD_BUTTON_RIGHT | PAD_TRIGGER_R)) != 0;
+    if (!picked && (toLeft || toRight)) {
+        const uint32_t to = toLeft ? 0u : 1u;
+        if (to != panel) {
+            panel = to;
+            Sfx(kSndMove, port);
+        }
+    } else if ((now & PAD_BUTTON_A) != 0 && !picked) {
+        if (PanelCount(panel, true) >= FePanelCap()) {
+            Sfx(kSndCant, port);
+            RT_LOGF("eight-view", "front end: %s: player %u can't join %s: it has %u%c", tvs ? "screens" : "teams", port + 1,
+                    tvs ? (panel == 0 ? "TV 1" : "TV 2") : (panel == 0 ? "red" : "blue"), FePanelCap(), 10);
+        } else {
+            Sfx(kSndOk, port, std::min(std::popcount(g_fe.ready & g_fe.joined), 7)); // (the note: picks before it)
+            g_fe.ready |= bit;
+        }
+    } else if ((now & PAD_BUTTON_B) != 0 && picked) {
+        g_fe.ready &= ~bit;
+        Sfx(kSndBack, port);
+    } else if ((now & PAD_BUTTON_B) != 0) {
+        Sfx(kSndBack, port);
+        if (tvs) {
+            g_fe.screen = kScreenLobby;
+        } else {
+            g_fe.screen = kScreenChars; // everyone on their drift again
+            for (uint32_t& st : g_fe.stage) st = st == kStageDone ? kStageDrift : st;
+        }
+    } else if ((now & PAD_BUTTON_Y) != 0 && !tvs && port == Picker()) {
+        RandomTeams(port);
+    }
+}
+bool PanelsDone() { return g_fe.joined != 0 && (g_fe.ready & g_fe.joined) == g_fe.joined; }
+// The teams or TVs as picked, for the log (and the checks): "red 1 3 5, blue 2 4 6".
+std::string PanelList(bool tvs) {
+    std::string out[2];
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        if ((g_fe.joined >> p & 1u) != 0) out[(tvs ? g_fe.tvOf[p] : g_fe.team[p]) % 2] += " " + std::to_string(p + 1);
+    }
+    return std::string(tvs ? "TV 1" : "red") + out[0] + (tvs ? ", TV 2" : ", blue") + out[1];
+}
+// The test (MKW_TEST_FRONT_END): Characters & Vehicles with a mix of stages (as mockup 2); its steps count from now.
+void EnterTestChars() {
+    ToCharacters();
+    g_fe.testCharsAt = g_fe.pageFrames;
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        static constexpr uint32_t kMix[4] = {kStageDone, kStageDrift, kStageCharacter, kStageVehicle};
+        g_fe.stage[p] = kMix[p % 4];
+        g_fe.slot[p] = p % 12;
+        g_fe.drift[p] = p % 3 == 1 ? 0u : 1u; // a mix of Modern and Classic
+    }
+}
+// The test on Teams / Screens: player 1 moves to the other panel, whose players pick (player 1's pick refused when
+// that fills it); the first of them tries to move (picked: stays), unpicks and moves to player 1's old panel; player 1
+// picks; a picture; the rest pick.
+void PanelsTest() {
+    const bool tvs = g_fe.screen == kScreenTvs;
+    const uint32_t f = g_fe.screenFrames, hold = std::max<uint32_t>(TestHold(), 40);
+    const uint32_t mover = Picker();
+    if (mover >= PAD_MAX_CONTROLLERS) return;
+    const auto Picked = [](uint32_t p) { return (g_fe.ready >> p & 1u) != 0; };
+    // MKW_TEST_FRONT_END_PILE_PANEL=<n>: the first n players on the right panel (one too many there: how the page
+    // shows it), for a picture; then the even split again and everyone picks.
+    static const uint32_t s_pile = EnvU("MKW_TEST_FRONT_END_PILE_PANEL", 0);
+    if (s_pile > 0) {
+        if (f == 1) {
+            for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) PanelOf(p) = JoinRank(p) < s_pile ? 1u : 0u;
+        } else if (f == hold - 5 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+            FrameCaptureNamed(tvs ? "fe-screens-pile" : "fe-teams-pile");
+        } else if (f == hold) {
+            if (tvs) EvenTvs();
+            else EvenTeams();
+            for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+                if ((g_fe.joined >> p & 1u) != 0) PanelStep(p, PAD_BUTTON_A);
+            }
+        }
+        return;
+    }
+    static uint32_t s_from = 0, s_partner = PAD_MAX_CONTROLLERS;
+    // (Teams with L / R, Screens with left / right: both ways tested.)
+    const uint16_t kTo[2] = {static_cast<uint16_t>(tvs ? PAD_BUTTON_LEFT : PAD_TRIGGER_L), static_cast<uint16_t>(tvs ? PAD_BUTTON_RIGHT : PAD_TRIGGER_R)};
+    if (f == 5) {
+        s_from = PanelOf(mover);
+        PanelStep(mover, kTo[s_from ^ 1u]);
+    } else if (f == 8) {
+        s_partner = PAD_MAX_CONTROLLERS;
+        for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+            if (p == mover || (g_fe.joined >> p & 1u) == 0 || PanelOf(p) != (s_from ^ 1u)) continue;
+            if (s_partner == PAD_MAX_CONTROLLERS) s_partner = p;
+            PanelStep(p, PAD_BUTTON_A);
+        }
+    } else if (f == 10) {
+        PanelStep(mover, PAD_BUTTON_A); // (refused with the other panel full)
+    } else if (f == 12 && s_partner < PAD_MAX_CONTROLLERS) {
+        PanelStep(s_partner, kTo[s_from]); // (picked: stays put)
+        if (Picked(s_partner)) PanelStep(s_partner, PAD_BUTTON_B);
+    } else if (f == 14 && s_partner < PAD_MAX_CONTROLLERS) {
+        PanelStep(s_partner, kTo[s_from]);
+    } else if (f == 16 && !Picked(mover)) {
+        PanelStep(mover, PAD_BUTTON_A);
+    } else if (f == hold - 5 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+        FrameCaptureNamed(tvs ? "fe-screens" : "fe-teams");
+    } else if (f == hold) {
+        for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+            if ((g_fe.joined >> p & 1u) != 0 && !Picked(p)) PanelStep(p, PAD_BUTTON_A);
+        }
+        RT_LOGF("eight-view", "front end: test: %s %s%c", tvs ? "screens" : "teams", PanelsDone() ? "all picked" : "NOT all picked", 10);
+    }
+}
+
 // The players who voted, in the order they voted (the vote list's rows, front_end_page.cpp DrawCourses).
 uint32_t VoteRows(uint32_t* rows) {
     uint32_t n = 0;
@@ -517,9 +706,13 @@ void CoursesStep(uint32_t port, uint16_t now) {
     if ((now & PAD_BUTTON_A) != 0) {
         CastVote(port, at);
     } else if ((now & PAD_BUTTON_B) != 0 && port == Picker() && g_fe.seriesRaces == 0) {
+        Sfx(kSndBack, port);
+        if (TeamsMode()) {
+            ToTeams(); // back to Teams (as they were, the picks to make again)
+            return;
+        }
         g_fe.screen = 1; // back to Characters & Vehicles, everyone on their drift again
         for (uint32_t& st : g_fe.stage) st = st == kStageDone ? kStageDrift : st;
-        Sfx(kSndBack, port);
     }
 }
 
@@ -544,7 +737,19 @@ std::string RacerList(const mkw::RaceScenario& scenario) {
     return out;
 }
 
+// The CPUs' teams (after the players): each to the team with fewer racers so far, as the game's AssignCPUTeams evens
+// the teams out around the players' picks.
+uint32_t g_cpuTeams[2] = {};
+uint32_t CpuTeam() {
+    const uint32_t t = g_cpuTeams[1] < g_cpuTeams[0] ? 1u : 0u;
+    ++g_cpuTeams[t];
+    return t;
+}
 void WriteScenario() {
+    g_cpuTeams[0] = g_cpuTeams[1] = 0;
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS && g_fe.teams; ++p) {
+        if ((g_fe.joined >> p & 1u) != 0 && JoinRank(p) < g_fe.players) ++g_cpuTeams[g_fe.team[p] % 2];
+    }
     const mkw::Racedata racedata = mkw::Racedata::Get();
     if (!racedata.Valid()) {
         return;
@@ -570,7 +775,7 @@ void WriteScenario() {
         racer.PlayerType().Set(r < locals                                  ? mkw::ScenarioPlayer::kTypeLocal
                                : r >= g_fe.players && g_fe.cpu == kCpuNone ? mkw::ScenarioPlayer::kTypeNone
                                                                            : mkw::ScenarioPlayer::kTypeCpu);
-        racer.Team().Set(g_fe.teams ? r % 2 : 0);
+        racer.Team().Set(!g_fe.teams ? 0u : player ? g_fe.team[port] : CpuTeam());
     }
     const mkw::Settings settings = menu.Settings();
     const bool battle = g_fe.mode >= 2;
@@ -640,9 +845,17 @@ void SetMenuState() {
     g_count.choice = g_fe.tvs >= 2 ? static_cast<int32_t>(kTwoScreensButton) : static_cast<int32_t>(1 - kTwoScreensButton);
     g_count.mode = false;
     g_screenSettings.chosen = g_fe.tvs >= 2;
+    // Racer r (the r-th joined port's player) on their port's TV: Screens' pick, else the even split, in order.
+    uint32_t ports = g_fe.joined;
+    std::string log;
     for (uint32_t p = 0; p < kMaxLocals; ++p) {
-        g_screenSettings.display[p] = p < (g_fe.players + 1) / 2 ? 0 : 1; // an even split, in order
+        const uint32_t port = ports != 0 ? static_cast<uint32_t>(std::countr_zero(ports)) : PAD_MAX_CONTROLLERS;
+        ports &= ports - 1;
+        g_screenSettings.display[p] = port < PAD_MAX_CONTROLLERS ? static_cast<int8_t>(front_end::Tv(port))
+                                                                 : static_cast<int8_t>(p < (g_fe.players + 1) / 2 ? 0 : 1);
+        if (p < g_fe.players) log += g_screenSettings.display[p] == 0 ? " 1" : " 2";
     }
+    if (g_fe.tvs >= 2) RT_LOGF("eight-view", "front end: screens: players 1-%u on TVs%s%c", g_fe.players, log.c_str(), 10);
 }
 
 // SectionMgr::SetNextSection(mgr, section, animation) then RequestSceneChange(mgr, delay, fade colour), as
@@ -707,6 +920,7 @@ void SetDrifts(CpuContext* ctx) {
 // Players 1-N with no gaps (one left mid-lobby: the ones after move down, their controllers and picks with them).
 void CloseGaps() {
     const uint32_t n = JoinedCount();
+    const bool teamsKept = g_fe.teamsFor == g_fe.joined, tvsKept = g_fe.tvsFor == g_fe.joined;
     for (uint32_t r = 0; r < n; ++r) {
         if ((g_fe.joined >> r & 1u) != 0) continue;
         const uint32_t from = static_cast<uint32_t>(std::countr_zero(g_fe.joined & ~((1u << r) - 1u)));
@@ -716,9 +930,13 @@ void CloseGaps() {
         std::swap(g_fe.drift[from], g_fe.drift[r]);
         std::swap(g_fe.stage[from], g_fe.stage[r]);
         std::swap(g_fe.last[from], g_fe.last[r]);
+        std::swap(g_fe.team[from], g_fe.team[r]);
+        std::swap(g_fe.tvOf[from], g_fe.tvOf[r]);
         g_fe.joined = (g_fe.joined & ~(1u << from)) | (1u << r);
         RT_LOGF("eight-view", "front end: player %u is now player %u (port %u)%c", from + 1, r + 1, r + 1, 10);
     }
+    if (teamsKept) g_fe.teamsFor = g_fe.joined;
+    if (tvsKept) g_fe.tvsFor = g_fe.joined;
 }
 
 void StartRace(CpuContext* ctx) {
@@ -833,6 +1051,7 @@ void Move(uint16_t now, uint32_t port) {
     }
 }
 constexpr uint32_t kGoAfterJoin = 40;
+void EnterTestChars();
 bool TryStart(uint32_t port) {
     if (JoinedCount() < 2) {
         g_fe.refused = 90;
@@ -843,7 +1062,8 @@ bool TryStart(uint32_t port) {
     SaveRules();
     g_fe.rulesOpen = false; // (back from the race: Join)
     g_fe.joinFocus = 0;
-    ToCharacters();
+    if (TvsPageShown()) ToTvs();
+    else ToCharacters();
     return true;
 }
 bool LobbyPress(uint32_t port, uint16_t now) { // (port: the player it moves to on a join)
@@ -989,6 +1209,8 @@ void TakeClicks(bool waiting) {
                 (void)LobbyPress(p, PAD_BUTTON_B); // (a joined player leaves, as their B)
             } else if (g_fe.screen == 1) {
                 if (p < PAD_MAX_CONTROLLERS) CharsStep(p, PAD_BUTTON_B);
+            } else if (g_fe.screen >= kScreenTeams) {
+                if (p < PAD_MAX_CONTROLLERS) PanelStep(p, PAD_BUTTON_B);
             } else {
                 CoursesStep(p, PAD_BUTTON_B); // (a vote taken back; player 1's: back to the picks)
             }
@@ -1659,6 +1881,8 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             } else if ((g_fe.joined >> p & 1u) != 0) {
                 if (g_fe.screen == 1) {
                     CharsStep(p, now);
+                } else if (g_fe.screen >= kScreenTeams) {
+                    PanelStep(p, now);
                 } else {
                     CoursesStep(p, now);
                 }
@@ -1680,13 +1904,13 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             // with a hold of 80 or more, 30 frames sooner, so the picture comes after the last press's OK bounce.)
             const int64_t late = static_cast<int64_t>(TestHold()) - 50 - std::clamp<int64_t>(static_cast<int64_t>(TestHold()) - 50, 0, 30);
             const int64_t at = g_fe.screen == 0   ? g_fe.pageFrames
-                               : g_fe.screen == 1 ? static_cast<int64_t>(g_fe.pageFrames) - g_fe.testStart - late
+                               : g_fe.screen == 1 ? static_cast<int64_t>(g_fe.pageFrames) - g_fe.testCharsAt - late
                                                   : g_fe.screenFrames;
             for (const TestPress& t : kPresses) {
                 if (t.screen == g_fe.screen && static_cast<int64_t>(t.frame) == at && (g_fe.joined >> t.port & 1u) != 0) {
                     if (t.screen == 0) (void)LobbyPress(t.port, t.buttons);
                     else if (t.screen == 1) CharsStep(t.port, t.buttons);
-                    else CoursesStep(t.port, t.buttons);
+                    else if (t.screen == 2) CoursesStep(t.port, t.buttons);
                 }
             }
         }
@@ -1713,24 +1937,32 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         // Test: on to Characters & Vehicles with a mix of stages (as mockup 2), a picture, then everyone done.
         if (g_fe.testStart > 0 && g_fe.visits == 1) {
             if (g_fe.pageFrames == g_fe.testStart) {
-                ToCharacters();
-                for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-                    static constexpr uint32_t kMix[4] = {kStageDone, kStageDrift, kStageCharacter, kStageVehicle};
-                    g_fe.stage[p] = kMix[p % 4];
-                    g_fe.slot[p] = p % 12;
-                    g_fe.drift[p] = p % 3 == 1 ? 0u : 1u; // a mix of Modern and Classic
-                }
+                if (TvsPageShown()) ToTvs(); // (Screens first: its test below, then Characters & Vehicles)
+                else EnterTestChars();
             }
-            if (g_fe.pageFrames == g_fe.testStart + TestHold() - 5 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+            if (g_fe.screen == 1 && g_fe.pageFrames == g_fe.testCharsAt + TestHold() - 5 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
                 FrameCaptureNamed("fe-chars");
             }
-            if (g_fe.pageFrames == g_fe.testStart + TestHold()) {
+            if (g_fe.screen == 1 && g_fe.pageFrames == g_fe.testCharsAt + TestHold()) {
                 g_fe.stage.fill(kStageDone);
             }
+            // Teams / Screens: player 1 moves over to the other panel (one too many there), its players pick, so
+            // player 1's pick is refused; one of them unpicks and moves back, player 1 picks; a picture; the rest pick.
+            if (g_fe.screen >= kScreenTeams && !waiting) PanelsTest();
         }
-        g_fe.allDone = g_fe.screen == 1 && AllDone() && !waiting ? g_fe.allDone + 1 : 0;
+        const bool done = g_fe.screen == 1 ? AllDone() : g_fe.screen >= kScreenTeams && PanelsDone();
+        g_fe.allDone = done && !waiting ? g_fe.allDone + 1 : 0;
         if (g_fe.allDone == 40) {
-            AfterPicks();
+            if (g_fe.screen == kScreenTvs) {
+                RT_LOGF("eight-view", "front end: screens: %s%c", PanelList(true).c_str(), 10);
+                if (g_fe.testStart > 0 && g_fe.visits == 1) EnterTestChars();
+                else ToCharacters();
+            } else if (g_fe.screen == 1 && TeamsMode()) {
+                ToTeams();
+            } else {
+                if (g_fe.screen == kScreenTeams) RT_LOGF("eight-view", "front end: teams: %s%c", PanelList(false).c_str(), 10);
+                AfterPicks();
+            }
         }
         ++g_fe.screenFrames;
         if (g_fe.screen == 2 && !waiting) {
@@ -1779,6 +2011,22 @@ void EightViewFrontEndRead(PADStatus* statuses) {
     if (g_fe.raceFrames == 120) {
         if (const mkw::Racedata racedata = mkw::Racedata::Get(); racedata.Valid()) {
             RT_LOGF("eight-view", "front end: race racers:%s%c", RacerList(racedata.Race()).c_str(), 10);
+            // The teams the race has against the Teams page's picks (FETEAM12, FEBATTLE8): players 1-N, the r-th
+            // joined port's.
+            if (g_fe.teams) {
+                std::string got;
+                bool same = true;
+                uint32_t ports = g_fe.joined;
+                for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+                    const uint32_t team = racedata.Race().Player(r).Team().Get();
+                    got += team == 0 ? " R" : team == 1 ? " B" : " ?";
+                    if (r < g_fe.players && ports != 0) {
+                        same = same && team == g_fe.team[static_cast<uint32_t>(std::countr_zero(ports))] % 2;
+                        ports &= ports - 1;
+                    }
+                }
+                RT_LOGF("eight-view", "front end: race teams:%s (%s)%c", got.c_str(), same ? "the picks" : "NOT the picks", 10);
+            }
         }
     }
     if (g_fe.testStart > 0 && g_fe.raceFrames == 420 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
@@ -1868,9 +2116,14 @@ void Clicked(int kind, uint32_t index) {
     const std::lock_guard<std::mutex> lock(g_clickMutex);
     g_clicks.push_back({kind, index});
 }
-// Player p's TV (0 or 1): Screen Settings' even split, in order of the joined ports.
+// Player p's TV (0 or 1): their pick on Screens, else the even split, in order of the joined ports.
 uint32_t Tv(uint32_t port) {
-    const uint32_t rank = static_cast<uint32_t>(std::popcount(g_fe.joined & ((1u << port) - 1u)));
-    return g_fe.tvs >= 2 && rank >= (JoinedCount() + 1) / 2 ? 1u : 0u;
+    if (g_fe.tvs < 2 || port >= PAD_MAX_CONTROLLERS) return 0;
+    if (g_fe.tvsFor == g_fe.joined && g_fe.joined != 0) return g_fe.tvOf[port] % 2;
+    return JoinRank(port) >= (JoinedCount() + 1) / 2 ? 1u : 0u;
 }
+uint32_t TeamOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_fe.team[port] % 2 : 0u; }
+uint32_t TvOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_fe.tvOf[port] % 2 : 0u; }
+bool Picked(uint32_t port) { return port < PAD_MAX_CONTROLLERS && (g_fe.ready >> port & 1u) != 0; }
+uint32_t PanelCap() { return FePanelCap(); }
 } // namespace front_end
