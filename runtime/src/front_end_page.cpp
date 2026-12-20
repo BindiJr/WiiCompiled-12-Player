@@ -1307,7 +1307,7 @@ RowA PlaceRow(const std::string& n, int left, int top, int height, uint32_t stag
     box("pnum", 4, 0, 60, small ? 40 : 50);
     // The model: the game's texture is a square with wide empty sides; a kart takes about 56% of its width and 51-91%
     // of its height, a standing driver about 30% and 40-91%. Its feet on the spot's floor.
-    int s = small ? 200 : 280, cx = 0, floor = height - 6;
+    int s = small ? std::min(200, height * 100 / 55) : 280, cx = 0, floor = height - 6;
     if (stage == 0) {
         cx = small ? 74 : 104;
         const int x0 = small ? 150 : 214, h = small ? 56 : 78;
@@ -1441,6 +1441,8 @@ void DrawChars(uint32_t joined) {
     // The big rows' height (0: the usual rows): two TVs, 3 or fewer a side (sides: 5 or fewer in the longer column).
     const int perColumn = sides ? std::max(std::popcount(own), std::popcount(others)) : (std::popcount(own) + 1) / 2;
     const int bigH = g_perTv && perColumn >= 1 && perColumn <= (sides ? 5 : 3) ? (760 - (perColumn - 1) * 10) / perColumn : 0;
+    // (More than 6 in a column, two TVs' sides with 7 or 8 on one TV: the rows shorter, so the column still fits.)
+    const int packedH = bigH == 0 && perColumn > 6 ? (760 - (perColumn - 1) * 8) / perColumn : 0;
     // MKW_FRONT_END_CARDS=1 (the user's tall-cards idea, Dec 19): on a TV with 6 or fewer of its players, tall cards
     // along the bottom and the grid above in 2 rows of 12, gone once nobody on the TV is choosing a character (the
     // cards then take the height); a done player's card narrower, with OK!; on two TVs the other TV's players on a
@@ -1528,11 +1530,11 @@ void DrawChars(uint32_t joined) {
         const bool right = sides ? far : (g_perTv ? index : p) % 2 != 0;
         const int rowX = cards ? place[p].x : right ? 1890 - 560 : 30;
         const bool big = !cards && bigH > 0;
-        const int rowY = cards ? place[p].y : 146 + static_cast<int>(line) * (big ? bigH + 10 : tall ? 190 : 125);
+        const int rowY = cards ? place[p].y : 146 + static_cast<int>(line) * (big ? bigH + 10 : packedH > 0 ? packedH + 8 : tall ? 190 : 125);
         Box4 modelBox{};
         if (cards && (in || far)) modelBox = PlaceCard(n, place[p], far, stage >= 3 ? 3 : 2); // (.pl's border: 3 dp lit)
         RowA rowA{};
-        if (!(cards && (in || far))) rowA = PlaceRow(n, rowX, rowY, big ? bigH : tall ? 180 : 116, stage, right);
+        if (!(cards && (in || far))) rowA = PlaceRow(n, rowX, rowY, big ? bigH : packedH > 0 ? packedH : tall ? 180 : 116, stage, right);
         const bool rowIn = cards ? in || far : (shown >> p & 1u) != 0;
         SetClasses("row" + n, std::string(cards ? "player pl p" : "player own p") + N(p + 1) + (stage >= 3 ? " lit" : "") + (!cards && (tall || big) ? " tall" : "") +
                                   (cards ? " card" : "") + (far ? " far" : "") + (rowIn ? "" : " hide"));
