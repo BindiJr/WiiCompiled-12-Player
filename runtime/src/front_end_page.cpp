@@ -189,6 +189,10 @@ img.pflag { top: 139dp; width: 78dp; height: 78dp; }
 .pbox.s2 img.pa { left: 88dp; top: 4dp; width: 32dp; height: 32dp; }
 .pbox.s2 .tag { left: 23dp; top: 84dp; }
 .pbox.picked img.pa { display: none; }
+/* Screens: the controller as big in its box as the Join boxes draw it (405 of 426, a little high). */
+.pbox.pad img.pf { left: 8dp; top: -6dp; width: 180dp; height: 180dp; }
+.pbox.pad.s1 img.pf { left: 7dp; top: -5dp; width: 146dp; height: 146dp; }
+.pbox.pad.s2 img.pf { left: 5dp; top: -4dp; width: 114dp; height: 114dp; }
 #prand { left: 330dp; top: 720dp; width: 540dp; height: 100dp; line-height: 94dp; text-align: center; font-size: 64dp; }
 #pok { top: 720dp; width: 540dp; height: 100dp; line-height: 94dp; text-align: center; font-size: 86dp; }
 #pok.okb { line-height: 88dp; }
@@ -1646,7 +1650,7 @@ void DrawPanels(uint32_t joined, bool tvs) {
             const uint32_t p = members[k][i];
             const std::string b = "pb" + N(p);
             SetBox(b, left + static_cast<int>(i % cols * (size + gapX)), top + static_cast<int>(i / cols * (size + gapY)));
-            SetClasses(b, "pbox pl p" + N(p + 1) + (size == 160 ? " s1" : size == 124 ? " s2" : "") +
+            SetClasses(b, "pbox pl p" + N(p + 1) + (tvs ? " pad" : "") + (size == 160 ? " s1" : size == 124 ? " s2" : "") +
                               (front_end::Picked(p) ? " lit picked" : ""));
             SetSrc("pbf" + N(p), tvs ? std::string("game://Scene/UI/MenuMulti.szs/pad_recognize/timg/") + PadArt(p) + ".tpl"
                                      : std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") +
