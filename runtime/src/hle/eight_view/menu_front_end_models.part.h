@@ -92,7 +92,10 @@ std::array<int8_t, kMaxLocals> g_feKartShown = FilledArray<int8_t, kMaxLocals>(-
 // kart's animations and MenuKartModel::Update places the kart at the game's menu size and turns it (the turntable);
 // standing, SwitchState hides the kart. 2 and 3 need the on-kart animations, which MenuKartModelMgr::Load prepares
 // once the character's kart archive is in (driver model +16): until then the pose waits.
-std::array<uint8_t, kMaxLocals> g_fePose{};
+// (kPoseUnknown: the game may leave a driver riding, from its own pages or a race's way back, or put it so with a new
+// character: set once whatever it is.)
+constexpr uint8_t kPoseUnknown = 0xff;
+std::array<uint8_t, kMaxLocals> g_fePose = FilledArray<uint8_t, kMaxLocals>(kPoseUnknown);
 bool FrontEndPose(CpuContext* ctx, uint32_t p, uint32_t pose, uint32_t vehicle) {
     const bool extra = p >= kNativeLocals;
     const uint32_t s = extra ? (p - kNativeLocals) % kNativeLocals : p;
@@ -164,7 +167,14 @@ void FrontEndKartsStep(CpuContext* ctx, uint32_t mgr) {
             RT_LOGF("eight-view", "front end: kart %u: character %u's karts asked for%c", p + 1, character, 10);
         }
         const uint8_t loaded = extra ? Bank().kart[s * 16 + 9] : Memory::Read8(karts + 8 + 16 * s + 9);
-        if (loaded == 0) continue;
+        if (loaded == 0) {
+            // (No kart yet: a player still on the character step stands all the same.)
+            if (!want && g_fePose[p] != 0) {
+                bank.reset();
+                if (FrontEndPose(ctx, p, 0, 0)) g_fePose[p] = 0;
+            }
+            continue;
+        }
         const bool ask = g_feKartVehicle[p] != static_cast<int32_t>(vehicle);
         const bool show = g_feKartShown[p] != (want ? 1 : 0);
         const uint8_t pose = !want ? 0u : g_fe.stage[p] >= 2 ? 3u : 2u;
@@ -237,6 +247,7 @@ void FrontEndModelsStep(CpuContext* ctx) {
             SwapDriverSlots();
         }
         g_feModel[p] = static_cast<int32_t>(character);
+        g_fePose[p] = kPoseUnknown;
         RT_LOGF("eight-view", "front end: model %u: character %u%c", p + 1, character, 10);
     }
     // Each player's kart from the vehicle step on, the driver riding it (MKW_TEST_FRONT_END_MODELS=5: drivers only, to
@@ -295,7 +306,7 @@ extern "C" void ModelRenderer_OnInit_805f5230(CpuContext* ctx) {
     g_feKartCharacter.fill(-1);
     g_feKartVehicle.fill(-1);
     g_feKartShown.fill(-1);
-    g_fePose.fill(0);
+    g_fePose.fill(kPoseUnknown);
     uint32_t holders = 0;
     for (uint32_t i = 0; i < kMaxLocals; ++i) holders += FrontEndModelHolder(i) != 0 ? 1u : 0u;
     RT_LOGF("eight-view", "front end: models: %u textures for %u players%c", holders, g_fe.players, 10);
@@ -335,5 +346,5 @@ uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height) {
 }
 bool ModelShown(uint32_t port) { return port < kMaxLocals && g_feModel[port] >= 0; }
 // The driver on their kart (the kart shown, the driver posed on it): until then the row shows the flat pictures.
-bool KartShown(uint32_t port) { return port < kMaxLocals && g_feKartShown[port] == 1 && g_fePose[port] >= 2; }
+bool KartShown(uint32_t port) { return port < kMaxLocals && g_feKartShown[port] == 1 && (g_fePose[port] == 2 || g_fePose[port] == 3); }
 } // namespace front_end
