@@ -1275,11 +1275,13 @@ struct RowA {
 RowA PlaceRow(const std::string& n, int left, int top, int height, uint32_t stage) {
     SetBox("row" + n, left, top, 560, height);
     const bool small = height <= 130;
-    const int s = small ? 116 : std::min(height - 12, 200), spot = small ? 116 : 160;
+    // (The model's box is larger than its spot: the game's texture has wide empty sides and room above; the kart
+    // takes about 56% of the box's width, from 51% to 91% of its height. Its feet on the row's floor, 6 dp up.)
+    const int s = small ? 200 : 280, spot = small ? 116 : 170;
     constexpr int kArrowW = 49, kArrowH = 40, kPlateW = 186, kPlateH = 44, kStrip = 44, kLine = 36, kPad = 8;
     const int vl = 62, cx = vl + kArrowW + 2 + spot / 2, vr = vl + kArrowW + 2 + spot + 2;
     const int col = vr + kArrowW + 6, colW = 548 - col;
-    const int my = small ? 0 : (height - s) / 2, arrowY = my + s * 55 / 100 - kArrowH / 2;
+    const int my = height - 6 - s * 91 / 100, arrowY = my + s * 71 / 100 - kArrowH / 2;
     SetBox("vl" + n, vl, arrowY);
     SetBox("vr" + n, vr, arrowY);
     // (The strip and the plate's line, equal gaps above, between and below.)
@@ -1291,8 +1293,8 @@ RowA PlaceRow(const std::string& n, int left, int top, int height, uint32_t stag
     SetBox("dl" + n, px - kArrowW + 9, plateY + 2);
     SetBox("dr" + n, px + kPlateW - 9, plateY + 2);
     // The flat pictures, standing on the model's floor.
-    const int face = small ? 52 : 64, rideW = small ? 64 : 76, rideH = small ? 33 : 40;
-    const int pair = stage >= 1 ? face + 4 + rideW : face, fx = cx - pair / 2, floor = my + s - (small ? 10 : 14);
+    const int face = small ? 52 : 72, rideW = small ? 70 : 88, rideH = small ? 37 : 46;
+    const int pair = stage >= 1 ? face + 4 + rideW : face, fx = cx - pair / 2, floor = height - 8;
     SetBox("face" + n, fx, floor - face, face, face);
     SetBox("ride" + n, fx + face + 4, floor - rideH, rideW, rideH);
     return {s, cx - s / 2, my, colW - 2 * kPad};
