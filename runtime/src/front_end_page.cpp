@@ -125,6 +125,8 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .t-grey { font-family: "KartGrey"; }
 .t-ok { font-family: "KartOk"; }
 .t-revise { font-family: "KartRevise"; }
+.t-red { font-family: "KartRed"; }
+.t-blue { font-family: "KartBlue"; }
 .large { font-size: 83.1dp; }
 #title { left: 94dp; top: 41.6dp; font-family: "KartTitle"; font-size: 64.2dp; line-height: 64.2dp; }
 #back-shadow { left: 138dp; top: 946dp; width: 306dp; height: 72dp; border-radius: 14dp; background-color: #8e8e8e; }
@@ -168,8 +170,9 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 #page.on-lobby #lobby, #page.on-chars #chars, #page.on-courses #courses, #page.on-teams #panels, #page.on-tvs #panels { display: block; }
 /* Teams and Screens (front-end-2, the user's mockups): two panels, Red / Blue or Screen 1 / 2, each player's box in
    theirs (its plate in the player's colour, lit once picked; the character or the controller; the tag; A until picked). */
-.pnl { top: 178dp; width: 850dp; height: 484dp; background-color: #00000096; border: 2dp #6e6e6e; }
-.phead { top: 144dp; width: 460dp; height: 68dp; border-radius: 8dp; border: 3dp #141414; }
+.pnl { top: 178dp; width: 850dp; height: 484dp; background-color: #0000006e; border: 2dp #6e6e6e; }
+/* (the head: the game's see-through striped plate, framed in the team's colour, as its team cards) */
+.phead { top: 144dp; width: 460dp; height: 68dp; border: 3dp #808088; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012b4 #0c0c0eb4); }
 .phead .pht { left: 30dp; top: 0dp; width: 300dp; height: 66dp; line-height: 64dp; font-size: 56dp; }
 .phead .pcn { left: 326dp; top: 0dp; width: 110dp; height: 66dp; line-height: 64dp; font-size: 41dp; text-align: right; }
 img.pflag { top: 139dp; width: 78dp; height: 78dp; }
@@ -1610,7 +1613,9 @@ void DrawPanels(uint32_t joined, bool tvs) {
     SetText("title", tvs ? "Screen Settings" : "Team Settings");
     const uint32_t cap = front_end::PanelCap();
     static const char* const kHeads[2][2] = {{"Red Team", "Blue Team"}, {"Screen 1", "Screen 2"}};
-    static const char* const kPlates[2][2] = {{"#c8281e", "#2862d2"}, {"#a08800", "#a08800"}};
+    static const char* const kFrames[2][2] = {{"#d23c32", "#3c8cf0"}, {"#c8c800", "#c8c800"}};
+    static const char* const kPanelFrames[2][2] = {{"#742820", "#24508c"}, {"#6b6900", "#6b6900"}};
+    static const char* const kText[2][2] = {{"pht t-red", "pht t-blue"}, {"pht t-lit", "pht t-lit"}};
     uint32_t members[2][12], count[2] = {}, picked = 0;
     for (uint32_t p = 0; p < 12; ++p) {
         if ((joined >> p & 1u) == 0) continue;
@@ -1624,7 +1629,9 @@ void DrawPanels(uint32_t joined, bool tvs) {
         char text[32];
         std::snprintf(text, sizeof(text), "%u / %u", count[k], cap);
         SetText("pcn" + n, text);
-        SetProp("ph" + n, "background-color", kPlates[tvs ? 1 : 0][k]);
+        SetProp("ph" + n, "border-color", kFrames[tvs ? 1 : 0][k]);
+        SetProp("pn" + n, "border-color", kPanelFrames[tvs ? 1 : 0][k]);
+        SetClasses("pht" + n, kText[tvs ? 1 : 0][k]);
         SetClass("pfl" + n, "hide", tvs);
         const uint32_t cols = count[k] > 6 ? 4 : 3, size = count[k] > 8 ? 124 : count[k] > 6 ? 160 : 196;
         const uint32_t gapX = cols == 3 ? 60 : 30, gapY = count[k] > 8 ? 14 : 22;

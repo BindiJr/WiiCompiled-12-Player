@@ -389,7 +389,7 @@ struct Style {
     const char* family;
     Rml::Colourb top, bottom, outline;
 };
-const std::array<Style, 8> kStyles{{
+const std::array<Style, 10> kStyles{{
     {"kartlit", {255, 255, 246}, {250, 214, 120}, {58, 38, 8}},     // a lit button: cream to gold, brown outline
     {"kartdim", {168, 158, 138}, {138, 128, 108}, {28, 24, 16}},    // an unlit one
     {"kartwhite", {255, 255, 255}, {236, 236, 236}, {16, 16, 16}},  // names, tags, the band's message
@@ -397,7 +397,9 @@ const std::array<Style, 8> kStyles{{
     {"karttitle", {104, 104, 110}, {104, 104, 110}, {250, 250, 250}}, // the page title on the white band
     {"kartgrey", {92, 92, 92}, {86, 86, 86}, {34, 25, 10}},        // the game's unpicked option (Rules page, measured)
     {"kartok", {255, 255, 255}, {250, 250, 248}, {140, 105, 20}},  // its lit OK: white, a gold outline (measured)
-    {"kartrevise", {156, 156, 156}, {150, 150, 148}, {85, 64, 12}} // its unlit OK, Revise: grey, a bronze outline
+    {"kartrevise", {156, 156, 156}, {150, 150, 148}, {85, 64, 12}}, // its unlit OK, Revise: grey, a bronze outline
+    {"kartred", {255, 76, 74}, {244, 66, 64}, {44, 10, 8}},        // the team page's "Red Team" (measured)
+    {"kartblue", {106, 192, 255}, {96, 172, 248}, {8, 22, 44}}     // its "Blue Team" (measured)
 }};
 int StyleOf(const Rml::String& family) {
     Rml::String lower = family;
