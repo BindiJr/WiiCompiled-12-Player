@@ -556,6 +556,23 @@ void PanelsTest() {
     const uint32_t mover = Picker();
     if (mover >= PAD_MAX_CONTROLLERS) return;
     const auto Picked = [](uint32_t p) { return (g_fe.ready >> p & 1u) != 0; };
+    // MKW_TEST_FRONT_END_PILE_PANEL=<n>: the first n players on the right panel (one too many there: how the page
+    // shows it), for a picture; then the even split again and everyone picks.
+    static const uint32_t s_pile = EnvU("MKW_TEST_FRONT_END_PILE_PANEL", 0);
+    if (s_pile > 0) {
+        if (f == 1) {
+            for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) PanelOf(p) = JoinRank(p) < s_pile ? 1u : 0u;
+        } else if (f == hold - 5 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+            FrameCaptureNamed(tvs ? "fe-screens-pile" : "fe-teams-pile");
+        } else if (f == hold) {
+            if (tvs) EvenTvs();
+            else EvenTeams();
+            for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+                if ((g_fe.joined >> p & 1u) != 0) PanelStep(p, PAD_BUTTON_A);
+            }
+        }
+        return;
+    }
     static uint32_t s_from = 0, s_partner = PAD_MAX_CONTROLLERS;
     // (Teams with L / R, Screens with left / right: both ways tested.)
     const uint16_t kTo[2] = {static_cast<uint16_t>(tvs ? PAD_BUTTON_LEFT : PAD_TRIGGER_L), static_cast<uint16_t>(tvs ? PAD_BUTTON_RIGHT : PAD_TRIGGER_R)};
