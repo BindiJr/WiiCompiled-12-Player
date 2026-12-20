@@ -273,7 +273,7 @@ img.model { width: 116dp; height: 116dp; }
 .pnum { font-family: "KartNum"; font-size: 40dp; line-height: 44dp; }
 .player.tall .pnum { font-size: 50dp; line-height: 54dp; }
 .nstrip, .vplate, .dbtn { text-align: center; }
-.apan .arrow { left: 12%; top: 22%; width: 76%; height: 56%; }
+.player .apan .arrow { left: 10%; top: 25%; width: 80%; height: 50%; }
 .chip { width: 176dp; height: 64dp; }
 /* MKW_FRONT_END_CARDS: the grid's small cards; a tall card's arrows and drift plate narrower; OK! on a done card. */
 .card.mini { width: 104dp; height: 112dp; }
@@ -652,7 +652,7 @@ std::string PageRml() {
                       "<div class=\"dbox empty\" id=\"db%d\"><div class=\"t-dim\" id=\"dt%d\">Drift</div><div class=\"frame\"></div></div>"
                       "<div class=\"arrow darr p%d\" id=\"dl%d\"></div>"
                       "<div class=\"arrow darr right p%d\" id=\"dr%d\"></div>"
-                      "<div class=\"pnum p%d\" id=\"pn%d\"></div>"
+                      "<div class=\"pnum p%d\" id=\"pnum%d\"></div>"
                       "<div class=\"apan pl lit p%d hide\" id=\"al%d\"><div class=\"arrow p%d\"></div></div>"
                       "<div class=\"apan pl lit p%d hide\" id=\"ar%d\"><div class=\"arrow right p%d\"></div></div>"
                       "<div class=\"dbtn pl p%d hide\" id=\"dc%d\"></div><div class=\"dbtn pl p%d hide\" id=\"dm%d\"></div></div>\n",
@@ -1303,8 +1303,8 @@ RowA PlaceRow(const std::string& n, int left, int top, int height, uint32_t stag
     const auto box = [&](const char* piece, int x, int y, int w, int h) { SetBox(piece + n, right ? W - x - w : x, y, w, h); };
     RowA r{};
     r.text = small ? 56.7f : 83.1f;
-    SetProp("pn" + n, "text-align", right ? "right" : "left");
-    box("pn", 4, small ? -6 : -2, 60, small ? 40 : 50);
+    SetProp("pnum" + n, "text-align", right ? "right" : "left");
+    box("pnum", 4, 0, 60, small ? 40 : 50);
     // The model: the game's texture is a square with wide empty sides; a kart takes about 56% of its width and 51-91%
     // of its height, a standing driver about 30% and 40-91%. Its feet on the spot's floor.
     int s = small ? 200 : 280, cx = 0, floor = height - 6;
@@ -1341,8 +1341,9 @@ RowA PlaceRow(const std::string& n, int left, int top, int height, uint32_t stag
         const int x0 = 6 + kw + 16, h = small ? 58 : 76, gap = 12;
         if (stage == 2) {
             const int bw = (W - 4 - x0 - gap) / 2;
-            box("dc", x0, (height - h) / 2, bw, h);
-            box("dm", x0 + bw + gap, (height - h) / 2, bw, h);
+            // (Classic then Modern, left to right, on both sides.)
+            box("dc", right ? x0 + bw + gap : x0, (height - h) / 2, bw, h);
+            box("dm", right ? x0 : x0 + bw + gap, (height - h) / 2, bw, h);
             r.driftRoom = bw - 20;
         } else {
             // (Done: the chosen one alone, across.)
@@ -1576,7 +1577,7 @@ void DrawChars(uint32_t joined) {
             SetClass("mdl" + n, "hide", !shown);
             SetClass("face" + n, "hide", shown);
             SetClass("ride" + n, "hide", shown || stage == 0);
-            SetText("pn" + n, N(p + 1));
+            SetText("pnum" + n, N(p + 1));
             SetClasses("who" + n, "nstrip t-white" + col + (stage == 0 ? "" : " hide"));
             SetClasses("vn" + n, "vplate pl lit t-white" + col + (stage == 1 ? "" : " hide"));
             SetClasses("al" + n, "apan pl lit" + col + (stage == 1 ? "" : " hide"));
