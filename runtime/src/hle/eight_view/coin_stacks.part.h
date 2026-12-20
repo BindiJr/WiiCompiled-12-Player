@@ -118,14 +118,14 @@ bool CoinStackInCell(uint32_t slot, const float in[3], float out[3]) {
         return true;
     }
     const float cellW = cell.w;
-    const float k = HudCellScale();
+    const float k = HudCellScale(slot);
     const float left = cell.x;
     const float bottom = cell.top - cell.h;
-    const bool leftSide = HudColumns() == 3 || HudColumnSide(slot) < 0;
+    const bool leftSide = HudColumns(slot) == 3 || HudColumnSide(slot) < 0;
     const float cellX = leftSide ? left + kPointFromSide * k : left + cellW - kPointFromSide * k;
     const float cellY = bottom + kPointFromBottom * k;
     // The stack's point in the layout (its view position at its own depth), moved with the count.
-    const float e = ElementScale();
+    const float e = ElementScale(slot);
     const float x = cellX + (in[0] - quadX) * e;
     const float y = cellY + (in[1] - quadY) * e;
     out[0] = x;
@@ -227,7 +227,7 @@ extern "C" void CoinMgr_SetStackPosition_807ecf5c(CpuContext* ctx) {
             }
             Memory::Write8(stack + kCoinStackViewPosSet, 1);
             if (moved) {
-                SizeCoinStack(stack, ElementScale());
+                SizeCoinStack(stack, ElementScale(static_cast<uint32_t>(slot)));
             }
         }
         return; // the game's manager has no stack for this slot
@@ -238,7 +238,7 @@ extern "C" void CoinMgr_SetStackPosition_807ecf5c(CpuContext* ctx) {
     }
     const uint32_t mgr = ctx->gpr[3];
     if (IsGuestPointer(mgr) && static_cast<uint32_t>(slot) < Memory::Read8(mgr + kCoinMgrStackCount)) {
-        SizeCoinStack(Memory::Read32(mgr + kCoinMgrStackArray + static_cast<uint32_t>(slot) * 4), ElementScale());
+        SizeCoinStack(Memory::Read32(mgr + kCoinMgrStackArray + static_cast<uint32_t>(slot) * 4), ElementScale(static_cast<uint32_t>(slot)));
     }
     for (uint32_t i = 0; i < 3; ++i) {
         Memory::WriteFloat32(pos + i * 4, out[i]);

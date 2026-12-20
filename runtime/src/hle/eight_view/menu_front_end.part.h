@@ -435,9 +435,9 @@ void AfterPicks() {
 // Teams and Screens (kScreenTeams, kScreenTvs). A port's place among the joined (0 the first).
 uint32_t JoinRank(uint32_t port) { return static_cast<uint32_t>(std::popcount(g_fe.joined & ((1u << port) - 1u))); }
 uint32_t& PanelOf(uint32_t port) { return g_fe.screen == kScreenTvs ? g_fe.tvOf[port] : g_fe.team[port]; }
-// A panel's most picks: a team's 6 (the game's kTeamMax), a TV's cells (Screen Settings' DisplayCells: 6 past 8
-// players, else 4).
-uint32_t FePanelCap() { return g_fe.screen == kScreenTvs ? (JoinedCount() > kEightLocals ? 6u : 4u) : kTeamMax; }
+// A panel's most picks: a team's 6 (the game's kTeamMax), a TV's 8 (Screen Settings' DisplayCells: a display's
+// most, 4x2; past half the race's screens the two displays get uneven grids, screens.part.h ComputeDualSplit).
+uint32_t FePanelCap() { return g_fe.screen == kScreenTvs ? kBankedScreens : kTeamMax; }
 uint32_t PanelCount(uint32_t panel, bool picked) {
     uint32_t n = 0;
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
@@ -576,7 +576,20 @@ void PanelsTest() {
     static uint32_t s_from = 0, s_partner = PAD_MAX_CONTROLLERS;
     // (Teams with L / R, Screens with left / right: both ways tested.)
     const uint16_t kTo[2] = {static_cast<uint16_t>(tvs ? PAD_BUTTON_LEFT : PAD_TRIGGER_L), static_cast<uint16_t>(tvs ? PAD_BUTTON_RIGHT : PAD_TRIGGER_R)};
-    if (f == 5) {
+    if (f == 4 && tvs && FePanelCap() > JoinedCount() / 2) {
+        // Screens: the other TV filled to its cap (8, past the even half), so the mover's pick there is refused: the
+        // last players on the mover's TV move over until it has the cap (12 players: 2 move).
+        const uint32_t to = PanelOf(mover) ^ 1u;
+        uint32_t there = 0;
+        for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) there += (g_fe.joined >> p & 1u) != 0 && PanelOf(p) == to ? 1u : 0u;
+        for (int32_t p = PAD_MAX_CONTROLLERS - 1; p >= 0 && there < FePanelCap(); --p) {
+            const uint32_t q = static_cast<uint32_t>(p);
+            if (q != mover && (g_fe.joined >> q & 1u) != 0 && PanelOf(q) != to) {
+                PanelOf(q) = to;
+                ++there;
+            }
+        }
+    } else if (f == 5) {
         s_from = PanelOf(mover);
         PanelStep(mover, kTo[s_from ^ 1u]);
     } else if (f == 8) {

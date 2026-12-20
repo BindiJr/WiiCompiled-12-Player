@@ -169,8 +169,40 @@ const GridShape* GridFor(uint32_t screens) {
     }
     return nullptr;
 }
+// ---- Two displays, uneven (doc 91): each display its own grid ----
+// Screen Settings can put more than half the screens on one display (8 on one, 4 on the other). Each display then
+// gets the grid its count has on one display: 1 screen whole, 2 one above the other (the game's 2-player screen),
+// 3-4 in 2x2, 5-6 in 3x2, 7-8 in 4x2 (a cell left over stays empty). The race grid is then the two side by side:
+// the left display's columns, then the right's, each half of the double-wide canvas, so columns differ in width
+// between the halves (ColumnFrac). Splits that fit the halves keep doc 91's even grid and code, unchanged.
+constexpr uint32_t kDisplayMostScreens = kBankedScreens; // a display's most: 4x2 (Screen Settings' cap)
+struct DualSplit {
+    bool uneven = false;
+    std::array<uint32_t, 2> count{}; // screens on each display
+    std::array<uint32_t, 2> cols{};  // and their columns (0 for a display with none)
+    std::array<uint8_t, kMaxScreens> side{}, index{}; // each screen's display and cell on it (row by row)
+    std::array<uint8_t, 2 * 4> columnRows{};          // per column, the left display's then the right's
+    GridShape grid{};
+};
+DualSplit g_split;
+uint32_t DisplayGridColumns(uint32_t n) { return n == 0 ? 0u : n <= 2 ? 1u : (n + 1) / 2; }
+uint32_t DisplayGridRows(uint32_t n) { return n <= 1 ? 1u : 2u; }
+uint32_t DisplayGridCells(uint32_t n) { return DisplayGridColumns(n) * DisplayGridRows(n); }
+bool UnevenSplit() { return g_split.uneven && g_state.active; }
+// Where column `col` (0 to columns, the last the right edge) starts, as a share of the canvas width. Uneven split only.
+float ColumnFrac(uint32_t col) {
+    const uint32_t c0 = g_split.cols[0], c1 = g_split.cols[1];
+    if (c0 > 0 && col <= c0) {
+        return 0.5f * static_cast<float>(col) / static_cast<float>(c0);
+    }
+    return c1 > 0 ? 0.5f + 0.5f * static_cast<float>(col - c0) / static_cast<float>(c1) : 1.0f;
+}
+
 // This race's grid; the 4x2 one outside 8-view races (as before).
 const GridShape& RaceGrid() {
+    if (UnevenSplit() && g_split.grid.screens == g_state.screens) {
+        return g_split.grid;
+    }
     const GridShape* g = GridFor(g_state.screens);
     return g != nullptr ? *g : kGrids[1];
 }
@@ -188,7 +220,23 @@ struct HudShape {
     bool compact;
     const GridShape* row; // the kGrids row the values come from (F10 tunes its element), or nullptr
 };
+// A display's HUD in an uneven split (above): the values its count's grid has on one display. 1-4 screens the game's
+// 4-player sizes (2 above each other: cells as tall as a quadrant), 5-6 the six-screen 3x2's, 7-8 the 4x2's.
+HudShape DisplayHud(uint32_t n) {
+    const uint32_t cols = DisplayGridColumns(n);
+    if (cols <= 2) {
+        return HudShape{2, 1.0f, 1.0f, 1.0f, 0.70f, 0.0f, false, nullptr};
+    }
+    const GridShape& row = cols == 3 ? kGrids[0] : kGrids[1];
+    return HudShape{cols, row.element, row.map, row.topCentre, row.balloon, row.mapY, row.compact, &row};
+}
+// The display a screen is on in an uneven split (0 when not uneven).
+uint32_t UnevenSide(uint32_t screen) { return UnevenSplit() && screen < kMaxScreens ? g_split.side[screen] : 0u; }
 HudShape HudGrid() {
+    if (UnevenSplit()) {
+        // (The race-wide values, the map's and the balloons': the display with more screens.)
+        return DisplayHud(std::max(g_split.count[0], g_split.count[1]));
+    }
     const GridShape& g = RaceGrid();
     HudShape h{g.columns, g.element, g.map, g.topCentre, g.balloon, g.mapY, g.compact, &g};
     if (!(DualDisplay() && g.columns % 2 == 0 && g.screens % 2 == 0 && g_state.screens == g.screens)) { // as CellAt
@@ -206,6 +254,9 @@ HudShape HudGrid() {
     return h;
 }
 uint32_t HudColumns() { return HudGrid().columns; }
+// The same for screen `screen`'s own display: in an uneven split each display has its own; otherwise HudGrid().
+HudShape HudGrid(uint32_t screen) { return UnevenSplit() ? DisplayHud(g_split.count[UnevenSide(screen)]) : HudGrid(); }
+uint32_t HudColumns(uint32_t screen) { return HudGrid(screen).columns; }
 
 // F10's live HUD tuning (eight_view_hud_tune.h, doc 40 T7): starts at the built-in values.
 EightViewHudTuning MakeHudTune() {
@@ -218,8 +269,7 @@ EightViewHudTuning MakeHudTune() {
 }
 EightViewHudTuning g_hudTune = MakeHudTune();
 // This race's element size as tuned (the grid table's until F10 changes it).
-float TunedElement() {
-    const HudShape h = HudGrid();
+float TunedElement(const HudShape& h) {
     for (uint32_t i = 0; i < EightViewHudTuning::kGrids && i < std::size(kGrids); ++i) {
         if (h.row == &kGrids[i] && g_hudTune.gridScreens[i] == kGrids[i].screens) {
             return g_hudTune.element[i];
@@ -227,6 +277,8 @@ float TunedElement() {
     }
     return h.element;
 }
+float TunedElement() { return TunedElement(HudGrid()); }
+float TunedElement(uint32_t screen) { return TunedElement(HudGrid(screen)); }
 uint32_t GridRows() { return RaceGrid().rows; }
 bool GridUniform() { return RaceGrid().columnRows == nullptr; }
 // Where a screen's cell is: its column, its row in that column, and how many rows that column has.
@@ -279,7 +331,76 @@ uint32_t DualDisplayCellOf(uint32_t screens, uint32_t screen) {
     }
     return static_cast<uint32_t>(cellOf[screen]);
 }
+// The uneven split (above) for this race, from Screen Settings' choices: worked out at race setup (Activate), when
+// a display's choices pass its half of the even grid (`base`, doc 91's 4x2 or 6x2). Screens with a choice go to their
+// display in screen order; the others (CPUs' and TV screens) fill the left display's free cells, then the right's,
+// then the display with fewer screens grows. A display takes at most kDisplayMostScreens; past that the even split.
+void ComputeDualSplit(const GridShape& base) {
+    g_split = {};
+    const uint32_t screens = base.screens;
+    if (!DualDisplay() || base.columns % 2 != 0 || screens % 2 != 0 || screens > kMaxScreens) {
+        return;
+    }
+    std::array<int32_t, kMaxScreens> half{};
+    std::array<uint32_t, 2> count{};
+    for (uint32_t s = 0; s < screens; ++s) {
+        const int32_t c = EightViewMenuScreenChoice(s);
+        half[s] = c == 0 || c == 1 ? c : -1;
+        if (half[s] >= 0) {
+            ++count[static_cast<uint32_t>(half[s])];
+        }
+    }
+    const uint32_t perHalf = screens / 2;
+    if (count[0] <= perHalf && count[1] <= perHalf) {
+        return; // the even split (DualDisplayCellOf)
+    }
+    if (count[0] > kDisplayMostScreens || count[1] > kDisplayMostScreens) {
+        RT_LOGF("eight-view", "dual display: %u and %u screens chosen, more than %u on a display: the even split%c", count[0],
+                count[1], kDisplayMostScreens, 10);
+        return;
+    }
+    std::array<uint32_t, 2> n = count;
+    for (uint32_t u = screens - count[0] - count[1]; u > 0; --u) {
+        uint32_t d = n[0] < DisplayGridCells(n[0]) ? 0u : n[1] < DisplayGridCells(n[1]) ? 1u : n[0] <= n[1] ? 0u : 1u;
+        if (n[d] >= kDisplayMostScreens) {
+            d ^= 1u;
+        }
+        ++n[d];
+    }
+    g_split.count = n;
+    g_split.cols = {DisplayGridColumns(n[0]), DisplayGridColumns(n[1])};
+    std::array<uint32_t, 2> next{0, 0};
+    for (uint32_t s = 0; s < screens; ++s) {
+        if (half[s] >= 0) {
+            g_split.side[s] = static_cast<uint8_t>(half[s]);
+            g_split.index[s] = static_cast<uint8_t>(next[static_cast<uint32_t>(half[s])]++);
+        }
+    }
+    for (uint32_t s = 0; s < screens; ++s) {
+        if (half[s] < 0) {
+            const uint32_t d = next[0] < n[0] ? 0u : 1u;
+            g_split.side[s] = static_cast<uint8_t>(d);
+            g_split.index[s] = static_cast<uint8_t>(next[d]++);
+        }
+    }
+    uint32_t col = 0;
+    for (uint32_t d = 0; d < 2; ++d) {
+        for (uint32_t c = 0; c < g_split.cols[d]; ++c) {
+            g_split.columnRows[col++] = static_cast<uint8_t>(DisplayGridRows(n[d]));
+        }
+    }
+    g_split.grid = base;
+    g_split.grid.columns = col;
+    g_split.grid.rows = std::max(DisplayGridRows(n[0]), DisplayGridRows(n[1]));
+    g_split.grid.columnRows = g_split.columnRows.data(); // (so the dividers are drawn line by line, DrawGridDividers)
+    g_split.uneven = true;
+}
 CellPos CellAt(const GridShape& g, uint32_t screen) {
+    if (UnevenSplit() && g.screens == g_state.screens && screen < g.screens) {
+        // Uneven split: the screen's display, its cell there row by row in that display's own columns.
+        const uint32_t d = g_split.side[screen], i = g_split.index[screen], cols = g_split.cols[d];
+        return CellPos{(d == 1 ? g_split.cols[0] : 0u) + i % cols, i / cols, DisplayGridRows(g_split.count[d])};
+    }
     if (DualDisplay() && g.columns % 2 == 0 && g.screens % 2 == 0 && g_state.screens == g.screens) {
         // Dual display: half-major order. Screens 1 to N/2 fill the left half's columns row by row, the rest the
         // right half's (columnRows grids here, 6x2, have equal columns); Screen Settings can move players across.
@@ -309,6 +430,9 @@ CellPos CellAt(uint32_t screen) { return CellAt(RaceGrid(), screen); }
 // Two displays (doc 91): which display a screen's cell is on, 0 the left half and 1 the right; -1 when the race is
 // on one display. Screen Settings can move players across, so it is read from the cell, not the screen number.
 int DisplayOfScreen(uint32_t screen) {
+    if (UnevenSplit()) {
+        return screen < g_state.screens ? static_cast<int>(g_split.side[screen]) : -1;
+    }
     const GridShape& g = RaceGrid();
     if (!(DualDisplay() && g.columns % 2 == 0 && g.screens % 2 == 0 && g_state.screens == g.screens) || screen >= g.screens) {
         return -1; // (the split's condition, as CellAt)
@@ -316,16 +440,29 @@ int DisplayOfScreen(uint32_t screen) {
     return CellAt(g, screen).col >= g.columns / 2 ? 1 : 0;
 }
 uint32_t GridColumn(uint32_t screen) { return CellAt(screen).col; }
+// A column's left edge and width as shares of the canvas width (1 / columns each, but for an uneven split).
+float ColumnLeftShare(uint32_t col) {
+    return UnevenSplit() ? ColumnFrac(col) : static_cast<float>(col) / static_cast<float>(GridColumns());
+}
+float ColumnWidthShare(uint32_t col) {
+    return UnevenSplit() ? ColumnFrac(col + 1) - ColumnFrac(col) : 1.0f / static_cast<float>(GridColumns());
+}
 // A cell's width against a 4-player quadrant's (0.5 in 4x2, 2/3 in 3x2).
 float CellScale() { return 2.0f / static_cast<float>(GridColumns()); }
+// The same for screen `screen`'s cell (cells differ in width between the displays of an uneven split).
+float CellScale(uint32_t screen) { return UnevenSplit() ? 2.0f * ColumnWidthShare(GridColumn(screen)) : CellScale(); }
 // The same for sizing the HUD: against a quadrant of one display (HudGrid above). Equal to CellScale on one display.
 float HudCellScale() { return 2.0f / static_cast<float>(HudColumns()); }
+float HudCellScale(uint32_t screen) { return 2.0f / static_cast<float>(HudColumns(screen)); }
 // Where column `col` starts (col = GridColumns(): the right edge), in EFB units, across a width of
 // `total` starting at `left`. The 4x2 grid's 152-unit cells already fall on whole units; the 3x2
 // grid's do not (608 / 3), and the game's whole-unit scissors then left uncovered black strips
 // (4 and 7 px at 2560 wide, plus 4 px at the right edge) beside the divider. So 3x2 columns start
-// on whole units (203, 202 and 203 wide).
+// on whole units (203, 202 and 203 wide). An uneven split's columns (ColumnFrac) too.
 float CellEdge(float left, float total, uint32_t col) {
+    if (UnevenSplit()) {
+        return left + std::floor(total * ColumnFrac(col) + 0.5f);
+    }
     const float exact = total * static_cast<float>(col) / static_cast<float>(GridColumns());
     return left + std::floor(exact + 0.5f);
 }
@@ -337,6 +474,11 @@ struct Rect {
 };
 Rect CellInLayer(uint32_t screen, float halfW, float halfH) {
     const CellPos c = CellAt(screen);
+    if (UnevenSplit()) {
+        const float h = 2.0f * halfH / static_cast<float>(c.rows);
+        return Rect{-halfW + 2.0f * halfW * ColumnFrac(c.col), halfH - static_cast<float>(c.row) * h,
+                    2.0f * halfW * ColumnWidthShare(c.col), h};
+    }
     const float w = 2.0f * halfW / static_cast<float>(GridColumns());
     const float h = 2.0f * halfH / static_cast<float>(c.rows);
     return Rect{-halfW + static_cast<float>(c.col) * w, halfH - static_cast<float>(c.row) * h, w, h};
@@ -363,6 +505,10 @@ void ScissorToCell(uint32_t screen, float vx, float vy, float vw, float vh) {
 
 // Which side of the screen a column is on: -1 left, 0 middle (3x2's middle column), +1 right.
 int ColumnSide(uint32_t screen) {
+    if (UnevenSplit()) {
+        const uint32_t col = GridColumn(screen); // (the canvas's sides: the displays; neither has a middle column)
+        return col < g_split.cols[0] ? -1 : 1;
+    }
     const uint32_t cols = GridColumns();
     const uint32_t col = GridColumn(screen);
     if (cols % 2 == 1 && col == cols / 2) {
@@ -372,6 +518,15 @@ int ColumnSide(uint32_t screen) {
 }
 // The same within the cell's own display, for the HUD's outer edge (HudGrid). Equal to ColumnSide on one display.
 int HudColumnSide(uint32_t screen) {
+    if (UnevenSplit()) {
+        // The cell's side of its own display (a display of one column: the left side, as the game's 2-player HUD).
+        const uint32_t d = UnevenSide(screen), cols = g_split.cols[d];
+        const uint32_t col = GridColumn(screen) - (d == 1 ? g_split.cols[0] : 0u);
+        if (cols <= 1) {
+            return -1;
+        }
+        return cols % 2 == 1 && col == cols / 2 ? 0 : col < cols / 2 ? -1 : 1;
+    }
     const uint32_t cols = HudColumns();
     const uint32_t col = GridColumn(screen) % cols;
     if (cols % 2 == 1 && col == cols / 2) {
@@ -382,6 +537,13 @@ int HudColumnSide(uint32_t screen) {
 // Stereo pan by column, as the per-player sounds are placed: 4 columns -1, -0.4, +0.4, +1 (the inner two kept
 // nearer the middle than an even spread); otherwise evenly from -1 to +1 (3 columns: -1, 0, +1).
 float ColumnPan(uint32_t screen) {
+    if (UnevenSplit()) {
+        // By the cell's centre across the canvas, the outermost cells at -1 and +1.
+        const uint32_t col = GridColumn(screen), last = GridColumns() - 1;
+        const float centre = ColumnFrac(col) + 0.5f * ColumnWidthShare(col);
+        const float lo = 0.5f * ColumnWidthShare(0), hi = 1.0f - 0.5f * ColumnWidthShare(last);
+        return hi > lo ? std::clamp(-1.0f + 2.0f * (centre - lo) / (hi - lo), -1.0f, 1.0f) : 0.0f;
+    }
     const uint32_t cols = GridColumns();
     const uint32_t col = GridColumn(screen);
     if (cols == 4) {
@@ -480,6 +642,7 @@ void Deactivate(const char* why) {
     // next race starts.
     RetireRaceTable(why);
     g_state = {};
+    g_split = {};
     // Menus and results: one image, shown whole on both windows. Unconditional: the F10 preview can be turned
     // off during a race, and DualDisplay() reads it again once g_state is cleared.
     AuroraSetDualCanvas(false);
@@ -678,7 +841,21 @@ void Activate() {
     raceScenario.ScreenCount().Set(static_cast<uint8_t>(state.screens));
     state.active = true;
     g_state = state;
-    if (DualDisplay()) {
+    g_split = {};
+    if (const GridShape* base = GridFor(state.screens); base != nullptr) {
+        ComputeDualSplit(*base); // (before anything asks for a cell: RaceGrid and CellAt follow it)
+    }
+    if (DualDisplay() && g_split.uneven) {
+        AuroraSetDualCanvas(true);
+        RT_LOGF("eight-view", "dual display: %u screens, uneven: %u left (%ux%u), %u right (%ux%u)%c", state.screens,
+                g_split.count[0], g_split.cols[0], DisplayGridRows(g_split.count[0]), g_split.count[1], g_split.cols[1],
+                DisplayGridRows(g_split.count[1]), 10);
+        char cells[kMaxScreens * 5 + 1] = {}; // each screen's display and cell there
+        for (uint32_t s = 0, at = 0; s < state.screens && s < kMaxScreens; ++s) {
+            at += static_cast<uint32_t>(std::snprintf(cells + at, sizeof(cells) - at, "%u.%u ", g_split.side[s] + 1u, g_split.index[s]));
+        }
+        RT_LOGF("eight-view", "dual display: screens 1-%u on display.cell %s%c", state.screens, cells, 10);
+    } else if (DualDisplay()) {
         AuroraSetDualCanvas(true); // from the next frame: double-wide render, halves on the two windows
         RT_LOGF("eight-view", "dual display: %u screens, %u-%u left, %u-%u right%c", state.screens, 1u,
                 state.screens / 2, state.screens / 2 + 1, state.screens, 10);
@@ -1088,6 +1265,11 @@ void FindCameraTables() {
 
 // This race's cells: columns and rows, the game's own layouts below 5 screens.
 std::pair<uint32_t, uint32_t> RaceCellGrid() {
+    if (UnevenSplit()) {
+        // (One camera table for the race: as if both displays had the grid of the one with more columns.)
+        const uint32_t cols = std::max(g_split.cols[0], g_split.cols[1]);
+        return {2u * cols, std::max(DisplayGridRows(g_split.count[0]), DisplayGridRows(g_split.count[1]))};
+    }
     if (g_state.active && GridFor(g_state.screens) != nullptr) {
         const GridShape& g = RaceGrid();
         return {g.columns, g.rows};

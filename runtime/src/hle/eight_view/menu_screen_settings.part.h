@@ -65,6 +65,7 @@ bool TestScreenChoice(std::array<int8_t, kMaxLocals>& out) {
 
 uint32_t PagePlayers() { return kNativeLocals + ExtraPlayers(); }
 // A display's cells in the dual-display race grid: 8 screens (4 a display) for 5-8 players, 12 (6) for 9-12.
+// (Kept at the even half on this game-side page, so it looks as before; our own front end allows 8, FePanelCap.)
 uint32_t DisplayCells() { return PagePlayers() > kEightLocals ? kMaxScreens / 2 : kBankedScreens / 2; }
 // The display a player starts on: MKW_TEST_SCREEN_CHOICE's (the stand-ins then pick it: a moved split, tested through the
 // page), their last choice, else doc 91's split (screens 1 to N/2 left).
