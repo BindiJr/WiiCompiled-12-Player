@@ -64,10 +64,9 @@ bool TestScreenChoice(std::array<int8_t, kMaxLocals>& out) {
 }
 
 uint32_t PagePlayers() { return kNativeLocals + ExtraPlayers(); }
-// A display's most players: 8, a 4x2 grid (past half the race's screens the two displays get uneven grids,
-// screens.part.h ComputeDualSplit). The even split's half: 6 past 8 players, else 4.
-uint32_t DisplayCells() { return kBankedScreens; }
-uint32_t DisplayHalf() { return PagePlayers() > kEightLocals ? kMaxScreens / 2 : kBankedScreens / 2; }
+// A display's cells in the dual-display race grid: 8 screens (4 a display) for 5-8 players, 12 (6) for 9-12.
+// (Kept at the even half on this game-side page, so it looks as before; our own front end allows 8, FePanelCap.)
+uint32_t DisplayCells() { return PagePlayers() > kEightLocals ? kMaxScreens / 2 : kBankedScreens / 2; }
 // The display a player starts on: MKW_TEST_SCREEN_CHOICE's (the stand-ins then pick it: a moved split, tested through the
 // page), their last choice, else doc 91's split (screens 1 to N/2 left).
 uint32_t StartDisplay(uint32_t player) {
@@ -84,7 +83,7 @@ uint32_t StartDisplay(uint32_t player) {
     if (g_screenSettings.chosen && player < kMaxLocals && g_screenSettings.display[player] >= 0) {
         return static_cast<uint32_t>(g_screenSettings.display[player]);
     }
-    return player < DisplayHalf() ? 0u : 1u;
+    return player < DisplayCells() ? 0u : 1u;
 }
 
 // Whether a 5-12 player game gets Screen Settings: dual display on and a second display (MKW_TEST_DISPLAYS=2 fakes
