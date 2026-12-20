@@ -49,7 +49,8 @@ $probe = {
         foreach ($s in 1, 2) {
             $state = (Get-ScheduledTask -TaskName "MkwCheck$s").State
             $job = $null; $jf = "C:\mkw\test\job$s.json"
-            if (Test-Path $jf) { $job = Get-Content $jf -Raw | ConvertFrom-Json }
+            $jobSecs = 0
+            if (Test-Path $jf) { $job = Get-Content $jf -Raw | ConvertFrom-Json; $jobSecs = [int]($now - (Get-Item $jf).LastWriteTime).TotalSeconds }
             $lines = @(); $done = $false; $since = 0
             if ($job -and $job.out -and (Test-Path $job.out)) {
                 $all = @(Get-Content $job.out | ForEach-Object { [string]$_ })
@@ -62,7 +63,7 @@ $probe = {
                 Build = if ($job) { Split-Path $job.exe -Leaf } else { '' }
                 Script = if ($job) { "$($job.script)" } else { '' }
                 Cases = if ($job) { "$($job.only)" } else { '' }
-                Lines = $lines; Done = $done; Since = $since
+                Lines = $lines; Done = $done; Since = $since; JobSecs = $jobSecs
             }
         }
     }
@@ -77,42 +78,85 @@ function Format-Age([int]$s) {
     else { "${s}s" }
 }
 
-function Show-Side($title, $st) {
+$W = 73
+function Bar([double]$frac, [int]$width = 30) {
+    $frac = [math]::Max(0, [math]::Min(1, $frac)); $n = [int][math]::Round($frac * $width)
+    '[' + ('#' * $n) + ('.' * ($width - $n)) + ']'
+}
+function Clock([int]$s) { if ($s -ge 3600) { '{0}h {1:00}m' -f [int][math]::Floor($s / 3600), [int][math]::Floor(($s % 3600) / 60) } else { '{0:00}m {1:00}s' -f [int][math]::Floor($s / 60), ($s % 60) } }
+function Rule([string]$ch = '=') { Write-Host ('  ' + ($ch * ($W - 2))) -ForegroundColor DarkCyan }
+
+# One check job (a Mark slot): overall bar, current case bar, lineup chips, results table.
+function Show-Suite($sl, $games, [string]$where) {
+    $cases = @($sl.Cases -split ',' | Where-Object { $_ })
+    $results = @{}; $order = @()
+    foreach ($l in $sl.Lines) {
+        if ($l -match '^(PASS|FAIL|SKIP)\s+(\S+)\s+\((\d+)\s*s\)') { $results[$Matches[2]] = @{ R = $Matches[1]; S = [int]$Matches[3] }; $order += $Matches[2] }
+        elseif ($l -match '^(PASS|FAIL|SKIP)\s+(\S+)') { $results[$Matches[2]] = @{ R = $Matches[1]; S = 0 }; $order += $Matches[2] }
+    }
+    $running = @($games | Where-Object { $cases -contains $_.Folder -and -not $results.ContainsKey($_.Folder) })
+    $total = [math]::Max(1, $cases.Count); $done = $results.Count
+    $times = @($results.Values | Where-Object { $_.S -gt 0 } | ForEach-Object { $_.S })
+    $avg = if ($times) { ($times | Measure-Object -Average).Average } else { 45 }
+    $runFrac = 0.0; foreach ($g in $running) { $runFrac += [math]::Min(0.95, $g.Secs / [math]::Max(1, $avg)) }
+    $left = [math]::Max(0, $total - $done - $running.Count)
+    $eta = [int](($left * $avg + ($running | ForEach-Object { [math]::Max(0, $avg - $_.Secs) } | Measure-Object -Sum).Sum) / [math]::Max(1, [math]::Max(1, $running.Count)))
+    $fails = @($results.Values | Where-Object { $_.R -eq 'FAIL' }).Count
+    $what = if ($sl.Script) { "$($sl.Script) on $($sl.Build)" } else { $sl.Build }
+    $live = if ($sl.State -eq 'Running') { '[LIVE]' } else { '[DONE]' }
+    Write-Host ("  Job:     {0}  {1}  ({2}, slot {3})" -f $what, $live, $where, $sl.Slot) -ForegroundColor White
+    $col = if ($fails) { 'Red' } else { 'Green' }
+    Write-Host ("  OVERALL  {0}  {1,5:N1}%  ({2}/{3} done, {4} failed, elapsed {5}, ETA ~{6})" -f (Bar (($done + $runFrac) / $total)), (100.0 * ($done + $runFrac) / $total), $done, $cases.Count, $fails, (Clock $sl.JobSecs), (Clock $eta)) -ForegroundColor $col
     Write-Host ''
-    Write-Host ("== $title " + ('=' * [math]::Max(0, 60 - $title.Length))) -ForegroundColor Cyan
-    if (-not $st) { Write-Host '  (no answer)' -ForegroundColor DarkYellow; return }
-    if ($st.Scripts) {
-        foreach ($s in $st.Scripts) {
-            $a = if ($s.Args.Length -gt 90) { $s.Args.Substring(0, 87) + '...' } else { $s.Args }
-            Write-Host ('  {0,-20} {1,7}  {2}' -f $s.Name, (Format-Age $s.Secs), $a)
-        }
-    } else { Write-Host '  no Launcher scripts running' -ForegroundColor DarkGray }
-    if ($st.Build) { Write-Host ('  building: {0}  ({1})' -f ($st.Build -join ', '), (Format-Age $st.BuildSecs)) -ForegroundColor Yellow }
-    foreach ($g in $st.Games) {
-        $kind = if ($g.Headless) { 'test game (headless)' } else { 'game (window)' }
-        Write-Host ('  {0}: {1}  ({2})' -f $kind, $g.Folder, (Format-Age $g.Secs)) -ForegroundColor Yellow
+    foreach ($g in $running) {
+        $f = [math]::Min(0.99, $g.Secs / [math]::Max(1, $avg))
+        Write-Host ("  Case:    {0}  |  test game {1}" -f $g.Folder, $(if ($g.Headless) { 'headless' } else { 'in a window' }))
+        Write-Host ("  CURRENT  {0}  {1,5:N1}%  (elapsed {2}, ~{3} left)" -f (Bar $f), (100 * $f), (Clock $g.Secs), (Clock ([math]::Max(0, [int]($avg - $g.Secs))))) -ForegroundColor Yellow
     }
-    foreach ($sl in $st.Slots) {
-        if ($sl.State -ne 'Running') {
-            $last = if ($sl.Build) { "  (last job: $($sl.Build))" } else { '' }
-            Write-Host "  check slot $($sl.Slot): idle$last" -ForegroundColor DarkGray; continue
-        }
-        $what = if ($sl.Script) { $sl.Script } else { $sl.Cases }
-        $tag = 'running'
-        Write-Host ("  check slot $($sl.Slot): $tag  $($sl.Build)  [$what]  last output $(Format-Age $sl.Since) ago") -ForegroundColor $(if ($sl.State -eq 'Running') { 'Yellow' } else { 'Gray' })
-        $show = if ($sl.State -eq 'Running') { $sl.Lines } else { @($sl.Lines | Select-Object -Last 3) }
-        if ($sl.State -eq 'Running' -and $sl.Cases) {
-            $total = @($sl.Cases -split ',' | Where-Object { $_ }).Count
-            $doneN = @($sl.Lines | Where-Object { $_ -match '^(PASS|FAIL|SKIP)\b' }).Count
-            if ($total) { Write-Host ("    {0} of {1} cases done" -f $doneN, $total) }
-        }
-        foreach ($l in $show) {
-            $c = if ($l -match '^FAIL|FAILED') { 'Red' } elseif ($l -match '^PASS|pass') { 'Green' } else { 'Gray' }
-            Write-Host "    $l" -ForegroundColor $c
+    if ($order) { $last = $order[-1]; Write-Host ("  Last:    {0} {1} (output {2} ago)" -f $results[$last].R, $last, (Clock $sl.Since)) }
+    Write-Host ''
+    Write-Host -NoNewline '  Lineup:  '
+    $x = 11
+    foreach ($c in $cases) {
+        if ($results.ContainsKey($c)) { $chip = "[$(if ($results[$c].R -eq 'PASS') { 'OK' } else { $results[$c].R }) $c]"; $cc = if ($results[$c].R -eq 'PASS') { 'Green' } else { 'Red' } }
+        elseif ($running | Where-Object { $_.Folder -eq $c }) { $chip = "[>> $c]"; $cc = 'Yellow' }
+        else { $chip = "[.. $c]"; $cc = 'DarkGray' }
+        if ($x + $chip.Length + 1 -gt $W) { Write-Host ''; Write-Host -NoNewline '           '; $x = 11 }
+        Write-Host -NoNewline "$chip " -ForegroundColor $cc; $x += $chip.Length + 1
+    }
+    Write-Host ''
+    if ($order) {
+        Write-Host ''
+        Write-Host ('    {0,-14} {1,-7} {2,9}' -f 'CASE', 'RESULT', 'TIME') -ForegroundColor DarkCyan
+        foreach ($c in $order) {
+            $r = $results[$c]; $cc = if ($r.R -eq 'PASS') { 'Gray' } else { 'Red' }
+            Write-Host ('    {0,-14} {1,-7} {2,9}' -f $c, $r.R, $(if ($r.S) { Clock $r.S } else { '-' })) -ForegroundColor $cc
         }
     }
+    $other = @($sl.Lines | Where-Object { $_ -match 'RESULT|FAILED' -and $_ -notmatch '^(PASS|FAIL|SKIP)\b' } | Select-Object -Last 2)
+    foreach ($l in $other) { Write-Host "    $l" -ForegroundColor $(if ($l -match 'FAIL') { 'Red' } else { 'Gray' }) }
 }
 
+# Everything else a PC is doing: scripts, builds, games that no check job owns.
+function Show-Activity($st, [string]$where, $ownedGames) {
+    Write-Host ("  {0}" -f $where) -ForegroundColor Cyan
+    if (-not $st) { Write-Host '    (no answer)' -ForegroundColor DarkYellow; return }
+    $any = $false
+    foreach ($s in $st.Scripts) {
+        if ($s.Name -match '^(run-check|Pre-Playtest-Check)$' -and $ownedGames) { continue }  # shown in the job panel
+        $a = if ($s.Args.Length -gt 44) { $s.Args.Substring(0, 41) + '...' } else { $s.Args }
+        Write-Host ('    {0,-20} {1,8}  {2}' -f $s.Name, (Clock $s.Secs), $a); $any = $true
+    }
+    if ($st.Build) { Write-Host ('    {0,-20} {1,8}  {2}' -f 'building', (Clock $st.BuildSecs), ($st.Build -join ', ')) -ForegroundColor Yellow; $any = $true }
+    foreach ($g in $st.Games) {
+        if ($ownedGames -contains $g.Folder) { continue }
+        Write-Host ('    {0,-20} {1,8}  {2}' -f $(if ($g.Headless) { 'test game' } else { 'game (window)' }), (Clock $g.Secs), $g.Folder) -ForegroundColor Yellow; $any = $true
+    }
+    if (-not $any) { Write-Host '    idle' -ForegroundColor DarkGray }
+}
+
+$taglines = @('counting every frame so you do not have to', 'twelve players, zero excuses', 'green is good, red is homework',
+              'Mark is doing the heavy lifting', 'checking the checks')
 $sshArgs = @('-i', $Key, '-o', 'ConnectTimeout=5', '-o', 'BatchMode=yes', '-o', 'LogLevel=ERROR', $HostAddr)
 # The probe goes to Mark once as a file (piping a multi-line script into ssh runs it line by line).
 $markReady = $false
@@ -123,6 +167,7 @@ if (-not $NoMark) {
     $markReady = ($LASTEXITCODE -eq 0)
 }
 
+$spin = '|/-\'; $tick = 0
 while ($true) {
     $local = (& $probe) | ConvertFrom-Json
     $mark = $null
@@ -131,9 +176,24 @@ while ($true) {
         if ($raw) { $mark = ($raw | Select-Object -Last 1) | ConvertFrom-Json }
     }
     if (-not $Once) { Clear-Host }
-    Write-Host ("WiiCompiled status  {0}   (refresh every {1} s, Ctrl+C to stop)" -f (Get-Date -Format 'HH:mm:ss'), $Interval)
-    Show-Side "This PC ($($local.Host))" $local
-    if (-not $NoMark) { Show-Side 'Mark' $mark }
+    Rule
+    Write-Host ('  [{0}] WIICOMPILED BUILD + CHECK TRACKER (read-only)  |  {1}' -f $spin[$tick % 4], (Get-Date -Format 'HH:mm:ss')) -ForegroundColor White
+    Write-Host ('      ' + $taglines[[int][math]::Floor($tick / 12) % $taglines.Count]) -ForegroundColor DarkGray
+    Rule
+    $jobs = @()
+    foreach ($pc in @(@{ St = $local; Name = 'this PC' }, @{ St = $mark; Name = 'Mark' })) {
+        if (-not $pc.St) { continue }
+        foreach ($sl in $pc.St.Slots) { if ($sl.State -eq 'Running' -or ($sl.Done -and $sl.Since -lt 300 -and $sl.JobSecs -lt 3600))  # a finished job stays up 5 min; an old job file sharing a result file does not { $jobs += @{ Sl = $sl; St = $pc.St; Name = $pc.Name } } }
+    }
+    if (-not $jobs) { Write-Host '  No check job running.' -ForegroundColor DarkGray }
+    foreach ($j in $jobs) { Show-Suite $j.Sl $j.St.Games $j.Name; Rule '-' }
+    $markOwned = @(foreach ($j in $jobs) { if ($j.Name -eq 'Mark') { $j.Sl.Cases -split ',' } })
+    Write-Host ''
+    Show-Activity $local "This PC ($($local.Host))" @()
+    if (-not $NoMark) { Show-Activity $mark 'Mark' $markOwned }
+    Write-Host ''
+    Write-Host ("  Refreshes every {0} s. Ctrl+C to exit." -f $Interval) -ForegroundColor DarkGray
     if ($Once) { break }
+    $tick++
     Start-Sleep -Seconds $Interval
 }
