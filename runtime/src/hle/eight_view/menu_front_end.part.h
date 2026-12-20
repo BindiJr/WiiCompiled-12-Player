@@ -1057,7 +1057,7 @@ void LogPaneFonts(uint32_t pane, uint32_t depth, std::string& out) {
             char line[160];
             std::snprintf(line, sizeof(line), " %s: font %08X vt %08X file %08X cells %ux%u sheets %u;", name, font, vt, file, cw, ch, sheets);
             out += line;
-        } else if (IsGuestPointer(vt) && vt >= 0x80200000u && vt < 0x80500000u) {
+        } else if (IsGuestPointer(vt)) {  // log only: any guest pointer (no region-specific range)
             char line[120];
             std::snprintf(line, sizeof(line), " %s: font? %08X vt %08X (+0x10 %08X);", name, font, vt, file);
             out += line;
