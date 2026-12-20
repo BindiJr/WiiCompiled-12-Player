@@ -151,12 +151,6 @@ void FrontEndKartsStep(CpuContext* ctx, uint32_t mgr) {
         }
         const uint32_t vehicle = PortVehicle(p);
         const bool want = g_fe.stage[p] >= 1;
-        // (A model of their own, posed otherwise by a player who shared it till now: posed again.)
-        if (IsGuestPointer(g_feModelPtr[p]) && g_fePose[p] != kPoseUnknown && Memory::Read32(g_feModelPtr[p] + 8) != g_fePose[p]) {
-            bool shared = false;
-            for (uint32_t q = 0; q < kMaxLocals; ++q) shared = shared || (q != p && (g_fe.joined >> q & 1u) != 0 && g_feModelPtr[q] == g_feModelPtr[p]);
-            if (!shared) g_fePose[p] = kPoseUnknown;
-        }
         const bool extra = p >= kNativeLocals;
         const uint32_t s = extra ? (p - kNativeLocals) % kNativeLocals : p;
         std::optional<BankScope> bank;
@@ -228,6 +222,41 @@ void FrontEndKartsStep(CpuContext* ctx, uint32_t mgr) {
     }
 }
 
+// Player p off a character another player is on too: the model they shared (one a character) may ride on animations
+// from p's kart archive (MenuKartModelMgr::Load prepares +16 from whichever slot loaded that character last), which p's
+// next character's archive replaces. So, as DetachExtraDriverAnims does for a slot's own driver: the model back on its
+// own transformator, +16 cleared (SwitchState skips a 0), and each other player's kart archive loaded again, whose Load
+// prepares +16 from their own; their pose set again once it is (till then their picture: PoseFits).
+void LeaveSharedModel(CpuContext* ctx, uint32_t p) {
+    const int32_t character = g_feModel[p];
+    if (character < 0) return;
+    bool shared = false;
+    for (uint32_t q = 0; q < kMaxLocals; ++q) {
+        if (q == p || (g_fe.joined >> q & 1u) == 0 || g_feModel[q] != character) continue;
+        shared = true;
+        g_feKartCharacter[q] = -1;
+        g_fePose[q] = kPoseUnknown;
+        if (q >= kNativeLocals) {
+            const BankScope bank((q - kNativeLocals) / kNativeLocals);
+            Bank().kartCharacter[(q - kNativeLocals) % kNativeLocals] = -1;
+        }
+    }
+    const uint32_t model = g_feModelPtr[p];
+    if (!shared || !IsGuestPointer(model) || Memory::Read32(model + 16) == 0) return;
+    const uint32_t director = Memory::Read32(model + 4);
+    const uint32_t own = Memory::Read32(model + 12);
+    if (IsGuestPointer(director) && IsGuestPointer(own) && Memory::Read32(director + 40) != own) {
+        const CpuContext saved = *ctx;
+        ctx->gpr[3] = director;
+        ctx->gpr[4] = own;
+        ctx->gpr[5] = 0;
+        MKW_GUEST_FUNC(8055F7D8)(ctx); // ModelDirector::ChangeTransformator
+        *ctx = saved;
+    }
+    Memory::Write32(model + 16, 0);
+    RT_LOGF("eight-view", "front end: model %u: off character %d, shared: its kart animations cleared%c", p + 1, character, 10);
+}
+
 // Each frame on our page: each joined player's model is their card's character (MenuDriverModel::SetPlayerCharacter,
 // what MenuModelMgr::RequestDriverModel ends in; players 5-12's in their bank's slots, as PutEarlierPicks does).
 void FrontEndModelsStep(CpuContext* ctx) {
@@ -245,6 +274,7 @@ void FrontEndModelsStep(CpuContext* ctx) {
         // replaces (menu_kart_select.part.h, DetachExtraDriverAnims).
         if (g_fePose[p] != kStand && FrontEndPose(ctx, p, kStand, 0)) g_fePose[p] = kStand;
         if (g_fePose[p] != kStand) continue;
+        LeaveSharedModel(ctx, p);
         const CpuContext saved = *ctx;
         if (p < kNativeLocals) {
             if (p >= Memory::Read8(mgr + 33)) continue;
