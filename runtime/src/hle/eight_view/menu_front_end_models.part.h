@@ -114,6 +114,7 @@ bool FrontEndPose(CpuContext* ctx, uint32_t p, uint32_t pose, uint32_t vehicle) 
     const uint32_t drivers = IsGuestPointer(mgr) ? Memory::Read32(mgr + 20) : 0u;
     const uint32_t model = IsGuestPointer(drivers) ? Memory::Read32(drivers + kDriverSlots + 12 * s + 8) : 0u;
     bool done = false;
+    const uint32_t director = IsGuestPointer(model) ? Memory::Read32(model + 4) : 0u;
     if (IsGuestPointer(model) && (pose < 2 || Memory::Read32(model + 16) != 0)) {
         const CpuContext saved = *ctx;
         if (pose >= 2) Memory::Write32(model + 20, vehicle); // (as VehicleModelControl::OnUpdate does)
@@ -125,7 +126,10 @@ bool FrontEndPose(CpuContext* ctx, uint32_t p, uint32_t pose, uint32_t vehicle) 
         done = Memory::Read32(model + 8) == pose;
     }
     if (extra) EightViewMenuModelsB(false);
-    if (done) RT_LOGF("eight-view", "front end: model %u: pose %u%c", p + 1, pose, 10);
+    if (done) {
+        RT_LOGF("eight-view", "front end: model %u: pose %u (model %08x, director %08x, anims %08x %08x)%c", p + 1, pose, model, director,
+                IsGuestPointer(model) ? Memory::Read32(model + 12) : 0u, IsGuestPointer(model) ? Memory::Read32(model + 16) : 0u, 10);
+    }
     return done;
 }
 
