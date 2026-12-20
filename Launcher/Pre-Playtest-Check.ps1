@@ -259,8 +259,8 @@ $cases = @(
        Expect = @('front end: start: 12 players, 2 TVs', 'front end: page: \d+ ids, no duplicates', 'front end: page: characters \(TV 1\): \d+ texts, text inside its boxes', 'front end: page: courses \(TV 1\): \d+ texts, text inside its boxes', 'Dual display canvas on', 'front end: back on our page',
                   'front end: drift \(M Modern, C Classic\): [MC]( [MC]){11}', 'picks: player 12: character .*drift .* \(shared pages\)',
                   'front end: sound 7 for player 3', 'front end: sound: voice 0 \(character 0x0B\) for player 3', 'front end: sound: voice 1', 'front end: sound 8 for player 3 \(pick', 'front end: sound 68 for player 2', 'front end: sound 9 for player 1',
-                  'front end: screens: TV 1 2 3 4 5 6 7, TV 2 1 8 9 10 11 12',
-                  'front end: screens: players 1-12 on TVs 2 1 1 1 1 1 1 2 2 2 2 2', 'front end: page: screens \(TV 1\): \d+ texts, text inside its boxes'); Forbid = @('text past its box', 'NOT all picked', 'screens: player \d+ can.t join') }
+                  'front end: screens: player 1 can.t join TV 2: it has 8', 'front end: screens: TV 1 2 3 4 5, TV 2 1 6 7 8 9 10 11 12',
+                  'front end: screens: players 1-12 on TVs 2 1 1 1 1 2 2 2 2 2 2 2', 'dual display: 12 screens, uneven: 4 left \(2x2\), 8 right \(4x2\)', 'front end: page: screens \(TV 1\): \d+ texts, text inside its boxes'); Forbid = @('text past its box', 'NOT all picked') }
     # Reference pictures of the game's own pages (doc 102 phase 1: our pages beside the game's). Each stops on its page
     # (the menu boot, 4 players); run with MKW_CHECK_SHOWN=1, MKW_CHECK_WINDOW=1920x1080, MKW_CHECK_SCREEN_ON=reached
     # and MKW_CAPTURE_DIR for a picture of the screen. REFCHARS12: the character select with 12 players.
@@ -312,7 +312,7 @@ $cases = @(
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: start: 12 players, 2 TVs, teams, .*section 0x27', 'front end: back on our page',
                   'front end: teams: player 1 can.t join blue: it has 6', 'front end: teams: red 2 3 5 7 9 11, blue 1 4 6 8 10 12',
-                  'front end: race teams: B R R B R B R B R B R B \(the picks\)', 'front end: screens: TV 1 2 3 4 5 6 7, TV 2 1 8 9 10 11 12',
+                  'front end: race teams: B R R B R B R B R B R B \(the picks\)', 'front end: screens: TV 1 2 3 4 5, TV 2 1 6 7 8 9 10 11 12',
                   'front end: page: teams \(TV 1\): \d+ texts, text inside its boxes'); Forbid = @('NOT the picks', 'NOT all picked', 'text past its box') }
     # One display: two TVs as before, no Screens page (front-end-2).
     @{ Name = 'FESCREENS1'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit'; MKW_TEST_DISPLAYS = '1' }

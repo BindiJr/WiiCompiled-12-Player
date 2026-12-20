@@ -576,7 +576,20 @@ void PanelsTest() {
     static uint32_t s_from = 0, s_partner = PAD_MAX_CONTROLLERS;
     // (Teams with L / R, Screens with left / right: both ways tested.)
     const uint16_t kTo[2] = {static_cast<uint16_t>(tvs ? PAD_BUTTON_LEFT : PAD_TRIGGER_L), static_cast<uint16_t>(tvs ? PAD_BUTTON_RIGHT : PAD_TRIGGER_R)};
-    if (f == 5) {
+    if (f == 4 && tvs && FePanelCap() > JoinedCount() / 2) {
+        // Screens: the other TV filled to its cap (8, past the even half), so the mover's pick there is refused: the
+        // last players on the mover's TV move over until it has the cap (12 players: 2 move).
+        const uint32_t to = PanelOf(mover) ^ 1u;
+        uint32_t there = 0;
+        for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) there += (g_fe.joined >> p & 1u) != 0 && PanelOf(p) == to ? 1u : 0u;
+        for (int32_t p = PAD_MAX_CONTROLLERS - 1; p >= 0 && there < FePanelCap(); --p) {
+            const uint32_t q = static_cast<uint32_t>(p);
+            if (q != mover && (g_fe.joined >> q & 1u) != 0 && PanelOf(q) != to) {
+                PanelOf(q) = to;
+                ++there;
+            }
+        }
+    } else if (f == 5) {
         s_from = PanelOf(mover);
         PanelStep(mover, kTo[s_from ^ 1u]);
     } else if (f == 8) {
