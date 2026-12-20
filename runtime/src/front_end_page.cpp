@@ -2144,7 +2144,21 @@ bool DrawRml(bool active) {
         if (screen == 0) {
             DrawLobby(joined, count);
         } else if (screen == 1) {
+            // (MKW_PERF_STATS: our part of the page's frame, apart from RmlUi's layout and drawing.)
+            static const bool s_perf = EnvSwitches::Get("MKW_PERF_STATS") != nullptr;
+            const uint64_t start = s_perf ? SDL_GetPerformanceCounter() : 0;
             DrawChars(joined);
+            if (s_perf) {
+                static uint64_t s_ticks = 0;
+                static uint32_t s_frames = 0;
+                s_ticks += SDL_GetPerformanceCounter() - start;
+                if (++s_frames == 240) {
+                    RT_LOGF("front-end", "front end: page: characters: our part %.3f ms/frame%c",
+                            static_cast<double>(s_ticks) * 1000.0 / static_cast<double>(SDL_GetPerformanceFrequency()) / 240.0, 10);
+                    s_ticks = 0;
+                    s_frames = 0;
+                }
+            }
         } else if (screen >= 3) {
             DrawPanels(joined, screen == 4);
         } else {
