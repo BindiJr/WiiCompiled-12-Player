@@ -168,11 +168,11 @@ void FrontEndKartsStep(CpuContext* ctx, uint32_t mgr) {
     if (!IsGuestPointer(karts) || page == 0) return;
     const CpuContext saved = *ctx;
     for (uint32_t p = 0; p < kMaxLocals; ++p) {
-        const int32_t want = ModelCharacter(p);
-        if (want < 0 || g_feModel[p] != want || (want >= static_cast<int32_t>(kFirstMiiCharacter) && !HasModelCopy(p))) {
+        const int32_t modelCharacter = ModelCharacter(p);
+        if (modelCharacter < 0 || g_feModel[p] != modelCharacter || (modelCharacter >= static_cast<int32_t>(kFirstMiiCharacter) && !HasModelCopy(p))) {
             continue;
         }
-        const uint32_t character = static_cast<uint32_t>(want);
+        const uint32_t character = static_cast<uint32_t>(modelCharacter);
         const uint32_t vehicle = PortVehicle(p);
         const bool want = g_fe.stage[p] >= 1;
         const bool extra = p >= kNativeLocals;
