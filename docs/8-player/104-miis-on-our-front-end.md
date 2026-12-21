@@ -249,3 +249,18 @@ page shows. The page logs nothing about which picture a player gets, so a model 
 **Not done:** a picture of the game's own Mii on a kart. The menu walk's `mii=1` doesn't reach the Mii page
 (it pressed the Mii button from the wrong grid place and the game took Baby Mario), so the reference picture is
 Toad on the same kart. The race (`fe-race`) shows Mii bodies on karts in 3D.
+
+**Fixed (Dec 21, 2026, after the user's "Fix it"):**
+- `front_end_page.cpp` now takes a Mii's model picture like any other player's. The face still shows while the model
+  loads, in the chooser, and with models off.
+- The page logs each player's picture when it changes ("front end: player N shows its model / its face / its face
+  on the vehicle picture", "(Mii)" for a Mii). FEMII3D now expects "shows its model (Mii)" for every Mii player who is
+  past the chooser. In that test, players 7 and 11 start in the chooser with no pad, so they correctly stay on their
+  faces.
+- What the model shows, now that it's drawn: a shaded body, arms and head, on karts and on bikes, turning with the
+  turntable. Picture: `mii-page/mii-3d-fixed-closeup.png` (check FEMII3DPIC: 8 Miis at 12-player size, zoomed in, with
+  two characters beside them). Nothing else needed fixing.
+- Checks (Mark, 2c819c7), all pass: FEMII3D, FEMII3DPIC, FEMII, FEMII12, FE12, FEMODELS12, MBCHARS, M8, M12.
+- Time (Mark, pick page held 30 s, game thread median, one round each): 12 characters 2.18 ms, 12 Miis 2.28 ms
+  (+0.10 ms, as in section 9). Our page's own part: 0.127 vs 0.167 ms.
+- Still not done: a picture of the game's own page with a Mii (the menu walk's `mii=1` misses the Mii button).
