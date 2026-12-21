@@ -169,7 +169,7 @@ internal static class ConsoleCommands
         }
         catch (Exception ex) when (reporter is not null)
         {
-            reporter.Failure(ex.Message);
+            reporter.Failure(ex.Message, InstallFailureCodes.For(ex));
             Console.Error.WriteLine(ex);
             return 1;
         }
@@ -273,7 +273,7 @@ internal static class ConsoleCommands
         }
         catch (Exception ex) when (reporter is not null)
         {
-            reporter.Failure(ex.Message);
+            reporter.Failure(ex.Message, InstallFailureCodes.For(ex));
             Console.Error.WriteLine(ex);
             return 1;
         }
@@ -406,7 +406,7 @@ internal static class ConsoleCommands
             new ProductState(ProductStatus.Absent, "Retro Rewind is not installed."));
 
     private static ProductsReport BuildReport(Installation installation,
-        RetroRewindCompileInputs? canonical, string? canonicalError,
+        RetroRewindCompileInputs? canonical, ProductState? canonicalError,
         bool? cachedRetroWfcPayloadMatches)
     {
         var toolkitFingerprint = installation.ResolveToolkitFingerprint();

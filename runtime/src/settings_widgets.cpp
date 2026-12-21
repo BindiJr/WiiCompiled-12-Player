@@ -10,7 +10,7 @@ void PushMenuTextWrap() {
 
 // Hint lines under a control: greyed, wrapped at the menu's width.
 void Hint(const char* text) {
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 400.0f);
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + Scaled(400.0f));
     ImGui::TextDisabled("%s", text);
     ImGui::PopTextWrapPos();
 }

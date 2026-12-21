@@ -35,7 +35,7 @@ void DrawPlayersSettings() {
         char sizeLabel[16];
         std::snprintf(sizeLabel, sizeof(sizeLabel), "%u%%", size);
         ImGui::BeginDisabled(sizeLocked);
-        ImGui::SetNextItemWidth(140.0f);
+        ImGui::SetNextItemWidth(Scaled(140.0f));
         if (ImGui::BeginCombo("Race HUD size", sizeLabel)) {
             for (const uint32_t s : kSizes) {
                 char label[16];

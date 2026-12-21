@@ -422,6 +422,32 @@ internal static partial class SelfTests
         try
         {
             var config = Path.Combine(directory, RuntimeConfiguration.ConfigFileName);
+            foreach (var invalid in new[] { "[paths]\ndvd_root = \"D:\\Games\\DATA\"\n",
+                         "[paths]\nretro_rewind_root = 123\n", "[paths]\nnand_root = true\n",
+                         "[paths]\nnand_root = \"D:\\nand\"\n",
+                         "# settings\npaths = { retro_rewind_root = 123 }\n",
+                         "# settings\n[paths.retro_rewind_root]\n",
+                         "[paths]\nretro_rewind_root.dir = 'a'\n",
+                         "# settings\npaths = false\n", "# settings\n[[paths]]\n",
+                         "paths.dvd_root = 'a'\npaths.dvd_root = 'b'\n" })
+            {
+                File.WriteAllText(config, invalid);
+                var error = RuntimeConfiguration.GetParseError(config);
+                if (error is null || !error.Contains(config) || !error.Contains("line 2") ||
+                    !error.Contains("column "))
+                    throw new Exception($"Missing or incorrect config diagnostic: {error}");
+                try
+                {
+                    RuntimeConfiguration.SetRetroRewindRoot(config, directory);
+                    throw new Exception("Repair accepted a malformed config.");
+                }
+                catch (InvalidDataException ex) when (ex.Message == error) { }
+                if (File.ReadAllText(config) != invalid || File.Exists(config + ".corrupt"))
+                    throw new Exception("Repair replaced a malformed config.");
+            }
+            File.WriteAllText(config, "[paths]\n");
+            if (RuntimeConfiguration.GetParseError(config) is not null)
+                throw new Exception("A missing path was reported as malformed TOML.");
             var zeros = new byte[64];
             File.WriteAllBytes(config, zeros);
             var dvdRoot = Path.Combine(directory, "DATA");
@@ -1397,6 +1423,19 @@ internal static partial class SelfTests
 
     private static void TestAppControlBlockDetection()
     {
+        foreach (var code in new[] { 4551, 1260 })
+        {
+            var block = new System.ComponentModel.Win32Exception(code);
+            if (InstallFailureCodes.For(block) != "app-control-blocked" ||
+                InstallFailureCodes.For(new AppControlBlockedException("blocked", block)) != "app-control-blocked")
+                throw new Exception($"App Control failure {code} was not reported to the launcher.");
+        }
+        if (InstallFailureCodes.For(new IOException("full", unchecked((int)0x80070070))) != "disk-full" ||
+            InstallFailureCodes.For(new IOException("locked", unchecked((int)0x80070020))) != null)
+            throw new Exception("Disk-full errors must be distinguished from file locks.");
+        var full = NodToolFailure.Create("extract", "Failed: writing output (os error 112)", "game.rvz");
+        if (InstallFailureCodes.For(full) != "disk-full" || NodToolFailure.IsDamagedImage(full))
+            throw new Exception("A full extraction volume was not recognized.");
         if (!LocalBuildService.IsAppControlBlock(new System.ComponentModel.Win32Exception(4551)))
             throw new Exception("An App Control policy refusal was not recognized.");
         // Malicious/unwanted verdicts and reputation-service outages must not advise turning protection off.
@@ -2110,14 +2149,24 @@ internal static partial class SelfTests
 
             Expect(ProductStatus.Current, "A freshly built Retro Rewind");
 
+            PortableRoot.Create(root);
+            var config = Path.Combine(PortableRoot.UserDataDirectory(root), RuntimeConfiguration.ConfigFileName);
+            File.WriteAllText(config, "[paths]\nnand_root = 123\n");
+            if (ConsoleCommands.InspectProducts(installation, canonical).RetroRewind.Status != ProductStatus.Current)
+                throw new Exception("An explicit Retro Rewind folder depended on the stored config.");
+            var blocked = ConsoleCommands.InspectProducts(installation).RetroRewind;
+            if (blocked.Status != ProductStatus.Blocked || !blocked.Detail.Contains(config))
+                throw new Exception("Invalid config did not block inspection of the recorded folder.");
+            File.Delete(config);
+
             // The whole point of the canonical-source model: assets change constantly and the
             // runtime reads them live, so they must never make the backend rebuild anything.
             File.WriteAllText(Path.Combine(canonical, "asset.txt"), "asset-B");
             Directory.CreateDirectory(Path.Combine(canonical, "new-course-directory"));
             Expect(ProductStatus.Current, "An asset-only Retro Rewind update");
 
-            var unreadableCanonical = installation.CheckRetroRewind(fingerprint, null,
-                "The canonical Retro Rewind folder cannot be read: missing.");
+            var unreadableCanonical = ConsoleCommands.InspectProducts(installation,
+                Path.Combine(root, "missing")).RetroRewind;
             if (unreadableCanonical.Status != ProductStatus.InputsMissing ||
                 !unreadableCanonical.ActionRequired)
                 throw new Exception("A missing canonical Retro Rewind folder did not fail closed.");
