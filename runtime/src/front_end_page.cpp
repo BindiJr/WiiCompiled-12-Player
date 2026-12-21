@@ -62,8 +62,7 @@ std::string MiiNameOf(uint32_t port);
 uint32_t MiiOutfit(uint32_t port);
 uint32_t MiiPlace(uint32_t port);
 uint32_t MiiCount();
-uint32_t MiiFaceGen(uint32_t port);
-bool MiiFacePixels(uint32_t port, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h);
+uint32_t MiiFaceBuffer(uint32_t port, uint32_t* width, uint32_t* height);
 uint32_t VehicleOf(uint32_t port);
 uint32_t MousePort();
 uint32_t CupCourse(uint32_t cup, uint32_t row);
@@ -922,10 +921,16 @@ void SetBox(const std::string& id, int left, int top, int width = -1, int height
     }
 }
 std::string N(uint32_t i) { return std::to_string(i); }
-// A player's picture: their card's icon, or on the Mii card the Mii's own face once loaded (the "miiface" provider below).
+// A player's picture: their card's icon, or on the Mii card the Mii's own face once drawn (the EFB copy RFL made of it,
+// as the models' pictures: register_copy_texture).
 std::string FaceSrc(uint32_t p) {
-    if (front_end::OnMii(p)) {
-        if (const uint32_t gen = front_end::MiiFaceGen(p); gen != 0) return "miiface://p" + N(p) + "-" + N(gen);
+    uint32_t w = 0, h = 0;
+    if (const uint32_t face = front_end::OnMii(p) ? front_end::MiiFaceBuffer(p, &w, &h) : 0u; face != 0) {
+        char source[40];
+        std::snprintf(source, sizeof(source), "efb://miiface-%08x", face);
+        static std::unordered_set<uint32_t> s_registered;
+        if (s_registered.insert(face).second) aurora::rmlui::register_copy_texture(source, GuestToHostPtr(face, 0), w, h);
+        return source;
     }
     return std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOf(p) % kCardCount].code + "_64x64.tpl";
 }
@@ -940,38 +945,7 @@ std::string WhoText(uint32_t p) {
     if (!front_end::MiiChoosing(p)) return name;
     return "&lt; " + name + " &gt;  " + (front_end::MiiOutfit(p) != 0 ? "B" : "A"); // (RML text: < and > escaped)
 }
-// "miiface://p<port>-<gen>": player port's Mii face (front_end::MiiFacePixels), kept per source.
-void RegisterMiiFaces() {
-#ifdef AURORA_ENABLE_RMLUI
-    static bool done = false;
-    if (done) return;
-    done = true;
-    aurora::rmlui::register_texture_provider("miiface", [](std::string_view source) -> std::optional<aurora::rmlui::RuntimeTexture> {
-        struct Face {
-            std::vector<uint8_t> rgba;
-            uint32_t w = 0, h = 0;
-        };
-        static std::unordered_map<std::string, Face> s_faces;
-        const std::string key(source);
-        auto it = s_faces.find(key);
-        if (it == s_faces.end()) {
-            const size_t at = key.find("://p");
-            if (at == std::string::npos) return std::nullopt;
-            const uint32_t port = static_cast<uint32_t>(std::strtoul(key.c_str() + at + 4, nullptr, 10));
-            Face face;
-            if (!front_end::MiiFacePixels(port, face.rgba, face.w, face.h)) return std::nullopt;
-            it = s_faces.emplace(key, std::move(face)).first;
-        }
-        return aurora::rmlui::RuntimeTexture{
-            .width = it->second.w,
-            .height = it->second.h,
-            .rgba8 = std::span<const std::byte>(reinterpret_cast<const std::byte*>(it->second.rgba.data()), it->second.rgba.size()),
-            .premultipliedAlpha = false,
-            .generateMipmaps = true,
-        };
-    });
-#endif
-}
+
 
 // The pad picture for a port: the GameCube pad for GameCube pads, the keyboard and the bridge pads with none;
 // the Classic Controller for any other gamepad.
@@ -2190,7 +2164,6 @@ bool DrawRml(bool active) {
     Rml::Context* context = aurora::rmlui::get_context();
     if (g_doc == nullptr) {
         front_end_art::Register();
-        RegisterMiiFaces();
         front_end_movie::Register();
         if (const char* test = EnvSwitches::Get("MKW_TEST_FRONT_END_MOVIE")) {
             front_end_movie::SelfTest(test);

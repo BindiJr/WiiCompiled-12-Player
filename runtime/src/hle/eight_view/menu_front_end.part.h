@@ -300,15 +300,9 @@ struct MiiPick {
     bool choosing = false;  // the chooser is open (on the Mii card, stage kStageCharacter)
     bool load = false;      // index changed: load it into the slot (next frame with a CPU context)
     int32_t slot = -1;      // the store slot it was loaded into (-1 none)
-    uint32_t gen = 0;       // bumped on each face read (the page's face picture source)
-    uint32_t faceIn = 0;    // frames until the face is read (the store may draw it after the load)
-    uint32_t faceTries = 0;
     std::string name;       // UTF-8
-    std::vector<uint8_t> face; // RGBA8, straight alpha
-    uint32_t faceW = 0, faceH = 0;
 };
 std::array<MiiPick, PAD_MAX_CONTROLLERS> g_mii;
-std::mutex g_miiFaceLock; // g_mii[].face / faceW / faceH / gen: read by the page's texture provider (RmlUi's thread)
 uint32_t JoinRank(uint32_t port); // below
 bool OnMiiCard(uint32_t port) { return port < PAD_MAX_CONTROLLERS && MiisOn() && g_fe.card[port] == kMiiCard; }
 uint32_t MiiListSize() { return ConsoleMiis() + kGuestMiis; }
@@ -353,56 +347,23 @@ std::string MiiName(uint32_t mii) {
     }
     return out;
 }
-// The store's face picture of slot s (kind 2: 48 px, what LayoutUIControl::SetMiiPane shows): the MiiGroup's GXTexObj
-// for (kind, slot) is at Read32(group + 8 + kind * 4) + slot * 36 (the leaf USA 0x805DA080); its image word (+8):
-// width - 1, height - 1, format; its address word (+12): the physical address >> 5. Decoded to RGBA8 (RGB5A3,
-// RGB565, RGBA8, IA8: the formats RFL's icons come in). False when it isn't one of those.
-uint8_t Expand(uint32_t v, uint32_t bits) { return static_cast<uint8_t>(v * 255 / ((1u << bits) - 1u)); }
-bool MiiFace(uint32_t s, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
+// The store's face picture of slot s (kind 2: 48 px, what LayoutUIControl::SetMiiPane shows): the MiiGroup's texture
+// object for (kind, slot) is at Read32(group + 8 + kind * 4) + slot * 36 (MiiGroup::GetMiiTexObj, USA 0x805DA080): a
+// GXTexObj (+8 width - 1, height - 1, format; +12 the physical address >> 5), then +32 its ready flag
+// (HasAllMiiTexObjs). RFL draws the face and copies it there from the EFB, so the picture lives in aurora's copy of that
+// destination (register_copy_texture), not in guest memory. The destination's guest address, 0 when not ready.
+uint32_t MiiFaceAddr(uint32_t s, uint32_t& w, uint32_t& h) {
     const mkw::SectionParams params = mkw::SectionParams::Get();
-    if (!params.Valid()) return false;
+    if (!params.Valid() || MiiInSlot(s) == 0) return 0;
     const uint32_t objs = Memory::Read32(params.Address() + kParamsMiiGroup + 8 + 2 * 4);
-    if (!IsGuestPointer(objs)) return false;
+    if (!IsGuestPointer(objs)) return 0;
     const uint32_t obj = objs + s * 36;
-    const uint32_t image0 = Memory::Read32(obj + 8), image3 = Memory::Read32(obj + 12);
+    if (Memory::Read8(obj + 32) == 0) return 0;
+    const uint32_t image0 = Memory::Read32(obj + 8);
     w = (image0 & 0x3FFu) + 1;
     h = (image0 >> 10 & 0x3FFu) + 1;
-    const uint32_t fmt = image0 >> 20 & 0xFu;
-    const uint32_t phys = (image3 & 0xFFFFFFu) << 5;
-    const uint32_t data = phys | 0x80000000u; // (MEM1 0x8..., MEM2 0x9...)
-    static bool s_logged = false;
-    if (!s_logged) {
-        s_logged = true;
-        RT_LOGF("eight-view", "front end: Mii face: %ux%u format %u at %08x%c", w, h, fmt, data, 10);
-    }
-    if (w > 128 || h > 128 || !IsGuestPointer(data) || (fmt != 3 && fmt != 4 && fmt != 5 && fmt != 6)) return false;
-    rgba.assign(size_t(w) * h * 4, 0);
-    uint32_t p = data;
-    const uint32_t bw = 4, bh = 4;
-    for (uint32_t by = 0; by < h; by += bh) {
-        for (uint32_t bx = 0; bx < w; bx += bw) {
-            uint8_t px[16][4];
-            for (uint32_t i = 0; i < 16; ++i) {
-                uint8_t* c = px[i];
-                if (fmt == 6) {
-                    const uint32_t ar = Memory::Read16(p + i * 2), gb = Memory::Read16(p + 32 + i * 2);
-                    c[3] = static_cast<uint8_t>(ar >> 8), c[0] = static_cast<uint8_t>(ar), c[1] = static_cast<uint8_t>(gb >> 8), c[2] = static_cast<uint8_t>(gb);
-                    continue;
-                }
-                const uint32_t v = Memory::Read16(p + i * 2);
-                if (fmt == 3) { c[0] = c[1] = c[2] = static_cast<uint8_t>(v); c[3] = static_cast<uint8_t>(v >> 8); }
-                else if (fmt == 4) { c[0] = Expand(v >> 11 & 31, 5); c[1] = Expand(v >> 5 & 63, 6); c[2] = Expand(v & 31, 5); c[3] = 255; }
-                else if (v & 0x8000u) { c[0] = Expand(v >> 10 & 31, 5); c[1] = Expand(v >> 5 & 31, 5); c[2] = Expand(v & 31, 5); c[3] = 255; }
-                else { c[0] = Expand(v >> 8 & 15, 4); c[1] = Expand(v >> 4 & 15, 4); c[2] = Expand(v & 15, 4); c[3] = Expand(v >> 12 & 7, 3); }
-            }
-            p += fmt == 6 ? 64 : 32;
-            for (uint32_t i = 0; i < 16; ++i) {
-                const uint32_t x = bx + i % 4, y = by + i / 4;
-                if (x < w && y < h) std::memcpy(&rgba[(size_t(y) * w + x) * 4], px[i], 4);
-            }
-        }
-    }
-    return true;
+    const uint32_t data = ((Memory::Read32(obj + 12) & 0xFFFFFFu) << 5) | 0x80000000u; // (MEM1 0x8..., MEM2 0x9...)
+    return IsGuestPointer(data) && w <= 128 && h <= 128 ? data : 0u;
 }
 // Miis taken (past the cards) by joined players other than `port`.
 uint32_t MiisTaken(uint32_t except) {
@@ -424,39 +385,17 @@ uint32_t PortWeight(uint32_t port) {
     const uint32_t size = mii != 0 ? Memory::Read32(mii + kMiiSize) : 0u;
     return size == 1 ? 0u : size == 2 ? 2u : 1u;
 }
-// Loads each port's Mii asked for (the chooser's steps), with its name; its face a few frames later. Each frame on
-// our page.
+// Loads each port's Mii asked for (the chooser's steps), with its name. Each frame on our page.
 void MiiStep(CpuContext* ctx) {
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
         MiiPick& m = g_mii[p];
-        if ((g_fe.joined >> p & 1u) == 0 || m.index < 0) continue;
-        if (m.faceIn > 0 && --m.faceIn == 0 && m.slot >= 0) {
-            std::vector<uint8_t> face;
-            uint32_t w = 0, h = 0;
-            const bool faced = MiiInSlot(static_cast<uint32_t>(m.slot)) != 0 && MiiFace(static_cast<uint32_t>(m.slot), face, w, h);
-            uint32_t opaque = 0;
-            for (size_t k = 3; k < face.size(); k += 4) opaque += face[k] > 127 ? 1u : 0u;
-            // (Not drawn yet, all clear: read again a little later, up to about a second.)
-            if (faced && opaque == 0 && ++m.faceTries < 10) {
-                m.faceIn = 6;
-                continue;
-            }
-            RT_LOGF("eight-view", "front end: player %u's Mii face: %ux%u, %u opaque texels (try %u)%c", p + 1, w, h, opaque, m.faceTries + 1, 10);
-            m.faceTries = 0;
-            const std::lock_guard<std::mutex> lock(g_miiFaceLock);
-            m.face = faced ? std::move(face) : std::vector<uint8_t>{};
-            m.faceW = faced ? w : 0;
-            m.faceH = faced ? h : 0;
-            ++m.gen;
-        }
-        if (!m.load) continue;
+        if (!m.load || (g_fe.joined >> p & 1u) == 0 || m.index < 0) continue;
         m.load = false;
         const uint32_t s = JoinRank(p);
         const bool ok = LoadMiiSlot(ctx, s, static_cast<uint32_t>(m.index));
         m.slot = ok ? static_cast<int32_t>(s) : -1;
         const uint32_t mii = ok ? MiiInSlot(s) : 0u;
         m.name = mii != 0 ? MiiName(mii) : std::string();
-        m.faceIn = ok ? 6u : 0u;
         RT_LOGF("eight-view", "front end: player %u: Mii %d of %u in slot %u: %s \"%s\"%c", p + 1, m.index, MiiListSize(), s,
                 ok ? "loaded" : "NOT loaded", m.name.c_str(), 10);
     }
@@ -2412,21 +2351,13 @@ std::string MiiNameOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_mii
 uint32_t MiiOutfit(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_mii[port].outfit : 0u; }
 uint32_t MiiPlace(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? static_cast<uint32_t>(std::max(g_mii[port].index, 0)) + 1 : 0u; }
 uint32_t MiiCount() { return MiiListSize(); }
-// The Mii's face picture's generation (0 none): the page's image source names it, so a new Mii is a new picture.
-uint32_t MiiFaceGen(uint32_t port) {
-    if (port >= PAD_MAX_CONTROLLERS) return 0;
-    const std::lock_guard<std::mutex> lock(g_miiFaceLock);
-    return g_mii[port].face.empty() ? 0u : g_mii[port].gen;
-}
-// Its pixels (RGBA8, straight alpha), for the page's texture provider (RmlUi's thread).
-bool MiiFacePixels(uint32_t port, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
-    if (port >= PAD_MAX_CONTROLLERS) return false;
-    const std::lock_guard<std::mutex> lock(g_miiFaceLock);
-    if (g_mii[port].face.empty()) return false;
-    rgba = g_mii[port].face;
-    w = g_mii[port].faceW;
-    h = g_mii[port].faceH;
-    return true;
+// The Mii's face picture: the guest address of its EFB copy's destination (aurora keeps the picture), 0 none yet.
+uint32_t MiiFaceBuffer(uint32_t port, uint32_t* width, uint32_t* height) {
+    uint32_t w = 0, h = 0;
+    const uint32_t data = OnMiiCard(port) && g_mii[port].slot >= 0 ? MiiFaceAddr(static_cast<uint32_t>(g_mii[port].slot), w, h) : 0u;
+    if (width != nullptr) *width = w;
+    if (height != nullptr) *height = h;
+    return data;
 }
 uint32_t StageOf(uint32_t port) { return g_fe.stage[port]; }
 uint32_t VehicleOf(uint32_t port) { return PortVehicle(port); }
