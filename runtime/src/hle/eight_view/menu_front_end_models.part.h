@@ -520,6 +520,22 @@ void FrontEndModelsStep(CpuContext* ctx) {
     // time the karts).
     static const bool s_karts = EnvU("MKW_TEST_FRONT_END_MODELS", 0) != 5;
     if (s_karts) FrontEndKartsStep(ctx, mgr);
+    // (MKW_TEST_FRONT_END_MII_GAME with MKW_CAPTURE_DIR: pictures of players 1 and 2 standing, then riding, each once
+    // they have held that pose 30 frames: fe-mii-cmp-stand, fe-mii-cmp-ride.)
+    if (EnvU("MKW_TEST_FRONT_END_MII_GAME", 0) != 0 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+        static uint32_t s_held[2] = {0, 0};
+        static bool s_done[2] = {false, false};
+        for (uint32_t k = 0; k < 2; ++k) {
+            const uint8_t pose = k == 0 ? kStand : 3;
+            const bool held = g_fePose[0] == pose && g_fePose[1] == pose && g_feModelMii[0] >= 0 && g_feModelMii[1] >= 0;
+            s_held[k] = held ? s_held[k] + 1 : 0;
+            if (!s_done[k] && s_held[k] == 30) {
+                s_done[k] = true;
+                FrameCaptureNamed(k == 0 ? "fe-mii-cmp-stand" : "fe-mii-cmp-ride");
+                RT_LOGF("eight-view", "front end: comparison picture %s%c", k == 0 ? "stand" : "ride", 10);
+            }
+        }
+    }
 }
 
 // The move into a section (SectionMgr::SetNextSection's hook, menu_front_end.part.h): into ours, a count of 4.
