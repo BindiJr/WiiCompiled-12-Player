@@ -170,3 +170,97 @@ Miis (list speed).
   - The voice hook runs only at race start (once per Mii racer), so the extra time is the game's own Mii racers
     (heads, faces), not this change.
 - **Not tested:** a real console's Miis; picking with real pads; hearing the voices (the log shows the types only).
+
+## 9. Option C part 3: 3D Miis for all 12 (Dec 21, 2026, `w/mii-3d`, doc 40 row 4k)
+
+- **What a player sees:** a Mii player in any of the 12 spots gets their own Mii as a 3D figure: their Mii's head on
+  the right body (size, sex, outfit). It stands on the character step and rides the picked kart or bike from the
+  vehicle step on, like any driver.
+  - The face picture shows while the chooser is open, until the figure is built, and with models off.
+- **How:** every Mii player gets an own model, built in the copy heap that `w/fe-model-copies` gives each player
+  (`menu_models.part.h`, `BuildModelCopy`). Players 1-4 take this path too, not the game's rebuild (8084E20C), so all
+  12 are built the same way.
+  - **The body** is built as the game's Mii builder builds it (USA 0x8084DDD8): the same BRRES handle calls with the
+    Mii's character id. Entry 24 of the array is the model's template, and model +24 is set to the character, as
+    `SetPlayerCharacter` sets it.
+  - **The head** is a `MiiHeadsModel` (PAL 807DBD80: kind 5, the body's director, character - 24, the Mii), made as
+    `MenuDriverModelMgr::__ct` makes players 1-4's heads. MiiManager +613 is set while it is made, as the game does.
+  - **The slot:** the player's driver slot is set to the Mii's character and their model directly. Our code doesn't
+    call `SetPlayerCharacter` for a Mii: it would point the slot at the game's Mii models for slot s, which are made
+    for that slot's default Mii, and remake that slot's head.
+  - **Drawing the head:** while the game's `MenuDriverModel::Draw` draws the slot, the player's head sits in the game's
+    head array (+72) at that slot (`HeadSwap`). The game then shows and hides it with its body, as it does for
+    players 1-4.
+  - **Updating:** each frame, the heads update (vtable +12) along with the copies. Players 5-12's bank update no
+    longer skips a slot on its own Mii model.
+- **Riding:** players 5-12's kart archives (`LoadExtraKart`) take the game's 18 Mii names (`sa_mii_m` ... `lc_mii_f`,
+  StaticR's table). Players 1-4 go through the game's own kart loader.
+- **When a Mii changes:** opening the chooser drops the Mii model, because the slot's Mii is about to change under its
+  head. The slot goes back to entry 0 meanwhile. A new Mii builds a new model once the chooser closes.
+- **Memory:** a Mii model (body and head) takes about 13 KB of its 192 KB copy heap.
+- **Time (Mark, pick page held 30 s, game thread median, two rounds each):** 12 characters 2.18 and 2.18 ms; 12 Miis
+  2.29 and 2.30 ms. That's +0.11 ms. Our own page code is +0.04 ms of it; the rest is 12 heads.
+- **Checks (Mark), all pass:** new FEMII3D (12 Mii players at 12 screens: every figure built with its head, riding,
+  the race, back on the page), FEMII, FEMII12, FE12, FEMODELS12, MBCHARS, M8, M12.
+- **Not tested:**
+  - a real console's Miis (RFL_DB.dat);
+  - real pads;
+  - a player going back from the vehicle step to the Mii chooser repeatedly;
+  - two TVs in person;
+  - battle karts for a Mii, players 5-12 (the archive names are the same with `_BT`).
+- **Out of scope:** Mii heads in the race (unchanged).
+
+## 10. Why the 3D Miis looked flat (Dec 21, 2026, root cause; the merge 984beb6 was reverted by ccdc7a3)
+
+The user's verdict on section 9: "they just look like the 2d" pictures, a head on a kart and no body. Pictures:
+`mii-page/mii-3d-root-cause.png` in the notes folder (ours beside the game's own 3D figure).
+
+**What the game does.** On its own pages, each player's driver model (body, head and kart) is drawn in 3D. It is lit
+and shaded, and it turns on the turntable.
+
+**What we did.** Section 9 built a real 3D Mii for every player: the body, the Mii head and the kart. The log
+shows each one built and posed. But our page never put it on screen. `front_end_page.cpp` takes a player's model
+picture only when `!front_end::OnMii(p)`:
+
+    const uint32_t model = front_end::ModelShown(p) && !front_end::OnMii(p) ? front_end::ModelBuffer(p, &width, &height) : 0u;
+
+That line came from option B (section 7), when a Mii had no model at all. With it, `model` is 0 for every Mii, so
+the page keeps showing the two flat pictures it uses while a model loads: the Mii's face picture (`face`, RFL's
+head-and-collar icon) and, from the vehicle step on, the vehicle's picture (`ride`). Together they look like a
+flat head sitting on a kart. Section 9 never touched `front_end_page.cpp`, so nobody saw it.
+
+- **No body on karts, a body on bikes?** There was no body on either. On bikes the vehicle picture sits lower, and
+  the face picture's collar reads as a torso.
+- **Flat, face-on heads?** They are the 2D face icon. Lighting, draw order and scale never came into it.
+- **The game's own Mii models on our page** (MKW_TEST_FRONT_END_MII_GAME, check FEMIICMP) look the same, for the
+  same reason. That is how the page, and not our model building, was found to be at fault.
+
+**Why FEMII3D passed.** It read only the model code's log: built, with its head, pose 3. Nothing checked what the
+page shows. The page logs nothing about which picture a player gets, so a model built but never shown passes.
+
+**Fix plan (not written; waits for the user):**
+1. `front_end_page.cpp`: let a Mii's model picture through once its own model is built (`ModelBuffer` and
+   `PoseFits` already answer for Miis). The face stays while the model loads and with models off.
+2. The page logs each player's picture once it changes ("front end: player N shows its model / its face").
+   FEMII3D expects "shows its model" for players 1, 5 and 12, and forbids "shows its face" after pose 3.
+3. Then the real look questions, at a size you can judge: whether the head is lit like the body, and whether it
+   turns with the turntable. One bigger picture (2-4 players) from FEMIICMP before asking the user again.
+
+**Not done:** a picture of the game's own Mii on a kart. The menu walk's `mii=1` doesn't reach the Mii page
+(it pressed the Mii button from the wrong grid place and the game took Baby Mario), so the reference picture is
+Toad on the same kart. The race (`fe-race`) shows Mii bodies on karts in 3D.
+
+**Fixed (Dec 21, 2026, after the user's "Fix it"):**
+- `front_end_page.cpp` now takes a Mii's model picture like any other player's. The face still shows while the model
+  loads, in the chooser, and with models off.
+- The page logs each player's picture when it changes ("front end: player N shows its model / its face / its face
+  on the vehicle picture", "(Mii)" for a Mii). FEMII3D now expects "shows its model (Mii)" for every Mii player who is
+  past the chooser. In that test, players 7 and 11 start in the chooser with no pad, so they correctly stay on their
+  faces.
+- What the model shows, now that it's drawn: a shaded body, arms and head, on karts and on bikes, turning with the
+  turntable. Picture: `mii-page/mii-3d-fixed-closeup.png` (check FEMII3DPIC: 8 Miis at 12-player size, zoomed in, with
+  two characters beside them). Nothing else needed fixing.
+- Checks (Mark, 2c819c7), all pass: FEMII3D, FEMII3DPIC, FEMII, FEMII12, FE12, FEMODELS12, MBCHARS, M8, M12.
+- Time (Mark, pick page held 30 s, game thread median, one round each): 12 characters 2.18 ms, 12 Miis 2.28 ms
+  (+0.10 ms, as in section 9). Our page's own part: 0.127 vs 0.167 ms.
+- Still not done: a picture of the game's own page with a Mii (the menu walk's `mii=1` misses the Mii button).

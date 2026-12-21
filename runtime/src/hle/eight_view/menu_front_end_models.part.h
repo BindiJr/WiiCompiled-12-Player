@@ -41,6 +41,28 @@ uint32_t FrontEndModelCopyPlayers() { return g_fe.players; }
 
 // The character asked for in each player's model (port p: model p), -1 none yet.
 std::array<int32_t, kMaxLocals> g_feModel = FilledArray<int32_t, kMaxLocals>(-1);
+// A Mii player's Mii in their model (g_mii's index), -1 none.
+std::array<int32_t, kMaxLocals> g_feModelMii = FilledArray<int32_t, kMaxLocals>(-1);
+
+// MKW_TEST_FRONT_END_MII_GAME=1 (a comparison, doc 104 section 9): player 1's Mii on the game's own Mii models for
+// slot 0 (the game's rebuild after its Mii page, then SetPlayerCharacter), the others' on their own.
+bool GameMiiModel(uint32_t p) {
+    static const bool s_on = EnvU("MKW_TEST_FRONT_END_MII_GAME", 0) != 0;
+    return s_on && p == 0;
+}
+
+// Player p's model's character: their card's, or on the Mii card their Mii's (size, sex, outfit) once it is in its slot
+// and the chooser closed (-1 till then: the face shows). -1 for none.
+int32_t ModelCharacter(uint32_t p) {
+    if (p >= kMaxLocals || (g_fe.joined >> p & 1u) == 0) return -1;
+    if (OnMiiCard(p)) {
+        const MiiPick& m = g_mii[p];
+        if (m.choosing || m.load || m.slot < 0 || m.index < 0 || MiiInSlot(static_cast<uint32_t>(m.slot)) == 0) return -1;
+        return static_cast<int32_t>(PortCharacter(p));
+    }
+    const uint32_t character = kCards[g_fe.card[p] % kCards.size()].character;
+    return character < kFirstMiiCharacter ? static_cast<int32_t>(character) : -1;
+}
 
 // The guest TextureHolder* of model i (the game's 4, then the banks' 8), or 0.
 uint32_t FrontEndModelHolder(uint32_t i) {
@@ -153,10 +175,12 @@ void FrontEndKartsStep(CpuContext* ctx, uint32_t mgr) {
     if (!IsGuestPointer(karts) || page == 0) return;
     const CpuContext saved = *ctx;
     for (uint32_t p = 0; p < kMaxLocals; ++p) {
-        const uint32_t character = kCards[g_fe.card[p] % kCards.size()].character;
-        if ((g_fe.joined >> p & 1u) == 0 || character >= kFirstMiiCharacter || g_feModel[p] != static_cast<int32_t>(character)) {
+        const int32_t modelCharacter = ModelCharacter(p);
+        if (modelCharacter < 0 || g_feModel[p] != modelCharacter ||
+            (modelCharacter >= static_cast<int32_t>(kFirstMiiCharacter) && !HasModelCopy(p) && !GameMiiModel(p))) {
             continue;
         }
+        const uint32_t character = static_cast<uint32_t>(modelCharacter);
         const uint32_t vehicle = PortVehicle(p);
         const bool want = g_fe.stage[p] >= 1;
         const bool extra = p >= kNativeLocals;
@@ -271,8 +295,15 @@ void ReloadPlayerKarts(uint32_t p) {
 }
 
 // Player p now on `character` (the slot on the character's model, SetPlayerCharacter): a model of their own when another
-// player shows that model already; else theirs, if they had one, goes.
-void FrontEndModelCopy(CpuContext* ctx, uint32_t p, uint32_t character) {
+// player shows that model already; else theirs, if they had one, goes. A Mii (`mii`): always their own.
+void FrontEndModelCopy(CpuContext* ctx, uint32_t p, uint32_t character, uint32_t mii = 0) {
+    if (mii != 0) {
+        const uint32_t model = BuildModelCopy(ctx, p, character, mii);
+        if (model == 0) return;
+        SetSlotModel(p, model);
+        ReloadPlayerKarts(p);
+        return;
+    }
     bool others = false;
     for (uint32_t q = 0; q < kMaxLocals; ++q) {
         others = others || (q != p && (g_fe.joined >> q & 1u) != 0 && g_feModel[q] == static_cast<int32_t>(character) && !HasModelCopy(q));
@@ -325,6 +356,57 @@ void LeaveSharedModel(CpuContext* ctx, uint32_t p) {
     RT_LOGF("eight-view", "front end: model %u: off character %d, shared: its kart animations cleared%c", p + 1, character, 10);
 }
 
+// Player p's driver slot's character (players 5-12's in their bank), as SetSlotModel its model.
+void SetSlotCharacter(uint32_t p, uint32_t character) {
+    const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
+    const uint32_t drivers = IsGuestPointer(mgr) ? Memory::Read32(mgr + 20) : 0u;
+    if (!IsGuestPointer(drivers)) return;
+    if (p < kNativeLocals) {
+        Memory::Write32(drivers + kDriverSlots + 12 * p, character);
+        return;
+    }
+    const BankScope bank((p - kNativeLocals) / kNativeLocals);
+    const uint32_t s = (p - kNativeLocals) % kNativeLocals;
+    if (Bank().in) {
+        Memory::Write32(drivers + kDriverSlots + 12 * s, character);
+    } else {
+        PutBE32(Bank().driver.data() + 12 * s, character);
+    }
+}
+// Player p's slot drawn (TogglePlayerModel), players 5-12's with their bank's slots in.
+void ShowPlayerSlot(CpuContext* ctx, uint32_t p) {
+    const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
+    const uint32_t drivers = IsGuestPointer(mgr) ? Memory::Read32(mgr + 20) : 0u;
+    if (!IsGuestPointer(drivers)) return;
+    if (p < kNativeLocals) {
+        ShowDriverModel(ctx, drivers, p);
+        return;
+    }
+    const BankScope bank((p - kNativeLocals) / kNativeLocals);
+    if (!BankReady() || Bank().in) return;
+    SwapDriverSlots();
+    ShowDriverModel(ctx, drivers, (p - kNativeLocals) % kNativeLocals);
+    SwapDriverSlots();
+}
+// A Mii player's own model gone (choosing another, or a new Mii): their slot back on a character model of the game's
+// (Mario's, entry 0, standing in till their next build: the page shows their face meanwhile), the model freed.
+void DropMiiModel(CpuContext* ctx, uint32_t p) {
+    const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
+    const uint32_t drivers = IsGuestPointer(mgr) ? Memory::Read32(mgr + 20) : 0u;
+    const uint32_t array = IsGuestPointer(drivers) ? Memory::Read32(drivers + 4) : 0u;
+    if (HasModelCopy(p) && IsGuestPointer(array)) {
+        SetSlotModel(p, array);
+        SetSlotCharacter(p, 0);
+    }
+    if (HasModelCopy(p)) DropModelCopy(ctx, p, true);
+    if (g_feModelMii[p] >= 0) RT_LOGF("eight-view", "front end: model %u: Mii model let go of%c", p + 1, 10);
+    g_feModel[p] = -1;
+    g_feModelMii[p] = -1;
+    g_fePose[p] = kPoseUnknown;
+    g_feModelPtr[p] = 0;
+    ReloadPlayerKarts(p);
+}
+
 // Each frame on our page: each joined player's model is their card's character (MenuDriverModel::SetPlayerCharacter,
 // what MenuModelMgr::RequestDriverModel ends in; players 5-12's in their bank's slots, as PutEarlierPicks does).
 void FrontEndModelsStep(CpuContext* ctx) {
@@ -340,9 +422,17 @@ void FrontEndModelsStep(CpuContext* ctx) {
         for (uint32_t p = 1; p < kMaxLocals; ++p) g_fe.card[p] = g_fe.card[0];
     }
     for (uint32_t p = 0; p < kMaxLocals; ++p) {
-        const uint32_t character = kCards[g_fe.card[p] % kCards.size()].character;
-        if ((g_fe.joined >> p & 1u) == 0 || character >= kFirstMiiCharacter) continue;
-        if (g_feModel[p] == static_cast<int32_t>(character)) {
+        const int32_t want = ModelCharacter(p);
+        const bool onMii = (g_fe.joined >> p & 1u) != 0 && OnMiiCard(p);
+        if (want < 0) {
+            // A Mii player choosing (their slot's Mii about to change under its head): their Mii model goes, the face shows.
+            if (onMii && g_feModelMii[p] >= 0) DropMiiModel(ctx, p);
+            continue;
+        }
+        const uint32_t character = static_cast<uint32_t>(want);
+        const int32_t miiIndex = onMii ? g_mii[p].index : -1;
+        if (g_feModel[p] == want && g_feModelMii[p] != miiIndex) DropMiiModel(ctx, p); // (another Mii, same build)
+        if (g_feModel[p] == want) {
             // (Their own model kept in their slot, whatever else sets the slot's character.)
             if (HasModelCopy(p) && SlotModel(p) != g_copies[p].model) {
                 RT_LOGF("eight-view", "front end: model %u: slot back on its own model (was %08x)%c", p + 1, SlotModel(p), 10);
@@ -353,8 +443,58 @@ void FrontEndModelsStep(CpuContext* ctx) {
         // Off the kart first: a riding driver uses its kart archive's animations, which the new character's archive
         // replaces (menu_kart_select.part.h, DetachExtraDriverAnims).
         if (g_fePose[p] != kStand && FrontEndPose(ctx, p, kStand, 0)) g_fePose[p] = kStand;
-        if (g_fePose[p] != kStand) continue;
+        if (g_fePose[p] != kStand) {
+            static std::array<uint32_t, kMaxLocals> s_waits{};
+            if (++s_waits[p] == 120) {
+                RT_LOGF("eight-view", "front end: model %u: character %d waits 2 s to stand (pose %u, was character %d, own copy %d)%c", p + 1,
+                        want, g_fePose[p], g_feModel[p], HasModelCopy(p) ? 1 : 0, 10);
+            }
+            continue;
+        }
         LeaveSharedModel(ctx, p);
+        if (onMii && GameMiiModel(p) && p < Memory::Read8(mgr + 33)) {
+            // (The comparison: the game's own rebuild of slot 0's Mii models for this Mii, then the slot on them.)
+            const CpuContext saved = *ctx;
+            ctx->gpr[3] = drivers;
+            ctx->gpr[4] = p;
+            ctx->gpr[5] = MiiInSlot(static_cast<uint32_t>(g_mii[p].slot));
+            MKW_GUEST_FUNC(80831534)(ctx); // MenuDriverModelMgr's Mii rebuild (USA 0x8084E20C)
+            *ctx = saved;
+            ctx->gpr[3] = drivers;
+            ctx->gpr[4] = p;
+            ctx->gpr[5] = character;
+            MKW_GUEST_FUNC(80830D00)(ctx); // MenuDriverModel::SetPlayerCharacter
+            ShowDriverModel(ctx, drivers, p);
+            *ctx = saved;
+            g_feModel[p] = want;
+            g_feModelMii[p] = miiIndex;
+            g_fePose[p] = kPoseUnknown;
+            g_feModelPtr[p] = 0;
+            ReloadPlayerKarts(p);
+            RT_LOGF("eight-view", "front end: model %u: Mii %d, character %u on the game's own Mii models (test)%c", p + 1, miiIndex,
+                    character, 10);
+            continue;
+        }
+        if (onMii) {
+            // A Mii: their own model of it (body and head), the slot on it with the Mii's character, as SetPlayerCharacter
+            // would leave a Mii slot (not called for one: it would point the slot at the game's Mii models for slot s,
+            // made for its default Mii, and remake that head).
+            if (g_feModelMii[p] >= 0 || HasModelCopy(p)) DropMiiModel(ctx, p);
+            FrontEndModelCopy(ctx, p, character, MiiInSlot(static_cast<uint32_t>(g_mii[p].slot)));
+            if (HasModelCopy(p)) {
+                SetSlotCharacter(p, character);
+                const CpuContext saved = *ctx;
+                ShowPlayerSlot(ctx, p);
+                *ctx = saved;
+            }
+            g_feModel[p] = want;
+            g_feModelMii[p] = miiIndex;
+            g_fePose[p] = kPoseUnknown;
+            g_feModelPtr[p] = 0;
+            RT_LOGF("eight-view", "front end: model %u: Mii %d, character %u%s%c", p + 1, miiIndex, character,
+                    HasModelCopy(p) ? " (own model)" : " (no model: the face)", 10);
+            continue;
+        }
         const CpuContext saved = *ctx;
         if (p < kNativeLocals) {
             if (p >= Memory::Read8(mgr + 33)) continue;
@@ -387,6 +527,22 @@ void FrontEndModelsStep(CpuContext* ctx) {
     // time the karts).
     static const bool s_karts = EnvU("MKW_TEST_FRONT_END_MODELS", 0) != 5;
     if (s_karts) FrontEndKartsStep(ctx, mgr);
+    // (MKW_TEST_FRONT_END_MII_GAME with MKW_CAPTURE_DIR: pictures of players 1 and 2 standing, then riding, each once
+    // they have held that pose 30 frames: fe-mii-cmp-stand, fe-mii-cmp-ride.)
+    if (EnvU("MKW_TEST_FRONT_END_MII_GAME", 0) != 0 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+        static uint32_t s_held[2] = {0, 0};
+        static bool s_done[2] = {false, false};
+        for (uint32_t k = 0; k < 2; ++k) {
+            const uint8_t pose = k == 0 ? kStand : 3;
+            const bool held = g_fePose[0] == pose && g_fePose[1] == pose && g_feModelMii[0] >= 0 && g_feModelMii[1] >= 0;
+            s_held[k] = held ? s_held[k] + 1 : 0;
+            if (!s_done[k] && s_held[k] == 30) {
+                s_done[k] = true;
+                FrameCaptureNamed(k == 0 ? "fe-mii-cmp-stand" : "fe-mii-cmp-ride");
+                RT_LOGF("eight-view", "front end: comparison picture %s%c", k == 0 ? "stand" : "ride", 10);
+            }
+        }
+    }
 }
 
 // The move into a section (SectionMgr::SetNextSection's hook, menu_front_end.part.h): into ours, a count of 4.
@@ -436,6 +592,7 @@ extern "C" void ModelRenderer_OnInit_805f5230(CpuContext* ctx) {
         MKW_GUEST_NEXT(805F5230)(ctx);
     }
     g_feModel.fill(-1);
+    g_feModelMii.fill(-1);
     g_feKartCharacter.fill(-1);
     g_feKartVehicle.fill(-1);
     g_feKartShown.fill(-1);
@@ -483,6 +640,7 @@ bool ModelShown(uint32_t port) { return port < kMaxLocals && g_feModel[port] >= 
 // (The model's real state: a model shared with another player on the same character is in theirs as often as not.)
 bool PoseFits(uint32_t port, bool riding) {
     if (port >= kMaxLocals || !IsGuestPointer(g_feModelPtr[port])) return false;
+    if (OnMiiCard(port) && (g_feModelMii[port] < 0 || (!HasModelCopy(port) && !GameMiiModel(port)))) return false; // (no Mii model: the face)
     const uint32_t state = Memory::Read32(g_feModelPtr[port] + 8);
     return riding ? g_feKartShown[port] == 1 && (state == 2 || state == 3) : state <= 1;
 }

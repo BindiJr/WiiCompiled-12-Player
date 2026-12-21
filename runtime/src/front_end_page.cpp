@@ -952,6 +952,16 @@ void SetBox(const std::string& id, int left, int top, int width = -1, int height
 std::string N(uint32_t i) { return std::to_string(i); }
 // A player's picture: their card's icon, or on the Mii card the Mii's own face once drawn (the EFB copy RFL made of it,
 // as the models' pictures: register_copy_texture).
+// The page logs each player's picture when it changes (doc 104 section 10: a built model never shown must fail a
+// check): 1 the model, 2 the face (or card icon), 3 the face on the vehicle's picture.
+void LogPicture(uint32_t p, int what) {
+    static std::array<int, 12> s_last{};
+    if (p >= s_last.size() || s_last[p] == what) return;
+    s_last[p] = what;
+    static constexpr const char* kWhat[4] = {"", "its model", "its face", "its face on the vehicle picture"};
+    RT_LOGF("front-end", "front end: player %u shows %s%s%c", p + 1, kWhat[what], front_end::OnMii(p) ? " (Mii)" : "", 10);
+}
+
 // A Mii face's picture source (its EFB copy's destination, registered once).
 std::string MiiFaceSource(uint32_t face, uint32_t w, uint32_t h) {
     char source[40];
@@ -1713,8 +1723,8 @@ void DrawChars(uint32_t joined) {
         // The driver's model in place of the face, once the game draws it (its texture's EFB copy, aurora's
         // register_copy_texture; the source names the address: a new scene's models have new textures).
         uint32_t width = 0, height = 0;
-        // (A Mii: its face, no model yet: doc 104.)
-        const uint32_t model = front_end::ModelShown(p) && !front_end::OnMii(p) ? front_end::ModelBuffer(p, &width, &height) : 0u;
+        // (A Mii too, once its own model is built (doc 104 section 10); its face until then.)
+        const uint32_t model = front_end::ModelShown(p) ? front_end::ModelBuffer(p, &width, &height) : 0u;
         if (model != 0) {
             char source[40];
             std::snprintf(source, sizeof(source), "efb://model%u-%08x", p, model);
@@ -1742,6 +1752,7 @@ void DrawChars(uint32_t joined) {
             // A player's own page (PlaceRow): the model once there, on their kart from the vehicle step; else the flat
             // pictures. The pieces of the other steps hidden; the plate-row pieces never shown.
             const bool shown = model != 0 && front_end::PoseFits(p, stage != 0);
+            LogPicture(p, shown ? 1 : stage == 0 ? 2 : 3);
             const std::string col = " p" + N(p + 1);
             SetClass("mdl" + n, "hide", !shown);
             SetClass("face" + n, "hide", shown);
@@ -1769,6 +1780,7 @@ void DrawChars(uint32_t joined) {
             FitText("dm" + n, rowA.driftRoom, rowA.text);
             continue;
         }
+        LogPicture(p, model != 0 ? 1 : stage == 0 || far ? 2 : 3);
         SetClass("vn" + n, "hide", stage == 0);
         SetClass("mdl" + n, "hide", model == 0);
         SetClass("face" + n, "hide", model != 0);

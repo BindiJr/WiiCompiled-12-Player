@@ -283,6 +283,25 @@ $cases = @(
        Expect = @('front end: player 12: Mii \d+ of \d+ in slot 11: loaded', 'front end: race: the Mii store copied into the racers',
                   'front end: race Mii voices \(racer:type\):( \d+:[0-3]){12}; 0 without a voice', 'front end: back on our page')
        Forbid = @('had Mii character', 'Mii isn.t in slot', 'NOT loaded', 'no Mii to take a voice', 'text past its box') }
+    # 3D Miis for all 12 (doc 40 row 4k): FEMII12's 12 Mii players, each with their own Mii model (body and head) on our
+    # page, standing and then on their kart, then the race and back.
+    # (Players 7 and 11 start in the Mii chooser with no pad, so they stay on their face: the test's mix of steps.)
+    @{ Name = 'FEMII3D'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_MODELS = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_FRONT_END_MII = '1,2,3,4,5,6,7,8,9,10,11,12' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)'
+       Expect = @(1, 2, 3, 4, 5, 6, 8, 9, 10, 12 | ForEach-Object { "front end: player $_ shows its model \(Mii\)" }) + @('front end: model 1: own model of character \d+ with its Mii head', 'front end: model 12: own model of character \d+ with its Mii head',
+                  'front end: model 1: Mii \d+, character \d+ \(own model\)', 'front end: model 5: Mii \d+, character \d+ \(own model\)',
+                  'front end: model 12: Mii \d+, character \d+ \(own model\)', 'front end: model 1: pose 3', 'front end: model 12: pose 3',
+                  'front end: race: the Mii store copied into the racers', 'front end: back on our page')
+       Forbid = @('no model: the face', 'own model of character \d+ not built', 'had Mii character', 'NOT loaded', 'text past its box') }
+    # Pictures of the 3D Miis at 12-player size (with MKW_CAPTURE_DIR): 8 players on Miis, the rest on characters (5: Toad), as FEMII3D:
+    # fe-chars.bmp and the others into MKW_CAPTURE_DIR\femii3dpic.
+    @{ Name = 'FEMII3DPIC'; CapSub = 'femii3dpic'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_MODELS = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_FRONT_END_MII = '1,2,4,6,8,9,10,12' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)' }
+    # A comparison for pictures (with MKW_CAPTURE_DIR): 4 players, player 1's Mii on the game's own Mii models (its rebuild),
+    # player 2's on our own, players 3-4 on characters (MKW_TEST_FRONT_END_MII_GAME).
+    @{ Name = 'FEMIICMP'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_MODELS = '1'; MKW_FRONT_END_PLAYERS = '4'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_MII = '1,2'; MKW_TEST_FRONT_END_MII_GAME = '1' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = 'front end: comparison picture ride'
+       Expect = @('front end: model 1: Mii \d+, character \d+ on the game.s own Mii models', 'front end: model 2: own model of character \d+ with its Mii head', 'front end: model 1: pose 3') }
     # Reference pictures of the game's own pages (doc 102 phase 1: our pages beside the game's). Each stops on its page
     # (the menu boot, 4 players); run with MKW_CHECK_SHOWN=1, MKW_CHECK_WINDOW=1920x1080, MKW_CHECK_SCREEN_ON=reached
     # and MKW_CAPTURE_DIR for a picture of the screen. REFCHARS12: the character select with 12 players.
@@ -292,6 +311,9 @@ $cases = @(
     @{ Name = 'REFRULES'; Env = $short + @{ MKW_MENU_BOOT = 'rules'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
     @{ Name = 'REFCHARS'; Env = $short + @{ MKW_MENU_BOOT = 'characters'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
     @{ Name = 'REFKARTS'; Env = $short + @{ MKW_MENU_BOOT = 'karts'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
+    # The game's own vehicle select with player 1 on a Mii (doc 104 section 10's reference): 4 players (the walk's grid), pictures every
+    # 250 frames from 1500 into MKW_CAPTURE_DIR\refkartsmii (frame-NNNNNN.bmp).
+    @{ Name = 'REFKARTSMII'; CapSub = 'refkartsmii'; Env = $short + @{ MKW_MENU_BOOT = 'karts'; MKW_MENU_RULES = 'mii=1'; MKW_TEST_MENU_PLAYERS = '4'; MKW_CAPTURE_FRAMES = '1500,1750,2000,2250,2500,2750,3000,3250,3500,3750,4000' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 300; Until = 'frame-004000' }
     @{ Name = 'REFDRIFT'; Env = $short + @{ MKW_MENU_BOOT = 'drift'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
     @{ Name = 'REFCUPS'; Env = $short + @{ MKW_MENU_BOOT = 'cups'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
     @{ Name = 'REFCOURSES'; Env = $short + @{ MKW_MENU_BOOT = 'courses'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
