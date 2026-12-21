@@ -46,9 +46,9 @@ enum : int {
 void Clicked(int kind, uint32_t index);
 uint32_t Tv(uint32_t port); // below
 bool Active();               // below
-// The page's character grid's columns on each TV (5: the 5-wide grid; 12: MKW_FRONT_END_CARDS's 2 rows), for the
+// The page's character grid's columns on each TV (6: the 6-wide grid, doc 106; 12: MKW_FRONT_END_CARDS's 2 rows), for the
 // cursor's up, down, left and right to follow what is drawn.
-std::array<uint32_t, 2> g_cardColumns{5, 5};
+std::array<uint32_t, 2> g_cardColumns{6, 6};
 void SetCardColumns(uint32_t tv, uint32_t columns) { g_cardColumns[tv % 2] = columns; }
 // The 12-wide grid's order (the user's pick, Double Dash's roster): pairs in columns, the first above the second
 // (Mario / Luigi, Peach / Daisy, Yoshi / Birdo, Toad / Toadette, the babies, Koopa / Dry Bones, Donkey / Diddy Kong,
@@ -1580,6 +1580,9 @@ void TakeClicks(bool waiting) {
             if (g_fe.stage[c.index] == kStageVehicle) {
                 StepVehicle(c.index, c.kind == front_end::kClickVehicleRight ? 1 : -1);
                 Sfx(c.kind == front_end::kClickVehicleRight ? kSndRight : kSndLeft, c.index);
+            } else if (g_fe.stage[c.index] == kStageCharacter && OnMiiCard(c.index) && g_mii[c.index].choosing) {
+                // (The arrows round a Mii being chosen, doc 106: the next or the last Mii, as right / left.)
+                MiiChooserStep(c.index, c.kind == front_end::kClickVehicleRight ? PAD_BUTTON_RIGHT : PAD_BUTTON_LEFT);
             }
             break;
         case front_end::kClickVehicle: // the vehicle picked (or picked again)

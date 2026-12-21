@@ -298,16 +298,16 @@ img.model { width: 116dp; height: 116dp; }
 .player.card .arrow { width: 34dp; height: 28dp; }
 .player.card .dbox { width: 150dp; }
 .player.card .dbox .frame { width: 156dp; }
-/* Doc 105 option C: the Mii chooser in the player's spot, the game's Mii page in a row: its dark blue striped panel,
-   gold-framed faces (the cursor's larger and lit), the name plate with its gold glow, the tab, outfit A / B. */
-.mstrip { decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#0e3854 #0a2a40); }
-.mcell { border: 2dp #96801e; background-color: #0a1e2d; }
-.mcell.lit { border: 3dp #e1be28; background-color: #4a4818; }
-.mcell img { left: 0dp; top: 0dp; width: 100%; height: 100%; }
-.mplate { text-align: center; decorator: linear-gradient(90deg, #12161600 0%, #1c2016 14%, #6a661c 50%, #1c2016 86%, #12161600 100%); }
-.mtab { text-align: center; color: #e6e6e6; }
-.mout { text-align: center; border: 2dp #5a5a64; background-color: #28282e; }
-.mout.lit { border: 2dp #ffffff; }
+/* Doc 106 (layout C): the 6 x 4 grid's cards, and the two Mii outfit cards under it, three cells wide each (the game's
+   outfit icon, its name). */
+.card.six { width: 106dp; height: 116dp; }
+.card.six img { left: 13dp; top: 18dp; width: 80dp; height: 80dp; }
+.card .olab { display: none; }
+.card.six.wide { width: 334dp; }
+.card.six.wide img { left: 16dp; top: 10dp; width: 96dp; height: 96dp; }
+.card.six.wide .olab { display: block; left: 126dp; top: 0dp; width: 196dp; height: 112dp; line-height: 112dp; font-size: 52dp; }
+/* A panel's vehicle name: a step under the character's (smaller, the game's lit gold). */
+.vline { text-align: center; }
 .okstamp { font-family: "KartFocus"; font-size: 72dp; line-height: 80dp; text-align: center; color: #ffe14a; }
 /* Two TVs: the other TV's players down the right, a step back. */
 .player.far, img.model.far { opacity: 0.72; }
@@ -454,15 +454,15 @@ struct CardArt {
     const char* name;
 };
 // The cards: the 24 characters, then the Mii card (doc 104; hidden with MKW_FRONT_END_MIIS=0: front_end::CardCount()).
-constexpr int kCardCount = 25;
-constexpr CardArt kCardArt[25] = {
+constexpr int kCardCount = 26;
+constexpr CardArt kCardArt[26] = {
     {"baby_mario", "Baby Mario"}, {"baby_luigi", "Baby Luigi"}, {"baby_peach", "Baby Peach"}, {"baby_daisy", "Baby Daisy"},
     {"kinopio", "Toad"},          {"kinopico", "Toadette"},     {"noko", "Koopa Troopa"},     {"karon", "Dry Bones"},
     {"mario", "Mario"},           {"luigi", "Luigi"},           {"peach", "Peach"},           {"daisy", "Daisy"},
     {"yoshi", "Yoshi"},           {"catherine", "Birdo"},       {"didy", "Diddy Kong"},       {"koopa_jr", "Bowser Jr."},
     {"wario", "Wario"},           {"waluigi", "Waluigi"},       {"donky", "Donkey Kong"},     {"koopa", "Bowser"},
     {"teresa", "King Boo"},       {"roseta", "Rosalina"},       {"funky", "Funky Kong"},      {"hone_koopa", "Dry Bowser"},
-    {"mii_suit_a", "Mii"}};
+    {"mii_suit_a", "Mii"},        {"mii_suit_b", "Mii"}};
 // The cups (menu_front_end.part.h kCups' order): the game's cup icon and the name; the courses' names by id.
 struct CupArt {
     const char* code;
@@ -604,9 +604,6 @@ std::string PageRml() {
                       Hex(c, 1, "").c_str(), p + 1, Hex(light, 1, "").c_str(), p + 1,
                       Hex(c, 0.45, "00").c_str(), Hex(c, 0.45, "d2").c_str(), Hex(c, 0.45, "d2").c_str(), Hex(c, 0.45, "00").c_str());
         css += buf;
-        std::snprintf(buf, sizeof(buf), ".mstrip.p%d { border: 3dp %s; }\n.mout.lit.p%d { background-color: %s; }\n", p + 1,
-                      Hex(c, 1, "").c_str(), p + 1, Hex(c, 1, "").c_str());
-        css += buf;
     }
     // The lobby (mockup 1): the 12 controllers, then the rules rows (the game's Rules page), Races, Screens, Start.
     std::string lobby;
@@ -662,8 +659,10 @@ std::string PageRml() {
     for (int i = 0; i < kCardCount; ++i) {
         std::snprintf(buf, sizeof(buf),
                       "<div class=\"card glass\" id=\"card%d\" style=\"left: %ddp; top: %ddp;\">"
-                      "<img src=\"game://Scene/UI/MenuMulti.szs/button/timg/tt_%s_64x64.tpl\"/></div>\n",
-                      i, 620 + (i % 5) * 138, 146 + (i / 5) * 152, kCardArt[i].code);
+                      "<img src=\"game://Scene/UI/MenuMulti.szs/button/timg/tt_%s_64x64.tpl\"/>%s</div>\n",
+                      i, 620 + (i % 5) * 138, 146 + (i / 5) * 152, kCardArt[i].code,
+                      i == 24 ? "<div class=\"olab t-white\" id=\"olab24\">Outfit A</div>"
+                      : i == 25 ? "<div class=\"olab t-white\" id=\"olab25\">Outfit B</div>" : "");
         chars += buf;
     }
     std::string cols[2], models[2];
@@ -686,18 +685,8 @@ std::string PageRml() {
                       p + 1, p, p % 2 == 0 ? 30 : 1890 - 560, 146 + (p / 2) * 125, Tag("", p + 1, 4, 13).c_str(), p, p, p, p, p, p + 1, p,
                       p + 1, p, p, p, p + 1, p, p + 1, p, p + 1, p, p + 1, p + 1, p, p + 1, p + 1, p, p + 1, p);
         std::string row = buf;
-        std::string strip = "<div class=\"mstrip p" + std::to_string(p + 1) + " hide\" id=\"ms" + std::to_string(p) + "\">";
-        for (int k = 0; k < 5; ++k) {
-            std::snprintf(buf, sizeof(buf), "<div class=\"mcell\" id=\"mc%d_%d\"><img id=\"mi%d_%d\" src=\"\"/></div>", p, k, p, k);
-            strip += buf;
-        }
-        std::snprintf(buf, sizeof(buf),
-                      "<div class=\"arrow p%d\" id=\"msl%d\"></div><div class=\"arrow right p%d\" id=\"msr%d\"></div>"
-                      "<div class=\"mplate t-white\" id=\"mpl%d\"></div><div class=\"mtab t-white\" id=\"mtb%d\"></div>"
-                      "<div class=\"mtab t-white\" id=\"mtp%d\"></div>"
-                      "<div class=\"mout t-white p%d\" id=\"moa%d\">A</div><div class=\"mout t-white p%d\" id=\"mob%d\">B</div></div>",
-                      p + 1, p, p + 1, p, p, p, p, p + 1, p, p + 1, p);
-        strip += buf;
+        // (The vehicle's name's second line, doc 106.)
+        const std::string strip = "<div class=\"vline t-lit hide\" id=\"vb" + std::to_string(p) + "\"></div>";
         row.insert(row.rfind("</div>"), strip);
         cols[p % 2] += row;
         // (After the model: MKW_FRONT_END_CARDS's OK!, drawn over the driver's feet.)
@@ -977,16 +966,14 @@ std::string FaceSrc(uint32_t p) {
     }
     return std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOf(p) % kCardCount].code + "_64x64.tpl";
 }
-// A player's name line: the character's, or the Mii's (while choosing: "< name >" and its outfit).
+// A player's name line: the character's, or the Mii's.
 std::string WhoText(uint32_t p) {
     if (!front_end::OnMii(p)) return kCardArt[front_end::CardOf(p) % kCardCount].name;
     std::string name;
     for (const char c : front_end::MiiNameOf(p)) { // (a Mii's name as RML text: its own < > & escaped)
         name += c == '<' ? "&lt;" : c == '>' ? "&gt;" : c == '&' ? "&amp;" : std::string(1, c);
     }
-    if (name.empty()) name = "Mii";
-    if (!front_end::MiiChoosing(p)) return name;
-    return "&lt; " + name + " &gt;  " + (front_end::MiiOutfit(p) != 0 ? "B" : "A"); // (RML text: < and > escaped)
+    return name.empty() ? std::string("Mii") : name; // (choosing: the arrows round the figure say so: doc 106)
 }
 
 
@@ -1379,160 +1366,83 @@ void FitText(const std::string& id, int room, float base) {
     }
 }
 
-// A player's own pages (the user's design, Dec 20, 2026: one screen for everyone, each player's spot stepping through
-// the game's three pick pages on its own, as the game draws them; frontend-study/redo/mock6_own_pages.py). No plate:
-// the model stands free at the spot's outer edge (the screen's side), the player's colour on what they own, a small
-// number in it at the outer top corner. Per step:
-//   character: the standing model, the name on the game's colour strip (Characters, common_w027_chara_name);
-//   vehicle:   the kart between the game's arrow panels (Vehicles, w016/w021 yajirushi) and its name on a plate in the
-//              player's colour; in a big spot (two TVs, 8 or fewer) the name under the kart, as the game's page;
-//   drift:     the kart, Classic and Modern side by side, the focused one lit in the colour (Drift, w114); done: the
-//              chosen one alone.
+// A player's panel (doc 106, layout C: the user's pick, Dec 21, 2026): W x H, two players a stack, the player's
+// colour plate. Top to bottom: the tag; the model (between the game's arrow panels on the vehicle step and while
+// choosing a Mii); the name on the game's colour strip; the vehicle's name a step under it (smaller, the game's lit
+// gold, up to two lines: the user, Dec 21, the two names on one level didn't read); the step's control (Classic /
+// Modern, stacked in a narrow panel; OK! once done). Name, vehicle and control at the same height in every panel.
 // The flat face over the flat vehicle stand in the model's place while it isn't there (loading; models off).
 struct RowA {
-    int model, modelLeft, modelTop; // the model's size and its box's place in the row
+    int model, modelLeft, modelTop; // the model's size and its box's place in the panel
     int nameRoom, vehicleRoom, driftRoom;
-    int okX, okY, okW, okH;         // done: the OK!'s box in the row
-    float text;                     // the spot's one text size
+    int okX, okY, okW, okH;         // done: the OK!'s box in the panel
+    float text, vehicleText;        // the name's size, the vehicle's
+    int vehicleY, lineH;            // the vehicle's slot (two lines)
 };
-RowA PlaceRow(const std::string& n, int left, int top, int height, uint32_t stage, bool right) {
-    constexpr int W = 560;
-    SetBox("row" + n, left, top, W, height);
-    const bool small = height <= 130;
-    // (x in the spot from its outer edge; mirrored on the right.)
-    const auto box = [&](const char* piece, int x, int y, int w, int h) { SetBox(piece + n, right ? W - x - w : x, y, w, h); };
+RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t stage, bool arrows) {
+    SetBox("row" + n, left, top, W, H);
     RowA r{};
-    r.text = small ? 56.7f : 83.1f;
-    // (The game's tag size on a small spot, a third larger on a big one.)
-    const int badge = small ? 34 : 46, badgeW = small ? 78 : 104;
-    // (Over the model, which may pass the spot's top: after the models in the page.)
-    SetBox("pnum" + n, left + (right ? W - 4 - badgeW : 4), top + 2, badgeW, badge);
-    SetProp("pnum" + n, "line-height", std::to_string(badge * 30 / 34) + "dp");
-    SetProp("pnum" + n, "font-size", std::to_string(badge * 36 / 34) + "dp");
-    // (The arrow panels start under the badge.)
-    const int panelTop = 2 + badge + 6 + 6;
-    // The model: the game's texture is a square with wide empty sides; a kart takes about 56% of its width and 51-91%
-    // of its height, a standing driver about 30% and 40-91%. Its feet on the spot's floor.
-    int s = small ? std::min(200, height * 100 / 55) : 280, cx = 0, floor = height - 6;
-    if (stage == 0) {
-        cx = small ? 74 : 104;
-        const int x0 = small ? 150 : 214, h = small ? 56 : 78;
-        box("who", x0, (height - h) / 2, W - 4 - x0, h);
-        SetProp("who" + n, "line-height", std::to_string(h) + "dp");
-        r.nameRoom = W - 4 - x0 - 40;
-    } else if (stage == 1 && small) {
-        const int pw = 44, ph = 84, kw = s * 56 / 100;
-        cx = 4 + pw + 4 + kw / 2;
-        const int py = std::max(panelTop, floor - s * 20 / 100 - ph / 2), ph2 = std::min(ph, height - 4 - py);
-        box("al", 4, py, pw, ph2);
-        box("ar", 4 + pw + 8 + kw, py, pw, ph2);
-        const int x0 = 4 + pw + 8 + kw + pw + 12, h = 56;
-        box("vn", x0, (height - h) / 2, W - 4 - x0, h);
-        SetProp("vn" + n, "line-height", std::to_string(h - 6) + "dp");
-        r.vehicleRoom = W - 4 - x0 - 24;
-    } else if (stage == 1) {
-        // (A big spot: the kart over its plate, the arrow panels at the spot's two ends, as the game's Vehicles.)
-        const int pw = 64, ph = height * 62 / 100, plateH = 64, plateTop = height - 8 - plateH;
-        s = std::min(280, (plateTop - 10) * 100 / 40);
-        cx = W / 2;
-        floor = plateTop - 4 + s * 9 / 100; // (the kart's wheels just over the plate)
-        const int py = std::max(panelTop, (height - ph) / 2), ph2 = std::min(ph, plateTop - 4 - py);
-        box("al", 4, py, pw, ph2);
-        box("ar", W - 4 - pw, py, pw, ph2);
-        box("vn", 4 + pw + 12, plateTop, W - 2 * (4 + pw + 12), plateH);
-        SetProp("vn" + n, "line-height", std::to_string(plateH - 6) + "dp");
-        r.vehicleRoom = W - 2 * (4 + pw + 12) - 24;
+    const bool narrow = W < 250;
+    constexpr int pad = 8, gap = 6, nameH = 46, lineH = 32, driftH = 40;
+    const int endH = narrow ? 2 * driftH + gap : driftH;
+    const int nameY = H - pad - (nameH + 2 * lineH + endH + 2 * gap), vehY = nameY + nameH + gap, endY = vehY + 2 * lineH + gap;
+    const int tw = W - 2 * pad;
+    r.text = narrow ? 44.0f : 52.0f;
+    r.vehicleText = narrow ? 30.0f : 34.0f;
+    r.vehicleY = vehY;
+    r.lineH = lineH;
+    SetBox("pnum" + n, left + 6, top + 6, 78, 34);
+    SetProp("pnum" + n, "line-height", "30dp");
+    SetProp("pnum" + n, "font-size", "36dp");
+    SetBox("who" + n, pad, nameY, tw, nameH);
+    SetProp("who" + n, "line-height", std::to_string(nameH) + "dp");
+    r.nameRoom = tw - 16;
+    r.vehicleRoom = tw - 8;
+    for (const char* id : {"vn", "vb"}) SetProp(id + n, "line-height", std::to_string(lineH) + "dp");
+    if (narrow) {
+        SetBox("dc" + n, pad, endY, tw, driftH);
+        SetBox("dm" + n, pad, endY + driftH + gap, tw, driftH);
+        r.driftRoom = tw - 16;
     } else {
-        const int kw = s * 56 / 100;
-        cx = 6 + kw / 2;
-        const int x0 = 6 + kw + 16, h = small ? 58 : 76, gap = 12;
-        if (stage == 2) {
-            const int bw = (W - 4 - x0 - gap) / 2;
-            // (Classic then Modern, left to right, on both sides.)
-            box("dc", right ? x0 + bw + gap : x0, (height - h) / 2, bw, h);
-            box("dm", right ? x0 : x0 + bw + gap, (height - h) / 2, bw, h);
-            r.driftRoom = bw - 20;
-        } else {
-            // (Done: OK! across, the buttons gone: the user, Dec 20.)
-            r.okW = W - 4 - x0;
-            r.okH = small ? 80 : 110;
-            r.okX = right ? 4 : x0;
-            r.okY = (height - r.okH) / 2;
-            r.driftRoom = W - 4 - x0 - 20;
-        }
-        SetProp("dc" + n, "line-height", std::to_string(h - 6) + "dp");
-        SetProp("dm" + n, "line-height", std::to_string(h - 6) + "dp");
+        const int bw = (tw - gap) / 2;
+        SetBox("dc" + n, pad, endY, bw, driftH);
+        SetBox("dm" + n, pad + bw + gap, endY, bw, driftH);
+        r.driftRoom = bw - 16;
     }
+    SetProp("dc" + n, "line-height", std::to_string(driftH - 4) + "dp");
+    SetProp("dm" + n, "line-height", std::to_string(driftH - 4) + "dp");
+    r.okX = pad;
+    r.okH = std::max(endH, 56);
+    r.okY = std::min(endY, H - r.okH);
+    r.okW = tw;
+    // The model: the game's texture is a square with wide empty sides; a kart takes about 56% of its width and 51-91%
+    // of its height, a standing driver about 30% and 40-91%. Its feet over the name strip.
+    const int areaTop = 44, floor = nameY - 6, areaH = floor - areaTop;
+    const int aw = 30, ah = std::min(84, areaH * 6 / 10), room = arrows ? tw - 2 * aw - 8 : tw;
+    SetBox("al" + n, pad, areaTop + (areaH - ah) / 2, aw, ah);
+    SetBox("ar" + n, W - pad - aw, areaTop + (areaH - ah) / 2, aw, ah);
+    const int s = stage == 0 ? std::min(areaH * 100 / 51, room * 100 / 30) : std::min(room * 100 / 56, areaH * 100 / 40);
     r.model = s;
-    r.modelLeft = (right ? W - cx : cx) - s / 2;
+    r.modelLeft = W / 2 - s / 2;
     r.modelTop = floor - s * 91 / 100;
     // The flat pictures: the face, from the vehicle step over the flat vehicle.
-    const int face = small ? 56 : 84, rideW = small ? 96 : 140, rideH = rideW * 46 / 88;
-    const int fx = right ? W - cx : cx;
-    SetBox("ride" + n, fx - rideW / 2, floor - rideH, rideW, rideH);
-    SetBox("face" + n, fx - face / 2, floor - (stage == 0 ? face : rideH + face - 10), face, face);
+    const int rideW = std::min(140, room), rideH = rideW * 46 / 88;
+    const int face = std::min({84, room, stage == 0 ? areaH : areaH - rideH + 10});
+    SetBox("ride" + n, W / 2 - rideW / 2, floor - rideH, rideW, rideH);
+    SetBox("face" + n, W / 2 - face / 2, stage == 0 ? areaTop + (areaH - face) / 2 : floor - (rideH + face - 10), face, face);
     return r;
 }
 
-// Doc 105 option C: player p's Mii chooser over their spot (PlaceRow's), the game's Mii page in a row. A small spot
-// (116 high): 5 faces (the cursor's 74, the others 44), the plate under them; a big one (two TVs, 182): 3 faces (118 and
-// 78) and a bigger plate. The tab, the place and outfit A / B at the inner side; the tag's corner left free. On the
-// right column the faces move over and the side part goes to the other end, the Miis still in order left to right.
-void PlaceStrip(uint32_t p, const std::string& n, int height, bool right) {
-    constexpr int W = 560;
-    const bool small = height <= 130;
-    const int c = small ? 74 : 118, f = small ? 44 : 78, gap = small ? 6 : 8, reach = small ? 2 : 1;
-    const int cx = small ? 246 : 255, cy = small ? 8 + c / 2 : 18 + c / 2;
-    const int plateH = small ? 30 : 38, plateW = small ? 300 : 320, plateY = height - 6 - plateH;
-    const int shift = right ? W - 2 * cx : 0;                                 // (the faces' block, kept in order)
-    const auto side = [&](int x, int w) { return right ? W - x - w : x; };    // (the side part, mirrored)
-    SetBox("ms" + n, 0, 0, W, height);
-    for (int k = -2; k <= 2; ++k) {
-        const std::string id = n + "_" + std::to_string(k + 2);
-        uint32_t w = 0, h = 0;
-        const uint32_t face = std::abs(k) <= reach ? front_end::MiiStripFace(p, k, &w, &h) : 0u;
-        const bool shown = std::abs(k) <= reach && (face != 0 || k == 0);
-        SetClass("mc" + id, "hide", !shown);
-        if (!shown) continue;
-        const int size = k == 0 ? c : f;
-        const int x = k == 0 ? cx - c / 2 : k > 0 ? cx + c / 2 + gap + (k - 1) * (f + gap) : cx - c / 2 - gap - f + (k + 1) * (f + gap);
-        SetBox("mc" + id, x + shift, cy - size / 2, size, size);
-        SetClass("mc" + id, "lit", k == 0);
-        SetClass("mi" + id, "hide", face == 0);
-        if (face != 0) SetSrc("mi" + id, MiiFaceSource(face, w, h));
+// A vehicle's name as two lines (a narrow panel's: at the space nearest the middle), or one.
+std::pair<std::string, std::string> TwoLines(const std::string& name, bool narrow) {
+    if (name.size() <= (narrow ? 10u : 14u)) return {name, ""};
+    size_t best = std::string::npos;
+    for (size_t i = name.find(' '); i != std::string::npos; i = name.find(' ', i + 1)) {
+        if (best == std::string::npos || std::abs(static_cast<int>(i) * 2 - static_cast<int>(name.size())) <
+                                             std::abs(static_cast<int>(best) * 2 - static_cast<int>(name.size()))) best = i;
     }
-    const int span = c / 2 + reach * (f + gap), aw = small ? 22 : 28, ah = small ? 30 : 40;
-    SetBox("msl" + n, cx - span - 6 - aw + shift, cy - ah / 2, aw, ah);
-    SetBox("msr" + n, cx + span + 6 + shift, cy - ah / 2, aw, ah);
-    SetBox("mpl" + n, cx - plateW / 2 + shift, plateY, plateW, plateH);
-    SetProp("mpl" + n, "font-size", std::to_string(small ? 26 : 34) + "dp");
-    SetProp("mpl" + n, "line-height", std::to_string(plateH) + "dp");
-    std::string name;
-    for (const char ch : front_end::MiiNameOf(p)) name += ch == '<' ? "&lt;" : ch == '>' ? "&gt;" : ch == '&' ? "&amp;" : std::string(1, ch);
-    SetText("mpl" + n, name.empty() ? "..." : name);
-    // The side part: the tab ("Wii Console" / "Guest"), the place in it, outfit A / B.
-    const std::string tab = front_end::MiiTabText(p);
-    const size_t space = tab.rfind(' ');
-    const int sx = small ? 414 : 434, sw = W - 6 - sx, th = small ? 26 : 32;
-    SetBox("mtb" + n, side(sx, sw), small ? 4 : 18, sw, th);
-    SetBox("mtp" + n, side(sx, sw), small ? 4 + th : 18 + th, sw, th);
-    for (const char* id : {"mtb", "mtp"}) {
-        SetProp(id + n, "font-size", std::to_string(small ? 20 : 24) + "dp");
-        SetProp(id + n, "line-height", std::to_string(th) + "dp");
-    }
-    SetText("mtb" + n, space == std::string::npos ? tab : tab.substr(0, space));
-    SetText("mtp" + n, space == std::string::npos ? std::string() : tab.substr(space + 1));
-    const int bw = small ? 56 : 50, bh = small ? 34 : 40, by = small ? height - 8 - bh : 100, bx = sx + (sw - 2 * bw - 8) / 2;
-    const bool b = front_end::MiiOutfit(p) != 0;
-    // (A then B, left to right, on both sides.)
-    SetBox("moa" + n, right ? side(bx, 2 * bw + 8) : bx, by, bw, bh);
-    SetBox("mob" + n, (right ? side(bx, 2 * bw + 8) : bx) + bw + 8, by, bw, bh);
-    for (const char* id : {"moa", "mob"}) {
-        SetProp(id + n, "font-size", std::to_string(small ? 24 : 28) + "dp");
-        SetProp(id + n, "line-height", std::to_string(bh - 4) + "dp");
-    }
-    SetClass("moa" + n, "lit", !b);
-    SetClass("mob" + n, "lit", b);
+    if (best == std::string::npos) return {name, ""};
+    return {name.substr(0, best), name.substr(best + 1)};
 }
 
 // MKW_FRONT_END_CARDS's grid: 2 rows of 12 small cards (the cursor follows: front_end::SetCardColumns).
@@ -1540,8 +1450,12 @@ struct Box4 {
     int x, y, w, h;
 };
 constexpr int kGridCols = 12, kMiniPitchX = 112, kMiniPitchY = 120;
+// Doc 106 (layout C): the 6 x 4 grid of 106 x 116 cells, 8 apart, centred between the panels, the Mii outfit cards a
+// fifth row, three cells wide each.
+constexpr int kSixX = 622, kSixY = 217, kSixW = 106, kSixH = 116, kSixPitchX = 114, kSixPitchY = 124;
 Box4 CardCell(uint32_t i, bool cards, int gridLeft) {
-    if (!cards) return {620 + static_cast<int>(i % 5) * 138, 146 + static_cast<int>(i / 5) * 152, 128, 140};
+    if (!cards && i >= 24) return {kSixX + static_cast<int>(i - 24) * 3 * kSixPitchX, kSixY + 4 * kSixPitchY, 3 * kSixW + 2 * 8, kSixH};
+    if (!cards) return {kSixX + static_cast<int>(i % 6) * kSixPitchX, kSixY + static_cast<int>(i / 6) * kSixPitchY, kSixW, kSixH};
     const uint32_t place = front_end::CardPlace(i, kGridCols); // (Double Dash's pairs in columns)
     return {gridLeft + static_cast<int>(place % kGridCols) * kMiniPitchX, 146 + static_cast<int>(place / kGridCols) * kMiniPitchY, 104, 112};
 }
@@ -1585,11 +1499,6 @@ Box4 PlaceCard(const std::string& n, const Box4& b, bool shelf, int border) {
 
 void DrawChars(uint32_t joined) {
     SetText("title", "Characters &amp; Vehicles");
-    // MKW_FRONT_END_MODEL_LAYOUT=tall (with MKW_FRONT_END_MODELS): taller rows at 8 players or fewer.
-    static const bool tallOn = [] {
-        const char* v = EnvSwitches::Get("MKW_FRONT_END_MODEL_LAYOUT");
-        return v != nullptr && std::strcmp(v, "tall") == 0;
-    }();
     // Two TVs, each its own page (g_perTv): this TV's players in the rows, in port order from the top left; the
     // other TV's as chips in the title bar.
     uint32_t own = joined;
@@ -1599,7 +1508,6 @@ void DrawChars(uint32_t joined) {
             if ((joined >> p & 1u) != 0 && front_end::Tv(p) == g_tv) own |= 1u << p;
         }
     }
-    const bool tall = tallOn && std::popcount(own) <= 8;
     // Two TVs: this TV's players down the left, the other TV's down the right (dimmed) (the user's pick, Dec 19);
     // MKW_FRONT_END_TV_LAYOUT=chips: this TV's on both sides, the other TV's as chips in the title bar.
     static const bool sidesOn = [] {
@@ -1608,18 +1516,17 @@ void DrawChars(uint32_t joined) {
     }();
     const bool sides = g_perTv && sidesOn;
     const uint32_t others = joined & ~own, shown = sides ? joined : own;
-    // The big rows' height (0: the usual rows): two TVs, 3 or fewer a side (sides: 5 or fewer in the longer column).
-    const int perColumn = sides ? std::max(std::popcount(own), std::popcount(others)) : (std::popcount(own) + 1) / 2;
-    const int bigH = g_perTv && perColumn >= 1 && perColumn <= (sides ? 5 : 3) ? (760 - (perColumn - 1) * 10) / perColumn : 0;
-    // (More than 6 in a column, two TVs' sides with 7 or 8 on one TV: the rows shorter, so the column still fits.)
-    const int packedH = bigH == 0 && perColumn > 6 ? (760 - (perColumn - 1) * 8) / perColumn : 0;
+    // The panels (doc 106, layout C): 180 x 371 when more than 8 are shown, 3 a row each side of the grid; else
+    // 275 x 371, 2 a row. Read as English: the left side's top row P1 P2 P3, under it P4 P5 P6; the right side's
+    // P7 P8 P9 over P10 P11 P12 (the user, Dec 21). Two TVs: every player in the same place on both, the other TV's dimmed.
+    const int panelW = std::popcount(shown) > 8 ? 180 : 275, perRow = panelW == 180 ? 3 : 2, panelH = 371;
     // MKW_FRONT_END_CARDS=1 (the user's tall-cards idea, Dec 19): on a TV with 6 or fewer of its players, tall cards
     // along the bottom and the grid above in 2 rows of 12, gone once nobody on the TV is choosing a character (the
     // cards then take the height); a done player's card narrower, with OK!; on two TVs the other TV's players on a
     // dimmed shelf at the right.
     static const bool cardsOn = EnvSwitches::Get("MKW_FRONT_END_CARDS") != nullptr;
     const bool cards = cardsOn && std::popcount(own) >= 1 && std::popcount(own) <= 6;
-    front_end::SetCardColumns(g_tv, cards ? kGridCols : 5);
+    front_end::SetCardColumns(g_tv, cards ? kGridCols : 6);
     const bool shelf = cards && g_perTv && others != 0;
     bool anyChoosing = false;
     for (uint32_t p = 0; p < 12; ++p) anyChoosing |= (own >> p & 1u) != 0 && front_end::StageOf(p) == 0;
@@ -1669,8 +1576,8 @@ void DrawChars(uint32_t joined) {
         }
     }
     // Cards: lit in the colour of the first player choosing on it, with up to 4 of their tags at its foot.
-    std::array<int, 25> onCard{};
-    std::array<int, 25> first{};
+    std::array<int, kCardCount> onCard{};
+    std::array<int, kCardCount> first{};
     first.fill(-1);
     for (uint32_t p = 0; p < 12; ++p) {
         const bool in = (own >> p & 1u) != 0;
@@ -1678,40 +1585,33 @@ void DrawChars(uint32_t joined) {
         const uint32_t stage = front_end::StageOf(p);
         const bool choosing = in && stage == 0;
         const int k = choosing ? onCard[card]++ : 99; // (99: no tag)
-        // (A card's tags: up to 4 on the 5-wide grid; on the cards layout's small cards, smaller, 2 a line, up to 6:
-        // the TV's own players, all on one character if they like.)
-        SetClass("ct" + N(p), "hide", k >= 4);
-        SetClass("ct" + N(p), "mini", cards);
-        if (k < 4) {
+        // (A card's tags, small: up to 4 down a card; on a Mii outfit card, 5 a line, up to 10.)
+        const bool wideCard = !cards && card >= 24, tagged = k < (wideCard ? 10 : 4);
+        SetClass("ct" + N(p), "hide", !tagged);
+        SetClass("ct" + N(p), "mini", true);
+        if (tagged) {
             if (first[card] < 0) first[card] = static_cast<int>(p);
             const Box4 cell = CardCell(card, cards, gridLeft);
             // (The user's call: the first player's tag at the card's top left, over the centred picture, the next
             // ones below it in player order; placed each frame, so one leaving moves the rest up.)
-            if (cards) SetBox("ct" + N(p), cell.x + 3, cell.y + 3 + k * 27);
-            else SetBox("ct" + N(p), cell.x + 3, cell.y + 3 + k * 34);
+            if (wideCard) SetBox("ct" + N(p), cell.x + 120 + (k % 4) * 52, cell.y + 3 + (k / 4) * 28);
+            else SetBox("ct" + N(p), cell.x + 3, cell.y + 3 + k * 27);
         }
-        // The player's row (MKW_FRONT_END_MODEL_LAYOUT=tall: 4 taller rows a side when 8 or fewer play).
+        // The player's panel (doc 106): its place among the shown, in reading order (above).
         const std::string n = N(p);
-        // Two TVs, each its own page: big rows that fill the height (PlaceRow); sides: a column each.
         const bool far = (sides || shelf) && (others >> p & 1u) != 0;
-        const uint32_t group = far ? others : sides || g_perTv ? own : joined;
-        const uint32_t index = static_cast<uint32_t>(std::popcount(group & ((1u << p) - 1u)));
-        const uint32_t line = sides ? index : g_perTv ? index / 2 : p / 2;
-        const bool right = sides ? far : (g_perTv ? index : p) % 2 != 0;
-        const int rowX = cards ? place[p].x : right ? 1890 - 560 : 30;
-        const bool big = !cards && bigH > 0;
-        const int rowY = cards ? place[p].y : 146 + static_cast<int>(line) * (big ? bigH + 10 : packedH > 0 ? packedH + 8 : tall ? 190 : 125);
+        const uint32_t index = static_cast<uint32_t>(std::popcount(shown & ((1u << p) - 1u)));
+        const uint32_t half = index / (2 * perRow), within = index % (2 * perRow);
+        const int rowX = cards ? place[p].x : (half == 0 ? 30 : 1330) + static_cast<int>(within % perRow) * (panelW + 10);
+        const int rowY = cards ? place[p].y : 147 + static_cast<int>(within / perRow) * (panelH + 10);
         Box4 modelBox{};
         if (cards && (in || far)) modelBox = PlaceCard(n, place[p], far, stage >= 3 ? 3 : 2); // (.pl's border: 3 dp lit)
         RowA rowA{};
-        const int rowH = big ? bigH : packedH > 0 ? packedH : tall ? 180 : 116;
-        if (!(cards && (in || far))) rowA = PlaceRow(n, rowX, rowY, rowH, stage, right);
-        // (Doc 105: the Mii chooser's strip over the spot while choosing.)
-        const bool strip = !cards && stage == 0 && front_end::MiiChoosing(p);
-        SetClass("ms" + n, "hide", !strip);
-        if (strip) PlaceStrip(p, n, rowH, right);
+        // (The arrow panels round the figure on the vehicle step and while choosing a Mii.)
+        const bool miiChoosing = stage == 0 && front_end::MiiChoosing(p), arrows = stage == 1 || miiChoosing;
+        if (!(cards && (in || far))) rowA = PlaceStack(n, rowX, rowY, panelW, panelH, stage, arrows);
         const bool rowIn = cards ? in || far : (shown >> p & 1u) != 0;
-        SetClasses("row" + n, std::string(cards ? "player pl p" : "player own p") + N(p + 1) + (stage >= 3 ? " lit" : "") + (!cards && (tall || big) ? " tall" : "") +
+        SetClasses("row" + n, std::string(cards ? "player pl p" : "player own pl p") + N(p + 1) + (stage >= 3 ? " lit" : "") +
                                   (cards ? " card" : "") + (far ? " far" : "") + (rowIn ? "" : " hide"));
         SetClass("mdl" + n, "far", far);
         SetClass("pnum" + n, "hide", !rowIn || cards);
@@ -1757,10 +1657,20 @@ void DrawChars(uint32_t joined) {
             SetClass("mdl" + n, "hide", !shown);
             SetClass("face" + n, "hide", shown);
             SetClass("ride" + n, "hide", shown || stage == 0);
-            SetClasses("who" + n, "nstrip t-white" + col + (stage == 0 ? "" : " hide"));
-            SetClasses("vn" + n, "vplate pl lit t-white" + col + (stage == 1 ? "" : " hide"));
-            SetClasses("al" + n, "apan pl lit" + col + (right ? " flip" : "") + (stage == 1 ? "" : " hide"));
-            SetClasses("ar" + n, "apan pl lit" + col + (right ? "" : " flip") + (stage == 1 ? "" : " hide"));
+            SetClasses("who" + n, "nstrip t-white" + col);
+            // The vehicle's name, a step under the name (one line centred in its two, or two); "Vehicle" till then.
+            const bool narrow = panelW < 250;
+            const auto [line1, line2] = stage == 0 ? std::pair<std::string, std::string>{"Vehicle", ""}
+                                                   : TwoLines(VehicleName(front_end::VehicleOf(p)), narrow);
+            SetText("vn" + n, line1);
+            SetText("vb" + n, line2);
+            const int vw = panelW - 16, vy = rowA.vehicleY + (line2.empty() ? rowA.lineH / 2 : 0);
+            SetBox("vn" + n, 8, vy, vw, rowA.lineH);
+            SetBox("vb" + n, 8, rowA.vehicleY + rowA.lineH, vw, rowA.lineH);
+            SetClasses("vn" + n, std::string("vline ") + (stage == 0 ? "t-dim" : "t-lit"));
+            SetClasses("vb" + n, std::string("vline t-lit") + (line2.empty() ? " hide" : ""));
+            SetClasses("al" + n, "apan pl lit" + col + (arrows ? "" : " hide"));
+            SetClasses("ar" + n, "apan pl lit flip" + col + (arrows ? "" : " hide"));
             const bool modern = front_end::DriftOf(p) == 0;
             SetText("dc" + n, "Classic");
             SetText("dm" + n, "Modern");
@@ -1768,14 +1678,20 @@ void DrawChars(uint32_t joined) {
             SetClasses("dm" + n, std::string("dbtn pl") + (modern ? " lit t-lit" : " t-dim") + col + (stage == 2 ? "" : " hide"));
             for (const char* piece : {"veh", "vl", "vr", "dl", "dr", "db"}) SetClass(piece + n, "hide", true);
             SetClass("ok" + n, "hide", stage < 3);
-            if (strip) SetClass("mdl" + n, "hide", true); // (the model is drawn after the rows: over the strip)
             if (stage >= 3) {
                 SetBox("ok" + n, rowX + rowA.okX, rowY + rowA.okY, rowA.okW, rowA.okH);
                 SetProp("ok" + n, "font-size", std::to_string(rowA.okH * 9 / 10) + "dp");
                 SetProp("ok" + n, "line-height", std::to_string(rowA.okH) + "dp");
             }
             FitText("who" + n, rowA.nameRoom, rowA.text);
-            FitText("vn" + n, rowA.vehicleRoom, rowA.text);
+            // (The vehicle never larger than the name once the name has shrunk to fit.)
+            float vehicleText = rowA.vehicleText;
+            if (Rml::Element* w = Find("who" + n); w != nullptr && w->IsVisible()) {
+                const float scale = aurora::rmlui::get_ui_scale() > 0.0f ? aurora::rmlui::get_ui_scale() : 1.0f;
+                vehicleText = std::min(vehicleText, w->GetComputedValues().font_size() / scale * 0.8f);
+            }
+            FitText("vn" + n, rowA.vehicleRoom, vehicleText);
+            FitText("vb" + n, rowA.vehicleRoom, vehicleText);
             FitText("dc" + n, rowA.driftRoom, rowA.text);
             FitText("dm" + n, rowA.driftRoom, rowA.text);
             continue;
@@ -1805,7 +1721,9 @@ void DrawChars(uint32_t joined) {
         const Box4 cell = CardCell(i, cards, gridLeft);
         SetBox("card" + N(i), cell.x, cell.y);
         SetClasses("card" + N(i), (first[i] >= 0 ? "card pl lit p" + N(static_cast<uint32_t>(first[i]) + 1) : std::string("card glass")) +
-                                      (cards ? " mini" : "") + ((cards && !anyChoosing) || i >= front_end::CardCount() ? " hide" : ""));
+                                      (cards ? " mini" : " six") + (!cards && i >= 24 ? " wide" : "") +
+                                      ((cards && !anyChoosing) || i >= front_end::CardCount() ? " hide" : ""));
+        if (!cards && i >= 24) FitText("olab" + N(i), 186, 52.0f);
     }
 }
 
