@@ -268,12 +268,11 @@ img.model { width: 116dp; height: 116dp; }
 /* Two TVs, each its own page (aurora's second context on the second display's window): the other TV's players as
    chips in the title bar (their colour's plate, lit once done; the tag and the character's face). */
 .player .vname { font-size: 36dp; line-height: 40dp; }
-/* A player's own pages (PlaceRow): no plate, the tag's place a number in the colour; the name strip, the vehicle's
+/* A player's own pages (PlaceRow): no plate, the tag over the model at the outer top corner; the name strip, the vehicle's
    plate, the arrow panels and the drift buttons the game's. */
 .player.own .tag { display: none; }
-/* (The number on a round badge in the colour, white: the user, Dec 20, a bare number read messy.) */
-.pnum { font-family: "KartNum"; font-size: 34dp; text-align: center; color: #ffffff; border: 3dp #ffffff; border-radius: 24dp;
-        font-effect: outline(2dp #00000099); }
+/* (The player's tag in the spot's outer top corner: the game's, as on the cards, over the model: the user, Dec 20.) */
+.tag.ptag { width: 78dp; height: 34dp; }
 .nstrip, .vplate, .dbtn { text-align: center; }
 .player .apan .arrow { left: 10%; top: 25%; width: 80%; height: 50%; }
 /* (The game's arrow points left: flipped on the panel at the spot's right, so both point out.) */
@@ -575,12 +574,11 @@ std::string PageRml() {
                       ".pl.lit.p%d { border: 3dp %s; decorator: " "repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, "
                       "#00000000 2dp, #00000000 4dp)" ", vertical-gradient(%s %s); }\n"
                       ".tag.p%d { background-color: %s; }\n.arrow.p%d { image-color: %s; }\n"
-                      ".pnum.p%d { background-color: %s; }\n"
                       ".nstrip.p%d { decorator: " "repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp)"
                       ", linear-gradient(90deg, %s 0%%, %s 22%%, %s 78%%, %s 100%%); }\n",
                       p + 1, Hex(c, 0.55, "").c_str(), Hex(c, 0.34 * 1.15, "c8").c_str(), Hex(c, 0.34 * 0.85, "c8").c_str(), p + 1,
                       Hex(c, 1, "").c_str(), Hex(c, 0.5 * 1.15, "e1").c_str(), Hex(c, 0.5 * 0.85, "e1").c_str(), p + 1,
-                      Hex(c, 1, "").c_str(), p + 1, Hex(light, 1, "").c_str(), p + 1, Hex(c, 1, "").c_str(), p + 1,
+                      Hex(c, 1, "").c_str(), p + 1, Hex(light, 1, "").c_str(), p + 1,
                       Hex(c, 0.45, "00").c_str(), Hex(c, 0.45, "d2").c_str(), Hex(c, 0.45, "d2").c_str(), Hex(c, 0.45, "00").c_str());
         css += buf;
     }
@@ -665,8 +663,8 @@ std::string PageRml() {
         // (After the model: MKW_FRONT_END_CARDS's OK!, drawn over the driver's feet.)
         std::snprintf(buf, sizeof(buf),
                       "<img class=\"model hide\" id=\"mdl%d\" style=\"left: %ddp; top: %ddp;\" src=\"\"/>"
-                      "<div class=\"okstamp hide\" id=\"ok%d\">OK!</div><div class=\"pnum p%d hide\" id=\"pnum%d\"></div>\n",
-                      p, (p % 2 == 0 ? 30 : 1890 - 560) + 44, 146 + (p / 2) * 125 + 6, p, p + 1, p);
+                      "<div class=\"okstamp hide\" id=\"ok%d\">OK!</div><div class=\"tag ptag p%d hide\" id=\"pnum%d\">P%d</div>\n",
+                      p, (p % 2 == 0 ? 30 : 1890 - 560) + 44, 146 + (p / 2) * 125 + 6, p, p + 1, p, p + 1);
         models[p % 2] += buf;
     }
     chars += "<div class=\"stack\" id=\"lcol\">" + cols[0] + models[0] + "</div><div class=\"stack\" id=\"rcol\">" + cols[1] + models[1] +
@@ -1326,12 +1324,12 @@ RowA PlaceRow(const std::string& n, int left, int top, int height, uint32_t stag
     const auto box = [&](const char* piece, int x, int y, int w, int h) { SetBox(piece + n, right ? W - x - w : x, y, w, h); };
     RowA r{};
     r.text = small ? 56.7f : 83.1f;
-    const int badge = small ? 42 : 52, badgeW = std::stoi(n) >= 9 ? badge * 3 / 2 : badge;
+    // (The game's tag size on a small spot, a third larger on a big one.)
+    const int badge = small ? 34 : 46, badgeW = small ? 78 : 104;
     // (Over the model, which may pass the spot's top: after the models in the page.)
     SetBox("pnum" + n, left + (right ? W - 4 - badgeW : 4), top + 2, badgeW, badge);
-    SetProp("pnum" + n, "line-height", std::to_string(badge - 2) + "dp");
-    SetProp("pnum" + n, "font-size", std::to_string(badge * 4 / 5) + "dp");
-    SetProp("pnum" + n, "border-radius", std::to_string(badge / 2 + 3) + "dp");
+    SetProp("pnum" + n, "line-height", std::to_string(badge * 30 / 34) + "dp");
+    SetProp("pnum" + n, "font-size", std::to_string(badge * 36 / 34) + "dp");
     // (The arrow panels start under the badge.)
     const int panelTop = 2 + badge + 6 + 6;
     // The model: the game's texture is a square with wide empty sides; a kart takes about 56% of its width and 51-91%
@@ -1612,7 +1610,6 @@ void DrawChars(uint32_t joined) {
             SetClass("mdl" + n, "hide", !shown);
             SetClass("face" + n, "hide", shown);
             SetClass("ride" + n, "hide", shown || stage == 0);
-            SetText("pnum" + n, N(p + 1));
             SetClasses("who" + n, "nstrip t-white" + col + (stage == 0 ? "" : " hide"));
             SetClasses("vn" + n, "vplate pl lit t-white" + col + (stage == 1 ? "" : " hide"));
             SetClasses("al" + n, "apan pl lit" + col + (right ? " flip" : "") + (stage == 1 ? "" : " hide"));
