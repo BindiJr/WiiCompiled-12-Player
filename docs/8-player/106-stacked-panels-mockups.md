@@ -124,3 +124,23 @@ the Mii card, then a Mii. (b) can come later as a shortcut, since L/R are free o
 Two things are still open:
 - with C's outfit cards, up/down isn't needed for the outfit;
 - a standing Mii pose for the character step.
+
+## The user's leanings (Dec 21, 2026)
+
+These are not a final decision yet.
+- **Mii picking: (a).**
+- **Layout: leaning C.**
+
+The user pointed out that the game already has its own icon for each Mii outfit: `tt_mii_suit_a` is the blue Mii
+disc and `tt_mii_suit_b` the red one (MenuMulti `button/timg`). Both can go on the roster as their own cards, which
+gets round the outfit choice altogether: you press A on Outfit A or Outfit B, then left/right goes through the Miis.
+That's (a) with no up/down.
+
+| Picture | What it shows |
+|---|---|
+| `C2-12-one-tv.png` | C at 12 players, with the two outfit cards (the game's own icons) |
+| `C2-8-one-tv.png` | C at 8 players |
+| `C2-mii-picking.png` | the five steps: cursor on the card, A, right, left, A |
+
+The panel shows the chosen outfit's icon in its bottom slot while you go through the Miis. Script:
+`tools\c2.py`.
