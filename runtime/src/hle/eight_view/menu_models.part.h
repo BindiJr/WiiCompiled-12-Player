@@ -348,6 +348,210 @@ void PutEarlierPicks(CpuContext* ctx) {
                 g_curBank + 1, 10);
     }
 }
+
+// ---- A driver model of a player's own (our front end's page) -----------------------------------------
+// MenuDriverModelMgr keeps one MenuDriverModel per character (+4: 40 bytes each, 0-23 the characters, then two per
+// player for Miis), so two players on one character share a model and its pose. A player whose character another
+// player already shows gets a copy built as the game builds a player's Mii models (USA 0x8084DDD8): in a heap of the
+// player's own (made at MenuModelMgr::Init while the scene heap still gives memory), model heap holder 0's heap, its
+// g3d allocator (+24) and the allocator global pointed at it for the build, a new ModelDirector, the character's
+// BRRES bound and loaded into it (MenuModelBRRESHandle), then +12 its own transformator and the game's two
+// SwitchStates. The player's driver slot (+8) then points at the copy. MenuDriverModelMgr::Update and Draw walk only
+// their own array: the copy's per-frame update (vtable +16) is ours (MenuModelMgr::Update's hook), and it is hidden
+// before each model is drawn (MenuModelMgr::Draw's hook), as Draw hides the array's. To build another: its director
+// out of the scene (ModelDirector's remove, USA 0x8055B3D4, as the Mii rebuild does), then ExpHeap::FreeAll.
+// MenuKartModelMgr::Load prepares a slot's on-kart animations through the slot's model, so a copy gets its own.
+constexpr uint32_t kCopyHeapSize = 0x30000;
+constexpr uint32_t kCopyHeapMargin = 0x100000; // left in the scene heap after the kart heaps and these
+constexpr uint32_t kDriverModelBytes = 40;
+constexpr uint32_t kNoCopyCharacter = 13; // Toadette: her hair is tied to the array's model 13 (MenuDriverModelMgr +76)
+struct ModelCopy {
+    uint32_t heap = 0;
+    uint32_t model = 0; // the MenuDriverModel, 0 none
+    int32_t character = -1;
+};
+std::array<ModelCopy, kMaxLocals> g_copies{};
+uint32_t g_copiesMgr = 0;
+
+uint32_t CallGuest1(CpuContext* ctx, void (*fn)(CpuContext*), uint32_t a, uint32_t b = 0, uint32_t c = 0) {
+    const CpuContext saved = *ctx;
+    ctx->gpr[3] = a;
+    ctx->gpr[4] = b;
+    ctx->gpr[5] = c;
+    fn(ctx);
+    const uint32_t r = ctx->gpr[3];
+    *ctx = saved;
+    return r;
+}
+void CallModelVirtual(CpuContext* ctx, uint32_t model, uint32_t offset, uint32_t arg) {
+    const uint32_t fn = Memory::Read32(Memory::Read32(model) + offset);
+    if (!IsGuestPointer(fn)) {
+        return;
+    }
+    const CpuContext saved = *ctx;
+    ctx->gpr[3] = model;
+    ctx->gpr[4] = arg;
+    ctx->gpr[12] = fn;
+    ctx->ctr = fn;
+    InvokeIndirectCpu(fn, ctx);
+    *ctx = saved;
+}
+
+// From MenuModelMgr::Init, on our front end's section (after the kart heaps): a heap for each player's copy.
+bool FrontEndModelCopiesWanted(); // menu_front_end_models.part.h
+uint32_t FrontEndModelCopyPlayers();
+void InitModelCopies(CpuContext* ctx, uint32_t mgr) {
+    g_copies = {};
+    g_copiesMgr = 0;
+    if (!FrontEndModelCopiesWanted() || mgr != Memory::Read32(kMenuModelMgrPtr)) {
+        return;
+    }
+    const uint32_t players = std::min<uint32_t>(FrontEndModelCopyPlayers(), kMaxLocals);
+    const CpuContext saved = *ctx;
+    MKW_GUEST_FUNC(8051BED0)(ctx); // GameScene::GetCurrent
+    const uint32_t scene = ctx->gpr[3];
+    *ctx = saved;
+    const uint32_t parent = IsGuestPointer(scene) ? Memory::Read32(scene + 3224) : 0;
+    if (!IsGuestPointer(parent) || (Memory::Read16(parent + 28) & 1u) != 0) {
+        RT_LOGF("eight-view", "front end: no heaps for own driver models (scene heap %08x locked or missing)%c", parent, 10);
+        return;
+    }
+    const uint32_t free = CallHeapVirtual(ctx, parent, 36, 4); // getAllocatableSize(4)
+    const uint32_t needed = players * kCopyHeapSize;
+    RT_LOGF("eight-view", "front end: scene MEM2 heap has %u KB free; own driver models need %u KB%c", free >> 10, needed >> 10, 10);
+    if (free < needed + kCopyHeapMargin) {
+        return; // (players on one character then share its model: PoseFits shows the picture)
+    }
+    for (uint32_t p = 0; p < players; ++p) {
+        ctx->gpr[3] = kCopyHeapSize;
+        ctx->gpr[4] = parent;
+        ctx->gpr[5] = 0;
+        MKW_GUEST_FUNC(80226AC8)(ctx); // EGG::ExpHeap::Create(size, parent, 0)
+        const uint32_t heap = ctx->gpr[3];
+        *ctx = saved;
+        g_copies[p].heap = IsGuestPointer(heap) ? heap : 0u;
+    }
+    g_copiesMgr = mgr;
+}
+
+bool CopiesLive(uint32_t mgr) { return g_copiesMgr != 0 && g_copiesMgr == mgr && mgr == Memory::Read32(kMenuModelMgrPtr); }
+bool HasModelCopy(uint32_t p) { return p < kMaxLocals && g_copies[p].model != 0; }
+
+// Player p's copy out of the scene (keep: its memory stays, as at the scene's end) or freed for another.
+void DropModelCopy(CpuContext* ctx, uint32_t p, bool free) {
+    ModelCopy& copy = g_copies[p];
+    if (copy.model != 0) {
+        const uint32_t director = Memory::Read32(copy.model + 4);
+        if (IsGuestPointer(director)) {
+            CallGuest1(ctx, MKW_GUEST_FUNC(8055F754), director); // ModelDirector: out of the scene (ScnMgr)
+        }
+        copy.model = 0;
+        copy.character = -1;
+    }
+    if (free && copy.heap != 0) {
+        CallGuest1(ctx, MKW_GUEST_FUNC(80226EBC), copy.heap); // EGG::ExpHeap::FreeAll
+    }
+}
+
+// Player p's own model of `character`, built in their heap: the MenuDriverModel (0 if it can't be).
+uint32_t BuildModelCopy(CpuContext* ctx, uint32_t p, uint32_t character) {
+    const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
+    const uint32_t drivers = IsGuestPointer(mgr) ? Memory::Read32(mgr + 20) : 0u;
+    const uint32_t array = IsGuestPointer(drivers) ? Memory::Read32(drivers + 4) : 0u;
+    const uint32_t holder = Memory::Read32(MKW_GADDR(809C1850)); // model heap holder 0 (MenuDriverModelMgr's)
+    if (p >= kMaxLocals || !CopiesLive(mgr) || g_copies[p].heap == 0 || character >= 24 || character == kNoCopyCharacter ||
+        !IsGuestPointer(array) || !IsGuestPointer(holder)) {
+        return 0;
+    }
+    DropModelCopy(ctx, p, true);
+    const uint32_t heap = g_copies[p].heap;
+    const uint32_t entry = array + character * kDriverModelBytes;
+    const uint32_t shared = Memory::Read32(entry + 4);
+    if (!IsGuestPointer(Memory::Read32(entry)) || !IsGuestPointer(shared)) {
+        return 0;
+    }
+    const auto alloc = [&](uint32_t size) {
+        const uint32_t block = CallGuest1(ctx, MKW_GUEST_FUNC(80229DE0), size, heap, 4); // operator new(size, heap, 4)
+        return IsGuestPointer(block) ? block : 0u;
+    };
+    const uint32_t allocator = alloc(28);
+    const uint32_t model = alloc(kDriverModelBytes);
+    const uint32_t director = alloc(76);
+    if (allocator == 0 || model == 0 || director == 0) {
+        CallGuest1(ctx, MKW_GUEST_FUNC(80226EBC), heap);
+        return 0;
+    }
+    CallGuest1(ctx, MKW_GUEST_FUNC(8020F62C), allocator, heap, 32); // EGG::Allocator::__ct(allocator, heap, 32)
+    for (uint32_t k = 0; k < kDriverModelBytes; k += 4) {
+        Memory::Write32(model + k, Memory::Read32(entry + k)); // (vtable, character +24, vehicle +20 ...)
+    }
+    CallGuest1(ctx, MKW_GUEST_FUNC(8055B50C), director, 2, 0); // ModelDirector::__ct(director, 2, 0)
+    Memory::Write32(model + 4, director);
+    Memory::Write32(model + 12, 0);
+    Memory::Write32(model + 16, 0);
+    // The build: model heap holder 0's heap and allocator, the allocator global and the current heap all this
+    // player's (as the Mii builder; the current heap as the Lakitu banks found ModelDirector needs).
+    const uint32_t allocatorGlobal = MKW_GADDR(80386E64);
+    const uint32_t oldHeap = Memory::Read32(holder + 16), oldAllocator = Memory::Read32(holder + 24);
+    const uint32_t oldGlobal = Memory::Read32(allocatorGlobal);
+    Memory::Write32(holder + 16, heap);
+    Memory::Write32(holder + 24, allocator);
+    Memory::Write32(allocatorGlobal, allocator);
+    const uint32_t previous = CallGuest1(ctx, MKW_GUEST_FUNC(80229D74), heap); // EGG::Heap::BecomeCurrentHeap
+    // MenuModelBRRESHandle on the guest stack (8 bytes: vtable, file).
+    const CpuContext saved = *ctx;
+    ctx->gpr[1] = ((ctx->gpr[1] - 0x100u) & ~0xFu) - 0x40u;
+    const uint32_t handle = ctx->gpr[1] + 16;
+    CallGuest1(ctx, MKW_GUEST_FUNC(8081E284), handle); // MenuModelBRRESHandle::__ct
+    bool ok = (CallGuest1(ctx, MKW_GUEST_FUNC(8081E358), handle, character) & 0xFF) != 0; // BindDriverBRRES
+    ok = ok && (CallGuest1(ctx, MKW_GUEST_FUNC(8081E78C), handle, director, character) & 0xFF) != 0; // LoadDriverModel
+    CallGuest1(ctx, MKW_GUEST_FUNC(8081E29C), handle, 0xFFFFFFFFu); // MenuModelBRRESHandle::__dt
+    *ctx = saved;
+    CallGuest1(ctx, MKW_GUEST_FUNC(80229D74), previous);
+    Memory::Write32(holder + 16, oldHeap);
+    Memory::Write32(holder + 24, oldAllocator);
+    Memory::Write32(allocatorGlobal, oldGlobal);
+    const uint32_t own = ok ? Memory::Read32(director + 40) : 0u;
+    if (!IsGuestPointer(own)) {
+        RT_LOGF("eight-view", "front end: model %u: own model of character %u not built (load %d)%c", p + 1, character, ok ? 1 : 0, 10);
+        g_copies[p].model = model; // (out of the scene if it got in, then freed)
+        DropModelCopy(ctx, p, true);
+        return 0;
+    }
+    Memory::Write32(model + 12, own);
+    Memory::Write32(model + 8, 0xFFFFFFFFu);
+    CallGuest1(ctx, MKW_GUEST_FUNC(8082FB78), model, 0xFFFFFFFFu, 1); // MenuDriverModel::SwitchState (as the game's ctor)
+    CallGuest1(ctx, MKW_GUEST_FUNC(8082FB78), model, 0xFFFFFFFFu, 0);
+    g_copies[p].model = model;
+    g_copies[p].character = static_cast<int32_t>(character);
+    RT_LOGF("eight-view", "front end: model %u: own model of character %u (model %08x, director %08x flags %08x, heap %u KB free)%c", p + 1,
+            character, model, director, Memory::Read32(director + 4), CallHeapVirtual(ctx, heap, 36, 4) >> 10, 10);
+    return model;
+}
+
+// Each frame (MenuModelMgr::Update's hook): the copies' animations, as Update does its array's (vtable +16).
+void UpdateModelCopies(CpuContext* ctx, uint32_t mgr) {
+    if (!CopiesLive(mgr)) {
+        return;
+    }
+    for (const ModelCopy& copy : g_copies) {
+        if (copy.model != 0) {
+            CallModelVirtual(ctx, copy.model, 16, 0);
+        }
+    }
+}
+// Before each model is drawn (MenuModelMgr::Draw's hook): every copy hidden, as MenuDriverModel::Draw hides its array's
+// (vtable +24 with 0); the slot drawn shows its own.
+void HideModelCopies(CpuContext* ctx, uint32_t mgr) {
+    if (!CopiesLive(mgr)) {
+        return;
+    }
+    for (const ModelCopy& copy : g_copies) {
+        if (copy.model != 0) {
+            CallModelVirtual(ctx, copy.model, 24, 0);
+        }
+    }
+}
 } // namespace
 
 // Players 5-8's bank in (their slots, renderer blocks and textures where players 1-4's are) or out.
@@ -415,10 +619,17 @@ bool IsExtraModelControl(uint32_t control) {
 
 // MenuModelMgr::Init(mgr, count, ...) (USA 0x805B3238): bank 1 starts as a copy of the game's slots,
 // and 4 more textures are made the way Init makes its own (TextureHolder(256, 256, RGB5A3)).
+void InitModelBanks(CpuContext* ctx, uint32_t mgr);
 extern "C" void MenuModelMgr_Init_8059e250(CpuContext* ctx) {
     const uint32_t mgr = ctx->gpr[3];
     MKW_GUEST_NEXT(8059E250)(ctx);
     g_banks = {};
+    InitModelBanks(ctx, mgr);
+    InitModelCopies(ctx, mgr); // (after the kart heaps: they come first)
+}
+REGISTER_NATIVE_WRAPPER_AS(0x8059E250, MenuModelMgr_Init_8059e250, "MenuModelMgr_Init_8059e250");
+
+void InitModelBanks(CpuContext* ctx, uint32_t mgr) {
     const uint32_t extras = ExtraPlayers();
     if (extras == 0 || !InFiveToEightMenus() || mgr != Memory::Read32(kMenuModelMgrPtr) ||
         Memory::Read8(mgr + 33) != kNativeLocals) {
@@ -476,7 +687,6 @@ extern "C" void MenuModelMgr_Init_8059e250(CpuContext* ctx) {
         InitExtraKarts(ctx, mgr, BankPlayers());
     }
 }
-REGISTER_NATIVE_WRAPPER_AS(0x8059E250, MenuModelMgr_Init_8059e250, "MenuModelMgr_Init_8059e250");
 
 // MenuModelMgr::Update(mgr) (USA 0x805B3490): MenuDriverModel::Update turns every character model's
 // animation off and then each slot's model on (vtable +20); players 5-8's models are turned on too
@@ -486,6 +696,7 @@ extern "C" void MenuModelMgr_Update_8059e4a8(CpuContext* ctx) {
     const uint32_t mgr = ctx->gpr[3];
     MKW_GUEST_NEXT(8059E4A8)(ctx);
     TwoScreenCanvasUpdate(); // (menu_extra_players.part.h: the per-TV pick pages' canvas)
+    UpdateModelCopies(ctx, mgr);
     for (uint32_t b = 0; b < kExtraBanks; ++b) {
         const BankScope bank(b);
         UpdateBankModels(ctx, mgr);
@@ -560,6 +771,7 @@ void UpdateBankModels(CpuContext* ctx, uint32_t mgr) {
 extern "C" void MenuModelMgr_Draw_8059e4fc(CpuContext* ctx) {
     const uint32_t mgr = ctx->gpr[3];
     const uint32_t index = ctx->gpr[4];
+    HideModelCopies(ctx, mgr); // (players' own models: shown only in their own slot's draw)
     // Index 4-7: bank 1's slot index-4 (players 5-8); 8-11: bank 2's (players 9-12).
     const uint32_t bankOfIndex = index >= kNativeLocals ? (index - kNativeLocals) / kNativeLocals : 0u;
     bool any = false;
@@ -654,6 +866,11 @@ REGISTER_NATIVE_WRAPPER_AS(0x8059ED68, RendererMenu_DrawModels_8059ed68, "Render
 // memory is the scene's). The game's texture array goes back first, for its destructor; players 5-8's
 // karts go out of the scene and out of kart holders 4-7 (FreeExtraKarts).
 extern "C" void MenuModelMgr_DestroyInstance_8059e04c(CpuContext* ctx) {
+    // Players' own models out of the scene first (their heaps go with the scene's).
+    for (uint32_t p = 0; p < kMaxLocals; ++p) {
+        DropModelCopy(ctx, p, false);
+    }
+    g_copiesMgr = 0;
     for (uint32_t b = 0; b < kExtraBanks; ++b) {
         const BankScope bank(b);
         EightViewMenuModelsB(false);
