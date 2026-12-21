@@ -40,7 +40,7 @@ constexpr uint32_t kActorLink = 1728;  // the racer's link: +256, then +76 is it
 
 uint32_t Manager() {
     const uint32_t mgr = Memory::Read32(MKW_GADDR(809C4740));
-    return IsGuestPointer(mgr) ? mgr : 0u;
+    return mkw::IsGuestPointer(mgr) ? mgr : 0u;
 }
 
 } // namespace
@@ -52,7 +52,7 @@ extern "C" void MiiVoices_CopyToActor_80866198(CpuContext* ctx) {
     const uint32_t mgr = Manager();
     const uint32_t table = mgr + kEntries;
     const bool inTable = mgr != 0 && from >= table && from < table + kMaxEntries * kEntrySize && (from - table) % kEntrySize == 0;
-    if (!inTable || !IsGuestPointer(actor) || Memory::Read8(actor + kActorMii) == 0) {
+    if (!inTable || !mkw::IsGuestPointer(actor) || Memory::Read8(actor + kActorMii) == 0) {
         MKW_GUEST_NEXT(80866198)(ctx);
         return;
     }
@@ -60,9 +60,9 @@ extern "C" void MiiVoices_CopyToActor_80866198(CpuContext* ctx) {
     const uint32_t racer = Memory::Read8(actor + kActorRacer) + 1u;
     if (k >= kGameEntries) {
         const uint32_t link = Memory::Read32(actor + kActorLink);
-        const uint32_t holder = IsGuestPointer(link) ? Memory::Read32(link + 256) : 0u;
-        const uint32_t mii = IsGuestPointer(holder) ? Memory::Read32(holder + 76) : 0u;
-        if (!IsGuestPointer(mii)) {
+        const uint32_t holder = mkw::IsGuestPointer(link) ? Memory::Read32(link + 256) : 0u;
+        const uint32_t mii = mkw::IsGuestPointer(holder) ? Memory::Read32(holder + 76) : 0u;
+        if (!mkw::IsGuestPointer(mii)) {
             // (No Mii to take a voice from: the actor keeps the "none" Link set, as the game's own -1 path would.)
             RT_LOGF("eight-view", "mii voices: racer %u (local Mii %u): no Mii to take a voice from%c", racer, k + 1, 10);
             return;
