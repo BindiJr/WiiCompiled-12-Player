@@ -550,11 +550,17 @@ static uint64_t HashScanLayoutState() {
     if (!g_hleGxState.vtxLayoutHashDirty) {
         return g_hleGxState.vtxLayoutHash;
     }
-    // 0 by parts, 1 full, 2 check
+    // 0 by parts, 1 full, 2 check, 3 upstream's packed hash of everything (a9a260e5)
     static const int s_mode = [] {
         const char* v = EnvSwitches::Get("MKW_GX_LAYOUT_HASH");
-        return v == nullptr ? 0 : std::strcmp(v, "full") == 0 ? 1 : std::strcmp(v, "check") == 0 ? 2 : 0;
+        return v == nullptr ? 0 : std::strcmp(v, "full") == 0 ? 1 : std::strcmp(v, "check") == 0 ? 2 : std::strcmp(v, "xxh") == 0 ? 3 : 0;
     }();
+    if (s_mode == 3) {
+        g_hleGxState.vtxLayoutHash =
+            GxDisplayListScanCache::HashVtxLayout(g_hleGxState.vtxDesc, g_hleGxState.vtxAttrFmt);
+        g_hleGxState.vtxLayoutHashDirty = false;
+        return g_hleGxState.vtxLayoutHash;
+    }
     static ScanLayoutHashParts s_parts;
     ScanLayoutHashParts& parts = s_parts;
     const bool all = !parts.valid || s_mode == 1;
@@ -1638,11 +1644,12 @@ extern "C" void GX__CallDisplayList_80172f64(uint32_t listAddr, uint32_t nbytes)
                 entry.needsFlatten = needsFlatten;
                 entry.flattenOk = flattenOk;
                 const bool storeFlattened = needsFlatten && flattenOk && !flattenVerbatim;
+                const uint8_t* stream = storeFlattened ? flattened.data() : list;
+                const uint32_t streamBytes = storeFlattened ? static_cast<uint32_t>(flattened.size()) : nbytes;
 
                 StoreDlScanCache(listAddr, nbytes, scanLayoutHash, bytes.Digest(),
-                                 writeGeneration, mayContainDraw, entry, std::move(cpWrites),
-                                 storeFlattened ? flattened.data() : list,
-                                 storeFlattened ? static_cast<uint32_t>(flattened.size()) : nbytes, !storeFlattened);
+                                 writeGeneration, mayContainDraw, entry, std::move(cpWrites), stream,
+                                 streamBytes, !storeFlattened);
             }
         }
 
