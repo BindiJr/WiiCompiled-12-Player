@@ -46,17 +46,17 @@ enum : int {
 void Clicked(int kind, uint32_t index);
 uint32_t Tv(uint32_t port); // below
 bool Active();               // below
-// The page's character grid's columns on each TV (5: the 5-wide grid; 12: MKW_FRONT_END_CARDS's 2 rows), for the
+// The page's character grid's columns on each TV (6: the 6-wide grid, doc 106; 12: MKW_FRONT_END_CARDS's 2 rows), for the
 // cursor's up, down, left and right to follow what is drawn.
-std::array<uint32_t, 2> g_cardColumns{5, 5};
+std::array<uint32_t, 2> g_cardColumns{6, 6};
 void SetCardColumns(uint32_t tv, uint32_t columns) { g_cardColumns[tv % 2] = columns; }
 // The 12-wide grid's order (the user's pick, Double Dash's roster): pairs in columns, the first above the second
 // (Mario / Luigi, Peach / Daisy, Yoshi / Birdo, Toad / Toadette, the babies, Koopa / Dry Bones, Donkey / Diddy Kong,
 // Bowser / Bowser Jr., Wario / Waluigi, Rosalina / King Boo, Funky Kong / Dry Bowser). Card indices (kCards) by
 // place, row by row.
-constexpr std::array<uint8_t, 25> kPairOrder{8, 10, 12, 4, 0, 2, 6, 18, 19, 16, 21, 22,
+constexpr std::array<uint8_t, 26> kPairOrder{8, 10, 12, 4, 0, 2, 6, 18, 19, 16, 21, 22,
                                              9, 11, 13, 5, 1, 3, 7, 14, 15, 17, 20, 23,
-                                             24}; // (the Mii card, doc 104: a third row of one)
+                                             24, 25}; // (the Mii outfit cards, doc 106: a third row of two)
 // A card's place in the grid (the 12-wide grid's pairs, or the cards' own order).
 uint32_t CardPlace(uint32_t card, uint32_t columns) {
     if (columns != 12) return card;
@@ -272,19 +272,19 @@ struct Card {
 };
 constexpr uint32_t kCardRows = 5;
 
-// Miis (doc 104, option B): card 24, after the 24 characters, for every player. A on it opens a chooser in the
-// player's own box: left / right step through the console's Miis then the six guests, up / down the outfit (A or B),
-// A takes it (at most kMaxGameMiis in a game, eight_view_picks.h), B back to the cards. The Mii being shown is
+// Miis (doc 104, option B; doc 106): cards 24 and 25, after the 24 characters, Mii outfit A and outfit B (the game's
+// own outfit icons), for every player. A on one opens a chooser in the player's own panel: left / right step through
+// the console's Miis then the six guests, in one loop (the outfit is the card's), A takes it (at most kMaxGameMiis in a game, eight_view_picks.h), B back to the cards. The Mii being shown is
 // loaded into the player's slot of the game's Mii store (the MiiGroup at SectionParams +392, 12 slots; slot =
 // the player's join rank, the racer they become), so its name, face and size are the real ones; the race start
 // loads every Mii pick into its racer's slot again and copies the store into the race (CopyMiisToRacedata). A Mii
 // card whose Mii didn't load races the weight class's starter (as doc 90's guard). MKW_FRONT_END_MIIS=0: no Mii card.
-constexpr uint32_t kMiiCard = 24;
+constexpr uint32_t kMiiCard = 24, kMiiCardB = 25; // (outfit A, outfit B)
 constexpr uint32_t kMiiCardCharacter = 0xFE; // kCards' mark for the Mii card (0xFF: a card that can't be picked)
-constexpr std::array<Card, 25> kCards{{{0x06, 0}, {0x0C, 0}, {0x01, 0}, {0x04, 0}, {0x08, 0}, {0x0D, 0}, {0x0E, 0}, {0x05, 0},
+constexpr std::array<Card, 26> kCards{{{0x06, 0}, {0x0C, 0}, {0x01, 0}, {0x04, 0}, {0x08, 0}, {0x0D, 0}, {0x0E, 0}, {0x05, 0},
                                        {0x00, 1}, {0x07, 1}, {0x10, 1}, {0x0F, 1}, {0x0A, 1}, {0x11, 1}, {0x12, 1}, {0x14, 1},
                                        {0x0B, 2}, {0x02, 2}, {0x09, 2}, {0x03, 2}, {0x13, 2}, {0x17, 2}, {0x16, 2}, {0x15, 2},
-                                       {kMiiCardCharacter, 1}}};
+                                       {kMiiCardCharacter, 1}, {kMiiCardCharacter, 1}}};
 bool MiisOn() {
     static const bool on = [] {
         const char* v = EnvSwitches::Get("MKW_FRONT_END_MIIS");
@@ -295,7 +295,7 @@ bool MiisOn() {
 uint32_t CardCount() { return MiisOn() ? static_cast<uint32_t>(kCards.size()) : kMiiCard; }
 struct MiiPick {
     int32_t index = -1;     // the Mii shown or taken: the console's (0..n-1), then the guests (n..n+5); -1 none yet
-    uint32_t outfit = 0;    // 0 outfit A, 1 outfit B
+    uint32_t outfit = 0;    // 0 outfit A, 1 outfit B (the card's: MiiOutfitOf)
     bool choosing = false;  // the chooser is open (on the Mii card, stage kStageCharacter)
     bool load = false;      // index changed: load it into the slot (next frame with a CPU context)
     int32_t slot = -1;      // the store slot it was loaded into (-1 none)
@@ -304,7 +304,11 @@ struct MiiPick {
 };
 std::array<MiiPick, PAD_MAX_CONTROLLERS> g_mii;
 uint32_t JoinRank(uint32_t port); // below
-bool OnMiiCard(uint32_t port) { return port < PAD_MAX_CONTROLLERS && MiisOn() && g_fe.card[port] == kMiiCard; }
+bool OnMiiCard(uint32_t port) {
+    return port < PAD_MAX_CONTROLLERS && MiisOn() && (g_fe.card[port] == kMiiCard || g_fe.card[port] == kMiiCardB);
+}
+// The Mii's outfit: the card's (0 A, 1 B).
+uint32_t MiiOutfitOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS && g_fe.card[port] == kMiiCardB ? 1u : 0u; }
 uint32_t MiiListSize() { return ConsoleMiis() + kGuestMiis; }
 // The Mii in store slot s (0 none loaded).
 uint32_t MiiInSlot(uint32_t s) {
@@ -529,7 +533,7 @@ uint32_t MiisTaken(uint32_t except) {
 uint32_t PortCharacter(uint32_t port) {
     if (!OnMiiCard(port)) return kCards[g_fe.card[port] % kCards.size()].character;
     const uint32_t mii = g_mii[port].slot >= 0 ? MiiInSlot(static_cast<uint32_t>(g_mii[port].slot)) : 0u;
-    return mii != 0 ? MiiCharacter(mii, kFirstMiiCharacter + g_mii[port].outfit * 2) : 0x00u;
+    return mii != 0 ? MiiCharacter(mii, kFirstMiiCharacter + MiiOutfitOf(port) * 2) : 0x00u;
 }
 uint32_t PortWeight(uint32_t port) {
     if (!OnMiiCard(port)) return kCards[g_fe.card[port] % kCards.size()].weight;
@@ -642,8 +646,14 @@ void CharsStep(uint32_t port, uint16_t now) {
         const auto length = [&](uint32_t r) { return std::min(kCols, kN - r * kCols); };
         const uint32_t was = c, place = front_end::CardPlace(c, kCols);
         uint32_t r = place / kCols, k = place % kCols;
+        // (The 6-wide grid, doc 106: its last row the two outfit cards, three columns wide each: going up or down
+        // between it and the characters, a card's three columns are one.)
+        const bool wide = kCols == 6 && kN > 24;
+        const uint32_t wideRow = 4;
+        if (wide && r == wideRow) k = k * 3 + 1;
         if ((now & PAD_BUTTON_UP) != 0) r = (r + rows - 1) % rows;
         else if ((now & PAD_BUTTON_DOWN) != 0) r = (r + 1) % rows;
+        if (wide && r == wideRow) k = std::min(k / 3, length(r) - 1);
         k = std::min(k, length(r) - 1);
         if (left) k = (k + length(r) - 1) % length(r);
         else if (right) k = (k + 1) % length(r);
@@ -652,10 +662,11 @@ void CharsStep(uint32_t port, uint16_t now) {
             Sfx(kSndMove, port);
         } else if (a && kCards[c].character == 0xFF) {
             Sfx(kSndCant, port);
-        } else if (a && c == kMiiCard) {
+        } else if (a && (c == kMiiCard || c == kMiiCardB)) {
             // The Mii chooser: last time's Mii (or the first), loaded to show its name and face.
             MiiPick& m = g_mii[port];
             m.choosing = true;
+            m.outfit = MiiOutfitOf(port);
             if (m.index < 0 || static_cast<uint32_t>(m.index) >= MiiListSize()) m.index = 0;
             m.load = true;
             Sfx(kSndOk, port);
@@ -690,9 +701,6 @@ void MiiChooserStep(uint32_t port, uint16_t now) {
         m.index = static_cast<int32_t>((static_cast<uint32_t>(std::max(m.index, 0)) + (right ? 1u : n - 1u)) % n);
         m.load = true;
         Sfx(right ? kSndRight : kSndLeft, port);
-    } else if ((now & (PAD_BUTTON_UP | PAD_BUTTON_DOWN)) != 0) {
-        m.outfit ^= 1u;
-        Sfx(kSndMove, port);
     } else if ((now & PAD_BUTTON_A) != 0) {
         if (m.load || m.slot < 0) {
             Sfx(kSndCant, port); // (not loaded: a guest always loads, so only for a moment)
@@ -704,7 +712,7 @@ void MiiChooserStep(uint32_t port, uint16_t now) {
             g_fe.stage[port] = kStageVehicle;
             Sfx(kSndOk, port, PickStep(port, kStageCharacter));
             RT_LOGF("eight-view", "front end: player %u: Mii \"%s\" (outfit %c), character %u%c", port + 1, m.name.c_str(),
-                    m.outfit != 0 ? 'B' : 'A', PortCharacter(port), 10);
+                    MiiOutfitOf(port) != 0 ? 'B' : 'A', PortCharacter(port), 10);
         }
     } else if ((now & PAD_BUTTON_B) != 0) {
         m.choosing = false;
@@ -882,9 +890,9 @@ void EnterTestChars() {
         g_fe.slot[p] = p % 12;
         g_fe.drift[p] = p % 3 == 1 ? 0u : 1u; // a mix of Modern and Classic
     }
-    // MKW_TEST_FRONT_END_MII=1,3,6 (players): those players on the Mii card with a guest Mii each (the k-th listed the
-    // k-th guest, outfits A, B by turn); one still at the character step has the chooser open (the test's presses
-    // then step it, change the outfit and take it).
+    // MKW_TEST_FRONT_END_MII=1,3,6 (players): those players on a Mii card with a guest Mii each (the k-th listed the
+    // k-th guest, outfit cards A, B by turn); one still at the character step has the chooser open, but player 3, who
+    // the test's presses take from outfit B's card to A's, into the chooser, a Mii on and back, and A.
     if (const char* list = EnvSwitches::Get("MKW_TEST_FRONT_END_MII"); list != nullptr && MiisOn()) {
         uint32_t k = 0;
         for (const char* c = list; *c != 0;) {
@@ -894,11 +902,11 @@ void EnterTestChars() {
             c = end;
             if (player < 1 || player > PAD_MAX_CONTROLLERS) continue;
             const uint32_t port = static_cast<uint32_t>(player - 1);
-            g_fe.card[port] = kMiiCard;
+            g_fe.card[port] = kMiiCard + k % 2;
             g_mii[port].index = static_cast<int32_t>(ConsoleMiis() + k % kGuestMiis);
             g_mii[port].outfit = k % 2;
             g_mii[port].load = true;
-            g_mii[port].choosing = g_fe.stage[port] == kStageCharacter;
+            g_mii[port].choosing = g_fe.stage[port] == kStageCharacter && port != 2;
             RT_LOGF("eight-view", "front end: test: player %u on the Mii card (guest %u)%c", port + 1, k % kGuestMiis, 10);
             ++k;
         }
@@ -1554,7 +1562,7 @@ void TakeClicks(bool waiting) {
                 break;
             } else if (port < PAD_MAX_CONTROLLERS && g_fe.stage[port] == kStageCharacter && kCards[c.index].character == 0xFF) {
                 Sfx(kSndCant, port);
-            } else if (port < PAD_MAX_CONTROLLERS && g_fe.stage[port] == kStageCharacter && c.index == kMiiCard) {
+            } else if (port < PAD_MAX_CONTROLLERS && g_fe.stage[port] == kStageCharacter && (c.index == kMiiCard || c.index == kMiiCardB)) {
                 g_fe.card[port] = c.index; // the Mii chooser (as A on the card)
                 if (!g_mii[port].choosing) CharsStep(port, PAD_BUTTON_A);
             } else if (port < PAD_MAX_CONTROLLERS && g_fe.stage[port] == kStageCharacter) {
@@ -1572,6 +1580,9 @@ void TakeClicks(bool waiting) {
             if (g_fe.stage[c.index] == kStageVehicle) {
                 StepVehicle(c.index, c.kind == front_end::kClickVehicleRight ? 1 : -1);
                 Sfx(c.kind == front_end::kClickVehicleRight ? kSndRight : kSndLeft, c.index);
+            } else if (g_fe.stage[c.index] == kStageCharacter && OnMiiCard(c.index) && g_mii[c.index].choosing) {
+                // (The arrows round a Mii being chosen, doc 106: the next or the last Mii, as right / left.)
+                MiiChooserStep(c.index, c.kind == front_end::kClickVehicleRight ? PAD_BUTTON_RIGHT : PAD_BUTTON_LEFT);
             }
             break;
         case front_end::kClickVehicle: // the vehicle picked (or picked again)
@@ -2317,7 +2328,18 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
                 FrameCaptureNamed("fe-mii-late");
             }
+            // (MKW_TEST_FRONT_END_MII: player 3 from outfit B's card to A's, A into the chooser, right a Mii, left back,
+            // A takes it, then right a vehicle: in place of their character presses.)
+            static constexpr TestPress kMiiPresses[] = {{1, 5, 2, PAD_BUTTON_RIGHT}, {1, 12, 2, PAD_BUTTON_A}, {1, 20, 2, PAD_BUTTON_RIGHT},
+                                                        {1, 28, 2, PAD_BUTTON_LEFT}, {1, 36, 2, PAD_BUTTON_A}, {1, 44, 2, PAD_BUTTON_RIGHT}};
+            const bool miiTest = EnvSwitches::Get("MKW_TEST_FRONT_END_MII") != nullptr && MiisOn();
+            for (const TestPress& t : kMiiPresses) {
+                if (miiTest && t.screen == g_fe.screen && static_cast<int64_t>(t.frame) == at && (g_fe.joined >> t.port & 1u) != 0) {
+                    CharsStep(t.port, t.buttons);
+                }
+            }
             for (const TestPress& t : kPresses) {
+                if (miiTest && t.screen == 1 && t.port == 2) continue;
                 if (t.screen == g_fe.screen && static_cast<int64_t>(t.frame) == at && (g_fe.joined >> t.port & 1u) != 0) {
                     if (t.screen == 0) (void)LobbyPress(t.port, t.buttons);
                     else if (t.screen == 1) CharsStep(t.port, t.buttons);
@@ -2528,7 +2550,7 @@ uint32_t CardCount() { return ::CardCount(); }
 bool OnMii(uint32_t port) { return OnMiiCard(port); }
 bool MiiChoosing(uint32_t port) { return OnMiiCard(port) && g_mii[port].choosing; }
 std::string MiiNameOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_mii[port].name : std::string(); }
-uint32_t MiiOutfit(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_mii[port].outfit : 0u; }
+uint32_t MiiOutfit(uint32_t port) { return MiiOutfitOf(port); }
 uint32_t MiiPlace(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? static_cast<uint32_t>(std::max(g_mii[port].index, 0)) + 1 : 0u; }
 uint32_t MiiCount() { return MiiListSize(); }
 // The strip (doc 105): face k places from the cursor's, its tab ("Wii Console 4/12", "Guest 1/6").
