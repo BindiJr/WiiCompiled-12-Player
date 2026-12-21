@@ -34,6 +34,9 @@ inline uint8_t* g_fifoCursor = g_fifoBuffer;
 void* Reserve(size_t payloadSize, void (*run)(void*));
 void Commit();
 void FlushFifo();
+// Recording thread only.
+extern void (*g_beforeNextRecord)();
+void RunBeforeNextRecord();
 } // namespace detail
 
 // Starts the worker unless [video] gx_worker disables it. Call once Aurora is up.
@@ -136,6 +139,18 @@ void FifoBurst(const uint8_t* data, uint32_t sizeBytes);
 
 // Called about every millisecond while the game thread waits in Sync.
 void SetWaitCallback(void (*callback)());
+
+// Runs callback once on the recording thread before the next command or FIFO run is recorded. It is
+// cleared before it runs, so it may record work itself. Inline scopes do not trigger it.
+void SetBeforeNextRecord(void (*callback)());
+inline bool BeforeNextRecordPending() noexcept { return detail::g_beforeNextRecord != nullptr; }
+
+// Hands everything recorded so far to the worker without waiting for it.
+void Kick();
+// True when the worker has executed everything recorded; never waits. Recording thread only.
+bool CaughtUp();
+// Grows whenever anything is recorded. Recording thread only.
+uint64_t RecordPosition();
 
 // Blocks until every recorded command has executed; MKW_PERF_STATS attributes the wait to site.
 void Sync(PerfStats::WaitSite site = PerfStats::WaitSite::Other);

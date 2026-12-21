@@ -30,6 +30,13 @@ void NoteInlineCaller(void* returnAddress);
 #include <immintrin.h>
 #endif
 
+// FlushProcessWriteBuffers lets the worker publish its tail without a full fence per record.
+#if defined(_WIN32)
+#define MKW_GX_ASYMMETRIC_FENCE 1
+#else
+#define MKW_GX_ASYMMETRIC_FENCE 0
+#endif
+
 void GxWorkerReplayFifoWrite(uint32_t value, uint32_t sizeBytes);
 void GxWorkerReplayFifoBurst(const uint8_t* data, uint32_t sizeBytes);
 
@@ -39,6 +46,7 @@ std::atomic<bool> g_active{false};
 constinit thread_local bool t_onWorker = false;
 constinit thread_local int t_inlineDepth = 0;
 bool g_fifoPending = false;
+void (*g_beforeNextRecord)() = nullptr;
 } // namespace detail
 
 namespace {
@@ -143,7 +151,15 @@ void WaitTailBriefly(std::unique_lock<std::mutex>& lock) {
 
 constexpr uint64_t kPublishBytes = 2048;
 
-void Publish() {
+// Pairs with PublishTail: makes the worker's last tail store visible and orders its next wait target
+// load after the waiter's store, so the worker needs no fence of its own per record.
+inline void HeavyFence() {
+#if MKW_GX_ASYMMETRIC_FENCE
+    FlushProcessWriteBuffers();
+#endif
+}
+
+[[gnu::noinline]] void Publish() {
     if (g_published == g_write) {
         return;
     }
@@ -171,6 +187,7 @@ void WaitForTail(uint64_t minTail, bool service, PerfStats::WaitSite site) {
             PerfStats::WaitScope wait{site};
             std::unique_lock lock{g_tailMutex};
             g_waitTarget.store(minTail, std::memory_order_seq_cst);
+            HeavyFence();
 #if defined(MKW_GX_WORKER_TESTING)
             if (g_testWakeEachRecord) {
                 g_waitTarget.store(0, std::memory_order_seq_cst);
@@ -237,10 +254,17 @@ void ReplayFifo(void* payload) {
 }
 
 // Stores the tail before reading the wait target; WaitForTail does the reverse, so one side always
-// sees the other.
+// sees the other. Where the waiter can fence both threads (HeavyFence), the per-record side is a plain
+// store and load.
 void PublishTail(uint64_t tail) {
+#if MKW_GX_ASYMMETRIC_FENCE
+    g_tail.store(tail, std::memory_order_release);
+    std::atomic_signal_fence(std::memory_order_seq_cst);
+    if (tail >= g_waitTarget.load(std::memory_order_relaxed)) {
+#else
     g_tail.store(tail, std::memory_order_seq_cst);
     if (tail >= g_waitTarget.load(std::memory_order_seq_cst)) {
+#endif
         std::lock_guard lock{g_tailMutex};
 #if defined(MKW_GX_WORKER_TESTING)
         g_testNotifications.fetch_add(1, std::memory_order_relaxed);
@@ -329,7 +353,22 @@ void WorkerMain() {
 } // namespace
 
 namespace detail {
+[[gnu::noinline]] void RunBeforeNextRecord() {
+    // Inline work has already caught up; the callback waits for the next deferred record.
+    if (t_inlineDepth != 0) {
+        return;
+    }
+    if (auto* callback = std::exchange(g_beforeNextRecord, nullptr)) {
+        callback();
+    }
+}
+
+// A FIFO record comes here with its bytes still buffered and g_fifoPending clear, so whatever the callback
+// records goes ahead of them.
 void* Reserve(size_t payloadSize, void (*run)(void*)) {
+    if (g_beforeNextRecord != nullptr) [[unlikely]] {
+        RunBeforeNextRecord();
+    }
     const size_t total = kHeaderSize + AlignUp(payloadSize);
     if (total > kCapacity) {
         RT_LOGF(RT_TAG_GX, "GX worker command of %zu bytes exceeds the ring\n", total);
@@ -436,6 +475,23 @@ void Sync(PerfStats::WaitSite site) {
 
 void SetWaitCallback(void (*callback)()) { g_waitCallback = callback; }
 
+void SetBeforeNextRecord(void (*callback)()) { detail::g_beforeNextRecord = callback; }
+
+void Kick() {
+    if (!Active() || detail::t_onWorker) {
+        return;
+    }
+    detail::FlushFifo();
+    Publish();
+}
+
+uint64_t RecordPosition() { return g_write + static_cast<uint64_t>(detail::g_fifoCursor - detail::g_fifoBuffer); }
+
+bool CaughtUp() {
+    return !Active() || detail::t_onWorker ||
+           (!detail::g_fifoPending && g_tail.load(std::memory_order_acquire) == g_write);
+}
+
 void BeginInline(PerfStats::WaitSite site) {
 #if !defined(MKW_GX_WORKER_TESTING)
     // Work done inline on the game thread may change the vertex state behind the copy's back.
@@ -481,6 +537,7 @@ void Stop() {
     }
     // Guest state may already be torn down; don't service it while draining.
     g_waitCallback = nullptr;
+    detail::g_beforeNextRecord = nullptr;
     Sync();
     detail::g_active.store(false, std::memory_order_release);
     g_stop.store(true, std::memory_order_release);
@@ -497,6 +554,7 @@ void Abandon() {
     if (!Active() || detail::t_onWorker) {
         return;
     }
+    detail::g_beforeNextRecord = nullptr;
     detail::g_active.store(false, std::memory_order_release);
     g_abandon.store(true, std::memory_order_release);
     g_stop.store(true, std::memory_order_release);
