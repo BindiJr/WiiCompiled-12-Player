@@ -1417,12 +1417,15 @@ RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t 
     r.okW = tw;
     // The model: the game's texture is a square with wide empty sides; a kart takes about 56% of its width and 51-91%
     // of its height, a standing driver about 30% and 40-91%. Its feet over the name strip.
-    const int areaTop = 44, floor = nameY - 6, areaH = floor - areaTop;
+    const int areaTop = 44, areaH = nameY - 6 - areaTop;
     const int aw = 30, ah = std::min(84, areaH * 6 / 10), room = arrows ? tw - 2 * aw - 8 : tw;
     SetBox("al" + n, pad, areaTop + (areaH - ah) / 2, aw, ah);
     SetBox("ar" + n, W - pad - aw, areaTop + (areaH - ah) / 2, aw, ah);
-    // (At most 520: the model's texture is drawn no larger than about twice its size in the tallest panels.)
-    const int s = std::min(520, stage == 0 ? std::min(areaH * 100 / 51, room * 100 / 30) : std::min(room * 100 / 56, areaH * 100 / 40));
+    // (At most 520: the model's texture is drawn no larger than about twice its size in the tallest panels. A kart's
+    // wheels and wings pass its 56% on some: 72% kept inside the panel.)
+    const int s = std::min(520, stage == 0 ? std::min(areaH * 100 / 51, room * 100 / 30) : std::min(room * 100 / 72, areaH * 100 / 40));
+    // (The figure centred in its area: in a tall panel the room above it shared, its feet no lower than the name.)
+    const int seen = s * (stage == 0 ? 51 : 40) / 100, floor = std::min(nameY - 6, areaTop + (areaH + seen) / 2);
     r.model = s;
     r.modelLeft = W / 2 - s / 2;
     r.modelTop = floor - s * 91 / 100;
