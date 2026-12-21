@@ -437,7 +437,7 @@ void InitModelCopies(CpuContext* ctx, uint32_t mgr) {
 bool CopiesLive(uint32_t mgr) { return g_copiesMgr != 0 && g_copiesMgr == mgr && mgr == Memory::Read32(kMenuModelMgrPtr); }
 bool HasModelCopy(uint32_t p) { return p < kMaxLocals && g_copies[p].model != 0; }
 
-// Player p's copy out of the scene (keep: its memory stays, as at the scene's end) or freed for another.
+// Player p's copy out of the scene and (free) its heap emptied for another.
 void DropModelCopy(CpuContext* ctx, uint32_t p, bool free) {
     ModelCopy& copy = g_copies[p];
     if (copy.model != 0) {
@@ -866,10 +866,9 @@ REGISTER_NATIVE_WRAPPER_AS(0x8059ED68, RendererMenu_DrawModels_8059ed68, "Render
 // memory is the scene's). The game's texture array goes back first, for its destructor; players 5-8's
 // karts go out of the scene and out of kart holders 4-7 (FreeExtraKarts).
 extern "C" void MenuModelMgr_DestroyInstance_8059e04c(CpuContext* ctx) {
-    // Players' own models out of the scene first (their heaps go with the scene's).
-    for (uint32_t p = 0; p < kMaxLocals; ++p) {
-        DropModelCopy(ctx, p, false);
-    }
+    // Players' own models forgotten: they go with the scene and its heaps, as the Mii models do. (Taking their
+    // directors out of the scene here touched a scene already being torn down: MenuScene::OnExit, a NULL ScnMdl.)
+    g_copies = {};
     g_copiesMgr = 0;
     for (uint32_t b = 0; b < kExtraBanks; ++b) {
         const BankScope bank(b);
