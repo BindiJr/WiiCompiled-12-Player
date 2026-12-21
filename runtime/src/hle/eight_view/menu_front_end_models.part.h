@@ -333,6 +333,12 @@ void FrontEndModelsStep(CpuContext* ctx) {
     const uint32_t drivers = IsGuestPointer(mgr) ? Memory::Read32(mgr + 20) : 0u;
     if (!IsGuestPointer(drivers) || Memory::Read8(mgr + 33) == 0) return;
     LogFrontEndModels(mgr, drivers);
+    // MKW_TEST_FRONT_END_MODELS=6: every player on player 1's card on Characters & Vehicles (every player past the first
+    // on their own model at once: their memory and cost).
+    static const bool s_one = EnvU("MKW_TEST_FRONT_END_MODELS", 0) == 6;
+    if (s_one && g_fe.screen == 1) {
+        for (uint32_t p = 1; p < kMaxLocals; ++p) g_fe.card[p] = g_fe.card[0];
+    }
     for (uint32_t p = 0; p < kMaxLocals; ++p) {
         const uint32_t character = kCards[g_fe.card[p] % kCards.size()].character;
         if ((g_fe.joined >> p & 1u) == 0 || character >= kFirstMiiCharacter) continue;
