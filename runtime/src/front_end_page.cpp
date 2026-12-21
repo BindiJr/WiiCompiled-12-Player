@@ -274,7 +274,6 @@ img.model { width: 116dp; height: 116dp; }
 /* (The number on a round badge in the colour, white: the user, Dec 20, a bare number read messy.) */
 .pnum { font-family: "KartNum"; font-size: 34dp; text-align: center; color: #ffffff; border: 3dp #ffffff; border-radius: 24dp;
         font-effect: outline(2dp #00000099); }
-.player.tall .pnum { font-size: 42dp; border-radius: 29dp; }
 .nstrip, .vplate, .dbtn { text-align: center; }
 .player .apan .arrow { left: 10%; top: 25%; width: 80%; height: 50%; }
 /* (The game's arrow points left: flipped on the panel at the spot's right, so both point out.) */
@@ -287,7 +286,7 @@ img.model { width: 116dp; height: 116dp; }
 .player.card .arrow { width: 34dp; height: 28dp; }
 .player.card .dbox { width: 150dp; }
 .player.card .dbox .frame { width: 156dp; }
-.okstamp { font-family: "KartTitle"; font-size: 72dp; line-height: 80dp; text-align: center; color: #ffe14a; }
+.okstamp { font-family: "KartFocus"; font-size: 72dp; line-height: 80dp; text-align: center; color: #ffe14a; }
 /* Two TVs: the other TV's players down the right, a step back. */
 .player.far, img.model.far { opacity: 0.72; }
 .chip .tag { left: 6dp; top: 14dp; }
@@ -657,18 +656,17 @@ std::string PageRml() {
                       "<div class=\"dbox empty\" id=\"db%d\"><div class=\"t-dim\" id=\"dt%d\">Drift</div><div class=\"frame\"></div></div>"
                       "<div class=\"arrow darr p%d\" id=\"dl%d\"></div>"
                       "<div class=\"arrow darr right p%d\" id=\"dr%d\"></div>"
-                      "<div class=\"pnum p%d\" id=\"pnum%d\"></div>"
                       "<div class=\"apan pl lit p%d hide\" id=\"al%d\"><div class=\"arrow p%d\"></div></div>"
                       "<div class=\"apan pl lit p%d hide\" id=\"ar%d\"><div class=\"arrow p%d\"></div></div>"
                       "<div class=\"dbtn pl p%d hide\" id=\"dc%d\"></div><div class=\"dbtn pl p%d hide\" id=\"dm%d\"></div></div>\n",
                       p + 1, p, p % 2 == 0 ? 30 : 1890 - 560, 146 + (p / 2) * 125, Tag("", p + 1, 4, 13).c_str(), p, p, p, p, p, p + 1, p,
-                      p + 1, p, p, p, p + 1, p, p + 1, p, p + 1, p, p + 1, p, p + 1, p + 1, p, p + 1, p + 1, p, p + 1, p);
+                      p + 1, p, p, p, p + 1, p, p + 1, p, p + 1, p, p + 1, p + 1, p, p + 1, p + 1, p, p + 1, p);
         cols[p % 2] += buf;
         // (After the model: MKW_FRONT_END_CARDS's OK!, drawn over the driver's feet.)
         std::snprintf(buf, sizeof(buf),
                       "<img class=\"model hide\" id=\"mdl%d\" style=\"left: %ddp; top: %ddp;\" src=\"\"/>"
-                      "<div class=\"okstamp hide\" id=\"ok%d\">OK!</div>\n",
-                      p, (p % 2 == 0 ? 30 : 1890 - 560) + 44, 146 + (p / 2) * 125 + 6, p);
+                      "<div class=\"okstamp hide\" id=\"ok%d\">OK!</div><div class=\"pnum p%d hide\" id=\"pnum%d\"></div>\n",
+                      p, (p % 2 == 0 ? 30 : 1890 - 560) + 44, 146 + (p / 2) * 125 + 6, p, p + 1, p);
         models[p % 2] += buf;
     }
     chars += "<div class=\"stack\" id=\"lcol\">" + cols[0] + models[0] + "</div><div class=\"stack\" id=\"rcol\">" + cols[1] + models[1] +
@@ -1329,8 +1327,11 @@ RowA PlaceRow(const std::string& n, int left, int top, int height, uint32_t stag
     RowA r{};
     r.text = small ? 56.7f : 83.1f;
     const int badge = small ? 42 : 52, badgeW = std::stoi(n) >= 9 ? badge * 3 / 2 : badge;
-    box("pnum", 4, 2, badgeW, badge);
+    // (Over the model, which may pass the spot's top: after the models in the page.)
+    SetBox("pnum" + n, left + (right ? W - 4 - badgeW : 4), top + 2, badgeW, badge);
     SetProp("pnum" + n, "line-height", std::to_string(badge - 2) + "dp");
+    SetProp("pnum" + n, "font-size", std::to_string(badge * 4 / 5) + "dp");
+    SetProp("pnum" + n, "border-radius", std::to_string(badge / 2 + 3) + "dp");
     // (The arrow panels start under the badge.)
     const int panelTop = 2 + badge + 6 + 6;
     // The model: the game's texture is a square with wide empty sides; a kart takes about 56% of its width and 51-91%
@@ -1570,6 +1571,7 @@ void DrawChars(uint32_t joined) {
         SetClasses("row" + n, std::string(cards ? "player pl p" : "player own p") + N(p + 1) + (stage >= 3 ? " lit" : "") + (!cards && (tall || big) ? " tall" : "") +
                                   (cards ? " card" : "") + (far ? " far" : "") + (rowIn ? "" : " hide"));
         SetClass("mdl" + n, "far", far);
+        SetClass("pnum" + n, "hide", !rowIn || cards);
         if (!rowIn) {
             SetClass("mdl" + n, "hide", true);
             continue;
