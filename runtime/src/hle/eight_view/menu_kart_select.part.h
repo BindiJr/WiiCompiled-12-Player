@@ -305,10 +305,14 @@ void DetachExtraDriverAnims(CpuContext* ctx, uint32_t i) {
 // ModelRenderer::LoadKartModelsByCharacter has reset their kart record. Bank 1's loader i then says
 // loaded, and bank 1's MenuKartModelMgr::Update builds the 12 models (MenuModelMgr::Update hook).
 bool LoadExtraKart(CpuContext* ctx, uint32_t i, uint32_t character) {
-    static const char* const kPrefix[24] = {"mr", "bpc", "wl", "kp", "bds", "ka", "bmr", "lg",
+    // (24-41: the Miis, small/medium/large x outfits A-C x male/female: the game's own names, StaticR's table.)
+    static const char* const kPrefix[42] = {"mr", "bpc", "wl", "kp", "bds", "ka", "bmr", "lg",
                                             "ko", "dk",  "ys", "wr", "blg", "kk", "nk",  "ds",
-                                            "pc", "ca",  "dd", "kt", "jr",  "bk", "fk",  "rs"};
-    if (!Bank().karts || Bank().in || i >= kExtraLocals || character >= 24) {
+                                            "pc", "ca",  "dd", "kt", "jr",  "bk", "fk",  "rs",
+                                            "sa_mii_m", "sa_mii_f", "sb_mii_m", "sb_mii_f", "sc_mii_m", "sc_mii_f",
+                                            "ma_mii_m", "ma_mii_f", "mb_mii_m", "mb_mii_f", "mc_mii_m", "mc_mii_f",
+                                            "la_mii_m", "la_mii_f", "lb_mii_m", "lb_mii_f", "lc_mii_m", "lc_mii_f"};
+    if (!Bank().karts || Bank().in || i >= kExtraLocals || character >= 42) {
         return false;
     }
     const uint32_t archives = Memory::Read32(kArchiveMgrPtr);
