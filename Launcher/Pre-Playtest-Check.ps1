@@ -292,6 +292,11 @@ $cases = @(
                   'front end: model 12: Mii \d+, character \d+ \(own model\)', 'front end: model 1: pose 3', 'front end: model 12: pose 3',
                   'front end: race: the Mii store copied into the racers', 'front end: back on our page')
        Forbid = @('no model: the face', 'own model of character \d+ not built', 'had Mii character', 'NOT loaded', 'text past its box') }
+    # A comparison for pictures (with MKW_CAPTURE_DIR): 4 players, player 1's Mii on the game's own Mii models (its rebuild),
+    # player 2's on our own, players 3-4 on characters (MKW_TEST_FRONT_END_MII_GAME).
+    @{ Name = 'FEMIICMP'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_MODELS = '1'; MKW_FRONT_END_PLAYERS = '4'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_MII = '1,2'; MKW_TEST_FRONT_END_MII_GAME = '1' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = 'front end: model 2: pose 3'
+       Expect = @('front end: model 1: Mii \d+, character \d+ on the game.s own Mii models', 'front end: model 2: own model of character \d+ with its Mii head', 'front end: model 1: pose 3') }
     # Reference pictures of the game's own pages (doc 102 phase 1: our pages beside the game's). Each stops on its page
     # (the menu boot, 4 players); run with MKW_CHECK_SHOWN=1, MKW_CHECK_WINDOW=1920x1080, MKW_CHECK_SCREEN_ON=reached
     # and MKW_CAPTURE_DIR for a picture of the screen. REFCHARS12: the character select with 12 players.

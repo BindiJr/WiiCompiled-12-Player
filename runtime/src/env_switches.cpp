@@ -183,6 +183,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_TEST_FRONT_END_DEMO", Tier::Test},
     {"MKW_TEST_FRONT_END_HOLD", Tier::Test},
     {"MKW_TEST_FRONT_END_MII", Tier::Test},
+    {"MKW_TEST_FRONT_END_MII_GAME", Tier::Test},
     {"MKW_TEST_FRONT_END_MODE", Tier::Test},
     {"MKW_TEST_FRONT_END_MODELS", Tier::Test},
     {"MKW_TEST_FRONT_END_MOVIE", Tier::Test},
