@@ -2199,6 +2199,11 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             const int64_t at = g_fe.screen == 0   ? g_fe.pageFrames
                                : g_fe.screen == 1 ? static_cast<int64_t>(g_fe.pageFrames) - g_fe.testCharsAt - late
                                                   : g_fe.screenFrames;
+            // (MKW_TEST_FRONT_END_MII: a picture of player 3's Mii chooser open, between its step and its A.)
+            if (g_fe.screen == 1 && at == 16 && EnvSwitches::Get("MKW_TEST_FRONT_END_MII") != nullptr &&
+                EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+                FrameCaptureNamed("fe-mii");
+            }
             for (const TestPress& t : kPresses) {
                 if (t.screen == g_fe.screen && static_cast<int64_t>(t.frame) == at && (g_fe.joined >> t.port & 1u) != 0) {
                     if (t.screen == 0) (void)LobbyPress(t.port, t.buttons);
