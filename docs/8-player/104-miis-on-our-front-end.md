@@ -1,0 +1,135 @@
+# 104. Miis on our own front end (study, Dec 20, 2026)
+
+Asked for: how can Miis be picked on our own Characters & Vehicles page (doc 102), by players 1-4 and by players 5-12,
+without crashes? Today the page has 24 cards and no Mii card (the user's call, Dec 19: `kCards` in
+`menu_front_end.part.h`, `kCardArt` in `front_end_page.cpp`), leaving one empty spot in the 5-wide grid.
+
+Research only: no game code changed, no test run. Builds on [90](90-mii-audit.md) (how Miis work, and the Dec 12
+milestone that let players 5-12 be Miis on the game's own pages). USA addresses (the generated code) unless marked PAL.
+
+**Short answer.** The game's race side already holds 12 Miis; only four things stop at four, and none of them is the
+crash. The crash is one rule broken: **a racer with a Mii character id must have a Mii loaded in its slot of the Mii
+store**. Our page currently never loads one, for any player (it does not run the game's character page), so a Mii
+card today would crash players 1-4 as well as 5-12. The Dec 12 milestone already has every piece needed (loading a
+Mii into a slot, the Mii's character id, the name, the face picture); our page needs them wired to a card, a chooser
+and the race start. Recommendation: **option B**, all 12 players, at most 4 Miis a game, a face picture on the card
+(3D figure for players 1-4 only), about 2 days.
+
+## 1. Why a Mii on racers 5-12 crashes, and what is sized for 4
+
+| Storage | Size | Who uses it | Limit? |
+|---|---|---|---|
+| Mii store: MiiGroup at SectionParams +392 | **12** slots, faces (48 and 32 px) allocated for all (`SectionParams::__ct` 805CD184) | Menus; copied into the race | No |
+| Copy into the race: `SectionParams::CopyMiisToRacedata` (805CDBFC, PAL 805E39D8) | Loops **12** slots, skips empty ones, slot r into menu racer r | The race | No |
+| Racer's own Mii: menu scenario racer (240 bytes each), a 184-byte Mii | **12** racers | Race head model, name tag, results | No |
+| Race head model: `MiiHeadsModel` (807CB874), made per racer by `DriverController::LoadModels` | Per racer | Race | No (memory, see 2) |
+| Name tags (807E5A1C), results rows (`FillName` 807EACCC), award scene | Read the group by racer, bounded by its 12 | Race | No |
+| "Which Mii each player chose": SectionParams +340 | **4** | The game's Mii page (96) only | Page memory; ours replaces it |
+| Menu figures: `MenuDriverModelMgr` entries 24+2p, 24+2p+1 (outfits A/B), Mii data +68[p], head +72[p] | **2 x count**, count = 4 on our page | Menu 3D figure | **Yes**: no room for players 5-12 |
+| Mii voices: table at the voice manager +16992, counter unchecked (`CharacterActor::Link` 8085F66C) | **4** | Race and menu voices | **Yes**: a fifth Mii writes past it |
+
+**The crash** (measured in doc 90: a build forcing Mii id 30 onto racer 5): the racer's Mii is empty (valid byte
++164 = 0), so its head model has no face and the race crashes loading (or never starts with no Mii in the game at
+all). Nothing about racer 5 being "player 5" matters; an empty Mii on racer 1 would do the same.
+
+**Where the copy happens.** Offline, `CopyMiisToRacedata` is called only by the game's character page:
+`CharacterSelect::OnButtonDriverClick` (80823548) and `CharacterSelect::OnDispose` (808244DC, unconditional).
+Our page replaces that page's input; whether its `OnDispose` still runs when our Start tears section 0x54 down is not
+checked. Either way our race start must **load each Mii into slot r (the racer's index, not the port) and call the
+copy itself**; the copy is idempotent, so calling it twice is harmless. Slots holding a Mii under a racer with a
+normal character are harmless (the game itself loads players 1-4's Miis at `CharacterSelect::OnInit` whatever they
+pick).
+
+**The guard.** Doc 90's guard (`SetRacePicks`, a Mii id with no Mii races the weight class's starter) sits in the
+game-pages path. `WriteScenario` (our race start) needs the same check, so a Mii pick whose slot failed to load can
+never reach the race.
+
+## 2. Widening the limits, or working around them
+
+- **Mii store, copy, race:** nothing to widen. Already 12. Doc 90's checks on Mark: MIIP5 (racer 5 a Mii at 8
+  screens), MIIP5X12 (players 1 and 5 at 12 screens), MIIP5B / MIIP5C (battle, Coin Runners), MIIP5R (results with
+  face and name). The end-of-cup award scene is still unchecked.
+- **Voices (4):** the cap. The game's pages refuse a fifth Mii (`kMaxLocalMiis`, the cancel sound); our page does
+  the same. Lifting it means redoing the parked `parked/mii-voices` work (hooks PAL 80866198 entry copy,
+  80869118 Mii-select set, 808691FC reset, with a side table) for 12. That branch is from before the Dec 11 history
+  rewrite: **read it for notes, never merge it**. Medium.
+- **Race memory at 12 Miis:** a head model and face per Mii racer, estimated 40-100 KB each over an ordinary
+  character (not measured), from the race heap; 216-737 KB was free at 12 screens. Four Miis should fit; twelve may
+  not. Measure before lifting the cap; if short, the face textures go to MEM2 as Lakitu and the Boos did. **The
+  risky part.**
+- **Menu figures (2 x 4):** see section 4.
+- **"Guest Miis only"** does not lift any limit: a guest is loaded into the same slot (`MiiGroup::LoadDefaultMii`
+  805D9E64 instead of `LoadOfficialMii` 805D9D94) and costs the same in the race. Its use is elsewhere: the six
+  guests are always there, so an event PC whose console has no Miis still has a list. Keep both: the console's
+  Miis, then the six guests (as Dec 12's chooser).
+
+## 3. Picking a Mii on our page
+
+- **The card.** The empty 25th spot of the 5-wide grid becomes one Mii card (art `mii_suit_a`, already in
+  `kCardArt`). In the 12-wide two-row grid (`kPairOrder`) it goes last on the second row (or as a 13th column if
+  that reads better: a mockup first, per the one-grid rule). One card, not the game's two outfit buttons.
+- **The chooser.** A on the Mii card opens a strip **in that player's own box**, not a shared page, so 12 players
+  choose at once: the Mii's face and name, left / right steps through the list, A takes it, B goes back to the
+  cards. Up / down picks the outfit (A or B, the game's ids +0 / +2). Everyone sees the same list in the same order;
+  each player has their own cursor; two players may take the same Mii (the game allows it: each racer gets a copy).
+  The list: the console's Miis (`MiiManager` +724, PAL 809BD710; up to 100), then the six guests. A long list wants
+  a faster jump (L / R by 10) rather than a grid; event PCs will have few.
+- **While choosing:** the Mii is loaded into the player's own slot, so the face, name and character id are the real
+  ones. Slot = the player's join rank (`JoinRank`: racer r); because a join or leave can shift ranks, Start reloads
+  every Mii pick into slot r right before the copy (a load is cheap).
+- **The pick:** character id from the Mii's size, sex and outfit (`MiiCharacter`, the game's 8084E7CC: small 24,
+  medium 30, large 36; +1 female; +2 outfit B); the vehicle page uses that id's weight class, as any character.
+- **The cap:** a fifth Mii in the game is refused (the cancel sound, the box says "4 Miis at most"); counted over
+  joined players only.
+- **The name:** the Mii's name for the box and the race tag. Our RmlUi page needs it as text: read the UTF-16 name
+  from the loaded Mii (offset to confirm during the build) rather than the game's message 9501 path the old pages use.
+
+## 4. The Mii's figure on our page
+
+- **Players 1-4 (ports whose model is one of the game's four):** the game already has the parts. Our page's
+  `MenuDriverModelMgr` is made with count 4, so entries 24-31 (two Mii models per player) exist. The game's own
+  rebuild after the Mii page, 8084E20C (PAL 80831534; called from `MiiSelect::OnButtonClick` 8082B914) takes
+  (mgr, player, Mii), stores the Mii at +68[p], and rebuilds that player's two Mii models only when the current
+  section is 0x54, which ours is. Then `SetPlayerCharacter` with the Mii id points the slot at entry 24+2p(+1).
+  Our page's model p is port p, so this fits ports 0-3 directly. To confirm: how `SetPlayerCharacter` (8084D9D8)
+  maps a Mii id to the player's entry.
+- **Players 5-12 (the banks):** no Mii entries exist for them (the array is 24 + 2 x 4), and `menu_models.part.h`
+  skips ids 24+. They need per-player copies built by the game's Mii builder (8084DDD8, PAL 80831100 inferred) on
+  a heap of their own: exactly the pattern of `w/fe-model-copies` (shared note `fe-own-model-copies.md`), which
+  builds per-player character copies for two players on one character. A Mii copy is that plus a MiiHeadsModel;
+  memory per copy unmeasured (guess 40-100 KB with the head). Do it **after** that branch is in, on its heaps, as
+  its own task.
+- **Until then: the face.** Every player on a Mii shows the Mii's face where the figure goes (and in the chooser).
+  The face is the Mii store's 48 px picture; our RmlUi page can show game textures only through
+  `register_copy_texture` (EFB copies), so the face needs a small path that decodes the guest texture into an RGBA
+  image the page can use. Half a day. Same face for all 12, so the page looks the same for everyone in phase B.
+
+## 5. Options
+
+| | What | Cost | Risk |
+|---|---|---|---|
+| **A** | Mii card for players 1-4 only (racers 1-4); players 5-12 get the cancel sound on it. Game's 3D figure for 1-4. | ~1 day | Low. But at events, 8 of 12 players see a card they can't take |
+| **B** | All 12 players, at most 4 Miis a game. Card, chooser in each box, slot load + copy + guard at Start. Face picture for everyone; the 3D Mii figure for ports 1-4 can follow as a small step | ~2 days | Low-medium: the race path is measured (doc 90); new is our Start's load and copy, and the face texture path |
+| **C** | B, then no cap and 3D Miis for all: voices widened to 12, Mii model copies for 5-12, race memory at 12 Miis measured (MEM2 faces if short) | B + ~1-2 weeks | Medium-high: race memory at 12 screens; menu heap room for 8 more Mii copies; depends on `w/fe-model-copies` |
+
+**Recommended: B now**, then C's three pieces as separate backlog rows in this order: voices to 12 (small-medium),
+race memory at 12 Miis (time-boxed), 3D Mii figures for 5-12 (after `w/fe-model-copies`). B keeps the empty spot's
+meaning simple for the user (one Mii card, everyone can use it) and reuses code the game's pages already proved.
+
+## 6. Plan for B (for the worker who builds it)
+
+Files: `menu_front_end.part.h` (card, step, chooser state, `WriteScenario`), `front_end_page.cpp` (card 25, the
+chooser strip, the face), `menu_front_end_models.part.h` (ports 1-4's figure, optional). Move the Mii helpers out
+of `menu_character_select.part.h` into a shared part (or call them) instead of copying: `LoadExtraMii` generalised
+to slot r, `MiiCharacter`, `ConsoleMiis`. Coordinate with the owners of `w/fe-own-pages` (same files).
+
+1. Card 25 (`kCards` gains `{0xFF, ...}` placeholder for "Mii"; the grid's 25th spot), A opens the chooser.
+2. Chooser per port: index, outfit; load into slot `JoinRank(port)`; name and face shown; A takes, B back; cap 4.
+3. `WriteScenario`: for each player on a Mii, reload into slot r, set the character id from the loaded Mii; if the
+   load failed, the weight class's starter (log line as doc 90's); then call `CopyMiisToRacedata` (PAL 805E39D8).
+4. Test case `FEMII` (`MKW_TEST_FRONT_END` with a rule to put port 1 and port 6 on Miis, guests): the race at 12
+   screens loads, racers 1 and 6 are Miis with their names; and `FEMII5` (a fifth Mii is refused). M12 and FE12
+   still pass.
+
+Not covered by B: Mii voices for a fifth Mii, 3D figures for 5-12, the award scene with a Mii, a console with 100
+Miis (list speed).
