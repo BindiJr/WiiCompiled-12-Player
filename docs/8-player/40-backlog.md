@@ -22,6 +22,7 @@ The conductor keeps this current; the user reorders. Within the 2-3 code-worker 
 | 4i | **Mii voices to 12** (doc 104 option C, part 1; after 4h). The game caps Mii voices at 4 per game. |
 | 4j | **Race memory at 12 Miis** (doc 104 C, part 2; after 4i). |
 | 4k | **3D Miis for players 5-12** (doc 104 C, part 3; after w/fe-model-copies and 4j). Menu Mii figures stop at entries 24+2p. |
+| 4l | **Bug: NULL read in Pages::RegisteredPads::OnInit when the menu loads after a race** (seen Dec 20 by the fe-model-copies worker in FE12 with all 12 on one character; also there with own models off, so it predates that branch). No crash seen; needs a look. |
 | 4e | **Profiles and stats** (parked by the user Dec 19 until the pick pages work): scope narrowed to cups (a night's standings across races with the game's Grand Prix points) plus Mario Kart Wii's VR rating per named player, nothing more. Notes: shared notes `front-end-1-stats-parked.md`. May build on results-export. | parked |
 | 5 | **E2-E4** (set format, presets, organiser panel) once the org has picked its points table and rules; Mii names in the results export | org input |
 | 6 | ~~12 players: M16~~ works (Dec 13, 8b180ac); M16-M18 closed except M17's picture | done |
