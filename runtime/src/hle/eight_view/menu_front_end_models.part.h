@@ -92,7 +92,19 @@ std::array<int8_t, kMaxLocals> g_feKartShown = FilledArray<int8_t, kMaxLocals>(-
 // kart's animations and MenuKartModel::Update places the kart at the game's menu size and turns it (the turntable);
 // standing, SwitchState hides the kart. 2 and 3 need the on-kart animations, which MenuKartModelMgr::Load prepares
 // once the character's kart archive is in (driver model +16): until then the pose waits.
-std::array<uint8_t, kMaxLocals> g_fePose{};
+// (kPoseUnknown: the game may leave a driver riding, from its own pages or a race's way back, or put it so with a new
+// character: set once whatever it is.)
+constexpr uint8_t kPoseUnknown = 0xff;
+// Standing: 1, not 0. SwitchState does nothing when the state is the one asked for, and a driver can be in state 0 with
+// its kart's riding animations still on (the game's own pages leave them so): asking 0 then leaves it seated with no
+// kart. 1 is standing too and puts the standing animations back (driver model +12).
+constexpr uint8_t kStand = 1;
+// Each player's driver model as last posed (0 until then, or after a new character). The game keeps one driver model a
+// character, not a player (MenuDriverModel::SetPlayerCharacter hands a slot the character's): two players on the same
+// character share it, and its pose is whichever of them set it last. Our page shows the model for a player only while
+// its real state (+8) fits their step (PoseFits), else their flat picture.
+std::array<uint32_t, kMaxLocals> g_feModelPtr{};
+std::array<uint8_t, kMaxLocals> g_fePose = FilledArray<uint8_t, kMaxLocals>(kPoseUnknown);
 bool FrontEndPose(CpuContext* ctx, uint32_t p, uint32_t pose, uint32_t vehicle) {
     const bool extra = p >= kNativeLocals;
     const uint32_t s = extra ? (p - kNativeLocals) % kNativeLocals : p;
@@ -107,6 +119,8 @@ bool FrontEndPose(CpuContext* ctx, uint32_t p, uint32_t pose, uint32_t vehicle) 
     const uint32_t drivers = IsGuestPointer(mgr) ? Memory::Read32(mgr + 20) : 0u;
     const uint32_t model = IsGuestPointer(drivers) ? Memory::Read32(drivers + kDriverSlots + 12 * s + 8) : 0u;
     bool done = false;
+    const uint32_t director = IsGuestPointer(model) ? Memory::Read32(model + 4) : 0u;
+    if (IsGuestPointer(model)) g_feModelPtr[p] = model;
     if (IsGuestPointer(model) && (pose < 2 || Memory::Read32(model + 16) != 0)) {
         const CpuContext saved = *ctx;
         if (pose >= 2) Memory::Write32(model + 20, vehicle); // (as VehicleModelControl::OnUpdate does)
@@ -118,7 +132,10 @@ bool FrontEndPose(CpuContext* ctx, uint32_t p, uint32_t pose, uint32_t vehicle) 
         done = Memory::Read32(model + 8) == pose;
     }
     if (extra) EightViewMenuModelsB(false);
-    if (done) RT_LOGF("eight-view", "front end: model %u: pose %u%c", p + 1, pose, 10);
+    if (done) {
+        RT_LOGF("eight-view", "front end: model %u: pose %u (model %08x, director %08x, anims %08x %08x)%c", p + 1, pose, model, director,
+                IsGuestPointer(model) ? Memory::Read32(model + 12) : 0u, IsGuestPointer(model) ? Memory::Read32(model + 16) : 0u, 10);
+    }
     return done;
 }
 
@@ -164,10 +181,18 @@ void FrontEndKartsStep(CpuContext* ctx, uint32_t mgr) {
             RT_LOGF("eight-view", "front end: kart %u: character %u's karts asked for%c", p + 1, character, 10);
         }
         const uint8_t loaded = extra ? Bank().kart[s * 16 + 9] : Memory::Read8(karts + 8 + 16 * s + 9);
-        if (loaded == 0) continue;
+        if (loaded == 0) {
+            // (No kart yet: a player still on the character step stands all the same.)
+            if (!want && g_fePose[p] != kStand) {
+                bank.reset();
+                if (FrontEndPose(ctx, p, kStand, 0)) g_fePose[p] = kStand;
+            }
+            continue;
+        }
         const bool ask = g_feKartVehicle[p] != static_cast<int32_t>(vehicle);
         const bool show = g_feKartShown[p] != (want ? 1 : 0);
-        const uint8_t pose = !want ? 0u : g_fe.stage[p] >= 2 ? 3u : 2u;
+        // (Picked: 3 from 2 only, as the game's page goes; from standing, 2 first.)
+        const uint8_t pose = !want ? kStand : g_fe.stage[p] >= 2 && (g_fePose[p] == 2 || g_fePose[p] == 3) ? 3u : 2u;
         if (!ask && !show) {
             bank.reset();
             if (g_fePose[p] != pose && FrontEndPose(ctx, p, pose, vehicle)) g_fePose[p] = pose;
@@ -197,6 +222,41 @@ void FrontEndKartsStep(CpuContext* ctx, uint32_t mgr) {
     }
 }
 
+// Player p off a character another player is on too: the model they shared (one a character) may ride on animations
+// from p's kart archive (MenuKartModelMgr::Load prepares +16 from whichever slot loaded that character last), which p's
+// next character's archive replaces. So, as DetachExtraDriverAnims does for a slot's own driver: the model back on its
+// own transformator, +16 cleared (SwitchState skips a 0), and each other player's kart archive loaded again, whose Load
+// prepares +16 from their own; their pose set again once it is (till then their picture: PoseFits).
+void LeaveSharedModel(CpuContext* ctx, uint32_t p) {
+    const int32_t character = g_feModel[p];
+    if (character < 0) return;
+    bool shared = false;
+    for (uint32_t q = 0; q < kMaxLocals; ++q) {
+        if (q == p || (g_fe.joined >> q & 1u) == 0 || g_feModel[q] != character) continue;
+        shared = true;
+        g_feKartCharacter[q] = -1;
+        g_fePose[q] = kPoseUnknown;
+        if (q >= kNativeLocals) {
+            const BankScope bank((q - kNativeLocals) / kNativeLocals);
+            Bank().kartCharacter[(q - kNativeLocals) % kNativeLocals] = -1;
+        }
+    }
+    const uint32_t model = g_feModelPtr[p];
+    if (!shared || !IsGuestPointer(model) || Memory::Read32(model + 16) == 0) return;
+    const uint32_t director = Memory::Read32(model + 4);
+    const uint32_t own = Memory::Read32(model + 12);
+    if (IsGuestPointer(director) && IsGuestPointer(own) && Memory::Read32(director + 40) != own) {
+        const CpuContext saved = *ctx;
+        ctx->gpr[3] = director;
+        ctx->gpr[4] = own;
+        ctx->gpr[5] = 0;
+        MKW_GUEST_FUNC(8055F7D8)(ctx); // ModelDirector::ChangeTransformator
+        *ctx = saved;
+    }
+    Memory::Write32(model + 16, 0);
+    RT_LOGF("eight-view", "front end: model %u: off character %d, shared: its kart animations cleared%c", p + 1, character, 10);
+}
+
 // Each frame on our page: each joined player's model is their card's character (MenuDriverModel::SetPlayerCharacter,
 // what MenuModelMgr::RequestDriverModel ends in; players 5-12's in their bank's slots, as PutEarlierPicks does).
 void FrontEndModelsStep(CpuContext* ctx) {
@@ -212,8 +272,9 @@ void FrontEndModelsStep(CpuContext* ctx) {
         }
         // Off the kart first: a riding driver uses its kart archive's animations, which the new character's archive
         // replaces (menu_kart_select.part.h, DetachExtraDriverAnims).
-        if (g_fePose[p] != 0 && FrontEndPose(ctx, p, 0, 0)) g_fePose[p] = 0;
-        if (g_fePose[p] != 0) continue;
+        if (g_fePose[p] != kStand && FrontEndPose(ctx, p, kStand, 0)) g_fePose[p] = kStand;
+        if (g_fePose[p] != kStand) continue;
+        LeaveSharedModel(ctx, p);
         const CpuContext saved = *ctx;
         if (p < kNativeLocals) {
             if (p >= Memory::Read8(mgr + 33)) continue;
@@ -237,6 +298,8 @@ void FrontEndModelsStep(CpuContext* ctx) {
             SwapDriverSlots();
         }
         g_feModel[p] = static_cast<int32_t>(character);
+        g_fePose[p] = kPoseUnknown;
+        g_feModelPtr[p] = 0;
         RT_LOGF("eight-view", "front end: model %u: character %u%c", p + 1, character, 10);
     }
     // Each player's kart from the vehicle step on, the driver riding it (MKW_TEST_FRONT_END_MODELS=5: drivers only, to
@@ -295,7 +358,8 @@ extern "C" void ModelRenderer_OnInit_805f5230(CpuContext* ctx) {
     g_feKartCharacter.fill(-1);
     g_feKartVehicle.fill(-1);
     g_feKartShown.fill(-1);
-    g_fePose.fill(0);
+    g_fePose.fill(kPoseUnknown);
+    g_feModelPtr.fill(0);
     uint32_t holders = 0;
     for (uint32_t i = 0; i < kMaxLocals; ++i) holders += FrontEndModelHolder(i) != 0 ? 1u : 0u;
     RT_LOGF("eight-view", "front end: models: %u textures for %u players%c", holders, g_fe.players, 10);
@@ -334,4 +398,11 @@ uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height) {
     return IsGuestPointer(buffer) ? buffer : 0u;
 }
 bool ModelShown(uint32_t port) { return port < kMaxLocals && g_feModel[port] >= 0; }
+// The driver on their kart (the kart shown, the driver posed on it): until then the row shows the flat pictures.
+// (The model's real state: a model shared with another player on the same character is in theirs as often as not.)
+bool PoseFits(uint32_t port, bool riding) {
+    if (port >= kMaxLocals || !IsGuestPointer(g_feModelPtr[port])) return false;
+    const uint32_t state = Memory::Read32(g_feModelPtr[port] + 8);
+    return riding ? g_feKartShown[port] == 1 && (state == 2 || state == 3) : state <= 1;
+}
 } // namespace front_end
