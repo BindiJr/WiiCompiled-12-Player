@@ -106,3 +106,31 @@ The two-TV pictures show TV 1, with the other TV's rows dimmed on the right. Cop
    `front_end_page.cpp` / `menu_front_end.part.h`.
 4. For (b): a 10-Mii MiiGroup per TV and the shared-panel rules.
 5. The launcher's "Import Miis" (section 2).
+
+## 6. Option C: built (Dec 21, 2026, `w/mii-strip`)
+
+- **What a player sees:** while they choose, their own spot shows the game's Mii page in a row:
+  - 5 faces in a usual spot (the cursor's Mii big and lit), or 3 in a big two-TV spot;
+  - the name plate;
+  - the tab and place ("Guest" over "1/6");
+  - outfit A / B.
+  - Guests are named "Player", as on the game's page. Their stored name is "no name".
+- **The faces:**
+  - A MiiGroup the size of the list (the console's Miis, then the 6 guests) holds them.
+  - It is made with the game's own calls, the way MiiSelect::OnInit makes its group of 10: the constructor, then
+    `Init(group, count, kinds, heap)`.
+  - It lives on the system heap, made the first time a chooser opens, and stays for the whole game.
+    - The page's scene heaps refuse allocations once the scene runs: EGG panics with "DAME DAME".
+    - Init also allocates on the current heap, so the system heap is made current while it runs.
+- **Face drawing:** MiiRenderMgr draws a loaded Mii's face from a small request queue. Too many loads at once lose
+  requests, and those faces never appear. So the loading is paced:
+  - at most two of the players' own Miis a frame;
+  - one list Mii a frame, and none in a frame where a player's own Mii loads;
+  - any face not drawn within 45 frames is loaded again.
+- **Checks on Mark, all passing:** FEMII (now also checks that the list is made, with 6 Miis), FEMII12, FE12, FE8,
+  FEMODELS12, FETEAM12, M8, M12. FEMII also takes a later picture, `fe-mii-late`.
+- **Not tested:**
+  - a real `RFL_DB.dat` with console Miis;
+  - real pads;
+  - the system heap's room with a full 100-Mii console list. The heap's free room is logged at
+    `front end: Mii list:`.

@@ -299,6 +299,7 @@ struct MiiPick {
     bool choosing = false;  // the chooser is open (on the Mii card, stage kStageCharacter)
     bool load = false;      // index changed: load it into the slot (next frame with a CPU context)
     int32_t slot = -1;      // the store slot it was loaded into (-1 none)
+    uint32_t faceWait = 0;  // frames its face hasn't been drawn (a lost draw request: loaded again)
     std::string name;       // UTF-8
 };
 std::array<MiiPick, PAD_MAX_CONTROLLERS> g_mii;
@@ -351,11 +352,10 @@ std::string MiiName(uint32_t mii) {
 // GXTexObj (+8 width - 1, height - 1, format; +12 the physical address >> 5), then +32 its ready flag
 // (HasAllMiiTexObjs). RFL draws the face and copies it there from the EFB, so the picture lives in aurora's copy of that
 // destination (register_copy_texture), not in guest memory. The destination's guest address, 0 when not ready.
-uint32_t MiiFaceAddr(uint32_t s, uint32_t& w, uint32_t& h) {
-    const mkw::SectionParams params = mkw::SectionParams::Get();
-    if (!params.Valid() || MiiInSlot(s) == 0) return 0;
-    const uint32_t objs = Memory::Read32(params.Address() + kParamsMiiGroup + 8 + 2 * 4);
-    if (!IsGuestPointer(objs)) return 0;
+constexpr uint32_t kFaceKind = 2; // the 48 px face
+uint32_t FaceAddrIn(uint32_t group, uint32_t s, uint32_t& w, uint32_t& h) {
+    const uint32_t objs = Memory::Read32(group + 8 + kFaceKind * 4);
+    if (!IsGuestPointer(objs) || Memory::Read32(group + 40) <= s) return 0;
     const uint32_t obj = objs + s * 36;
     if (Memory::Read8(obj + 32) == 0) return 0;
     const uint32_t image0 = Memory::Read32(obj + 8);
@@ -363,6 +363,159 @@ uint32_t MiiFaceAddr(uint32_t s, uint32_t& w, uint32_t& h) {
     h = (image0 >> 10 & 0x3FFu) + 1;
     const uint32_t data = ((Memory::Read32(obj + 12) & 0xFFFFFFu) << 5) | 0x80000000u; // (MEM1 0x8..., MEM2 0x9...)
     return IsGuestPointer(data) && w <= 128 && h <= 128 ? data : 0u;
+}
+uint32_t MiiFaceAddr(uint32_t s, uint32_t& w, uint32_t& h) {
+    const mkw::SectionParams params = mkw::SectionParams::Get();
+    if (!params.Valid() || MiiInSlot(s) == 0) return 0;
+    return FaceAddrIn(params.Address() + kParamsMiiGroup, s, w, h);
+}
+
+// The chooser's strip of faces (doc 105 option C): the Mii at the cursor and its neighbours, as the game's Mii page
+// shows a sheet. That page loads its sheet's 10 Miis into a MiiGroup of its own (MiiSelect::OnInit USA 8082AF68: a new
+// MiiGroup, Init(group, 10, kinds)); ours holds the whole list (the console's Miis, then the 6 guests: slot i = list
+// index i), filled a few faces a frame around each choosing player's cursor. Our page's scene heap is locked by the
+// time a chooser opens (Dec 21, Mark: "locked"), so the list goes on the system heap the first time, and stays for
+// the game: each later visit finds its faces loaded.
+struct MiiList {
+    uint32_t group = 0, size = 0;
+    bool failed = false;        // (not made on this scene: no more tries)
+    std::vector<uint8_t> state; // per list index: 0 not loaded, 1 loaded, 2 failed
+    std::vector<uint16_t> wait; // per list index: frames since its load without its face drawn
+    uint32_t retries = 0;
+};
+MiiList g_list;
+constexpr uint32_t kMiiGroupBytes = 152;  // (MiiSelect::OnInit's new)
+// MiiRenderMgr draws a loaded Mii's face from a small queue of requests (RequestAddMii, USA 0x8076C830: a node from a
+// free list, then a message); too many loads at once lose some (Dec 21, Mark: faces that never came). So one list load
+// a frame, none in a frame the players' own Miis load, and a face not drawn after kFaceWait frames is loaded again.
+constexpr uint32_t kListLoadsPerFrame = 1;
+constexpr uint32_t kFaceWait = 45;
+constexpr int kStripReach = 2;            // faces each side of the cursor's
+// Mii `index` (the console's, then the guests) into slot s of `group`.
+bool LoadMiiInto(CpuContext* ctx, uint32_t group, uint32_t s, uint32_t index) {
+    if (Memory::Read32(group + 40) <= s) return false;
+    const uint32_t console = ConsoleMiis();
+    const CpuContext saved = *ctx;
+    ctx->gpr[3] = group;
+    ctx->gpr[4] = s;
+    if (index < console) {
+        ctx->gpr[5] = index;
+        MKW_GUEST_FUNC(805FA678)(ctx); // MiiGroup::LoadOfficialMii (USA 0x805D9D94)
+    } else {
+        ctx->gpr[5] = index - console;
+        MKW_GUEST_FUNC(805FA748)(ctx); // MiiGroup::LoadDefaultMii (USA 0x805D9E64)
+    }
+    *ctx = saved;
+    const uint32_t slots = Memory::Read32(group + 4);
+    const uint32_t mii = IsGuestPointer(slots) ? Memory::Read32(slots + s * 4) : 0u;
+    return IsGuestPointer(mii) && Memory::Read8(mii + kMiiValid) != 0;
+}
+void MakeMiiList(CpuContext* ctx) {
+    g_list = {};
+    g_list.failed = true;
+    const CpuContext saved0 = *ctx;
+    MKW_GUEST_FUNC(80008E84)(ctx); // RKSystem::GetStaticInstance
+    const uint32_t system = ctx->gpr[3];
+    *ctx = saved0;
+    const uint32_t heap = IsGuestPointer(system) ? Memory::Read32(system + 100) : 0u; // its system heap
+    const uint32_t size = MiiListSize();
+    if (!IsGuestPointer(heap) || (Memory::Read16(heap + 28) & 1u) != 0 || size == 0) {
+        RT_LOGF("eight-view", "front end: Mii list: no list (system heap %08x locked or missing)%c", heap, 10);
+        return;
+    }
+    const uint32_t before = CallHeapVirtual(ctx, heap, 36, 4); // getAllocatableSize(4)
+    const CpuContext saved = *ctx;
+    ctx->gpr[3] = kMiiGroupBytes;
+    ctx->gpr[4] = 4;
+    ctx->gpr[5] = heap;
+    MKW_GUEST_FUNC(80229814)(ctx); // EGG::Heap::Alloc(size, align, heap)
+    const uint32_t group = ctx->gpr[3];
+    *ctx = saved;
+    if (!IsGuestPointer(group)) {
+        RT_LOGF("eight-view", "front end: Mii list: no room for the group%c", 10);
+        return;
+    }
+    CallGuest1(ctx, MKW_GUEST_FUNC(805F9E78), group); // MiiGroup::MiiGroup (USA 0x805D9594)
+    // MiiGroup::Init(group, count, kinds, heap): its textures on `heap` (the game's page gives its scene's), its Miis
+    // on the current heap: the system heap too while it runs (the scene's heaps refuse allocations by now: "DAME DAME").
+    const uint32_t previous = CallGuest1(ctx, MKW_GUEST_FUNC(80229D74), heap); // EGG::Heap::BecomeCurrentHeap
+    const CpuContext saved1 = *ctx;
+    ctx->gpr[3] = group;
+    ctx->gpr[4] = size;
+    ctx->gpr[5] = 1u << kFaceKind;
+    ctx->gpr[6] = heap;
+    MKW_GUEST_FUNC(805FA04C)(ctx);
+    *ctx = saved1;
+    if (IsGuestPointer(previous)) CallGuest1(ctx, MKW_GUEST_FUNC(80229D74), previous);
+    const uint32_t after = CallHeapVirtual(ctx, heap, 36, 4);
+    if (Memory::Read32(group + 40) != size || !IsGuestPointer(Memory::Read32(group + 8 + kFaceKind * 4))) {
+        RT_LOGF("eight-view", "front end: Mii list: Init gave capacity %u, faces %08x (wanted %u): not used%c",
+                Memory::Read32(group + 40), Memory::Read32(group + 8 + kFaceKind * 4), size, 10);
+        return;
+    }
+    g_list.group = group;
+    g_list.size = size;
+    g_list.state.assign(size, 0);
+    g_list.wait.assign(size, 0);
+    g_list.failed = false;
+    RT_LOGF("eight-view", "front end: Mii list: %u Miis (%u the console's), %u KB of the system heap (%u KB free)%c", size,
+            ConsoleMiis(), (before - std::min(before, after)) >> 10, after >> 10, 10);
+}
+// Each frame on our page (after MiiStep): the faces around each choosing player's cursor, one a frame (none when
+// `busy`: a player's own Mii loaded this frame); faces not drawn in time loaded again, the players' own too.
+void MiiListStep(CpuContext* ctx, bool busy) {
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        MiiPick& m = g_mii[p];
+        uint32_t w = 0, h = 0;
+        if ((g_fe.joined >> p & 1u) == 0 || !OnMiiCard(p) || m.slot < 0 || m.load ||
+            MiiFaceAddr(static_cast<uint32_t>(m.slot), w, h) != 0) {
+            m.faceWait = 0;
+        } else if (++m.faceWait > kFaceWait) {
+            m.faceWait = 0;
+            m.load = true; // (MiiStep, next frame)
+            RT_LOGF("eight-view", "front end: player %u: Mii face not drawn, loading it again%c", p + 1, 10);
+        }
+    }
+    bool any = false;
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) any = any || ((g_fe.joined >> p & 1u) != 0 && OnMiiCard(p) && g_mii[p].choosing);
+    if (!any) return;
+    if (g_list.group == 0 && !g_list.failed) MakeMiiList(ctx);
+    if (g_list.group == 0) return;
+    for (uint32_t i = 0; i < g_list.size; ++i) {
+        uint32_t w = 0, h = 0;
+        if (g_list.state[i] != 1 || FaceAddrIn(g_list.group, i, w, h) != 0) {
+            g_list.wait[i] = 0;
+        } else if (++g_list.wait[i] > kFaceWait) {
+            g_list.state[i] = 0;
+            g_list.wait[i] = 0;
+            if (++g_list.retries <= 8) RT_LOGF("eight-view", "front end: Mii list: Mii %u's face not drawn, loading it again%c", i, 10);
+        }
+    }
+    if (busy) return;
+    uint32_t loads = 0;
+    const int n = static_cast<int>(g_list.size);
+    for (const int k : {0, 1, -1, 2, -2}) {
+        for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS && loads < kListLoadsPerFrame; ++p) {
+            if ((g_fe.joined >> p & 1u) == 0 || !OnMiiCard(p) || !g_mii[p].choosing) continue;
+            const uint32_t i = static_cast<uint32_t>(((std::max(g_mii[p].index, 0) + k) % n + n) % n);
+            if (g_list.state[i] != 0) continue;
+            const bool ok = LoadMiiInto(ctx, g_list.group, i, i);
+            g_list.state[i] = ok ? 1 : 2;
+            ++loads;
+            if (!ok) RT_LOGF("eight-view", "front end: Mii list: Mii %u NOT loaded%c", i, 10);
+        }
+    }
+}
+// The strip's face k places from player `port`'s cursor (0 its own): the list's face once loaded (the cursor's own
+// falls back on the player's slot), 0 none. Beyond the list's other Miis (a short list): none.
+uint32_t StripFace(uint32_t port, int k, uint32_t& w, uint32_t& h) {
+    const int n = static_cast<int>(MiiListSize());
+    if (port >= PAD_MAX_CONTROLLERS || n == 0 || std::abs(k) > std::min(kStripReach, (n - 1) / 2)) return 0;
+    const uint32_t i = static_cast<uint32_t>(((std::max(g_mii[port].index, 0) + k) % n + n) % n);
+    if (g_list.group != 0 && i < g_list.state.size() && g_list.state[i] == 1) {
+        if (const uint32_t face = FaceAddrIn(g_list.group, i, w, h); face != 0) return face;
+    }
+    return k == 0 && g_mii[port].slot >= 0 ? MiiFaceAddr(static_cast<uint32_t>(g_mii[port].slot), w, h) : 0u;
 }
 // Miis taken (past the cards) by joined players other than `port`.
 uint32_t MiisTaken(uint32_t except) {
@@ -385,19 +538,26 @@ uint32_t PortWeight(uint32_t port) {
     return size == 1 ? 0u : size == 2 ? 2u : 1u;
 }
 // Loads each port's Mii asked for (the chooser's steps), with its name. Each frame on our page.
-void MiiStep(CpuContext* ctx) {
+bool MiiStep(CpuContext* ctx) {
+    bool loaded = false;
+    uint32_t loads = 0;
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
         MiiPick& m = g_mii[p];
         if (!m.load || (g_fe.joined >> p & 1u) == 0 || m.index < 0) continue;
+        if (++loads > 2) break; // (two a frame: the face draw queue, MiiListStep; the rest next frame)
         m.load = false;
         const uint32_t s = JoinRank(p);
         const bool ok = LoadMiiSlot(ctx, s, static_cast<uint32_t>(m.index));
+        loaded = true;
         m.slot = ok ? static_cast<int32_t>(s) : -1;
         const uint32_t mii = ok ? MiiInSlot(s) : 0u;
         m.name = mii != 0 ? MiiName(mii) : std::string();
+        // (A guest: its stored name is "no name"; the game's page and race tag say "Player".)
+        if (ok && static_cast<uint32_t>(m.index) >= ConsoleMiis()) m.name = "Player";
         RT_LOGF("eight-view", "front end: player %u: Mii %d of %u in slot %u: %s \"%s\"%c", p + 1, m.index, MiiListSize(), s,
                 ok ? "loaded" : "NOT loaded", m.name.c_str(), 10);
     }
+    return loaded;
 }
 // The race start: every Mii pick into its racer's slot again (ranks may have moved since it was shown).
 void LoadRaceMiis(CpuContext* ctx) {
@@ -2152,6 +2312,11 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
                 FrameCaptureNamed("fe-mii");
             }
+            // (And later, the strips' faces loaded: doc 105.)
+            if (g_fe.screen == 1 && at == 44 && EnvSwitches::Get("MKW_TEST_FRONT_END_MII") != nullptr &&
+                EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+                FrameCaptureNamed("fe-mii-late");
+            }
             for (const TestPress& t : kPresses) {
                 if (t.screen == g_fe.screen && static_cast<int64_t>(t.frame) == at && (g_fe.joined >> t.port & 1u) != 0) {
                     if (t.screen == 0) (void)LobbyPress(t.port, t.buttons);
@@ -2162,7 +2327,8 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         }
         if (ctx != nullptr) {
             ShowBackModel(ctx);
-            MiiStep(ctx);
+            const bool busy = MiiStep(ctx);
+            MiiListStep(ctx, busy);
             FrontEndModelsStep(ctx);
             FlushSounds(ctx);
         } else {
@@ -2365,6 +2531,20 @@ std::string MiiNameOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_mii
 uint32_t MiiOutfit(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_mii[port].outfit : 0u; }
 uint32_t MiiPlace(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? static_cast<uint32_t>(std::max(g_mii[port].index, 0)) + 1 : 0u; }
 uint32_t MiiCount() { return MiiListSize(); }
+// The strip (doc 105): face k places from the cursor's, its tab ("Wii Console 4/12", "Guest 1/6").
+uint32_t MiiStripFace(uint32_t port, int k, uint32_t* width, uint32_t* height) {
+    uint32_t w = 0, h = 0;
+    const uint32_t data = OnMiiCard(port) ? StripFace(port, k, w, h) : 0u;
+    if (width != nullptr) *width = w;
+    if (height != nullptr) *height = h;
+    return data;
+}
+std::string MiiTabText(uint32_t port) {
+    if (port >= PAD_MAX_CONTROLLERS) return {};
+    const uint32_t i = static_cast<uint32_t>(std::max(g_mii[port].index, 0)), console = ConsoleMiis();
+    return i < console ? "Wii Console " + std::to_string(i + 1) + "/" + std::to_string(console)
+                       : "Guest " + std::to_string(i - console + 1) + "/" + std::to_string(kGuestMiis);
+}
 // The Mii's face picture: the guest address of its EFB copy's destination (aurora keeps the picture), 0 none yet.
 uint32_t MiiFaceBuffer(uint32_t port, uint32_t* width, uint32_t* height) {
     uint32_t w = 0, h = 0;

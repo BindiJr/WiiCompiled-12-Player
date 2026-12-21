@@ -273,9 +273,9 @@ $cases = @(
     @{ Name = 'FEMII'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_FRONT_END_MII = '1,3,6' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: test: player 6 on the Mii card', 'front end: player 1: Mii \d+ of \d+ in slot 0: loaded', 'front end: player 6: Mii \d+ of \d+ in slot 5: loaded',
-                  'front end: player 3: Mii ".*" \(outfit A\), character', 'front end: race: the Mii store copied into the racers',
+                  'front end: player 3: Mii "Player" \(outfit A\), character', 'front end: Mii list: 6 Miis', 'front end: race: the Mii store copied into the racers',
                   'front end: race racers: (1[89A-F]|2[0-9])/\w\w \w\w/\w\w (1[89A-F]|2[0-9])/\w\w \w\w/\w\w \w\w/\w\w (1[89A-F]|2[0-9])/', 'front end: back on our page')
-       Forbid = @('had Mii character', 'Mii isn.t in slot', 'NOT loaded', 'text past its box') }
+       Forbid = @('had Mii character', 'Mii isn.t in slot', 'NOT loaded', 'Mii list: no', 'text past its box') }
     # 12 Miis (doc 104 option C, doc 40 row 4i): every player a guest Mii at 12 screens; each Mii racer's voice is set (the
     # game's 4 local Mii voice entries, then each racer's own Mii's: eight_view_mii_voices.cpp), none silent.
     @{ Name = 'FEMII12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_FRONT_END_MII = '1,2,3,4,5,6,7,8,9,10,11,12' }

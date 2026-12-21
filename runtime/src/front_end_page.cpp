@@ -63,6 +63,8 @@ uint32_t MiiOutfit(uint32_t port);
 uint32_t MiiPlace(uint32_t port);
 uint32_t MiiCount();
 uint32_t MiiFaceBuffer(uint32_t port, uint32_t* width, uint32_t* height);
+uint32_t MiiStripFace(uint32_t port, int k, uint32_t* width, uint32_t* height); // doc 105: face k from the cursor's
+std::string MiiTabText(uint32_t port);
 uint32_t VehicleOf(uint32_t port);
 uint32_t MousePort();
 uint32_t CupCourse(uint32_t cup, uint32_t row);
@@ -296,6 +298,16 @@ img.model { width: 116dp; height: 116dp; }
 .player.card .arrow { width: 34dp; height: 28dp; }
 .player.card .dbox { width: 150dp; }
 .player.card .dbox .frame { width: 156dp; }
+/* Doc 105 option C: the Mii chooser in the player's spot, the game's Mii page in a row: its dark blue striped panel,
+   gold-framed faces (the cursor's larger and lit), the name plate with its gold glow, the tab, outfit A / B. */
+.mstrip { decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#0e3854 #0a2a40); }
+.mcell { border: 2dp #96801e; background-color: #0a1e2d; }
+.mcell.lit { border: 3dp #e1be28; background-color: #4a4818; }
+.mcell img { left: 0dp; top: 0dp; width: 100%; height: 100%; }
+.mplate { text-align: center; decorator: linear-gradient(90deg, #12161600 0%, #1c2016 14%, #6a661c 50%, #1c2016 86%, #12161600 100%); }
+.mtab { text-align: center; color: #e6e6e6; }
+.mout { text-align: center; border: 2dp #5a5a64; background-color: #28282e; }
+.mout.lit { border: 2dp #ffffff; }
 .okstamp { font-family: "KartFocus"; font-size: 72dp; line-height: 80dp; text-align: center; color: #ffe14a; }
 /* Two TVs: the other TV's players down the right, a step back. */
 .player.far, img.model.far { opacity: 0.72; }
@@ -592,6 +604,9 @@ std::string PageRml() {
                       Hex(c, 1, "").c_str(), p + 1, Hex(light, 1, "").c_str(), p + 1,
                       Hex(c, 0.45, "00").c_str(), Hex(c, 0.45, "d2").c_str(), Hex(c, 0.45, "d2").c_str(), Hex(c, 0.45, "00").c_str());
         css += buf;
+        std::snprintf(buf, sizeof(buf), ".mstrip.p%d { border: 3dp %s; }\n.mout.lit.p%d { background-color: %s; }\n", p + 1,
+                      Hex(c, 1, "").c_str(), p + 1, Hex(c, 1, "").c_str());
+        css += buf;
     }
     // The lobby (mockup 1): the 12 controllers, then the rules rows (the game's Rules page), Races, Screens, Start.
     std::string lobby;
@@ -670,7 +685,21 @@ std::string PageRml() {
                       "<div class=\"dbtn pl p%d hide\" id=\"dc%d\"></div><div class=\"dbtn pl p%d hide\" id=\"dm%d\"></div></div>\n",
                       p + 1, p, p % 2 == 0 ? 30 : 1890 - 560, 146 + (p / 2) * 125, Tag("", p + 1, 4, 13).c_str(), p, p, p, p, p, p + 1, p,
                       p + 1, p, p, p, p + 1, p, p + 1, p, p + 1, p, p + 1, p + 1, p, p + 1, p + 1, p, p + 1, p);
-        cols[p % 2] += buf;
+        std::string row = buf;
+        std::string strip = "<div class=\"mstrip p" + std::to_string(p + 1) + " hide\" id=\"ms" + std::to_string(p) + "\">";
+        for (int k = 0; k < 5; ++k) {
+            std::snprintf(buf, sizeof(buf), "<div class=\"mcell\" id=\"mc%d_%d\"><img id=\"mi%d_%d\" src=\"\"/></div>", p, k, p, k);
+            strip += buf;
+        }
+        std::snprintf(buf, sizeof(buf),
+                      "<div class=\"arrow p%d\" id=\"msl%d\"></div><div class=\"arrow right p%d\" id=\"msr%d\"></div>"
+                      "<div class=\"mplate t-white\" id=\"mpl%d\"></div><div class=\"mtab t-white\" id=\"mtb%d\"></div>"
+                      "<div class=\"mtab t-white\" id=\"mtp%d\"></div>"
+                      "<div class=\"mout t-white p%d\" id=\"moa%d\">A</div><div class=\"mout t-white p%d\" id=\"mob%d\">B</div></div>",
+                      p + 1, p, p + 1, p, p, p, p, p + 1, p, p + 1, p);
+        strip += buf;
+        row.insert(row.rfind("</div>"), strip);
+        cols[p % 2] += row;
         // (After the model: MKW_FRONT_END_CARDS's OK!, drawn over the driver's feet.)
         std::snprintf(buf, sizeof(buf),
                       "<img class=\"model hide\" id=\"mdl%d\" style=\"left: %ddp; top: %ddp;\" src=\"\"/>"
@@ -923,14 +952,18 @@ void SetBox(const std::string& id, int left, int top, int width = -1, int height
 std::string N(uint32_t i) { return std::to_string(i); }
 // A player's picture: their card's icon, or on the Mii card the Mii's own face once drawn (the EFB copy RFL made of it,
 // as the models' pictures: register_copy_texture).
+// A Mii face's picture source (its EFB copy's destination, registered once).
+std::string MiiFaceSource(uint32_t face, uint32_t w, uint32_t h) {
+    char source[40];
+    std::snprintf(source, sizeof(source), "efb://miiface-%08x", face);
+    static std::unordered_set<uint32_t> s_registered;
+    if (s_registered.insert(face).second) aurora::rmlui::register_copy_texture(source, GuestToHostPtr(face, 0), w, h);
+    return source;
+}
 std::string FaceSrc(uint32_t p) {
     uint32_t w = 0, h = 0;
     if (const uint32_t face = front_end::OnMii(p) ? front_end::MiiFaceBuffer(p, &w, &h) : 0u; face != 0) {
-        char source[40];
-        std::snprintf(source, sizeof(source), "efb://miiface-%08x", face);
-        static std::unordered_set<uint32_t> s_registered;
-        if (s_registered.insert(face).second) aurora::rmlui::register_copy_texture(source, GuestToHostPtr(face, 0), w, h);
-        return source;
+        return MiiFaceSource(face, w, h);
     }
     return std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOf(p) % kCardCount].code + "_64x64.tpl";
 }
@@ -1431,6 +1464,67 @@ RowA PlaceRow(const std::string& n, int left, int top, int height, uint32_t stag
     return r;
 }
 
+// Doc 105 option C: player p's Mii chooser over their spot (PlaceRow's), the game's Mii page in a row. A small spot
+// (116 high): 5 faces (the cursor's 74, the others 44), the plate under them; a big one (two TVs, 182): 3 faces (118 and
+// 78) and a bigger plate. The tab, the place and outfit A / B at the inner side; the tag's corner left free. On the
+// right column the faces move over and the side part goes to the other end, the Miis still in order left to right.
+void PlaceStrip(uint32_t p, const std::string& n, int height, bool right) {
+    constexpr int W = 560;
+    const bool small = height <= 130;
+    const int c = small ? 74 : 118, f = small ? 44 : 78, gap = small ? 6 : 8, reach = small ? 2 : 1;
+    const int cx = small ? 246 : 255, cy = small ? 8 + c / 2 : 18 + c / 2;
+    const int plateH = small ? 30 : 38, plateW = small ? 300 : 320, plateY = height - 6 - plateH;
+    const int shift = right ? W - 2 * cx : 0;                                 // (the faces' block, kept in order)
+    const auto side = [&](int x, int w) { return right ? W - x - w : x; };    // (the side part, mirrored)
+    SetBox("ms" + n, 0, 0, W, height);
+    for (int k = -2; k <= 2; ++k) {
+        const std::string id = n + "_" + std::to_string(k + 2);
+        uint32_t w = 0, h = 0;
+        const uint32_t face = std::abs(k) <= reach ? front_end::MiiStripFace(p, k, &w, &h) : 0u;
+        const bool shown = std::abs(k) <= reach && (face != 0 || k == 0);
+        SetClass("mc" + id, "hide", !shown);
+        if (!shown) continue;
+        const int size = k == 0 ? c : f;
+        const int x = k == 0 ? cx - c / 2 : k > 0 ? cx + c / 2 + gap + (k - 1) * (f + gap) : cx - c / 2 - gap - f + (k + 1) * (f + gap);
+        SetBox("mc" + id, x + shift, cy - size / 2, size, size);
+        SetClass("mc" + id, "lit", k == 0);
+        SetClass("mi" + id, "hide", face == 0);
+        if (face != 0) SetSrc("mi" + id, MiiFaceSource(face, w, h));
+    }
+    const int span = c / 2 + reach * (f + gap), aw = small ? 22 : 28, ah = small ? 30 : 40;
+    SetBox("msl" + n, cx - span - 6 - aw + shift, cy - ah / 2, aw, ah);
+    SetBox("msr" + n, cx + span + 6 + shift, cy - ah / 2, aw, ah);
+    SetBox("mpl" + n, cx - plateW / 2 + shift, plateY, plateW, plateH);
+    SetProp("mpl" + n, "font-size", std::to_string(small ? 26 : 34) + "dp");
+    SetProp("mpl" + n, "line-height", std::to_string(plateH) + "dp");
+    std::string name;
+    for (const char ch : front_end::MiiNameOf(p)) name += ch == '<' ? "&lt;" : ch == '>' ? "&gt;" : ch == '&' ? "&amp;" : std::string(1, ch);
+    SetText("mpl" + n, name.empty() ? "..." : name);
+    // The side part: the tab ("Wii Console" / "Guest"), the place in it, outfit A / B.
+    const std::string tab = front_end::MiiTabText(p);
+    const size_t space = tab.rfind(' ');
+    const int sx = small ? 414 : 434, sw = W - 6 - sx, th = small ? 26 : 32;
+    SetBox("mtb" + n, side(sx, sw), small ? 4 : 18, sw, th);
+    SetBox("mtp" + n, side(sx, sw), small ? 4 + th : 18 + th, sw, th);
+    for (const char* id : {"mtb", "mtp"}) {
+        SetProp(id + n, "font-size", std::to_string(small ? 20 : 24) + "dp");
+        SetProp(id + n, "line-height", std::to_string(th) + "dp");
+    }
+    SetText("mtb" + n, space == std::string::npos ? tab : tab.substr(0, space));
+    SetText("mtp" + n, space == std::string::npos ? std::string() : tab.substr(space + 1));
+    const int bw = small ? 56 : 50, bh = small ? 34 : 40, by = small ? height - 8 - bh : 100, bx = sx + (sw - 2 * bw - 8) / 2;
+    const bool b = front_end::MiiOutfit(p) != 0;
+    // (A then B, left to right, on both sides.)
+    SetBox("moa" + n, right ? side(bx, 2 * bw + 8) : bx, by, bw, bh);
+    SetBox("mob" + n, (right ? side(bx, 2 * bw + 8) : bx) + bw + 8, by, bw, bh);
+    for (const char* id : {"moa", "mob"}) {
+        SetProp(id + n, "font-size", std::to_string(small ? 24 : 28) + "dp");
+        SetProp(id + n, "line-height", std::to_string(bh - 4) + "dp");
+    }
+    SetClass("moa" + n, "lit", !b);
+    SetClass("mob" + n, "lit", b);
+}
+
 // MKW_FRONT_END_CARDS's grid: 2 rows of 12 small cards (the cursor follows: front_end::SetCardColumns).
 struct Box4 {
     int x, y, w, h;
@@ -1600,7 +1694,12 @@ void DrawChars(uint32_t joined) {
         Box4 modelBox{};
         if (cards && (in || far)) modelBox = PlaceCard(n, place[p], far, stage >= 3 ? 3 : 2); // (.pl's border: 3 dp lit)
         RowA rowA{};
-        if (!(cards && (in || far))) rowA = PlaceRow(n, rowX, rowY, big ? bigH : packedH > 0 ? packedH : tall ? 180 : 116, stage, right);
+        const int rowH = big ? bigH : packedH > 0 ? packedH : tall ? 180 : 116;
+        if (!(cards && (in || far))) rowA = PlaceRow(n, rowX, rowY, rowH, stage, right);
+        // (Doc 105: the Mii chooser's strip over the spot while choosing.)
+        const bool strip = !cards && stage == 0 && front_end::MiiChoosing(p);
+        SetClass("ms" + n, "hide", !strip);
+        if (strip) PlaceStrip(p, n, rowH, right);
         const bool rowIn = cards ? in || far : (shown >> p & 1u) != 0;
         SetClasses("row" + n, std::string(cards ? "player pl p" : "player own p") + N(p + 1) + (stage >= 3 ? " lit" : "") + (!cards && (tall || big) ? " tall" : "") +
                                   (cards ? " card" : "") + (far ? " far" : "") + (rowIn ? "" : " hide"));
@@ -1658,6 +1757,7 @@ void DrawChars(uint32_t joined) {
             SetClasses("dm" + n, std::string("dbtn pl") + (modern ? " lit t-lit" : " t-dim") + col + (stage == 2 ? "" : " hide"));
             for (const char* piece : {"veh", "vl", "vr", "dl", "dr", "db"}) SetClass(piece + n, "hide", true);
             SetClass("ok" + n, "hide", stage < 3);
+            if (strip) SetClass("mdl" + n, "hide", true); // (the model is drawn after the rows: over the strip)
             if (stage >= 3) {
                 SetBox("ok" + n, rowX + rowA.okX, rowY + rowA.okY, rowA.okW, rowA.okH);
                 SetProp("ok" + n, "font-size", std::to_string(rowA.okH * 9 / 10) + "dp");
