@@ -133,3 +133,20 @@ to slot r, `MiiCharacter`, `ConsoleMiis`. Coordinate with the owners of `w/fe-ow
 
 Not covered by B: Mii voices for a fifth Mii, 3D figures for 5-12, the award scene with a Mii, a console with 100
 Miis (list speed).
+
+## 7. Option B: built (Dec 21, 2026, `w/mii-plan`)
+
+- Card 24 is the Mii card (5 x 5 grid; the 12-wide grid's third row). A on it opens the chooser in the player's
+  box: `< name > A`, left / right through the console's Miis then the six guests, up / down outfit A / B, A takes it,
+  B back to the cards. A fifth Mii in a game gets the cancel sound. `MKW_FRONT_END_MIIS=0` hides the card.
+- The Mii shown is loaded into the player's slot (join rank) of the Mii store; Start reloads each Mii pick into its
+  racer's slot, writes the character id (size, sex, outfit), and calls `CopyMiisToRacedata`. Players 1-4's
+  characters also go into SectionParams +300 so the picks' Mii count sees them.
+- **The face:** RFL draws a Mii's face and copies it from the EFB into the store's texture, so guest memory holds
+  zeros; the page shows it through aurora's copy of that destination (`register_copy_texture`), as the 3D models.
+  The address: `MiiGroup::GetMiiTexObj` (texture object at group +8[kind] + slot x 36; ready flag +32).
+- The name: RFLAdditionalInfo's name at Mii +104 (confirmed: the test console's guests read "no name").
+- Not done in B: the 3D Mii figure (no model for any Mii player; the face shows instead); Mii voices on the page.
+- Checks (this PC): FEMII (players 1, 3, 6 guest Miis at 12 screens; racers 1, 3, 6 race as character 0x1E), FE12,
+  FE8, FEMODELS12, FETEAM12, M8, platform and GX tests pass. Pick page at 12 players: game thread 2.2 ms with three
+  Miis vs 2.1 ms with none, our page's part 0.25 vs 0.23 ms (not a quiet machine).
