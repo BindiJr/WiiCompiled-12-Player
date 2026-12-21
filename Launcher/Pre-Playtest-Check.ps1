@@ -306,9 +306,9 @@ $cases = @(
     @{ Name = 'REFRULES'; Env = $short + @{ MKW_MENU_BOOT = 'rules'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
     @{ Name = 'REFCHARS'; Env = $short + @{ MKW_MENU_BOOT = 'characters'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
     @{ Name = 'REFKARTS'; Env = $short + @{ MKW_MENU_BOOT = 'karts'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
-    # The game's own vehicle select with player 1 on a Mii (doc 104 section 10's reference): 2 players, pictures every
+    # The game's own vehicle select with player 1 on a Mii (doc 104 section 10's reference): 4 players (the walk's grid), pictures every
     # 250 frames from 1500 into MKW_CAPTURE_DIR\refkartsmii (frame-NNNNNN.bmp).
-    @{ Name = 'REFKARTSMII'; CapSub = 'refkartsmii'; Env = $short + @{ MKW_MENU_BOOT = 'karts'; MKW_MENU_RULES = 'mii=1'; MKW_TEST_MENU_PLAYERS = '2'; MKW_CAPTURE_FRAMES = '1500,1750,2000,2250,2500,2750,3000,3250,3500,3750,4000' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 300; Until = 'frame-004000' }
+    @{ Name = 'REFKARTSMII'; CapSub = 'refkartsmii'; Env = $short + @{ MKW_MENU_BOOT = 'karts'; MKW_MENU_RULES = 'mii=1'; MKW_TEST_MENU_PLAYERS = '4'; MKW_CAPTURE_FRAMES = '1500,1750,2000,2250,2500,2750,3000,3250,3500,3750,4000' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 300; Until = 'frame-004000' }
     @{ Name = 'REFDRIFT'; Env = $short + @{ MKW_MENU_BOOT = 'drift'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
     @{ Name = 'REFCUPS'; Env = $short + @{ MKW_MENU_BOOT = 'cups'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
     @{ Name = 'REFCOURSES'; Env = $short + @{ MKW_MENU_BOOT = 'courses'; MKW_TEST_MENU_PLAYERS = '4' }; Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 240; Until = '\[menu-boot\] reached' }
