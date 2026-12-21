@@ -443,7 +443,14 @@ void FrontEndModelsStep(CpuContext* ctx) {
         // Off the kart first: a riding driver uses its kart archive's animations, which the new character's archive
         // replaces (menu_kart_select.part.h, DetachExtraDriverAnims).
         if (g_fePose[p] != kStand && FrontEndPose(ctx, p, kStand, 0)) g_fePose[p] = kStand;
-        if (g_fePose[p] != kStand) continue;
+        if (g_fePose[p] != kStand) {
+            static std::array<uint32_t, kMaxLocals> s_waits{};
+            if (++s_waits[p] == 120) {
+                RT_LOGF("eight-view", "front end: model %u: character %d waits 2 s to stand (pose %u, was character %d, own copy %d)%c", p + 1,
+                        want, g_fePose[p], g_feModel[p], HasModelCopy(p) ? 1 : 0, 10);
+            }
+            continue;
+        }
         LeaveSharedModel(ctx, p);
         if (onMii && GameMiiModel(p) && p < Memory::Read8(mgr + 33)) {
             // (The comparison: the game's own rebuild of slot 0's Mii models for this Mii, then the slot on them.)
