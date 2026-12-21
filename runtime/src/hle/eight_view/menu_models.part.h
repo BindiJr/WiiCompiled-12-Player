@@ -361,8 +361,8 @@ void PutEarlierPicks(CpuContext* ctx) {
 // before each model is drawn (MenuModelMgr::Draw's hook), as Draw hides the array's. To build another: its director
 // out of the scene (ModelDirector's remove, USA 0x8055B3D4, as the Mii rebuild does), then ExpHeap::FreeAll.
 // MenuKartModelMgr::Load prepares a slot's on-kart animations through the slot's model, so a copy gets its own.
-// (0x50000 since the Mii figures, Dec 21: a Mii's body and head in one; the scene's MEM2 heap has over 100 MB free.)
-constexpr uint32_t kCopyHeapSize = 0x50000;
+// (A Mii's body and head take about 13 KB of it: Mark, Dec 21, 2026.)
+constexpr uint32_t kCopyHeapSize = 0x30000;
 constexpr uint32_t kCopyHeapMargin = 0x100000; // left in the scene heap after the kart heaps and these
 constexpr uint32_t kDriverModelBytes = 40;
 constexpr uint32_t kNoCopyCharacter = 13; // Toadette: her hair is tied to the array's model 13 (MenuDriverModelMgr +76)
