@@ -283,6 +283,15 @@ $cases = @(
        Expect = @('front end: player 12: Mii \d+ of \d+ in slot 11: loaded', 'front end: race: the Mii store copied into the racers',
                   'front end: race Mii voices \(racer:type\):( \d+:[0-3]){12}; 0 without a voice', 'front end: back on our page')
        Forbid = @('had Mii character', 'Mii isn.t in slot', 'NOT loaded', 'no Mii to take a voice', 'text past its box') }
+    # 3D Miis for all 12 (doc 40 row 4k): FEMII12's 12 Mii players, each with their own Mii model (body and head) on our
+    # page, standing and then on their kart, then the race and back.
+    @{ Name = 'FEMII3D'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_MODELS = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_FRONT_END_MII = '1,2,3,4,5,6,7,8,9,10,11,12' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)'
+       Expect = @('front end: model 1: own model of character \d+ with its Mii head', 'front end: model 12: own model of character \d+ with its Mii head',
+                  'front end: model 1: Mii \d+, character \d+ \(own model\)', 'front end: model 5: Mii \d+, character \d+ \(own model\)',
+                  'front end: model 12: Mii \d+, character \d+ \(own model\)', 'front end: model 1: pose 3', 'front end: model 12: pose 3',
+                  'front end: race: the Mii store copied into the racers', 'front end: back on our page')
+       Forbid = @('no model: the face', 'own model of character \d+ not built', 'had Mii character', 'NOT loaded', 'text past its box') }
     # Reference pictures of the game's own pages (doc 102 phase 1: our pages beside the game's). Each stops on its page
     # (the menu boot, 4 players); run with MKW_CHECK_SHOWN=1, MKW_CHECK_WINDOW=1920x1080, MKW_CHECK_SCREEN_ON=reached
     # and MKW_CAPTURE_DIR for a picture of the screen. REFCHARS12: the character select with 12 players.

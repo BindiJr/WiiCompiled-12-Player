@@ -361,7 +361,8 @@ void PutEarlierPicks(CpuContext* ctx) {
 // before each model is drawn (MenuModelMgr::Draw's hook), as Draw hides the array's. To build another: its director
 // out of the scene (ModelDirector's remove, USA 0x8055B3D4, as the Mii rebuild does), then ExpHeap::FreeAll.
 // MenuKartModelMgr::Load prepares a slot's on-kart animations through the slot's model, so a copy gets its own.
-constexpr uint32_t kCopyHeapSize = 0x30000;
+// (0x50000 since the Mii figures, Dec 21: a Mii's body and head in one; the scene's MEM2 heap has over 100 MB free.)
+constexpr uint32_t kCopyHeapSize = 0x50000;
 constexpr uint32_t kCopyHeapMargin = 0x100000; // left in the scene heap after the kart heaps and these
 constexpr uint32_t kDriverModelBytes = 40;
 constexpr uint32_t kNoCopyCharacter = 13; // Toadette: her hair is tied to the array's model 13 (MenuDriverModelMgr +76)
@@ -369,6 +370,7 @@ struct ModelCopy {
     uint32_t heap = 0;
     uint32_t model = 0; // the MenuDriverModel, 0 none
     int32_t character = -1;
+    uint32_t head = 0;  // a Mii's: its MiiHeadsModel (doc 104 section 4), 0 none
 };
 std::array<ModelCopy, kMaxLocals> g_copies{};
 uint32_t g_copiesMgr = 0;
@@ -448,24 +450,33 @@ void DropModelCopy(CpuContext* ctx, uint32_t p, bool free) {
         copy.model = 0;
         copy.character = -1;
     }
+    if (copy.head != 0) {
+        CallGuest1(ctx, MKW_GUEST_FUNC(8055F754), copy.head); // (a ModelDirector too: out of the scene)
+        copy.head = 0;
+    }
     if (free && copy.heap != 0) {
         CallGuest1(ctx, MKW_GUEST_FUNC(80226EBC), copy.heap); // EGG::ExpHeap::FreeAll
     }
 }
 
-// Player p's own model of `character`, built in their heap: the MenuDriverModel (0 if it can't be).
-uint32_t BuildModelCopy(CpuContext* ctx, uint32_t p, uint32_t character) {
+// Player p's own model of `character`, built in their heap: the MenuDriverModel (0 if it can't be). A Mii character
+// (24 on) with its Mii (`mii`, a Mii*): its body as the game's Mii builder makes it (MenuDriverModelMgr, USA
+// 0x8084DDD8: the same BRRES handle calls with the Mii's character), the array's entry 24 the model's template, and
+// its head (MiiHeadsModel, as MenuDriverModelMgr::__ct makes players 1-4's) on that body.
+constexpr uint32_t kMiiCharacters = 42; // 24-41: three sizes x outfits A-C x male, female
+uint32_t BuildModelCopy(CpuContext* ctx, uint32_t p, uint32_t character, uint32_t mii = 0) {
     const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
     const uint32_t drivers = IsGuestPointer(mgr) ? Memory::Read32(mgr + 20) : 0u;
     const uint32_t array = IsGuestPointer(drivers) ? Memory::Read32(drivers + 4) : 0u;
     const uint32_t holder = Memory::Read32(MKW_GADDR(809C1850)); // model heap holder 0 (MenuDriverModelMgr's)
-    if (p >= kMaxLocals || !CopiesLive(mgr) || g_copies[p].heap == 0 || character >= 24 || character == kNoCopyCharacter ||
-        !IsGuestPointer(array) || !IsGuestPointer(holder)) {
+    const bool isMii = character >= 24;
+    if (p >= kMaxLocals || !CopiesLive(mgr) || g_copies[p].heap == 0 || character >= kMiiCharacters || (isMii && !IsGuestPointer(mii)) ||
+        character == kNoCopyCharacter || !IsGuestPointer(array) || !IsGuestPointer(holder)) {
         return 0;
     }
     DropModelCopy(ctx, p, true);
     const uint32_t heap = g_copies[p].heap;
-    const uint32_t entry = array + character * kDriverModelBytes;
+    const uint32_t entry = array + (isMii ? 24u : character) * kDriverModelBytes;
     const uint32_t shared = Memory::Read32(entry + 4);
     if (!IsGuestPointer(Memory::Read32(entry)) || !IsGuestPointer(shared)) {
         return 0;
@@ -507,6 +518,28 @@ uint32_t BuildModelCopy(CpuContext* ctx, uint32_t p, uint32_t character) {
     ok = ok && (CallGuest1(ctx, MKW_GUEST_FUNC(8081E78C), handle, director, character) & 0xFF) != 0; // LoadDriverModel
     CallGuest1(ctx, MKW_GUEST_FUNC(8081E29C), handle, 0xFFFFFFFFu); // MenuModelBRRESHandle::__dt
     *ctx = saved;
+    // A Mii's head, on this heap too: MiiHeadsModel::__ct(head, 5 (the menu's), body director, character - 24, Mii, 0),
+    // with MiiManager +613 set while it is made, as the game sets it around its own (USA 0x8084D9D8).
+    uint32_t head = 0;
+    if (ok && isMii) {
+        head = alloc(112);
+        const uint32_t miiMgr = Memory::Read32(MKW_GADDR(809BD710));
+        const uint8_t flag = IsGuestPointer(miiMgr) ? Memory::Read8(miiMgr + 613) : 0;
+        if (IsGuestPointer(miiMgr)) Memory::Write8(miiMgr + 613, 1);
+        if (head != 0) {
+            const CpuContext saved2 = *ctx;
+            ctx->gpr[3] = head;
+            ctx->gpr[4] = 5;
+            ctx->gpr[5] = director;
+            ctx->gpr[6] = character - 24;
+            ctx->gpr[7] = mii;
+            ctx->gpr[8] = 0;
+            MKW_GUEST_FUNC(807DBD80)(ctx); // MiiHeadsModel::__ct(Mii)
+            *ctx = saved2;
+        }
+        if (IsGuestPointer(miiMgr)) Memory::Write8(miiMgr + 613, flag);
+        ok = head != 0;
+    }
     CallGuest1(ctx, MKW_GUEST_FUNC(80229D74), previous);
     Memory::Write32(holder + 16, oldHeap);
     Memory::Write32(holder + 24, oldAllocator);
@@ -515,17 +548,21 @@ uint32_t BuildModelCopy(CpuContext* ctx, uint32_t p, uint32_t character) {
     if (!IsGuestPointer(own)) {
         RT_LOGF("eight-view", "front end: model %u: own model of character %u not built (load %d)%c", p + 1, character, ok ? 1 : 0, 10);
         g_copies[p].model = model; // (out of the scene if it got in, then freed)
+        g_copies[p].head = head;
         DropModelCopy(ctx, p, true);
         return 0;
     }
     Memory::Write32(model + 12, own);
+    if (isMii) Memory::Write32(model + 24, character); // (as SetPlayerCharacter sets a slot's model: its on-kart animations')
     Memory::Write32(model + 8, 0xFFFFFFFFu);
     CallGuest1(ctx, MKW_GUEST_FUNC(8082FB78), model, 0xFFFFFFFFu, 1); // MenuDriverModel::SwitchState (as the game's ctor)
     CallGuest1(ctx, MKW_GUEST_FUNC(8082FB78), model, 0xFFFFFFFFu, 0);
     g_copies[p].model = model;
     g_copies[p].character = static_cast<int32_t>(character);
-    RT_LOGF("eight-view", "front end: model %u: own model of character %u (model %08x, director %08x flags %08x, heap %u KB free)%c", p + 1,
-            character, model, director, Memory::Read32(director + 4), CallHeapVirtual(ctx, heap, 36, 4) >> 10, 10);
+    g_copies[p].head = head;
+    RT_LOGF("eight-view", "front end: model %u: own model of character %u%s (model %08x, director %08x flags %08x, heap %u KB free)%c", p + 1,
+            character, isMii ? " with its Mii head" : "", model, director, Memory::Read32(director + 4),
+            CallHeapVirtual(ctx, heap, 36, 4) >> 10, 10);
     return model;
 }
 
@@ -537,6 +574,9 @@ void UpdateModelCopies(CpuContext* ctx, uint32_t mgr) {
     for (const ModelCopy& copy : g_copies) {
         if (copy.model != 0) {
             CallModelVirtual(ctx, copy.model, 16, 0);
+        }
+        if (copy.head != 0) {
+            CallModelVirtual(ctx, copy.head, 12, 1); // (as MenuDriverModel::Update does a shown Mii's head)
         }
     }
 }
@@ -550,8 +590,30 @@ void HideModelCopies(CpuContext* ctx, uint32_t mgr) {
         if (copy.model != 0) {
             CallModelVirtual(ctx, copy.model, 24, 0);
         }
+        if (copy.head != 0) {
+            CallGuest1(ctx, MKW_GUEST_FUNC(8055F34C), copy.head, 0); // ModelDirector::ToggleTransparent (as Draw hides heads)
+        }
     }
 }
+// While MenuDriverModel::Draw(drivers, s) draws model p (slot s on p's own Mii model): p's head in the game's head
+// array (+72) at s, so Draw shows it with its body, as it shows players 1-4's Mii heads (and not the game's own head
+// for slot s, made for the slot's default Mii).
+struct HeadSwap {
+    uint32_t at = 0, old = 0;
+    HeadSwap(uint32_t p, uint32_t drivers, uint32_t s) {
+        if (p >= kMaxLocals || g_copies[p].head == 0 || !IsGuestPointer(drivers) || s >= kNativeLocals) return;
+        const uint32_t heads = Memory::Read32(drivers + 72);
+        if (!IsGuestPointer(heads) || Memory::Read32(drivers + kDriverSlots + s * 12 + 8) != g_copies[p].model) return;
+        at = heads + s * 4;
+        old = Memory::Read32(at);
+        Memory::Write32(at, g_copies[p].head);
+    }
+    ~HeadSwap() {
+        if (at != 0) Memory::Write32(at, old);
+    }
+    HeadSwap(const HeadSwap&) = delete;
+    HeadSwap& operator=(const HeadSwap&) = delete;
+};
 } // namespace
 
 // Players 5-8's bank in (their slots, renderer blocks and textures where players 1-4's are) or out.
@@ -719,7 +781,10 @@ void UpdateBankModels(CpuContext* ctx, uint32_t mgr) {
         const uint32_t slot = drivers + kDriverSlots + s * 12;
         const uint32_t character = Memory::Read32(slot);
         const uint32_t model = Memory::Read32(slot + 8);
-        if (character >= kFirstMiiCharacter || !IsGuestPointer(model) || Memory::Read32(model + 4) == 0) {
+        const uint32_t player = kNativeLocals + BankFirst() + s;
+        const bool ownMii = character >= kFirstMiiCharacter && player < kMaxLocals && g_copies[player].head != 0 &&
+                            g_copies[player].model == model;
+        if ((character >= kFirstMiiCharacter && !ownMii) || !IsGuestPointer(model) || Memory::Read32(model + 4) == 0) {
             continue;
         }
         const uint32_t fn = Memory::Read32(Memory::Read32(model) + 20);
@@ -772,6 +837,10 @@ extern "C" void MenuModelMgr_Draw_8059e4fc(CpuContext* ctx) {
     const uint32_t mgr = ctx->gpr[3];
     const uint32_t index = ctx->gpr[4];
     HideModelCopies(ctx, mgr); // (players' own models: shown only in their own slot's draw)
+    const auto gameDraw = [&] { // (players 1-4's slot `index`, its own Mii model's head with it)
+        const HeadSwap swap(index, Memory::Read32(mgr + 20), index);
+        MKW_GUEST_NEXT(8059E4FC)(ctx);
+    };
     // Index 4-7: bank 1's slot index-4 (players 5-8); 8-11: bank 2's (players 9-12).
     const uint32_t bankOfIndex = index >= kNativeLocals ? (index - kNativeLocals) / kNativeLocals : 0u;
     bool any = false;
@@ -781,7 +850,7 @@ extern "C" void MenuModelMgr_Draw_8059e4fc(CpuContext* ctx) {
     }
     if (index >= kMaxLocals || !any || Memory::Read8(mgr + 32) == 0 ||
         (index >= kNativeLocals && [&] { const BankScope bank(bankOfIndex); return mgr != Bank().mgr || Bank().in || !BankReady(); }())) {
-        MKW_GUEST_NEXT(8059E4FC)(ctx);
+        gameDraw();
         return;
     }
     const uint32_t karts = Memory::Read32(mgr + 24);
@@ -805,7 +874,7 @@ extern "C" void MenuModelMgr_Draw_8059e4fc(CpuContext* ctx) {
         for (uint32_t b = 0; b < kExtraBanks; ++b) {
             hideBank(b);
         }
-        MKW_GUEST_NEXT(8059E4FC)(ctx);
+        gameDraw();
         return;
     }
     for (uint32_t b = 0; b < kExtraBanks; ++b) {
@@ -820,6 +889,7 @@ extern "C" void MenuModelMgr_Draw_8059e4fc(CpuContext* ctx) {
     if (IsGuestPointer(Memory::Read32(drivers + kDriverSlots + s * 12 + 8))) {
         ctx->gpr[3] = drivers;
         ctx->gpr[4] = s;
+        const HeadSwap swap(index, drivers, s);
         MKW_GUEST_FUNC(80830A80)(ctx); // MenuDriverModel::Draw
     }
     SwapDriverSlots();
