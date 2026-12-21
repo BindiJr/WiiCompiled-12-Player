@@ -293,10 +293,10 @@ $cases = @(
                   'front end: model 12: Mii \d+, character \d+ \(own model\)', 'front end: model 1: pose 3', 'front end: model 12: pose 3',
                   'front end: race: the Mii store copied into the racers', 'front end: back on our page')
        Forbid = @('no model: the face', 'own model of character \d+ not built', 'had Mii character', 'NOT loaded', 'text past its box') }
-    # Pictures of the 3D Miis at 12-player size (with MKW_CAPTURE_DIR): 8 players on Miis, the rest on characters (5: Toad), held on
-    # the page; frame-NNNNNN.bmp every 300 frames into MKW_CAPTURE_DIR\femii3dpic.
-    @{ Name = 'FEMII3DPIC'; CapSub = 'femii3dpic'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_MODELS = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_HOLD = '2400'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_FRONT_END_MII = '1,2,4,6,8,9,10,12'; MKW_CAPTURE_FRAMES = '3600,4200,4800,5400,6000' }
-       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 360; Until = 'frame-006000' }
+    # Pictures of the 3D Miis at 12-player size (with MKW_CAPTURE_DIR): 8 players on Miis, the rest on characters (5: Toad), as FEMII3D:
+    # fe-chars.bmp and the others into MKW_CAPTURE_DIR\femii3dpic.
+    @{ Name = 'FEMII3DPIC'; CapSub = 'femii3dpic'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_MODELS = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_FRONT_END_MII = '1,2,4,6,8,9,10,12' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)' }
     # A comparison for pictures (with MKW_CAPTURE_DIR): 4 players, player 1's Mii on the game's own Mii models (its rebuild),
     # player 2's on our own, players 3-4 on characters (MKW_TEST_FRONT_END_MII_GAME).
     @{ Name = 'FEMIICMP'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_MODELS = '1'; MKW_FRONT_END_PLAYERS = '4'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_MII = '1,2'; MKW_TEST_FRONT_END_MII_GAME = '1' }
