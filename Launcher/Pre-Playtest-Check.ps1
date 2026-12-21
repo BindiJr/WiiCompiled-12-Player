@@ -258,7 +258,7 @@ $cases = @(
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: start: 12 players, 2 TVs', 'front end: page: \d+ ids, no duplicates', 'front end: page: characters \(TV 1\): \d+ texts, text inside its boxes', 'front end: page: courses \(TV 1\): \d+ texts, text inside its boxes', 'Dual display canvas on', 'front end: back on our page',
                   'front end: drift \(M Modern, C Classic\): [MC]( [MC]){11}', 'picks: player 12: character .*drift .* \(shared pages\)',
-                  'front end: sound 7 for player 3', 'front end: sound: voice 0 \(character 0x0B\) for player 3', 'front end: sound: voice 1', 'front end: sound 8 for player 3 \(pick', 'front end: sound 68 for player 2', 'front end: sound 9 for player 1',
+                  'front end: sound 7 for player 3', 'front end: sound: voice 0 \(character 0x02\) for player 3', 'front end: sound: voice 1', 'front end: sound 8 for player 3 \(pick', 'front end: sound 68 for player 2', 'front end: sound 9 for player 1',
                   'front end: screens: player 1 can.t join TV 2: it has 8', 'front end: screens: TV 1 2 3 4 5, TV 2 1 6 7 8 9 10 11 12',
                   'front end: screens: players 1-12 on TVs 2 1 1 1 1 2 2 2 2 2 2 2', 'dual display: 12 screens, uneven: 4 left \(2x2\), 8 right \(4x2\)', 'front end: page: screens \(TV 1\): \d+ texts, text inside its boxes'); Forbid = @('text past its box', 'NOT all picked') }
     # FE12 with the 3D models (MKW_FRONT_END_MODELS=1): each player's driver, then from the vehicle step the driver on their kart
