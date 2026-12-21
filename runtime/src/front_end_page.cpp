@@ -1421,7 +1421,8 @@ RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t 
     const int aw = 30, ah = std::min(84, areaH * 6 / 10), room = arrows ? tw - 2 * aw - 8 : tw;
     SetBox("al" + n, pad, areaTop + (areaH - ah) / 2, aw, ah);
     SetBox("ar" + n, W - pad - aw, areaTop + (areaH - ah) / 2, aw, ah);
-    const int s = stage == 0 ? std::min(areaH * 100 / 51, room * 100 / 30) : std::min(room * 100 / 56, areaH * 100 / 40);
+    // (At most 520: the model's texture is drawn no larger than about twice its size in the tallest panels.)
+    const int s = std::min(520, stage == 0 ? std::min(areaH * 100 / 51, room * 100 / 30) : std::min(room * 100 / 56, areaH * 100 / 40));
     r.model = s;
     r.modelLeft = W / 2 - s / 2;
     r.modelTop = floor - s * 91 / 100;
@@ -1516,10 +1517,14 @@ void DrawChars(uint32_t joined) {
     }();
     const bool sides = g_perTv && sidesOn;
     const uint32_t others = joined & ~own, shown = sides ? joined : own;
-    // The panels (doc 106, layout C): 180 x 371 when more than 8 are shown, 3 a row each side of the grid; else
-    // 275 x 371, 2 a row. Read as English: the left side's top row P1 P2 P3, under it P4 P5 P6; the right side's
-    // P7 P8 P9 over P10 P11 P12 (the user, Dec 21). Two TVs: every player in the same place on both, the other TV's dimmed.
-    const int panelW = std::popcount(shown) > 8 ? 180 : 275, perRow = panelW == 180 ? 3 : 2, panelH = 371;
+    // The panels (doc 106, layout C): half the players each side of the grid (the left the first half, rounded up),
+    // read as English: at 12 the left side's top row P1 P2 P3, under it P4 P5 P6; the right side's P7 P8 P9 over P10
+    // P11 P12 (the user, Dec 21). More than 8: 180 x 371, 3 a row; 5-8: 275 x 371, 2 a row; 4 or fewer one row of
+    // full-height panels, 275 wide (560, a side's width, at 2 or 1). A row short of full centred in its side.
+    // Two TVs: every player in the same place on both, the other TV's dimmed.
+    const int count = std::popcount(shown), leftCount = (count + 1) / 2;
+    const int panelW = count > 8 ? 180 : count > 2 ? 275 : 560, perRow = count > 8 ? 3 : count > 2 ? 2 : 1;
+    const int panelH = count > 4 ? 371 : 752;
     // MKW_FRONT_END_CARDS=1 (the user's tall-cards idea, Dec 19): on a TV with 6 or fewer of its players, tall cards
     // along the bottom and the grid above in 2 rows of 12, gone once nobody on the TV is choosing a character (the
     // cards then take the height); a done player's card narrower, with OK!; on two TVs the other TV's players on a
@@ -1600,10 +1605,13 @@ void DrawChars(uint32_t joined) {
         // The player's panel (doc 106): its place among the shown, in reading order (above).
         const std::string n = N(p);
         const bool far = (sides || shelf) && (others >> p & 1u) != 0;
-        const uint32_t index = static_cast<uint32_t>(std::popcount(shown & ((1u << p) - 1u)));
-        const uint32_t half = index / (2 * perRow), within = index % (2 * perRow);
-        const int rowX = cards ? place[p].x : (half == 0 ? 30 : 1330) + static_cast<int>(within % perRow) * (panelW + 10);
-        const int rowY = cards ? place[p].y : 147 + static_cast<int>(within / perRow) * (panelH + 10);
+        const int index = std::popcount(shown & ((1u << p) - 1u));
+        const bool rightSide = index >= leftCount;
+        const int within = rightSide ? index - leftCount : index, onSide = rightSide ? count - leftCount : leftCount;
+        const int line = within / perRow, inLine = std::min(perRow, onSide - line * perRow);
+        const int lineX = (rightSide ? 1330 : 30) + (560 - (inLine * panelW + (inLine - 1) * 10)) / 2;
+        const int rowX = cards ? place[p].x : lineX + (within % perRow) * (panelW + 10);
+        const int rowY = cards ? place[p].y : 147 + line * (panelH + 10);
         Box4 modelBox{};
         if (cards && (in || far)) modelBox = PlaceCard(n, place[p], far, stage >= 3 ? 3 : 2); // (.pl's border: 3 dp lit)
         RowA rowA{};
