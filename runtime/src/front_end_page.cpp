@@ -271,10 +271,14 @@ img.model { width: 116dp; height: 116dp; }
 /* A player's own pages (PlaceRow): no plate, the tag's place a number in the colour; the name strip, the vehicle's
    plate, the arrow panels and the drift buttons the game's. */
 .player.own .tag { display: none; }
-.pnum { font-family: "KartNum"; font-size: 40dp; line-height: 44dp; }
-.player.tall .pnum { font-size: 50dp; line-height: 54dp; }
+/* (The number on a round badge in the colour, white: the user, Dec 20, a bare number read messy.) */
+.pnum { font-family: "KartNum"; font-size: 34dp; text-align: center; color: #ffffff; border: 3dp #ffffff; border-radius: 24dp;
+        font-effect: outline(2dp #00000099); }
+.player.tall .pnum { font-size: 42dp; border-radius: 29dp; }
 .nstrip, .vplate, .dbtn { text-align: center; }
 .player .apan .arrow { left: 10%; top: 25%; width: 80%; height: 50%; }
+/* (The game's arrow points left: flipped on the panel at the spot's right, so both point out.) */
+.player .apan.flip .arrow { decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl flip-horizontal); }
 .chip { width: 176dp; height: 64dp; }
 /* MKW_FRONT_END_CARDS: the grid's small cards; a tall card's arrows and drift plate narrower; OK! on a done card. */
 .card.mini { width: 104dp; height: 112dp; }
@@ -572,7 +576,7 @@ std::string PageRml() {
                       ".pl.lit.p%d { border: 3dp %s; decorator: " "repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, "
                       "#00000000 2dp, #00000000 4dp)" ", vertical-gradient(%s %s); }\n"
                       ".tag.p%d { background-color: %s; }\n.arrow.p%d { image-color: %s; }\n"
-                      ".pnum.p%d { color: %s; }\n"
+                      ".pnum.p%d { background-color: %s; }\n"
                       ".nstrip.p%d { decorator: " "repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp)"
                       ", linear-gradient(90deg, %s 0%%, %s 22%%, %s 78%%, %s 100%%); }\n",
                       p + 1, Hex(c, 0.55, "").c_str(), Hex(c, 0.34 * 1.15, "c8").c_str(), Hex(c, 0.34 * 0.85, "c8").c_str(), p + 1,
@@ -655,7 +659,7 @@ std::string PageRml() {
                       "<div class=\"arrow darr right p%d\" id=\"dr%d\"></div>"
                       "<div class=\"pnum p%d\" id=\"pnum%d\"></div>"
                       "<div class=\"apan pl lit p%d hide\" id=\"al%d\"><div class=\"arrow p%d\"></div></div>"
-                      "<div class=\"apan pl lit p%d hide\" id=\"ar%d\"><div class=\"arrow right p%d\"></div></div>"
+                      "<div class=\"apan pl lit p%d hide\" id=\"ar%d\"><div class=\"arrow p%d\"></div></div>"
                       "<div class=\"dbtn pl p%d hide\" id=\"dc%d\"></div><div class=\"dbtn pl p%d hide\" id=\"dm%d\"></div></div>\n",
                       p + 1, p, p % 2 == 0 ? 30 : 1890 - 560, 146 + (p / 2) * 125, Tag("", p + 1, 4, 13).c_str(), p, p, p, p, p, p + 1, p,
                       p + 1, p, p, p, p + 1, p, p + 1, p, p + 1, p, p + 1, p, p + 1, p + 1, p, p + 1, p + 1, p, p + 1, p);
@@ -1313,6 +1317,7 @@ void FitText(const std::string& id, int room, float base) {
 struct RowA {
     int model, modelLeft, modelTop; // the model's size and its box's place in the row
     int nameRoom, vehicleRoom, driftRoom;
+    int okX, okY, okW, okH;         // done: the OK!'s box in the row
     float text;                     // the spot's one text size
 };
 RowA PlaceRow(const std::string& n, int left, int top, int height, uint32_t stage, bool right) {
@@ -1323,8 +1328,11 @@ RowA PlaceRow(const std::string& n, int left, int top, int height, uint32_t stag
     const auto box = [&](const char* piece, int x, int y, int w, int h) { SetBox(piece + n, right ? W - x - w : x, y, w, h); };
     RowA r{};
     r.text = small ? 56.7f : 83.1f;
-    SetProp("pnum" + n, "text-align", right ? "right" : "left");
-    box("pnum", 4, 0, 60, small ? 40 : 50);
+    const int badge = small ? 42 : 52, badgeW = std::stoi(n) >= 9 ? badge * 3 / 2 : badge;
+    box("pnum", 4, 2, badgeW, badge);
+    SetProp("pnum" + n, "line-height", std::to_string(badge - 2) + "dp");
+    // (The arrow panels start under the badge.)
+    const int panelTop = 2 + badge + 6 + 6;
     // The model: the game's texture is a square with wide empty sides; a kart takes about 56% of its width and 51-91%
     // of its height, a standing driver about 30% and 40-91%. Its feet on the spot's floor.
     int s = small ? std::min(200, height * 100 / 55) : 280, cx = 0, floor = height - 6;
@@ -1337,9 +1345,9 @@ RowA PlaceRow(const std::string& n, int left, int top, int height, uint32_t stag
     } else if (stage == 1 && small) {
         const int pw = 44, ph = 84, kw = s * 56 / 100;
         cx = 4 + pw + 4 + kw / 2;
-        const int py = floor - s * 20 / 100 - ph / 2;
-        box("al", 4, py, pw, ph);
-        box("ar", 4 + pw + 8 + kw, py, pw, ph);
+        const int py = std::max(panelTop, floor - s * 20 / 100 - ph / 2), ph2 = std::min(ph, height - 4 - py);
+        box("al", 4, py, pw, ph2);
+        box("ar", 4 + pw + 8 + kw, py, pw, ph2);
         const int x0 = 4 + pw + 8 + kw + pw + 12, h = 56;
         box("vn", x0, (height - h) / 2, W - 4 - x0, h);
         SetProp("vn" + n, "line-height", std::to_string(h - 6) + "dp");
@@ -1350,8 +1358,9 @@ RowA PlaceRow(const std::string& n, int left, int top, int height, uint32_t stag
         s = std::min(280, (plateTop - 10) * 100 / 40);
         cx = W / 2;
         floor = plateTop - 4 + s * 9 / 100; // (the kart's wheels just over the plate)
-        box("al", 4, (height - ph) / 2, pw, ph);
-        box("ar", W - 4 - pw, (height - ph) / 2, pw, ph);
+        const int py = std::max(panelTop, (height - ph) / 2), ph2 = std::min(ph, plateTop - 4 - py);
+        box("al", 4, py, pw, ph2);
+        box("ar", W - 4 - pw, py, pw, ph2);
         box("vn", 4 + pw + 12, plateTop, W - 2 * (4 + pw + 12), plateH);
         SetProp("vn" + n, "line-height", std::to_string(plateH - 6) + "dp");
         r.vehicleRoom = W - 2 * (4 + pw + 12) - 24;
@@ -1366,9 +1375,11 @@ RowA PlaceRow(const std::string& n, int left, int top, int height, uint32_t stag
             box("dm", right ? x0 : x0 + bw + gap, (height - h) / 2, bw, h);
             r.driftRoom = bw - 20;
         } else {
-            // (Done: the chosen one alone, across.)
-            box("dc", x0, (height - h) / 2, W - 4 - x0, h);
-            box("dm", x0, (height - h) / 2, W - 4 - x0, h);
+            // (Done: OK! across, the buttons gone: the user, Dec 20.)
+            r.okW = W - 4 - x0;
+            r.okH = small ? 80 : 110;
+            r.okX = right ? 4 : x0;
+            r.okY = (height - r.okH) / 2;
             r.driftRoom = W - 4 - x0 - 20;
         }
         SetProp("dc" + n, "line-height", std::to_string(h - 6) + "dp");
@@ -1602,14 +1613,20 @@ void DrawChars(uint32_t joined) {
             SetText("pnum" + n, N(p + 1));
             SetClasses("who" + n, "nstrip t-white" + col + (stage == 0 ? "" : " hide"));
             SetClasses("vn" + n, "vplate pl lit t-white" + col + (stage == 1 ? "" : " hide"));
-            SetClasses("al" + n, "apan pl lit" + col + (stage == 1 ? "" : " hide"));
-            SetClasses("ar" + n, "apan pl lit" + col + (stage == 1 ? "" : " hide"));
+            SetClasses("al" + n, "apan pl lit" + col + (right ? " flip" : "") + (stage == 1 ? "" : " hide"));
+            SetClasses("ar" + n, "apan pl lit" + col + (right ? "" : " flip") + (stage == 1 ? "" : " hide"));
             const bool modern = front_end::DriftOf(p) == 0;
             SetText("dc" + n, "Classic");
             SetText("dm" + n, "Modern");
-            SetClasses("dc" + n, std::string("dbtn pl") + (!modern ? " lit t-lit" : " t-dim") + col + (stage == 2 || (stage >= 3 && !modern) ? "" : " hide"));
-            SetClasses("dm" + n, std::string("dbtn pl") + (modern ? " lit t-lit" : " t-dim") + col + (stage == 2 || (stage >= 3 && modern) ? "" : " hide"));
-            for (const char* piece : {"veh", "vl", "vr", "dl", "dr", "db", "ok"}) SetClass(piece + n, "hide", true);
+            SetClasses("dc" + n, std::string("dbtn pl") + (!modern ? " lit t-lit" : " t-dim") + col + (stage == 2 ? "" : " hide"));
+            SetClasses("dm" + n, std::string("dbtn pl") + (modern ? " lit t-lit" : " t-dim") + col + (stage == 2 ? "" : " hide"));
+            for (const char* piece : {"veh", "vl", "vr", "dl", "dr", "db"}) SetClass(piece + n, "hide", true);
+            SetClass("ok" + n, "hide", stage < 3);
+            if (stage >= 3) {
+                SetBox("ok" + n, rowX + rowA.okX, rowY + rowA.okY, rowA.okW, rowA.okH);
+                SetProp("ok" + n, "font-size", std::to_string(rowA.okH * 9 / 10) + "dp");
+                SetProp("ok" + n, "line-height", std::to_string(rowA.okH) + "dp");
+            }
             FitText("who" + n, rowA.nameRoom, rowA.text);
             FitText("vn" + n, rowA.vehicleRoom, rowA.text);
             FitText("dc" + n, rowA.driftRoom, rowA.text);
