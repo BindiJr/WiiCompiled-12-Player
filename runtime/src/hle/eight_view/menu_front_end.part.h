@@ -300,7 +300,8 @@ struct MiiPick {
     bool choosing = false;  // the chooser is open (on the Mii card, stage kStageCharacter)
     bool load = false;      // index changed: load it into the slot (next frame with a CPU context)
     int32_t slot = -1;      // the store slot it was loaded into (-1 none)
-    uint32_t gen = 0;       // bumped on each load (the page's face picture source)
+    uint32_t gen = 0;       // bumped on each face read (the page's face picture source)
+    uint32_t faceIn = 0;    // frames until the face is read (the store may draw it after the load)
     std::string name;       // UTF-8
     std::vector<uint8_t> face; // RGBA8, straight alpha
     uint32_t faceW = 0, faceH = 0;
@@ -422,29 +423,32 @@ uint32_t PortWeight(uint32_t port) {
     const uint32_t size = mii != 0 ? Memory::Read32(mii + kMiiSize) : 0u;
     return size == 1 ? 0u : size == 2 ? 2u : 1u;
 }
-// Loads each port's Mii asked for (the chooser's steps), with its name and face. Each frame on our page.
+// Loads each port's Mii asked for (the chooser's steps), with its name; its face a few frames later. Each frame on
+// our page.
 void MiiStep(CpuContext* ctx) {
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
         MiiPick& m = g_mii[p];
-        if (!m.load || (g_fe.joined >> p & 1u) == 0 || m.index < 0) continue;
-        m.load = false;
-        const uint32_t s = JoinRank(p);
-        const bool ok = LoadMiiSlot(ctx, s, static_cast<uint32_t>(m.index));
-        m.slot = ok ? static_cast<int32_t>(s) : -1;
-        const uint32_t mii = ok ? MiiInSlot(s) : 0u;
-        m.name = mii != 0 ? MiiName(mii) : std::string();
-        std::vector<uint8_t> face;
-        uint32_t w = 0, h = 0;
-        const bool faced = mii != 0 && MiiFace(s, face, w, h);
-        {
+        if ((g_fe.joined >> p & 1u) == 0 || m.index < 0) continue;
+        if (m.faceIn > 0 && --m.faceIn == 0 && m.slot >= 0) {
+            std::vector<uint8_t> face;
+            uint32_t w = 0, h = 0;
+            const bool faced = MiiInSlot(static_cast<uint32_t>(m.slot)) != 0 && MiiFace(static_cast<uint32_t>(m.slot), face, w, h);
             const std::lock_guard<std::mutex> lock(g_miiFaceLock);
             m.face = faced ? std::move(face) : std::vector<uint8_t>{};
             m.faceW = faced ? w : 0;
             m.faceH = faced ? h : 0;
             ++m.gen;
         }
-        RT_LOGF("eight-view", "front end: player %u: Mii %d of %u in slot %u: %s \"%s\"%s%c", p + 1, m.index, MiiListSize(), s,
-                ok ? "loaded" : "NOT loaded", m.name.c_str(), faced ? "" : " (no face)", 10);
+        if (!m.load) continue;
+        m.load = false;
+        const uint32_t s = JoinRank(p);
+        const bool ok = LoadMiiSlot(ctx, s, static_cast<uint32_t>(m.index));
+        m.slot = ok ? static_cast<int32_t>(s) : -1;
+        const uint32_t mii = ok ? MiiInSlot(s) : 0u;
+        m.name = mii != 0 ? MiiName(mii) : std::string();
+        m.faceIn = ok ? 6u : 0u;
+        RT_LOGF("eight-view", "front end: player %u: Mii %d of %u in slot %u: %s \"%s\"%c", p + 1, m.index, MiiListSize(), s,
+                ok ? "loaded" : "NOT loaded", m.name.c_str(), 10);
     }
 }
 // The race start: every Mii pick into its racer's slot again (ranks may have moved since it was shown).
