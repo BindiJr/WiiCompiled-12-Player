@@ -150,3 +150,23 @@ Miis (list speed).
 - Checks (this PC): FEMII (players 1, 3, 6 guest Miis at 12 screens; racers 1, 3, 6 race as character 0x1E), FE12,
   FE8, FEMODELS12, FETEAM12, M8, platform and GX tests pass. Pick page at 12 players: game thread 2.2 ms with three
   Miis vs 2.1 ms with none, our page's part 0.25 vs 0.23 ms (not a quiet machine).
+
+## 8. Option C part 1: Mii voices for 12 (Dec 21, 2026, `w/mii-voices`, doc 40 row 4i)
+
+- **What was wrong:** CharacterActor::Link reads local Mii racer k's voice from the voice manager's 4-entry table
+  (+16992). From the fifth local Mii on, it read the count after the table (+17056) and then the sound pools: a
+  garbage voice or none.
+- **Fix:** `eight_view_mii_voices.cpp` hooks the copy into the actor (PAL 80866198). Given entries 4-11's place, it
+  gives the racer its own Mii's voice, the way Link already handles an entry of "none" (PAL 80869344). Entries 0-3 are
+  the game's. Each Mii racer's voice is logged, and the race logs `front end: race Mii voices (racer:type): ...`.
+- **Cap:** `kMaxGameMiis` in `eight_view_picks.h` is now 12. Our page, the game's own menus (`kMaxLocalMiis`) and
+  SetRacePicks all read it.
+- **Memory doesn't limit it:** with 12 Miis the race heap had 345 KB free, against 233 KB with 12 normal characters.
+- **Check FEMII12:** 12 guest Miis at 12 screens. Every racer gets a voice of type 0-3, none silent.
+- **Race time (Mark, 3 alternating pairs, MKW_PERF_STATS=1, 7 windows each):**
+  - Busy ms/frame on average: 12 Miis 9.25, 12 normal characters 8.99. That is +0.26 ms (+3%), the same in every
+    pair.
+  - The gap is in the first windows of the race; the last windows match.
+  - The voice hook runs only at race start (once per Mii racer), so the extra time is the game's own Mii racers
+    (heads, faces), not this change.
+- **Not tested:** a real console's Miis; picking with real pads; hearing the voices (the log shows the types only).

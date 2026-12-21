@@ -643,8 +643,8 @@ uint32_t MiiCharacter(uint32_t mii, uint32_t buttonCharacter) {
     return base + female + outfitB;
 }
 // Miis in the game so far: players 1-4's picked characters and players 5-12's picks. The game's Mii voice table
-// holds four (doc 90), so a fifth is refused until that is widened.
-constexpr uint32_t kMaxLocalMiis = 4;
+// holds four; the race gives the rest their own Mii's voice (eight_view_mii_voices.cpp), so the cap is kMaxGameMiis.
+constexpr uint32_t kMaxLocalMiis = kMaxGameMiis; // (eight_view_picks.h: one cap for both menus)
 uint32_t LocalMiisPicked();
 // The Mii's name on player 5+i's tag: message 9501 with the Mii in the text info's first Mii slot (+72), as the
 // results rows do (CtrlRaceResult::FillName USA 0x807EACCC).

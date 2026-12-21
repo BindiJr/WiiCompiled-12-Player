@@ -17,6 +17,10 @@
 #include <array>
 #include <cstdint>
 
+// Miis in one game at most (doc 104), on our page and the game's own: the race holds a Mii per racer, and the
+// voices past the game's four local Mii entries come from each racer's own Mii (eight_view_mii_voices.cpp).
+constexpr uint32_t kMaxGameMiis = 12;
+
 enum class ExtraPick : uint32_t {
     kCharacter = 0,
     kVehicle,

@@ -274,7 +274,7 @@ constexpr uint32_t kCardRows = 5;
 
 // Miis (doc 104, option B): card 24, after the 24 characters, for every player. A on it opens a chooser in the
 // player's own box: left / right step through the console's Miis then the six guests, up / down the outfit (A or B),
-// A takes it (at most 4 Miis in a game: the game's Mii voice table), B back to the cards. The Mii being shown is
+// A takes it (at most kMaxGameMiis in a game, eight_view_picks.h), B back to the cards. The Mii being shown is
 // loaded into the player's slot of the game's Mii store (the MiiGroup at SectionParams +392, 12 slots; slot =
 // the player's join rank, the racer they become), so its name, face and size are the real ones; the race start
 // loads every Mii pick into its racer's slot again and copies the store into the race (CopyMiisToRacedata). A Mii
@@ -293,7 +293,6 @@ bool MiisOn() {
     return on;
 }
 uint32_t CardCount() { return MiisOn() ? static_cast<uint32_t>(kCards.size()) : kMiiCard; }
-constexpr uint32_t kMaxGameMiis = 4;
 struct MiiPick {
     int32_t index = -1;     // the Mii shown or taken: the console's (0..n-1), then the guests (n..n+5); -1 none yet
     uint32_t outfit = 0;    // 0 outfit A, 1 outfit B
@@ -2259,6 +2258,21 @@ void EightViewFrontEndRead(PADStatus* statuses) {
     if (g_fe.raceFrames == 120) {
         if (const mkw::Racedata racedata = mkw::Racedata::Get(); racedata.Valid()) {
             RT_LOGF("eight-view", "front end: race racers:%s%c", RacerList(racedata.Race()).c_str(), 10);
+            // The Mii racers' voices (doc 104, eight_view_mii_voices.cpp): the voice manager's actor per racer (+16364,
+            // the leaf USA 0x80864614), its Mii flag (+1787) and voice type (+288: 0-3, -1 none).
+            const uint32_t voices = Memory::Read32(MKW_GADDR(809C4740));
+            std::string miis;
+            uint32_t silent = 0;
+            for (uint32_t r = 0; r < mkw::kRacerCount && IsGuestPointer(voices); ++r) {
+                const uint32_t actor = Memory::Read32(voices + 16364 + r * 4);
+                if (!IsGuestPointer(actor) || Memory::Read8(actor + 1787) == 0) continue;
+                const int32_t type = static_cast<int32_t>(Memory::Read32(actor + 288));
+                miis += " " + std::to_string(r + 1) + ":" + std::to_string(type);
+                silent += type < 0 || type > 3 ? 1u : 0u;
+            }
+            if (!miis.empty()) {
+                RT_LOGF("eight-view", "front end: race Mii voices (racer:type):%s; %u without a voice%c", miis.c_str(), silent, 10);
+            }
             // The teams the race has against the Teams page's picks (FETEAM12, FEBATTLE8): players 1-N, the r-th
             // joined port's.
             if (g_fe.teams) {
