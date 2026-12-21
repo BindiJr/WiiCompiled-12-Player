@@ -537,19 +537,19 @@ void SetRacePicks(const std::array<uint32_t, kExtraLocals>& characters, const st
         picks.character[i] = characters[i];
         // A Mii id (24+) for players 5-12 (doc 90): fine when the player's Mii is loaded in the game's Mii store (slot
         // 5-12 of the MiiGroup at SectionParams +392; the character select's chooser put it there), and the game has
-        // four Miis at most (its Mii voice table's size). A Mii id with no Mii crashes the race build or stops it
+        // kMaxGameMiis at most (eight_view_picks.h). A Mii id with no Mii crashes the race build or stops it
         // loading (forced in a test build, Dec 11, 2026), so otherwise the player races the starter of the Mii's
         // weight class: the vehicle picked still fits, and the log says so.
         if (picks.character[i] >= 24) {
             const uint32_t id = picks.character[i];
             const bool loaded = ExtraMiiLoaded(i);
             const uint32_t before = MiisBefore(picks, i);
-            if (!loaded || before >= 4) {
+            if (!loaded || before >= kMaxGameMiis) {
                 static constexpr uint32_t kStandIn[3] = {6, 0, 11}; // Baby Mario, Mario, Wario
                 const uint32_t weight = id < 42 ? (id - 24) / 6 : id == 43 ? 0u : id == 44 ? 2u : 1u;
                 picks.character[i] = kStandIn[weight];
                 RT_LOGF("eight-view", "picks: player %u had Mii character %u; races as character %u (%s)%c", kNativeLocals + 1 + i, id,
-                        picks.character[i], loaded ? "four Miis in the game already" : "no Mii loaded for them", 10);
+                        picks.character[i], loaded ? "the game's Miis are all taken" : "no Mii loaded for them", 10);
             }
         }
         picks.vehicle[i] = vehicles[i];

@@ -276,6 +276,13 @@ $cases = @(
                   'front end: player 3: Mii ".*" \(outfit A\), character', 'front end: race: the Mii store copied into the racers',
                   'front end: race racers: (1[89A-F]|2[0-9])/\w\w \w\w/\w\w (1[89A-F]|2[0-9])/\w\w \w\w/\w\w \w\w/\w\w (1[89A-F]|2[0-9])/', 'front end: back on our page')
        Forbid = @('had Mii character', 'Mii isn.t in slot', 'NOT loaded', 'text past its box') }
+    # 12 Miis (doc 104 option C, doc 40 row 4i): every player a guest Mii at 12 screens; each Mii racer's voice is set (the
+    # game's 4 local Mii voice entries, then each racer's own Mii's: eight_view_mii_voices.cpp), none silent.
+    @{ Name = 'FEMII12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_FRONT_END_MII = '1,2,3,4,5,6,7,8,9,10,11,12' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)'
+       Expect = @('front end: player 12: Mii \d+ of \d+ in slot 11: loaded', 'front end: race: the Mii store copied into the racers',
+                  'front end: race Mii voices \(racer:type\):( \d+:[0-3]){12}; 0 without a voice', 'front end: back on our page')
+       Forbid = @('had Mii character', 'Mii isn.t in slot', 'NOT loaded', 'no Mii to take a voice', 'text past its box') }
     # Reference pictures of the game's own pages (doc 102 phase 1: our pages beside the game's). Each stops on its page
     # (the menu boot, 4 players); run with MKW_CHECK_SHOWN=1, MKW_CHECK_WINDOW=1920x1080, MKW_CHECK_SCREEN_ON=reached
     # and MKW_CAPTURE_DIR for a picture of the screen. REFCHARS12: the character select with 12 players.
