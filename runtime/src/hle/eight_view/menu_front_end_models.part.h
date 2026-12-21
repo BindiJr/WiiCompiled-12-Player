@@ -31,6 +31,14 @@ bool FrontEndModels() {
     return s_on && FrontEndOn();
 }
 
+// MKW_FRONT_END_MODEL_COPIES (on by default, 0 off): a player whose character another player already shows gets a driver
+// model of their own (menu_models.part.h, BuildModelCopy), so each spot shows its own pose.
+bool FrontEndModelCopiesWanted() {
+    static const bool s_on = EnvU("MKW_FRONT_END_MODEL_COPIES", 1) != 0;
+    return s_on && FrontEndModels() && CurrentSection() == kSectionMultiMenus;
+}
+uint32_t FrontEndModelCopyPlayers() { return g_fe.players; }
+
 // The character asked for in each player's model (port p: model p), -1 none yet.
 std::array<int32_t, kMaxLocals> g_feModel = FilledArray<int32_t, kMaxLocals>(-1);
 
@@ -222,6 +230,66 @@ void FrontEndKartsStep(CpuContext* ctx, uint32_t mgr) {
     }
 }
 
+// Player p's driver slot (players 5-12's in their bank, kept here while it is out) on `model`.
+void SetSlotModel(uint32_t p, uint32_t model) {
+    const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
+    const uint32_t drivers = IsGuestPointer(mgr) ? Memory::Read32(mgr + 20) : 0u;
+    if (!IsGuestPointer(drivers)) return;
+    if (p < kNativeLocals) {
+        Memory::Write32(drivers + kDriverSlots + 12 * p + 8, model);
+        return;
+    }
+    const BankScope bank((p - kNativeLocals) / kNativeLocals);
+    const uint32_t s = (p - kNativeLocals) % kNativeLocals;
+    if (Bank().in) {
+        Memory::Write32(drivers + kDriverSlots + 12 * s + 8, model);
+    } else {
+        PutBE32(Bank().driver.data() + 12 * s + 8, model);
+    }
+}
+
+// The model player p's driver slot points at (0 none).
+uint32_t SlotModel(uint32_t p) {
+    const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
+    const uint32_t drivers = IsGuestPointer(mgr) ? Memory::Read32(mgr + 20) : 0u;
+    if (!IsGuestPointer(drivers)) return 0;
+    if (p < kNativeLocals) return Memory::Read32(drivers + kDriverSlots + 12 * p + 8);
+    const BankScope bank((p - kNativeLocals) / kNativeLocals);
+    const uint32_t s = (p - kNativeLocals) % kNativeLocals;
+    return Bank().in ? Memory::Read32(drivers + kDriverSlots + 12 * s + 8) : GetBE32(Bank().driver.data() + 12 * s + 8);
+}
+
+// Player p's kart archive asked for again: MenuKartModelMgr::Load then prepares the on-kart animations through the
+// slot's (new) model.
+void ReloadPlayerKarts(uint32_t p) {
+    g_feKartCharacter[p] = -1;
+    g_fePose[p] = kPoseUnknown;
+    if (p >= kNativeLocals) {
+        const BankScope bank((p - kNativeLocals) / kNativeLocals);
+        Bank().kartCharacter[(p - kNativeLocals) % kNativeLocals] = -1;
+    }
+}
+
+// Player p now on `character` (the slot on the character's model, SetPlayerCharacter): a model of their own when another
+// player shows that model already; else theirs, if they had one, goes.
+void FrontEndModelCopy(CpuContext* ctx, uint32_t p, uint32_t character) {
+    bool others = false;
+    for (uint32_t q = 0; q < kMaxLocals; ++q) {
+        others = others || (q != p && (g_fe.joined >> q & 1u) != 0 && g_feModel[q] == static_cast<int32_t>(character) && !HasModelCopy(q));
+    }
+    if (!others) {
+        if (HasModelCopy(p)) {
+            DropModelCopy(ctx, p, true);
+            RT_LOGF("eight-view", "front end: model %u: own model let go of (character %u on its own)%c", p + 1, character, 10);
+        }
+        return;
+    }
+    const uint32_t model = BuildModelCopy(ctx, p, character); // (the old one freed first)
+    if (model == 0) return;
+    SetSlotModel(p, model);
+    ReloadPlayerKarts(p);
+}
+
 // Player p off a character another player is on too: the model they shared (one a character) may ride on animations
 // from p's kart archive (MenuKartModelMgr::Load prepares +16 from whichever slot loaded that character last), which p's
 // next character's archive replaces. So, as DetachExtraDriverAnims does for a slot's own driver: the model back on its
@@ -229,10 +297,10 @@ void FrontEndKartsStep(CpuContext* ctx, uint32_t mgr) {
 // prepares +16 from their own; their pose set again once it is (till then their picture: PoseFits).
 void LeaveSharedModel(CpuContext* ctx, uint32_t p) {
     const int32_t character = g_feModel[p];
-    if (character < 0) return;
+    if (character < 0 || HasModelCopy(p)) return; // (p's own model: no one else rides it)
     bool shared = false;
     for (uint32_t q = 0; q < kMaxLocals; ++q) {
-        if (q == p || (g_fe.joined >> q & 1u) == 0 || g_feModel[q] != character) continue;
+        if (q == p || (g_fe.joined >> q & 1u) == 0 || g_feModel[q] != character || HasModelCopy(q)) continue;
         shared = true;
         g_feKartCharacter[q] = -1;
         g_fePose[q] = kPoseUnknown;
@@ -265,9 +333,21 @@ void FrontEndModelsStep(CpuContext* ctx) {
     const uint32_t drivers = IsGuestPointer(mgr) ? Memory::Read32(mgr + 20) : 0u;
     if (!IsGuestPointer(drivers) || Memory::Read8(mgr + 33) == 0) return;
     LogFrontEndModels(mgr, drivers);
+    // MKW_TEST_FRONT_END_MODELS=6: every player on player 1's card on Characters & Vehicles (every player past the first
+    // on their own model at once: their memory and cost).
+    static const bool s_one = EnvU("MKW_TEST_FRONT_END_MODELS", 0) == 6;
+    if (s_one && g_fe.screen == 1) {
+        for (uint32_t p = 1; p < kMaxLocals; ++p) g_fe.card[p] = g_fe.card[0];
+    }
     for (uint32_t p = 0; p < kMaxLocals; ++p) {
         const uint32_t character = kCards[g_fe.card[p] % kCards.size()].character;
-        if ((g_fe.joined >> p & 1u) == 0 || character >= kFirstMiiCharacter || g_feModel[p] == static_cast<int32_t>(character)) {
+        if ((g_fe.joined >> p & 1u) == 0 || character >= kFirstMiiCharacter) continue;
+        if (g_feModel[p] == static_cast<int32_t>(character)) {
+            // (Their own model kept in their slot, whatever else sets the slot's character.)
+            if (HasModelCopy(p) && SlotModel(p) != g_copies[p].model) {
+                RT_LOGF("eight-view", "front end: model %u: slot back on its own model (was %08x)%c", p + 1, SlotModel(p), 10);
+                SetSlotModel(p, g_copies[p].model);
+            }
             continue;
         }
         // Off the kart first: a riding driver uses its kart archive's animations, which the new character's archive
@@ -297,10 +377,11 @@ void FrontEndModelsStep(CpuContext* ctx) {
             *ctx = saved;
             SwapDriverSlots();
         }
+        FrontEndModelCopy(ctx, p, character);
         g_feModel[p] = static_cast<int32_t>(character);
         g_fePose[p] = kPoseUnknown;
         g_feModelPtr[p] = 0;
-        RT_LOGF("eight-view", "front end: model %u: character %u%c", p + 1, character, 10);
+        RT_LOGF("eight-view", "front end: model %u: character %u%s%c", p + 1, character, HasModelCopy(p) ? " (own model)" : "", 10);
     }
     // Each player's kart from the vehicle step on, the driver riding it (MKW_TEST_FRONT_END_MODELS=5: drivers only, to
     // time the karts).
