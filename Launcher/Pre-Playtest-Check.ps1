@@ -268,6 +268,14 @@ $cases = @(
        Expect = @('front end: start: 12 players, 2 TVs', 'front end: models: 12 textures for 12 players', 'front end: model 1: character', 'front end: model 12: character',
                   'front end: kart 1: vehicle \d+ shown', 'front end: kart 12: vehicle \d+ shown', 'front end: model 4: pose 2', 'front end: model 8: pose 2', 'front end: model 12: pose 2',
                   'front end: model 1: pose 3', 'front end: model 5: pose 3', 'front end: model 9: pose 3', 'front end: model 12: pose 3', 'front end: back on our page') }
+    # Miis on our page (doc 104): players 1, 3 and 6 on the Mii card with guest Miis (player 3 through the chooser: a step,
+    # the outfit, A), each loaded into their racer's slot, copied into the race; racers 1, 3, 6 race as Miis, no stand-ins.
+    @{ Name = 'FEMII'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_FRONT_END_MII = '1,3,6' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)'
+       Expect = @('front end: test: player 6 on the Mii card', 'front end: player 1: Mii \d+ of \d+ in slot 0: loaded', 'front end: player 6: Mii \d+ of \d+ in slot 5: loaded',
+                  'front end: player 3: Mii ".*" \(outfit A\), character', 'front end: race: the Mii store copied into the racers',
+                  'front end: race racers: (1[89A-F]|2[0-9])/\w\w \w\w/\w\w (1[89A-F]|2[0-9])/\w\w \w\w/\w\w \w\w/\w\w (1[89A-F]|2[0-9])/', 'front end: back on our page')
+       Forbid = @('had Mii character', 'Mii isn.t in slot', 'NOT loaded', 'text past its box') }
     # Reference pictures of the game's own pages (doc 102 phase 1: our pages beside the game's). Each stops on its page
     # (the menu boot, 4 players); run with MKW_CHECK_SHOWN=1, MKW_CHECK_WINDOW=1920x1080, MKW_CHECK_SCREEN_ON=reached
     # and MKW_CAPTURE_DIR for a picture of the screen. REFCHARS12: the character select with 12 players.

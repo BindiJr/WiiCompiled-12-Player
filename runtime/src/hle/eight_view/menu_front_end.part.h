@@ -54,8 +54,9 @@ void SetCardColumns(uint32_t tv, uint32_t columns) { g_cardColumns[tv % 2] = col
 // (Mario / Luigi, Peach / Daisy, Yoshi / Birdo, Toad / Toadette, the babies, Koopa / Dry Bones, Donkey / Diddy Kong,
 // Bowser / Bowser Jr., Wario / Waluigi, Rosalina / King Boo, Funky Kong / Dry Bowser). Card indices (kCards) by
 // place, row by row.
-constexpr std::array<uint8_t, 24> kPairOrder{8, 10, 12, 4, 0, 2, 6, 18, 19, 16, 21, 22,
-                                             9, 11, 13, 5, 1, 3, 7, 14, 15, 17, 20, 23};
+constexpr std::array<uint8_t, 25> kPairOrder{8, 10, 12, 4, 0, 2, 6, 18, 19, 16, 21, 22,
+                                             9, 11, 13, 5, 1, 3, 7, 14, 15, 17, 20, 23,
+                                             24}; // (the Mii card, doc 104: a third row of one)
 // A card's place in the grid (the 12-wide grid's pairs, or the cards' own order).
 uint32_t CardPlace(uint32_t card, uint32_t columns) {
     if (columns != 12) return card;
@@ -265,14 +266,199 @@ constexpr std::array<Pick, kMaxLocals> kPicks{{{0x00, 0x01}, {0x07, 0x01}, {0x10
                                               {0x06, 0x00}, {0x0E, 0x00}, {0x03, 0x02}, {0x09, 0x02}, {0x0B, 0x02}, {0x16, 0x02}}};
 
 // The character cards in the page's order (the game's: small, medium, large), with each one's weight class (0 small,
-// 1 medium, 2 large). No Mii card (the user's call, Dec 19: 24 cards, even rows).
+// 1 medium, 2 large); card 24 the Mii card (below).
 struct Card {
     uint32_t character, weight;
 };
-constexpr std::array<Card, 24> kCards{{{0x06, 0}, {0x0C, 0}, {0x01, 0}, {0x04, 0}, {0x08, 0}, {0x0D, 0}, {0x0E, 0}, {0x05, 0},
-                                       {0x00, 1}, {0x07, 1}, {0x10, 1}, {0x0F, 1}, {0x0A, 1}, {0x11, 1}, {0x12, 1}, {0x14, 1},
-                                       {0x0B, 2}, {0x02, 2}, {0x09, 2}, {0x03, 2}, {0x13, 2}, {0x17, 2}, {0x16, 2}, {0x15, 2}}};
 constexpr uint32_t kCardRows = 5;
+
+// Miis (doc 104, option B): card 24, after the 24 characters, for every player. A on it opens a chooser in the
+// player's own box: left / right step through the console's Miis then the six guests, up / down the outfit (A or B),
+// A takes it (at most 4 Miis in a game: the game's Mii voice table), B back to the cards. The Mii being shown is
+// loaded into the player's slot of the game's Mii store (the MiiGroup at SectionParams +392, 12 slots; slot =
+// the player's join rank, the racer they become), so its name, face and size are the real ones; the race start
+// loads every Mii pick into its racer's slot again and copies the store into the race (CopyMiisToRacedata). A Mii
+// card whose Mii didn't load races the weight class's starter (as doc 90's guard). MKW_FRONT_END_MIIS=0: no Mii card.
+constexpr uint32_t kMiiCard = 24;
+constexpr uint32_t kMiiCardCharacter = 0xFE; // kCards' mark for the Mii card (0xFF: a card that can't be picked)
+constexpr std::array<Card, 25> kCards{{{0x06, 0}, {0x0C, 0}, {0x01, 0}, {0x04, 0}, {0x08, 0}, {0x0D, 0}, {0x0E, 0}, {0x05, 0},
+                                       {0x00, 1}, {0x07, 1}, {0x10, 1}, {0x0F, 1}, {0x0A, 1}, {0x11, 1}, {0x12, 1}, {0x14, 1},
+                                       {0x0B, 2}, {0x02, 2}, {0x09, 2}, {0x03, 2}, {0x13, 2}, {0x17, 2}, {0x16, 2}, {0x15, 2},
+                                       {kMiiCardCharacter, 1}}};
+bool MiisOn() {
+    static const bool on = [] {
+        const char* v = EnvSwitches::Get("MKW_FRONT_END_MIIS");
+        return v == nullptr || v[0] != '0';
+    }();
+    return on;
+}
+uint32_t CardCount() { return MiisOn() ? static_cast<uint32_t>(kCards.size()) : kMiiCard; }
+constexpr uint32_t kMaxGameMiis = 4;
+struct MiiPick {
+    int32_t index = -1;     // the Mii shown or taken: the console's (0..n-1), then the guests (n..n+5); -1 none yet
+    uint32_t outfit = 0;    // 0 outfit A, 1 outfit B
+    bool choosing = false;  // the chooser is open (on the Mii card, stage kStageCharacter)
+    bool load = false;      // index changed: load it into the slot (next frame with a CPU context)
+    int32_t slot = -1;      // the store slot it was loaded into (-1 none)
+    uint32_t gen = 0;       // bumped on each load (the page's face picture source)
+    std::string name;       // UTF-8
+    std::vector<uint8_t> face; // RGBA8, straight alpha
+    uint32_t faceW = 0, faceH = 0;
+};
+std::array<MiiPick, PAD_MAX_CONTROLLERS> g_mii;
+std::mutex g_miiFaceLock; // g_mii[].face / faceW / faceH / gen: read by the page's texture provider (RmlUi's thread)
+uint32_t JoinRank(uint32_t port); // below
+bool OnMiiCard(uint32_t port) { return port < PAD_MAX_CONTROLLERS && MiisOn() && g_fe.card[port] == kMiiCard; }
+uint32_t MiiListSize() { return ConsoleMiis() + kGuestMiis; }
+// The Mii in store slot s (0 none loaded).
+uint32_t MiiInSlot(uint32_t s) {
+    const mkw::SectionParams params = mkw::SectionParams::Get();
+    if (!params.Valid()) return 0;
+    const uint32_t group = params.Address() + kParamsMiiGroup;
+    const uint32_t slots = Memory::Read32(group + 4);
+    if (!IsGuestPointer(slots) || Memory::Read32(group + 40) <= s) return 0;
+    const uint32_t mii = Memory::Read32(slots + s * 4);
+    return IsGuestPointer(mii) && Memory::Read8(mii + kMiiValid) != 0 ? mii : 0;
+}
+// Mii `index` (the console's, then the guests) into store slot s, as LoadExtraMii does for slots 5-12.
+bool LoadMiiSlot(CpuContext* ctx, uint32_t s, uint32_t index) {
+    const mkw::SectionParams params = mkw::SectionParams::Get();
+    if (!params.Valid() || Memory::Read32(params.Address() + kParamsMiiGroup + 40) <= s) return false;
+    const uint32_t console = ConsoleMiis();
+    const CpuContext saved = *ctx;
+    ctx->gpr[3] = params.Address() + kParamsMiiGroup;
+    ctx->gpr[4] = s;
+    if (index < console) {
+        ctx->gpr[5] = index;
+        MKW_GUEST_FUNC(805FA678)(ctx); // MiiGroup::LoadOfficialMii (USA 0x805D9D94)
+    } else {
+        ctx->gpr[5] = index - console;
+        MKW_GUEST_FUNC(805FA748)(ctx); // MiiGroup::LoadDefaultMii (USA 0x805D9E64)
+    }
+    *ctx = saved;
+    return MiiInSlot(s) != 0;
+}
+// The Mii's name: RFLAdditionalInfo's name (UTF-16BE, 10 characters) at Mii +104 (Mii::Load, USA 0x80521BAC, fills it
+// with RFLGetAdditionalInfo).
+std::string MiiName(uint32_t mii) {
+    std::string out;
+    for (uint32_t k = 0; k < 10; ++k) {
+        const uint32_t c = Memory::Read16(mii + 104 + k * 2);
+        if (c == 0) break;
+        if (c < 0x80) out += static_cast<char>(c);
+        else if (c < 0x800) { out += static_cast<char>(0xC0 | c >> 6); out += static_cast<char>(0x80 | (c & 0x3F)); }
+        else { out += static_cast<char>(0xE0 | c >> 12); out += static_cast<char>(0x80 | (c >> 6 & 0x3F)); out += static_cast<char>(0x80 | (c & 0x3F)); }
+    }
+    return out;
+}
+// The store's face picture of slot s (kind 2: 48 px, what LayoutUIControl::SetMiiPane shows): the MiiGroup's GXTexObj
+// for (kind, slot) is at Read32(group + 8 + kind * 4) + slot * 36 (the leaf USA 0x805DA080); its image word (+8):
+// width - 1, height - 1, format; its address word (+12): the physical address >> 5. Decoded to RGBA8 (RGB5A3,
+// RGB565, RGBA8, IA8: the formats RFL's icons come in). False when it isn't one of those.
+uint8_t Expand(uint32_t v, uint32_t bits) { return static_cast<uint8_t>(v * 255 / ((1u << bits) - 1u)); }
+bool MiiFace(uint32_t s, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
+    const mkw::SectionParams params = mkw::SectionParams::Get();
+    if (!params.Valid()) return false;
+    const uint32_t objs = Memory::Read32(params.Address() + kParamsMiiGroup + 8 + 2 * 4);
+    if (!IsGuestPointer(objs)) return false;
+    const uint32_t obj = objs + s * 36;
+    const uint32_t image0 = Memory::Read32(obj + 8), image3 = Memory::Read32(obj + 12);
+    w = (image0 & 0x3FFu) + 1;
+    h = (image0 >> 10 & 0x3FFu) + 1;
+    const uint32_t fmt = image0 >> 20 & 0xFu;
+    const uint32_t phys = (image3 & 0xFFFFFFu) << 5;
+    const uint32_t data = phys | 0x80000000u; // (MEM1 0x8..., MEM2 0x9...)
+    static bool s_logged = false;
+    if (!s_logged) {
+        s_logged = true;
+        RT_LOGF("eight-view", "front end: Mii face: %ux%u format %u at %08x%c", w, h, fmt, data, 10);
+    }
+    if (w > 128 || h > 128 || !IsGuestPointer(data) || (fmt != 3 && fmt != 4 && fmt != 5 && fmt != 6)) return false;
+    rgba.assign(size_t(w) * h * 4, 0);
+    uint32_t p = data;
+    const uint32_t bw = 4, bh = 4;
+    for (uint32_t by = 0; by < h; by += bh) {
+        for (uint32_t bx = 0; bx < w; bx += bw) {
+            uint8_t px[16][4];
+            for (uint32_t i = 0; i < 16; ++i) {
+                uint8_t* c = px[i];
+                if (fmt == 6) {
+                    const uint32_t ar = Memory::Read16(p + i * 2), gb = Memory::Read16(p + 32 + i * 2);
+                    c[3] = static_cast<uint8_t>(ar >> 8), c[0] = static_cast<uint8_t>(ar), c[1] = static_cast<uint8_t>(gb >> 8), c[2] = static_cast<uint8_t>(gb);
+                    continue;
+                }
+                const uint32_t v = Memory::Read16(p + i * 2);
+                if (fmt == 3) { c[0] = c[1] = c[2] = static_cast<uint8_t>(v); c[3] = static_cast<uint8_t>(v >> 8); }
+                else if (fmt == 4) { c[0] = Expand(v >> 11 & 31, 5); c[1] = Expand(v >> 5 & 63, 6); c[2] = Expand(v & 31, 5); c[3] = 255; }
+                else if (v & 0x8000u) { c[0] = Expand(v >> 10 & 31, 5); c[1] = Expand(v >> 5 & 31, 5); c[2] = Expand(v & 31, 5); c[3] = 255; }
+                else { c[0] = Expand(v >> 8 & 15, 4); c[1] = Expand(v >> 4 & 15, 4); c[2] = Expand(v & 15, 4); c[3] = Expand(v >> 12 & 7, 3); }
+            }
+            p += fmt == 6 ? 64 : 32;
+            for (uint32_t i = 0; i < 16; ++i) {
+                const uint32_t x = bx + i % 4, y = by + i / 4;
+                if (x < w && y < h) std::memcpy(&rgba[(size_t(y) * w + x) * 4], px[i], 4);
+            }
+        }
+    }
+    return true;
+}
+// Miis taken (past the cards) by joined players other than `port`.
+uint32_t MiisTaken(uint32_t except) {
+    uint32_t n = 0;
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        n += p != except && (g_fe.joined >> p & 1u) != 0 && OnMiiCard(p) && g_fe.stage[p] != 0 ? 1u : 0u;
+    }
+    return n;
+}
+// The port's character: their card's, or for the Mii card the loaded Mii's (size, sex, outfit), else Mario.
+uint32_t PortCharacter(uint32_t port) {
+    if (!OnMiiCard(port)) return kCards[g_fe.card[port] % kCards.size()].character;
+    const uint32_t mii = g_mii[port].slot >= 0 ? MiiInSlot(static_cast<uint32_t>(g_mii[port].slot)) : 0u;
+    return mii != 0 ? MiiCharacter(mii, kFirstMiiCharacter + g_mii[port].outfit * 2) : 0x00u;
+}
+uint32_t PortWeight(uint32_t port) {
+    if (!OnMiiCard(port)) return kCards[g_fe.card[port] % kCards.size()].weight;
+    const uint32_t mii = g_mii[port].slot >= 0 ? MiiInSlot(static_cast<uint32_t>(g_mii[port].slot)) : 0u;
+    const uint32_t size = mii != 0 ? Memory::Read32(mii + kMiiSize) : 0u;
+    return size == 1 ? 0u : size == 2 ? 2u : 1u;
+}
+// Loads each port's Mii asked for (the chooser's steps), with its name and face. Each frame on our page.
+void MiiStep(CpuContext* ctx) {
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        MiiPick& m = g_mii[p];
+        if (!m.load || (g_fe.joined >> p & 1u) == 0 || m.index < 0) continue;
+        m.load = false;
+        const uint32_t s = JoinRank(p);
+        const bool ok = LoadMiiSlot(ctx, s, static_cast<uint32_t>(m.index));
+        m.slot = ok ? static_cast<int32_t>(s) : -1;
+        const uint32_t mii = ok ? MiiInSlot(s) : 0u;
+        m.name = mii != 0 ? MiiName(mii) : std::string();
+        std::vector<uint8_t> face;
+        uint32_t w = 0, h = 0;
+        const bool faced = mii != 0 && MiiFace(s, face, w, h);
+        {
+            const std::lock_guard<std::mutex> lock(g_miiFaceLock);
+            m.face = faced ? std::move(face) : std::vector<uint8_t>{};
+            m.faceW = faced ? w : 0;
+            m.faceH = faced ? h : 0;
+            ++m.gen;
+        }
+        RT_LOGF("eight-view", "front end: player %u: Mii %d of %u in slot %u: %s \"%s\"%s%c", p + 1, m.index, MiiListSize(), s,
+                ok ? "loaded" : "NOT loaded", m.name.c_str(), faced ? "" : " (no face)", 10);
+    }
+}
+// The race start: every Mii pick into its racer's slot again (ranks may have moved since it was shown).
+void LoadRaceMiis(CpuContext* ctx) {
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        if ((g_fe.joined >> p & 1u) == 0 || !OnMiiCard(p) || g_mii[p].index < 0) continue;
+        const uint32_t s = JoinRank(p);
+        const bool ok = LoadMiiSlot(ctx, s, static_cast<uint32_t>(g_mii[p].index));
+        g_mii[p].slot = ok ? static_cast<int32_t>(s) : -1;
+        RT_LOGF("eight-view", "front end: race: player %u's Mii %d in slot %u%s%c", p + 1, g_mii[p].index, s, ok ? "" : " (NOT loaded)", 10);
+    }
+}
+// The Mii chooser's step (CharsStep on the Mii card while choosing).
+void MiiChooserStep(uint32_t port, uint16_t now);
 // A weight class's vehicle in slot 0-11 (6 karts, then 6 bikes): the game's ids run S, M, L by model.
 // The cups' courses (the game's course ids), in the game's cup order; races in a series by the Races row.
 constexpr std::array<std::array<uint32_t, 4>, 8> kCups{{{0x08, 0x01, 0x02, 0x04},
@@ -308,7 +494,7 @@ uint32_t VehicleId(uint32_t weight, uint32_t slot) { return slot < 6 ? slot * 3 
 // (Race/Kart/<s|m|l>df_<kart|bike>_<red|blue>-*.szs: another vehicle's has no file, a crash at the start). A VS pick
 // shows in battle as its kind's standard one.
 uint32_t SlotShown(uint32_t port) { return g_fe.mode >= 2 ? (g_fe.slot[port] < 6 ? 0u : 6u) : g_fe.slot[port]; }
-uint32_t PortVehicle(uint32_t port) { return VehicleId(kCards[g_fe.card[port]].weight, SlotShown(port)); }
+uint32_t PortVehicle(uint32_t port) { return VehicleId(PortWeight(port), SlotShown(port)); }
 uint32_t RaceVehicle(uint32_t port) { return PortVehicle(port); }
 // The vehicle step's left / right: the 12 vehicles round, or in battle the kart and the bike.
 void StepVehicle(uint32_t port, int dir) {
@@ -333,11 +519,13 @@ void CharsStep(uint32_t port, uint16_t now) {
     uint32_t& st = g_fe.stage[port];
     const bool left = (now & PAD_BUTTON_LEFT) != 0, right = (now & PAD_BUTTON_RIGHT) != 0;
     const bool a = (now & PAD_BUTTON_A) != 0, b = (now & PAD_BUTTON_B) != 0;
-    if (st == kStageCharacter) {
+    if (st == kStageCharacter && g_mii[port].choosing) {
+        MiiChooserStep(port, now);
+    } else if (st == kStageCharacter) {
         // The cards: across the rows of the page's grid (5 wide, or 12), the last row maybe shorter. Off an edge
         // the cursor comes back on the other side, as the game's roster (its button navigation wraps both ways,
         // menu_character_select.part.h Neighbour).
-        const uint32_t kCols = front_end::g_cardColumns[front_end::Tv(port) % 2], kN = static_cast<uint32_t>(kCards.size());
+        const uint32_t kCols = front_end::g_cardColumns[front_end::Tv(port) % 2], kN = CardCount();
         const uint32_t rows = (kN + kCols - 1) / kCols;
         const auto length = [&](uint32_t r) { return std::min(kCols, kN - r * kCols); };
         const uint32_t was = c, place = front_end::CardPlace(c, kCols);
@@ -351,7 +539,14 @@ void CharsStep(uint32_t port, uint16_t now) {
         if (c != was) {
             Sfx(kSndMove, port);
         } else if (a && kCards[c].character == 0xFF) {
-            Sfx(kSndCant, port); // (Miis: later)
+            Sfx(kSndCant, port);
+        } else if (a && c == kMiiCard) {
+            // The Mii chooser: last time's Mii (or the first), loaded to show its name and face.
+            MiiPick& m = g_mii[port];
+            m.choosing = true;
+            if (m.index < 0 || static_cast<uint32_t>(m.index) >= MiiListSize()) m.index = 0;
+            m.load = true;
+            Sfx(kSndOk, port);
         } else if (a) {
             Sfx(kSndOk, port, PickStep(port, kStageCharacter));
             Sfx(kVoice | 0, port);
@@ -372,6 +567,35 @@ void CharsStep(uint32_t port, uint16_t now) {
         else if (b) { st = kStageVehicle; Sfx(kSndBack, port); }
     } else if (b) {
         st = kStageDrift;
+        Sfx(kSndBack, port);
+    }
+}
+void MiiChooserStep(uint32_t port, uint16_t now) {
+    MiiPick& m = g_mii[port];
+    const uint32_t n = std::max<uint32_t>(MiiListSize(), 1);
+    if ((now & (PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT)) != 0) {
+        const bool right = (now & PAD_BUTTON_RIGHT) != 0;
+        m.index = static_cast<int32_t>((static_cast<uint32_t>(std::max(m.index, 0)) + (right ? 1u : n - 1u)) % n);
+        m.load = true;
+        Sfx(right ? kSndRight : kSndLeft, port);
+    } else if ((now & (PAD_BUTTON_UP | PAD_BUTTON_DOWN)) != 0) {
+        m.outfit ^= 1u;
+        Sfx(kSndMove, port);
+    } else if ((now & PAD_BUTTON_A) != 0) {
+        if (m.load || m.slot < 0) {
+            Sfx(kSndCant, port); // (not loaded: a guest always loads, so only for a moment)
+        } else if (MiisTaken(port) >= kMaxGameMiis) {
+            Sfx(kSndCant, port);
+            RT_LOGF("eight-view", "front end: player %u: no more Miis this game (%u at most)%c", port + 1, kMaxGameMiis, 10);
+        } else {
+            m.choosing = false;
+            g_fe.stage[port] = kStageVehicle;
+            Sfx(kSndOk, port, PickStep(port, kStageCharacter));
+            RT_LOGF("eight-view", "front end: player %u: Mii \"%s\" (outfit %c), character %u%c", port + 1, m.name.c_str(),
+                    m.outfit != 0 ? 'B' : 'A', PortCharacter(port), 10);
+        }
+    } else if ((now & PAD_BUTTON_B) != 0) {
+        m.choosing = false;
         Sfx(kSndBack, port);
     }
 }
@@ -545,6 +769,27 @@ void EnterTestChars() {
         g_fe.stage[p] = kMix[p % 4];
         g_fe.slot[p] = p % 12;
         g_fe.drift[p] = p % 3 == 1 ? 0u : 1u; // a mix of Modern and Classic
+    }
+    // MKW_TEST_FRONT_END_MII=1,3,6 (players): those players on the Mii card with a guest Mii each (the k-th listed the
+    // k-th guest, outfits A, B by turn); one still at the character step has the chooser open (the test's presses
+    // then step it, change the outfit and take it).
+    if (const char* list = EnvSwitches::Get("MKW_TEST_FRONT_END_MII"); list != nullptr && MiisOn()) {
+        uint32_t k = 0;
+        for (const char* c = list; *c != 0;) {
+            char* end = nullptr;
+            const unsigned long player = std::strtoul(c, &end, 10);
+            if (end == c) { ++c; continue; }
+            c = end;
+            if (player < 1 || player > PAD_MAX_CONTROLLERS) continue;
+            const uint32_t port = static_cast<uint32_t>(player - 1);
+            g_fe.card[port] = kMiiCard;
+            g_mii[port].index = static_cast<int32_t>(ConsoleMiis() + k % kGuestMiis);
+            g_mii[port].outfit = k % 2;
+            g_mii[port].load = true;
+            g_mii[port].choosing = g_fe.stage[port] == kStageCharacter;
+            RT_LOGF("eight-view", "front end: test: player %u on the Mii card (guest %u)%c", port + 1, k % kGuestMiis, 10);
+            ++k;
+        }
     }
 }
 // The test on Teams / Screens: player 1 moves to the other panel, whose players pick (player 1's pick refused when
@@ -758,6 +1003,20 @@ uint32_t CpuTeam() {
     ++g_cpuTeams[t];
     return t;
 }
+// Racer r's character from port's pick. A Mii only with its Mii loaded in slot r (a Mii id with no Mii crashes the
+// race: doc 90), else the weight class's starter; players 1-4's also in SectionParams +300 (where the game's pages
+// leave them: the picks' Mii count, MiisBefore, reads them).
+uint32_t RaceCharacter(uint32_t port, uint32_t r) {
+    uint32_t character = PortCharacter(port);
+    if (OnMiiCard(port) && (g_mii[port].slot != static_cast<int32_t>(r) || MiiInSlot(r) == 0)) {
+        static constexpr uint32_t kStandIn[3] = {6, 0, 11}; // Baby Mario, Mario, Wario
+        character = kStandIn[PortWeight(port) % 3];
+        RT_LOGF("eight-view", "front end: player %u's Mii isn't in slot %u; races as character %u%c", port + 1, r, character, 10);
+    }
+    const mkw::SectionParams params = mkw::SectionParams::Get();
+    if (r < kNativeLocals && params.Valid()) params.Character(r).Set(character);
+    return character;
+}
 void WriteScenario() {
     g_cpuTeams[0] = g_cpuTeams[1] = 0;
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS && g_fe.teams; ++p) {
@@ -777,7 +1036,7 @@ void WriteScenario() {
         const uint32_t port = player ? static_cast<uint32_t>(std::countr_zero(ports)) : 0u;
         if (player) {
             ports &= ports - 1;
-            racer.CharacterId().Set(kCards[g_fe.card[port]].character);
+            racer.CharacterId().Set(RaceCharacter(port, r));
             racer.KartId().Set(RaceVehicle(port));
         } else {
             racer.CharacterId().Set(kPicks[r].character);
@@ -919,7 +1178,7 @@ void SetDrifts(CpuContext* ctx) {
             }
         } else {
             const uint32_t i = r - kNativeLocals;
-            EightViewPickSet(ExtraPick::kCharacter, i, kCards[g_fe.card[port]].character);
+            EightViewPickSet(ExtraPick::kCharacter, i, PortCharacter(port));
             EightViewPickSet(ExtraPick::kVehicle, i, RaceVehicle(port));
             EightViewPickSet(ExtraPick::kDrift, i, modern ? mkw::SectionParams::kDriftFirstButton : mkw::SectionParams::kDriftSecondButton);
         }
@@ -939,6 +1198,7 @@ void CloseGaps() {
         const uint32_t from = static_cast<uint32_t>(std::countr_zero(g_fe.joined & ~((1u << r) - 1u)));
         PAD_HLE_TradePorts(from, r);
         std::swap(g_fe.card[from], g_fe.card[r]);
+        std::swap(g_mii[from], g_mii[r]);
         std::swap(g_fe.slot[from], g_fe.slot[r]);
         std::swap(g_fe.drift[from], g_fe.drift[r]);
         std::swap(g_fe.stage[from], g_fe.stage[r]);
@@ -956,10 +1216,22 @@ void StartRace(CpuContext* ctx) {
     CloseGaps();
     g_fe.players = std::clamp<uint32_t>(JoinedCount(), 2, kMaxLocals);
     g_fe.teams = g_fe.mode != 0;
+    LoadRaceMiis(ctx);
     WriteScenario();
     SetMenuState();
     SetPadSlots(ctx);
     SetDrifts(ctx);
+    // The Mii store into the race's racers (SectionParams::CopyMiisToRacedata, USA 0x805CDBFC: slot r -> menu racer r,
+    // empty slots skipped), as the game's character page does on each pick; players 5-12's picks do it too.
+    bool anyMii = false;
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) anyMii = anyMii || ((g_fe.joined >> p & 1u) != 0 && OnMiiCard(p));
+    if (const mkw::SectionParams params = mkw::SectionParams::Get(); anyMii && params.Valid()) {
+        const CpuContext saved = *ctx;
+        ctx->gpr[3] = params.Address();
+        MKW_GUEST_FUNC(805E39D8)(ctx); // SectionParams::CopyMiisToRacedata
+        *ctx = saved;
+        RT_LOGF("eight-view", "front end: race: the Mii store copied into the racers%c", 10);
+    }
     // The menu's local count (SectionParams +292), as the game's pages leave it: 2-4, or 4 with players 5-N (the
     // CPU-pick fixes and the battle vehicles check it), and the race section for that many locals (0x20-0x23 VS,
     // 0x24-0x27 team VS, 0x28-0x2B battle).
@@ -1166,11 +1438,15 @@ void TakeClicks(bool waiting) {
             break;
         case front_end::kClickStart: g_fe.focus = kRowStart; TryStart(port); break;
         case front_end::kClickCard:
-            if (c.index >= kCards.size()) {
+            if (c.index >= CardCount()) {
                 break;
             } else if (port < PAD_MAX_CONTROLLERS && g_fe.stage[port] == kStageCharacter && kCards[c.index].character == 0xFF) {
                 Sfx(kSndCant, port);
+            } else if (port < PAD_MAX_CONTROLLERS && g_fe.stage[port] == kStageCharacter && c.index == kMiiCard) {
+                g_fe.card[port] = c.index; // the Mii chooser (as A on the card)
+                if (!g_mii[port].choosing) CharsStep(port, PAD_BUTTON_A);
             } else if (port < PAD_MAX_CONTROLLERS && g_fe.stage[port] == kStageCharacter) {
+                g_mii[port].choosing = false;
                 g_fe.card[port] = c.index;
                 Sfx(kSndOk, port, PickStep(port, kStageCharacter));
                 Sfx(kVoice | 0, port);
@@ -1396,8 +1672,8 @@ void FlushSounds(CpuContext* ctx) {
     const uint32_t page = depth > 0 && depth <= 10 ? Memory::Read32(section + 852 + (depth - 1) * 4) : 0u;
     for (const FrontEnd::Sound& snd : g_fe.sounds) {
         if ((snd.id & kVoice) != 0) {
-            const uint32_t character = kCards[g_fe.card[snd.port % PAD_MAX_CONTROLLERS]].character;
-            if (g_fe.voiceAt != 0 && g_fe.frame - g_fe.voiceAt < kVoiceGap) {
+            const uint32_t character = PortCharacter(snd.port % PAD_MAX_CONTROLLERS);
+            if (character >= kFirstMiiCharacter || (g_fe.voiceAt != 0 && g_fe.frame - g_fe.voiceAt < kVoiceGap)) {
                 continue;
             }
             g_fe.voiceAt = g_fe.frame;
@@ -1929,6 +2205,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         }
         if (ctx != nullptr) {
             ShowBackModel(ctx);
+            MiiStep(ctx);
             FrontEndModelsStep(ctx);
             FlushSounds(ctx);
         } else {
@@ -2109,6 +2386,29 @@ bool WaitingPadBack() { return g_padWin.present; }
 bool PadWindowDrawn() { return !GameWindowMode(); }
 uint32_t Screen() { return g_fe.screen; }
 uint32_t CardOf(uint32_t port) { return g_fe.card[port]; }
+uint32_t CardCount() { return ::CardCount(); }
+bool OnMii(uint32_t port) { return OnMiiCard(port); }
+bool MiiChoosing(uint32_t port) { return OnMiiCard(port) && g_mii[port].choosing; }
+std::string MiiNameOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_mii[port].name : std::string(); }
+uint32_t MiiOutfit(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_mii[port].outfit : 0u; }
+uint32_t MiiPlace(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? static_cast<uint32_t>(std::max(g_mii[port].index, 0)) + 1 : 0u; }
+uint32_t MiiCount() { return MiiListSize(); }
+// The Mii's face picture's generation (0 none): the page's image source names it, so a new Mii is a new picture.
+uint32_t MiiFaceGen(uint32_t port) {
+    if (port >= PAD_MAX_CONTROLLERS) return 0;
+    const std::lock_guard<std::mutex> lock(g_miiFaceLock);
+    return g_mii[port].face.empty() ? 0u : g_mii[port].gen;
+}
+// Its pixels (RGBA8, straight alpha), for the page's texture provider (RmlUi's thread).
+bool MiiFacePixels(uint32_t port, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
+    if (port >= PAD_MAX_CONTROLLERS) return false;
+    const std::lock_guard<std::mutex> lock(g_miiFaceLock);
+    if (g_mii[port].face.empty()) return false;
+    rgba = g_mii[port].face;
+    w = g_mii[port].faceW;
+    h = g_mii[port].faceH;
+    return true;
+}
 uint32_t StageOf(uint32_t port) { return g_fe.stage[port]; }
 uint32_t VehicleOf(uint32_t port) { return PortVehicle(port); }
 uint32_t MousePort() { return g_fe.mousePort; }

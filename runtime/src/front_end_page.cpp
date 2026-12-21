@@ -29,6 +29,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -52,6 +54,16 @@ uint32_t Tv(uint32_t port);
 uint32_t Screen();
 uint32_t CardOf(uint32_t port);
 uint32_t StageOf(uint32_t port);
+// Miis (doc 104): card 24 (CardCount() 25 with Miis on), the chooser in the player's box, the Mii's face.
+uint32_t CardCount();
+bool OnMii(uint32_t port);
+bool MiiChoosing(uint32_t port);
+std::string MiiNameOf(uint32_t port);
+uint32_t MiiOutfit(uint32_t port);
+uint32_t MiiPlace(uint32_t port);
+uint32_t MiiCount();
+uint32_t MiiFaceGen(uint32_t port);
+bool MiiFacePixels(uint32_t port, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h);
 uint32_t VehicleOf(uint32_t port);
 uint32_t MousePort();
 uint32_t CupCourse(uint32_t cup, uint32_t row);
@@ -430,8 +442,8 @@ struct CardArt {
     const char* code;
     const char* name;
 };
-// The cards shown: the first 24 (no Mii card: the user's call, Dec 19).
-constexpr int kCardCount = 24;
+// The cards: the 24 characters, then the Mii card (doc 104; hidden with MKW_FRONT_END_MIIS=0: front_end::CardCount()).
+constexpr int kCardCount = 25;
 constexpr CardArt kCardArt[25] = {
     {"baby_mario", "Baby Mario"}, {"baby_luigi", "Baby Luigi"}, {"baby_peach", "Baby Peach"}, {"baby_daisy", "Baby Daisy"},
     {"kinopio", "Toad"},          {"kinopico", "Toadette"},     {"noko", "Koopa Troopa"},     {"karon", "Dry Bones"},
@@ -910,6 +922,52 @@ void SetBox(const std::string& id, int left, int top, int width = -1, int height
     }
 }
 std::string N(uint32_t i) { return std::to_string(i); }
+// A player's picture: their card's icon, or on the Mii card the Mii's own face once loaded (the "miiface" provider below).
+std::string FaceSrc(uint32_t p) {
+    if (front_end::OnMii(p)) {
+        if (const uint32_t gen = front_end::MiiFaceGen(p); gen != 0) return "miiface://p" + N(p) + "-" + N(gen);
+    }
+    return std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOf(p) % kCardCount].code + "_64x64.tpl";
+}
+// A player's name line: the character's, or the Mii's (while choosing: "< name >" and its outfit).
+std::string WhoText(uint32_t p) {
+    if (!front_end::OnMii(p)) return kCardArt[front_end::CardOf(p) % kCardCount].name;
+    const std::string name = front_end::MiiNameOf(p).empty() ? std::string("Mii") : front_end::MiiNameOf(p);
+    if (!front_end::MiiChoosing(p)) return name;
+    return "< " + name + " >  " + (front_end::MiiOutfit(p) != 0 ? "B" : "A");
+}
+// "miiface://p<port>-<gen>": player port's Mii face (front_end::MiiFacePixels), kept per source.
+void RegisterMiiFaces() {
+#ifdef AURORA_ENABLE_RMLUI
+    static bool done = false;
+    if (done) return;
+    done = true;
+    aurora::rmlui::register_texture_provider("miiface", [](std::string_view source) -> std::optional<aurora::rmlui::RuntimeTexture> {
+        struct Face {
+            std::vector<uint8_t> rgba;
+            uint32_t w = 0, h = 0;
+        };
+        static std::unordered_map<std::string, Face> s_faces;
+        const std::string key(source);
+        auto it = s_faces.find(key);
+        if (it == s_faces.end()) {
+            const size_t at = key.find("://p");
+            if (at == std::string::npos) return std::nullopt;
+            const uint32_t port = static_cast<uint32_t>(std::strtoul(key.c_str() + at + 4, nullptr, 10));
+            Face face;
+            if (!front_end::MiiFacePixels(port, face.rgba, face.w, face.h)) return std::nullopt;
+            it = s_faces.emplace(key, std::move(face)).first;
+        }
+        return aurora::rmlui::RuntimeTexture{
+            .width = it->second.w,
+            .height = it->second.h,
+            .rgba8 = std::span<const std::byte>(reinterpret_cast<const std::byte*>(it->second.rgba.data()), it->second.rgba.size()),
+            .premultipliedAlpha = false,
+            .generateMipmaps = true,
+        };
+    });
+#endif
+}
 
 // The pad picture for a port: the GameCube pad for GameCube pads, the keyboard and the bridge pads with none;
 // the Classic Controller for any other gamepad.
@@ -1486,7 +1544,8 @@ void DrawChars(uint32_t joined) {
     const int areaRight = shelf ? 1530 : 1890, gridLeft = 30 + (areaRight - 30 - (kGridCols * kMiniPitchX - 8)) / 2;
     std::array<Box4, 12> place{};
     if (cards) {
-        const int top = anyChoosing ? 146 + 2 * kMiniPitchY + 14 : 146, bottom = 906, gap = 16;
+        const int gridRows = (static_cast<int>(front_end::CardCount()) + kGridCols - 1) / kGridCols;
+        const int top = anyChoosing ? 146 + gridRows * kMiniPitchY + 14 : 146, bottom = 906, gap = 16;
         float sum = 0;
         int count = 0;
         for (uint32_t p = 0; p < 12; ++p) {
@@ -1524,8 +1583,7 @@ void DrawChars(uint32_t joined) {
         SetClasses("oc" + N(p), std::string("chip pl p") + N(p + 1) + (front_end::StageOf(p) >= 3 ? " lit" : "") + (other ? "" : " hide"));
         if (other) {
             SetBox("oc" + N(p), 700 + chip++ * 196, 36);
-            SetSrc("ocf" + N(p), std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOf(p) % kCardCount].code +
-                                     "_64x64.tpl");
+            SetSrc("ocf" + N(p), FaceSrc(p));
         }
     }
     // Cards: lit in the colour of the first player choosing on it, with up to 4 of their tags at its foot.
@@ -1574,11 +1632,12 @@ void DrawChars(uint32_t joined) {
             SetClass("mdl" + n, "hide", true);
             continue;
         }
-        SetSrc("face" + n, std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[card].code + "_64x64.tpl");
+        SetSrc("face" + n, FaceSrc(p));
         // The driver's model in place of the face, once the game draws it (its texture's EFB copy, aurora's
         // register_copy_texture; the source names the address: a new scene's models have new textures).
         uint32_t width = 0, height = 0;
-        const uint32_t model = front_end::ModelShown(p) ? front_end::ModelBuffer(p, &width, &height) : 0u;
+        // (A Mii: its face, no model yet: doc 104.)
+        const uint32_t model = front_end::ModelShown(p) && !front_end::OnMii(p) ? front_end::ModelBuffer(p, &width, &height) : 0u;
         if (model != 0) {
             char source[40];
             std::snprintf(source, sizeof(source), "efb://model%u-%08x", p, model);
@@ -1598,7 +1657,7 @@ void DrawChars(uint32_t joined) {
             SetBox("mdl" + n, rowX + rowA.modelLeft, rowY + rowA.modelTop, rowA.model, rowA.model);
         }
         SetText("vn" + n, VehicleName(front_end::VehicleOf(p)));
-        SetText("who" + n, kCardArt[card].name);
+        SetText("who" + n, WhoText(p));
         SetText("dt" + n, stage < 2 ? "Drift" : front_end::DriftOf(p) == 0 ? "Modern" : "Classic");
         SetClasses("dt" + n, stage < 2 ? "t-dim" : "t-lit");
         SetSrc("ride" + n, VehicleArt(front_end::VehicleOf(p)));
@@ -1656,7 +1715,7 @@ void DrawChars(uint32_t joined) {
         const Box4 cell = CardCell(i, cards, gridLeft);
         SetBox("card" + N(i), cell.x, cell.y);
         SetClasses("card" + N(i), (first[i] >= 0 ? "card pl lit p" + N(static_cast<uint32_t>(first[i]) + 1) : std::string("card glass")) +
-                                      (cards ? " mini" : "") + (cards && !anyChoosing ? " hide" : ""));
+                                      (cards ? " mini" : "") + ((cards && !anyChoosing) || i >= front_end::CardCount() ? " hide" : ""));
     }
 }
 
@@ -1727,9 +1786,7 @@ void DrawPanels(uint32_t joined, bool tvs) {
             SetBox(b, left + static_cast<int>(i % cols * (size + gapX)), top + static_cast<int>(i / cols * (size + gapY)));
             SetClasses(b, "pbox pl p" + N(p + 1) + (tvs ? " pad" : "") + (size == 160 ? " s1" : size == 124 ? " s2" : "") +
                               (front_end::Picked(p) ? " lit picked" : ""));
-            SetSrc("pbf" + N(p), tvs ? std::string("game://Scene/UI/MenuMulti.szs/pad_recognize/timg/") + PadArt(p) + ".tpl"
-                                     : std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") +
-                                           kCardArt[front_end::CardOf(p) % kCardCount].code + "_64x64.tpl");
+            SetSrc("pbf" + N(p), tvs ? std::string("game://Scene/UI/MenuMulti.szs/pad_recognize/timg/") + PadArt(p) + ".tpl" : FaceSrc(p));
         }
     }
     for (uint32_t p = 0; p < 12; ++p) {
@@ -1850,7 +1907,7 @@ void DrawCourses(uint32_t joined, bool two) {
             const float opacity = decided && lit ? flash : 1.0f;
             if (std::fabs(row->GetProperty<float>("opacity") - opacity) > 0.01f) row->SetProperty("opacity", std::to_string(opacity));
         }
-        SetSrc("vote-face" + N(k), std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOf(p) % kCardCount].code + "_64x64.tpl");
+        SetSrc("vote-face" + N(k), FaceSrc(p));
         SetClasses("vote-tag" + N(k), "tag p" + N(p + 1));
         SetText("vote-tag" + N(k), "P" + N(p + 1));
         SetText("vote-name" + N(k), v >= 0 ? name(static_cast<uint32_t>(v) % picks) : "...");
@@ -2129,6 +2186,7 @@ bool DrawRml(bool active) {
     Rml::Context* context = aurora::rmlui::get_context();
     if (g_doc == nullptr) {
         front_end_art::Register();
+        RegisterMiiFaces();
         front_end_movie::Register();
         if (const char* test = EnvSwitches::Get("MKW_TEST_FRONT_END_MOVIE")) {
             front_end_movie::SelfTest(test);
