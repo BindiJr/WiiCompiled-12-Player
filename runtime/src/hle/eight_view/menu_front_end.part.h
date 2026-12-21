@@ -299,6 +299,7 @@ struct MiiPick {
     bool choosing = false;  // the chooser is open (on the Mii card, stage kStageCharacter)
     bool load = false;      // index changed: load it into the slot (next frame with a CPU context)
     int32_t slot = -1;      // the store slot it was loaded into (-1 none)
+    uint32_t faceWait = 0;  // frames its face hasn't been drawn (a lost draw request: loaded again)
     std::string name;       // UTF-8
 };
 std::array<MiiPick, PAD_MAX_CONTROLLERS> g_mii;
@@ -379,10 +380,16 @@ struct MiiList {
     uint32_t group = 0, size = 0;
     bool failed = false;        // (not made on this scene: no more tries)
     std::vector<uint8_t> state; // per list index: 0 not loaded, 1 loaded, 2 failed
+    std::vector<uint16_t> wait; // per list index: frames since its load without its face drawn
+    uint32_t retries = 0;
 };
 MiiList g_list;
 constexpr uint32_t kMiiGroupBytes = 152;  // (MiiSelect::OnInit's new)
-constexpr uint32_t kListLoadsPerFrame = 3;
+// MiiRenderMgr draws a loaded Mii's face from a small queue of requests (RequestAddMii, USA 0x8076C830: a node from a
+// free list, then a message); too many loads at once lose some (Dec 21, Mark: faces that never came). So one list load
+// a frame, none in a frame the players' own Miis load, and a face not drawn after kFaceWait frames is loaded again.
+constexpr uint32_t kListLoadsPerFrame = 1;
+constexpr uint32_t kFaceWait = 45;
 constexpr int kStripReach = 2;            // faces each side of the cursor's
 // Mii `index` (the console's, then the guests) into slot s of `group`.
 bool LoadMiiInto(CpuContext* ctx, uint32_t group, uint32_t s, uint32_t index) {
@@ -449,17 +456,42 @@ void MakeMiiList(CpuContext* ctx) {
     g_list.group = group;
     g_list.size = size;
     g_list.state.assign(size, 0);
+    g_list.wait.assign(size, 0);
     g_list.failed = false;
     RT_LOGF("eight-view", "front end: Mii list: %u Miis (%u the console's), %u KB of the system heap (%u KB free)%c", size,
             ConsoleMiis(), (before - std::min(before, after)) >> 10, after >> 10, 10);
 }
-// Each frame on our page (after MiiStep): the faces around each choosing player's cursor, a few a frame.
-void MiiListStep(CpuContext* ctx) {
+// Each frame on our page (after MiiStep): the faces around each choosing player's cursor, one a frame (none when
+// `busy`: a player's own Mii loaded this frame); faces not drawn in time loaded again, the players' own too.
+void MiiListStep(CpuContext* ctx, bool busy) {
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        MiiPick& m = g_mii[p];
+        uint32_t w = 0, h = 0;
+        if ((g_fe.joined >> p & 1u) == 0 || !OnMiiCard(p) || m.slot < 0 || m.load ||
+            MiiFaceAddr(static_cast<uint32_t>(m.slot), w, h) != 0) {
+            m.faceWait = 0;
+        } else if (++m.faceWait > kFaceWait) {
+            m.faceWait = 0;
+            m.load = true; // (MiiStep, next frame)
+            RT_LOGF("eight-view", "front end: player %u: Mii face not drawn, loading it again%c", p + 1, 10);
+        }
+    }
     bool any = false;
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) any = any || ((g_fe.joined >> p & 1u) != 0 && OnMiiCard(p) && g_mii[p].choosing);
     if (!any) return;
     if (g_list.group == 0 && !g_list.failed) MakeMiiList(ctx);
     if (g_list.group == 0) return;
+    for (uint32_t i = 0; i < g_list.size; ++i) {
+        uint32_t w = 0, h = 0;
+        if (g_list.state[i] != 1 || FaceAddrIn(g_list.group, i, w, h) != 0) {
+            g_list.wait[i] = 0;
+        } else if (++g_list.wait[i] > kFaceWait) {
+            g_list.state[i] = 0;
+            g_list.wait[i] = 0;
+            if (++g_list.retries <= 8) RT_LOGF("eight-view", "front end: Mii list: Mii %u's face not drawn, loading it again%c", i, 10);
+        }
+    }
+    if (busy) return;
     uint32_t loads = 0;
     const int n = static_cast<int>(g_list.size);
     for (const int k : {0, 1, -1, 2, -2}) {
@@ -506,13 +538,17 @@ uint32_t PortWeight(uint32_t port) {
     return size == 1 ? 0u : size == 2 ? 2u : 1u;
 }
 // Loads each port's Mii asked for (the chooser's steps), with its name. Each frame on our page.
-void MiiStep(CpuContext* ctx) {
+bool MiiStep(CpuContext* ctx) {
+    bool loaded = false;
+    uint32_t loads = 0;
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
         MiiPick& m = g_mii[p];
         if (!m.load || (g_fe.joined >> p & 1u) == 0 || m.index < 0) continue;
+        if (++loads > 2) break; // (two a frame: the face draw queue, MiiListStep; the rest next frame)
         m.load = false;
         const uint32_t s = JoinRank(p);
         const bool ok = LoadMiiSlot(ctx, s, static_cast<uint32_t>(m.index));
+        loaded = true;
         m.slot = ok ? static_cast<int32_t>(s) : -1;
         const uint32_t mii = ok ? MiiInSlot(s) : 0u;
         m.name = mii != 0 ? MiiName(mii) : std::string();
@@ -521,6 +557,7 @@ void MiiStep(CpuContext* ctx) {
         RT_LOGF("eight-view", "front end: player %u: Mii %d of %u in slot %u: %s \"%s\"%c", p + 1, m.index, MiiListSize(), s,
                 ok ? "loaded" : "NOT loaded", m.name.c_str(), 10);
     }
+    return loaded;
 }
 // The race start: every Mii pick into its racer's slot again (ranks may have moved since it was shown).
 void LoadRaceMiis(CpuContext* ctx) {
@@ -2275,6 +2312,11 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
                 FrameCaptureNamed("fe-mii");
             }
+            // (And later, the strips' faces loaded: doc 105.)
+            if (g_fe.screen == 1 && at == 44 && EnvSwitches::Get("MKW_TEST_FRONT_END_MII") != nullptr &&
+                EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+                FrameCaptureNamed("fe-mii-late");
+            }
             for (const TestPress& t : kPresses) {
                 if (t.screen == g_fe.screen && static_cast<int64_t>(t.frame) == at && (g_fe.joined >> t.port & 1u) != 0) {
                     if (t.screen == 0) (void)LobbyPress(t.port, t.buttons);
@@ -2285,8 +2327,8 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         }
         if (ctx != nullptr) {
             ShowBackModel(ctx);
-            MiiStep(ctx);
-            MiiListStep(ctx);
+            const bool busy = MiiStep(ctx);
+            MiiListStep(ctx, busy);
             FrontEndModelsStep(ctx);
             FlushSounds(ctx);
         } else {
