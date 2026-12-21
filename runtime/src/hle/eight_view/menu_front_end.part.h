@@ -302,6 +302,7 @@ struct MiiPick {
     int32_t slot = -1;      // the store slot it was loaded into (-1 none)
     uint32_t gen = 0;       // bumped on each face read (the page's face picture source)
     uint32_t faceIn = 0;    // frames until the face is read (the store may draw it after the load)
+    uint32_t faceTries = 0;
     std::string name;       // UTF-8
     std::vector<uint8_t> face; // RGBA8, straight alpha
     uint32_t faceW = 0, faceH = 0;
@@ -433,6 +434,15 @@ void MiiStep(CpuContext* ctx) {
             std::vector<uint8_t> face;
             uint32_t w = 0, h = 0;
             const bool faced = MiiInSlot(static_cast<uint32_t>(m.slot)) != 0 && MiiFace(static_cast<uint32_t>(m.slot), face, w, h);
+            uint32_t opaque = 0;
+            for (size_t k = 3; k < face.size(); k += 4) opaque += face[k] > 127 ? 1u : 0u;
+            // (Not drawn yet, all clear: read again a little later, up to about a second.)
+            if (faced && opaque == 0 && ++m.faceTries < 10) {
+                m.faceIn = 6;
+                continue;
+            }
+            RT_LOGF("eight-view", "front end: player %u's Mii face: %ux%u, %u opaque texels (try %u)%c", p + 1, w, h, opaque, m.faceTries + 1, 10);
+            m.faceTries = 0;
             const std::lock_guard<std::mutex> lock(g_miiFaceLock);
             m.face = faced ? std::move(face) : std::vector<uint8_t>{};
             m.faceW = faced ? w : 0;

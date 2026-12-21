@@ -932,9 +932,13 @@ std::string FaceSrc(uint32_t p) {
 // A player's name line: the character's, or the Mii's (while choosing: "< name >" and its outfit).
 std::string WhoText(uint32_t p) {
     if (!front_end::OnMii(p)) return kCardArt[front_end::CardOf(p) % kCardCount].name;
-    const std::string name = front_end::MiiNameOf(p).empty() ? std::string("Mii") : front_end::MiiNameOf(p);
+    std::string name;
+    for (const char c : front_end::MiiNameOf(p)) { // (a Mii's name as RML text: its own < > & escaped)
+        name += c == '<' ? "&lt;" : c == '>' ? "&gt;" : c == '&' ? "&amp;" : std::string(1, c);
+    }
+    if (name.empty()) name = "Mii";
     if (!front_end::MiiChoosing(p)) return name;
-    return "< " + name + " >  " + (front_end::MiiOutfit(p) != 0 ? "B" : "A");
+    return "&lt; " + name + " &gt;  " + (front_end::MiiOutfit(p) != 0 ? "B" : "A"); // (RML text: < and > escaped)
 }
 // "miiface://p<port>-<gen>": player port's Mii face (front_end::MiiFacePixels), kept per source.
 void RegisterMiiFaces() {
