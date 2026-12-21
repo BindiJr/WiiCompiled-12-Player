@@ -429,7 +429,9 @@ void MakeMiiList(CpuContext* ctx) {
         return;
     }
     CallGuest1(ctx, MKW_GUEST_FUNC(805F9E78), group); // MiiGroup::MiiGroup (USA 0x805D9594)
-    // MiiGroup::Init(group, count, kinds, heap): its Miis and textures on `heap` (the game's page gives its scene's).
+    // MiiGroup::Init(group, count, kinds, heap): its textures on `heap` (the game's page gives its scene's), its Miis
+    // on the current heap: the system heap too while it runs (the scene's heaps refuse allocations by now: "DAME DAME").
+    const uint32_t previous = CallGuest1(ctx, MKW_GUEST_FUNC(80229D74), heap); // EGG::Heap::BecomeCurrentHeap
     const CpuContext saved1 = *ctx;
     ctx->gpr[3] = group;
     ctx->gpr[4] = size;
@@ -437,6 +439,7 @@ void MakeMiiList(CpuContext* ctx) {
     ctx->gpr[6] = heap;
     MKW_GUEST_FUNC(805FA04C)(ctx);
     *ctx = saved1;
+    if (IsGuestPointer(previous)) CallGuest1(ctx, MKW_GUEST_FUNC(80229D74), previous);
     const uint32_t after = CallHeapVirtual(ctx, heap, 36, 4);
     if (Memory::Read32(group + 40) != size || !IsGuestPointer(Memory::Read32(group + 8 + kFaceKind * 4))) {
         RT_LOGF("eight-view", "front end: Mii list: Init gave capacity %u, faces %08x (wanted %u): not used%c",
