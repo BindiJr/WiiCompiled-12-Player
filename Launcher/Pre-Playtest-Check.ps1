@@ -345,10 +345,10 @@ $cases = @(
     # FETAGFIND needs a FETAGMAKE before it: run -Only FETAGMAKE, then -Only FETAGFIND. (FETAGMAKE starts from no file.)
     @{ Name = 'FETAGMAKE'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '2'; MKW_TEST_FRONT_END_DEMO = '1'; MKW_TEST_FRONT_END_TAGS = (Join-Path $env:TEMP 'mkw-check-name-tags.txt') }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 2; Timeout = 240; Until = 'front end: start: '; Fresh = (Join-Path $env:TEMP 'mkw-check-name-tags.txt')
-       Expect = @('front end: name tags: 0 loaded', 'front end: player 1 made the tag "Kls"', 'front end: player 2''s new tag "Kls" refused', 'front end: player 1''s tag: Kls', 'front end: name tags: 1 saved', 'front end: characters and vehicles \(2 players\)'); Forbid = @('NOT saved', 'text past its box') }
+       Expect = @('front end: name tags: 0 loaded', 'front end: player 1 made the tag "Ghb"', 'front end: player 2''s new tag "Ghb" refused', 'front end: player 1''s tag: Ghb', 'front end: name tags: 1 saved', 'front end: characters and vehicles \(2 players\)'); Forbid = @('NOT saved', 'text past its box') }
     @{ Name = 'FETAGFIND'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '2'; MKW_TEST_FRONT_END_DEMO = '1'; MKW_TEST_FRONT_END_TAGS = (Join-Path $env:TEMP 'mkw-check-name-tags.txt') }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 2; Timeout = 240; Until = 'front end: start: '
-       Expect = @('front end: name tags: 1 loaded', 'front end: player 1''s tag: Kls', 'front end: player 1 starts on Kls''s last picks', 'front end: characters and vehicles \(2 players\)'); Forbid = @('player 1''s letters open', 'NOT saved') }
+       Expect = @('front end: name tags: 1 loaded', 'front end: player 1''s tag: Ghb', 'front end: player 1 starts on Ghb''s last picks', 'front end: characters and vehicles \(2 players\)'); Forbid = @('player 1''s letters open', 'NOT saved') }
     # FETAG12: 12 players, all but player 5 with a tag (two as wide as a tag can be), on the balloons and the results pages.
     @{ Name = 'FETAG12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_FRONT_END_TAGS = (Join-Path $env:TEMP 'mkw-check-name-tags-12.txt'); MKW_TEST_RESULTS_PAGES = '2' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 240; Until = 'results: pages captured'

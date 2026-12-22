@@ -7,7 +7,8 @@
 //     another player has is passed over. A on New tag... opens the letters.
 //   - Y (or A on your box) opens the list, at your tag: the pointer or up / down picks a row, left / right jumps a
 //     letter, pushing past an end scrolls; A takes it, B closes it. The last row is New tag.
-//   - The letters: the pointer's A or the D-pad's focus presses keys, Y turns capitals on or off (a word's first letter
+//   - The letters: one big keyboard for everyone naming (front_end::KeyRect), each with their own pointer, the name in
+//     the plate on their own box. The pointer's A or the D-pad's focus presses keys, Y turns capitals on or off (a word's first letter
 //     is one by itself), a real keyboard types too (into the last panel opened); Start is OK, B takes a letter back,
 //     then goes back to the list.
 // A tag remembers its player's last character, vehicle and drift: Characters & Vehicles starts on them, one A from done.
@@ -21,7 +22,6 @@ struct TagState {
     uint32_t openedAt = 0; // the page frame the panel opened (a join's A pressed twice isn't a pick)
     bool letters = false;  // the letters are open
     std::string text;
-    int set = 0;           // front_end::kKeySets
     bool capital = true;
     uint32_t refused = 0;  // frames left of "there already"
 };
@@ -157,17 +157,30 @@ void ListOpen(uint32_t port) {
 
 // ---- The letters ----
 void PointerHop(uint32_t port, int target);
-constexpr int kFirstKey = 10; // (K: about the middle)
+// Each player's first key, all different: 12 opening it at once don't start in a pile.
+constexpr char kFirstKeys[] = "GHUKRLTBYDNS";
+int FirstKey(uint32_t port) {
+    const std::string_view keys(front_end::kKeyChars);
+    return static_cast<int>(keys.find(kFirstKeys[port % 12]));
+}
+std::array<uint32_t, front_end::kKeys> g_keyPresses{};
+bool KeyboardUp() {
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        if ((g_fe.joined >> p & 1u) != 0 && g_tags[p].letters) return true;
+    }
+    return false;
+}
+void PointersOffKeyboard();
 void LettersOpen(uint32_t port) {
     TagState& t = g_tags[port];
     t.list = false;
     t.letters = true;
     t.text.clear();
-    t.set = 0;
     t.capital = true;
     t.refused = 0;
     g_typer = static_cast<int>(port);
-    PointerHop(port, front_end::kPointKey + kFirstKey);
+    PointerHop(port, front_end::kPointKey + FirstKey(port));
+    PointersOffKeyboard();
     Sfx(kSndOk, port);
     RT_LOGF("eight-view", "front end: player %u's letters open%c", port + 1, 10);
 }
@@ -191,12 +204,15 @@ void LettersType(char c, uint32_t port) {
     t.capital = c == ' ';
     Sfx(kSndOk, port);
 }
+void LettersToList(uint32_t port) {
+    LettersClose(port);
+    ListOpen(port);
+    ListHop(port);
+}
 void LettersDelete(uint32_t port) {
     TagState& t = g_tags[port];
     if (t.text.empty()) { // (nothing left: back to the list)
-        LettersClose(port);
-        ListOpen(port);
-        ListHop(port);
+        LettersToList(port);
         return;
     }
     t.text.pop_back();
@@ -223,12 +239,15 @@ void LettersOk(uint32_t port) {
 }
 void LettersKey(int key, uint32_t port) {
     TagState& t = g_tags[port];
-    if (key < front_end::kKeySet) {
-        const char c = front_end::kKeySets[t.set][key];
-        if (c != ' ') LettersType(!t.capital && c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c, port);
-    } else if (key == front_end::kKeySet) {
-        t.set ^= 1;
+    ++g_keyPresses[static_cast<size_t>(key)];
+    if (key < front_end::kKeyLetters) {
+        const char c = front_end::kKeyChars[key];
+        LettersType(!t.capital && c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c, port);
+    } else if (key == front_end::kKeyShift) {
+        t.capital = !t.capital;
         Sfx(kSndMove, port);
+    } else if (key == front_end::kKeyBack) {
+        LettersToList(port);
     } else if (key == front_end::kKeySpace) {
         LettersType(' ', port);
     } else if (key == front_end::kKeyDelete) {
@@ -264,20 +283,29 @@ bool KeyboardTyping() {
     }
     return down;
 }
-// The D-pad on the letters: the key beside (rows of 7, then the other set 0-1, Space 2-3, Delete 4-5, OK 6).
-int KeyBeside(int set, int key, uint16_t now) {
-    if (key < 0) return kFirstKey;
-    static constexpr int kColumn[4] = {0, 2, 4, 6};
-    int row = key < 28 ? key / 7 : 4, column = key < 28 ? key % 7 : kColumn[key - 28];
-    for (int k = 0; k < 8; ++k) {
-        if ((now & PAD_BUTTON_UP) != 0) row = (row + 4) % 5;
-        else if ((now & PAD_BUTTON_DOWN) != 0) row = (row + 1) % 5;
-        else if (row == 4) return 28 + (key - 28 + ((now & PAD_BUTTON_RIGHT) != 0 ? 1 : 3)) % 4;
-        else column = (column + ((now & PAD_BUTTON_RIGHT) != 0 ? 1 : 6)) % 7;
-        if (row == 4) return 28 + std::min(column / 2, 3);
-        if (front_end::kKeySets[set][row * 7 + column] != ' ') break; // (past the empty places)
+// The D-pad on the keyboard: left / right along the row and round; up / down to the key nearest over or under, and round.
+int KeyBeside(uint32_t port, int key, uint16_t now) {
+    if (key < 0) return FirstKey(port);
+    const front_end::PointerRect from = front_end::KeyRect(key);
+    const float x = from.x + from.w / 2, top = front_end::KeyRect(0).y;
+    const bool along = (now & (PAD_BUTTON_UP | PAD_BUTTON_DOWN)) == 0;
+    const auto rowOf = [&](const front_end::PointerRect& r) { return static_cast<int>((r.y - top) / front_end::kKeyH + 0.5f); };
+    const int row = along ? rowOf(from) : (rowOf(from) + ((now & PAD_BUTTON_DOWN) != 0 ? 1 : 4)) % 5;
+    int best = key;
+    float least = 1e9f;
+    for (int k = 0; k < front_end::kKeys; ++k) {
+        const front_end::PointerRect r = front_end::KeyRect(k);
+        if (rowOf(r) != row || k == key) continue;
+        float d = r.x + r.w / 2 - x;
+        if (along) {
+            if ((now & PAD_BUTTON_RIGHT) == 0) d = -d;
+            if (d < 0) d += 10000; // (behind: only when none is ahead, the furthest first)
+        } else {
+            d = x >= r.x && x < r.x + r.w ? 0 : std::fabs(d);
+        }
+        if (d < least) least = d, best = k;
     }
-    return row * 7 + column;
+    return best;
 }
 
 // ---- Your box ----

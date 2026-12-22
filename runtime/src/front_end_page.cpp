@@ -258,7 +258,8 @@ img.plr { top: 147dp; width: 64dp; height: 64dp; }
 #start { line-height: 112dp; text-align: center; font-size: 98dp; }
 #start.okb { line-height: 106dp; }
 #start.off { opacity: 0.45; }
-#page.rules .tile, #page.rules .jb, #page.rules .nplate, #page.rules .npanel { display: none; }
+#page.rules .tile, #page.rules .jb, #page.rules .nplate, #page.rules .npanel, #page.rules #kb { display: none; }
+#page.typing #jstack { display: none; }
 /* Join (quick start): the game's 12-box connect screen (Controller Registration with 12 players, M14): a box per player
    in 4 x 3, each the reconnect window's box (w055: the frame, the stripes, the controller's glow, the controller) at
    0.516, unlit until the player joins; on the right last time's rules, Go (the game's OK) and Change rules (Revise). */
@@ -271,7 +272,7 @@ img.plr { top: 147dp; width: 64dp; height: 64dp; }
 .jb .jb-flash { left: -8.8dp; top: -43.5dp; width: 443.7dp; height: 443.7dp; opacity: 0; }
 .jb .jb-wflash { opacity: 0; }
 .jb .tag { left: 42dp; top: 42dp; width: 116dp; height: 56dp; border-radius: 10dp; border: 4dp #141414; font-size: 56dp; line-height: 48dp; }
-/* The name plate on a joined player's box, and the name panel over it: the tag list or the letters (doc 112). */
+/* The name plate on a joined player's box, and the name panel over it, the tag list (doc 112). */
 .nplate { width: 180dp; height: 50dp; border: 3dp #808088; background-color: #101014; text-align: center; font-size: 42dp; line-height: 44dp; }
 .nplate .arrow { top: 9dp; width: 18dp; height: 26dp; image-color: #ffe060; }
 .nplate .arrow.left { left: 4dp; }
@@ -282,11 +283,21 @@ img.plr { top: 147dp; width: 64dp; height: 64dp; }
 .npanel .nrow.new { border-top: 1dp #6b6900; }
 .npanel .nrow.taken { opacity: 0.4; }
 .npanel .more { left: 212dp; width: 20dp; text-align: center; font-size: 30dp; line-height: 30dp; color: #ffe060; }
-.npanel .ntext { left: 6dp; top: 2dp; width: 228dp; height: 34dp; background-color: #000000; padding-left: 8dp; font-size: 40dp; line-height: 34dp; }
-.npanel .ncount { left: 176dp; top: 2dp; width: 54dp; height: 34dp; text-align: right; font-size: 28dp; line-height: 34dp; }
-.npanel .key { text-align: center; font-size: 38dp; border: 1dp #3a3a20; }
-.npanel .key.wide { font-size: 30dp; }
-.npanel .key.on { background-color: #9d2a00; border: 2dp #ffe060; }
+.nplate .typed { left: 9dp; text-align: left; white-space: pre; }
+.nplate .caret { top: 6dp; width: 4dp; height: 32dp; background-color: #ffd400; }
+/* The name keyboard (front_end_pointer.h KeyRect): the keys are the game's own friend code page's (common_w044_id_key): a
+   checker edge round a black base, the letters dim; under a pointer 0.9 to full size, the edge in the player's colour and
+   the letter lit; pressed, a lime letter stretched wide that settles as it fades. */
+#kb { left: 1122dp; top: 168dp; width: 776dp; height: 632dp; border: 3dp #6b6900; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012e6 #0c0c0ee6); }
+#kb .kbhead { left: 0dp; top: 14dp; width: 770dp; text-align: center; font-size: 58dp; line-height: 64dp; }
+#kb .kbhint { left: 0dp; top: 566dp; width: 770dp; text-align: center; font-size: 34dp; line-height: 44dp; white-space: pre; }
+.kbkey { background-color: #8a8678; decorator: image(game://Scene/UI/MenuMulti.szs/button/timg/tt_pattern_chek_alpha_nasi_32x32.tpl#ink repeat); transform: scale(0.93); }
+.kbkey .kbin { left: 5dp; top: 5dp; decorator: vertical-gradient(#24231f #060606); }
+.kbkey.on .kbin { decorator: vertical-gradient(#7a4a00 #2a1600); }
+.kbkey .kbt, .kbkey .kbf { left: 0dp; top: 0dp; text-align: center; font-size: 50dp; font-family: "Kart"; color: #cec4b0; } /* ("Kart": the plain style, which takes a colour) */
+.kbkey.on .kbt { font-family: "KartLit"; color: #ffffff; }
+.kbkey.wide .kbt, .kbkey.wide .kbf { font-size: 42dp; color: #f0e1aa; }
+.kbkey .kbf, .kbkey.wide .kbf { color: #b4ff28; opacity: 0; }
 #page.join #lstack { display: none; }
 #page.rules #jstack { display: none; }
 #go { left: 1212dp; top: 372dp; width: 570dp; height: 152dp; line-height: 146dp; text-align: center; font-size: 108dp; }
@@ -612,6 +623,14 @@ int TileY(int r) { return 191 + r * 100; }
 // The game's reconnect window (DrawPadWindow; menu_front_end.part.h PadWait): the wash's checker cells, the bubble with
 // the game's words (Common.bmg 9900, its three lines), the controller's box (common_w055: the frame tinted in the
 // player's colour, the GameCube controller, the light bar's four lights).
+// A name key's words (front_end_pointer.h's keys).
+std::string KeyText(int key, bool capital) {
+    if (key < front_end::kKeyLetters) {
+        const char c = front_end::kKeyChars[key];
+        return std::string(1, !capital && c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c);
+    }
+    return key == front_end::kKeyDelete ? "Del" : key == front_end::kKeyShift ? "Shift" : key == front_end::kKeyBack ? "Back" : key == front_end::kKeySpace ? "Space" : "OK";
+}
 std::string PadWindowRml() {
     constexpr const char* kArt = "game://Scene/UI/MenuMulti.szs/pad_recognize/timg/";
     std::string r = "<div id=\"padwait\" class=\"hide\"><div id=\"pw-wash\">";
@@ -681,8 +700,8 @@ std::string PageRml() {
                       ""
                       "<div class=\"tag\" id=\"jbt%d\">P%d</div></div>\n"
                       "<div class=\"nplate hide\" id=\"np%d\" style=\"left: %ddp; top: %ddp;\"><div id=\"npt%d\" style=\"width: 174dp;\"></div>"
-                      "<div class=\"arrow left\" id=\"npl%d\"></div><div class=\"arrow right\" id=\"npr%d\"></div></div>\n",
-                      p, front_end::JoinBoxX(p), front_end::JoinBoxY(p), p, p, kPr, p, kPr, p, kPr, p, kPr, p, kPr, p, p + 1, p, front_end::JoinBoxX(p) + 20, front_end::JoinBoxY(p) + 146, p, p, p);
+                      "<div class=\"arrow left\" id=\"npl%d\"></div><div class=\"arrow right\" id=\"npr%d\"></div><div class=\"caret hide\" id=\"npc%d\"></div></div>\n",
+                      p, front_end::JoinBoxX(p), front_end::JoinBoxY(p), p, p, kPr, p, kPr, p, kPr, p, kPr, p, kPr, p, p + 1, p, front_end::JoinBoxX(p) + 20, front_end::JoinBoxY(p) + 146, p, p, p, p);
         lobby += buf;
     }
     lobby += "<div class=\"stack\" id=\"lstack\">";
@@ -723,6 +742,22 @@ std::string PageRml() {
         std::snprintf(buf, sizeof(buf), "<div class=\"npanel hide\" id=\"nl%d\" style=\"left: %.0fdp; top: %.0fdp;\"></div>", p, r.x, r.y);
         lobby += buf;
     }
+    lobby += "<div class=\"hide\" id=\"kb\"><div class=\"kbhead t-lit\">Type your name</div>";
+    for (int k = 0; k < front_end::kKeys; ++k) {
+        // (Drawn 2 dp inside its place; the panel's 3 dp frame is outside its children's origin.)
+        const front_end::PointerRect r = front_end::KeyRect(k);
+        const float w = k == front_end::kKeyShift || k == front_end::kKeyDelete ? 88.0f : r.w - 4, h = r.h - 4; // (whole checks across the wide ones)
+        const std::string text = KeyText(k, true);
+        std::snprintf(buf, sizeof(buf),
+                      "<div class=\"kbkey%s\" id=\"kb%d\" style=\"left: %.1fdp; top: %.1fdp; width: %.1fdp; height: %.1fdp;\">"
+                      "<div class=\"kbin\" style=\"width: %.1fdp; height: %.1fdp;\"></div>"
+                      "<div class=\"kbt\" id=\"kbt%d\" style=\"width: %.1fdp; line-height: %.1fdp;\">%s</div>"
+                      "<div class=\"kbf\" id=\"kbf%d\" style=\"width: %.1fdp; line-height: %.1fdp;\">%s</div></div>\n",
+                      k < front_end::kKeyLetters ? "" : " wide", k, r.x - front_end::kKeyboard.x - 1, r.y - front_end::kKeyboard.y - 1, w, h, w - 10, h - 10,
+                      k, w, h - 4, text.c_str(), k, w, h - 4, text.c_str());
+        lobby += buf;
+    }
+    lobby += "<div class=\"kbhint t-white\">A: press   B: delete   Y: Shift   Start: OK</div></div>";
     // Characters & Vehicles (mockup 2): the cards in the middle (5 x 5, pictures only), the players in rows down both
     // sides (odd left, even right): tag, character and name; the vehicle, then the drift, each a step with arrows.
     std::string chars;
@@ -1430,8 +1465,55 @@ void DrawJoinBoxes(uint32_t joined) {
     s_was = joined;
 }
 
+// The name keyboard: which keys have a pointer on them (grown and lit over 3 frames, as the game's) and the flashes.
+void DrawKeyboard(uint32_t joined) {
+    static std::array<float, front_end::kKeys> s_grown{};
+    static std::array<uint32_t, front_end::kKeys> s_presses{};
+    static std::array<float, front_end::kKeys> s_pressedAt{};
+    static float s_last = 0;
+    const float now = NowFrames(), step = std::clamp((now - s_last) / 3.0f, 0.0f, 1.0f);
+    s_last = now;
+    std::array<int, front_end::kKeys> who;
+    who.fill(-1);
+    bool open = false;
+    for (uint32_t p = 0; p < 12; ++p) {
+        if ((joined >> p & 1u) == 0 || !front_end::KeyboardOf(p).open) continue;
+        open = true;
+        const int k = front_end::PointerTarget(p) - front_end::kPointKey;
+        if (k >= 0 && k < front_end::kKeys) who[static_cast<size_t>(k)] = static_cast<int>(p);
+    }
+    SetClass("kb", "hide", !open);
+    SetClass("page", "typing", open);
+    for (int k = 0; k < front_end::kKeys; ++k) {
+        const size_t i = static_cast<size_t>(k);
+        const uint32_t presses = front_end::KeyPresses(k);
+        if (presses != s_presses[i]) s_presses[i] = presses, s_pressedAt[i] = now;
+        if (!open) {
+            s_grown[i] = 0;
+            continue;
+        }
+        const std::string n = N(static_cast<uint32_t>(k));
+        const int p = who[i];
+        s_grown[i] = std::clamp(s_grown[i] + (p >= 0 ? step : -step), 0.0f, 1.0f);
+        char t[48];
+        std::snprintf(t, sizeof(t), "scale(%.3f)", 0.93f + (k < front_end::kKeyLetters ? 0.13f : 0.06f) * s_grown[i]); // (the wide ones stay off their neighbours)
+        SetProp("kb" + n, "transform", t);
+        SetClass("kb" + n, "on", p >= 0);
+        SetProp("kb" + n, "background-color", p < 0 ? std::string("#8a8678") : HexRgb(kColours[p][0], kColours[p][1], kColours[p][2]));
+        SetProp("kb" + n, "z-index", p >= 0 ? "1" : "0");
+        SetText("kbt" + n, KeyText(k, p < 0 || front_end::KeyboardOf(static_cast<uint32_t>(p)).capital)); // (as it would type it)
+        SetText("kbf" + n, KeyText(k, p < 0 || front_end::KeyboardOf(static_cast<uint32_t>(p)).capital));
+        const float left = presses == 0 ? 0.0f : 1.0f - std::clamp((now - s_pressedAt[i]) / 30.0f, 0.0f, 1.0f);
+        std::snprintf(t, sizeof(t), "%.3f", left);
+        SetProp("kbf" + n, "opacity", t);
+        std::snprintf(t, sizeof(t), "%.3f", std::clamp((1.0f - left) * 3.0f - 0.5f, 0.0f, 1.0f)); // (back while the flash still fades)
+        SetProp("kbt" + n, "opacity", t);
+        std::snprintf(t, sizeof(t), "scale(%.3f, %.3f)", 1.0f + 0.8f * left * left, 1.0f - 0.4f * left * left);
+        SetProp("kbf" + n, "transform", t);
+    }
+}
 // The name plates and panels (menu_front_end_tags.part.h): a joined player's tag on their box, the arrows while their
-// pointer is on it; the list or the letters over the box while they pick.
+// pointer is on it, the name as they type it; the list over the box while they pick.
 void DrawNames(uint32_t joined) {
     char buf[400];
     for (uint32_t p = 0; p < 12; ++p) {
@@ -1440,10 +1522,32 @@ void DrawNames(uint32_t joined) {
         const front_end::TagListView list = front_end::TagListOf(p);
         const front_end::KeyboardView keys = front_end::KeyboardOf(p);
         const std::string colour = HexRgb(kColours[p][0], kColours[p][1], kColours[p][2]);
-        SetClass("np" + n, "hide", !in || list.open || keys.open);
-        SetClass("nl" + n, "hide", !in || !(list.open || keys.open));
+        SetClass("np" + n, "hide", !in || list.open);
+        SetClass("nl" + n, "hide", !in || !list.open);
+        if (!keys.open) SetClass("npc" + n, "hide", true);
         if (!in) continue;
-        if (!list.open && !keys.open) {
+        if (keys.open) {
+            SetText("npt" + n, keys.text);
+            SetClasses("npt" + n, keys.refused ? "typed t-red" : "typed t-white");
+            FitText("npt" + n, 155, 42.0f);
+            SetProp("np" + n, "border-color", colour);
+            SetClass("npl" + n, "hide", true);
+            SetClass("npr" + n, "hide", true);
+            // The caret after the name (measured when the name or its size changes).
+            Rml::Element* const e = Find("npt" + n);
+            Rml::Element* const c = Find("npc" + n);
+            if (e == nullptr || c == nullptr) continue;
+            const float scale = aurora::rmlui::get_ui_scale() > 0.0f ? aurora::rmlui::get_ui_scale() : 1.0f;
+            std::snprintf(buf, sizeof(buf), "%s|%.2f", keys.text.c_str(), e->GetComputedValues().font_size());
+            if (c->GetAttribute<Rml::String>("data-at", "") != buf) {
+                c->SetAttribute("data-at", Rml::String(buf));
+                std::snprintf(buf, sizeof(buf), "%.1fdp", 11.0f + (keys.text.empty() ? 0.0f : static_cast<float>(Rml::ElementUtilities::GetStringWidth(e, keys.text)) / scale));
+                c->SetProperty("left", buf);
+            }
+            SetClass("npc" + n, "hide", std::fmod(NowFrames(), 60.0f) >= 35.0f);
+            continue;
+        }
+        if (!list.open) {
             SetText("npt" + n, front_end::TagBoxText(p));
             FitText("npt" + n, 138, 42.0f);
             const bool on = front_end::PointerTarget(p) == front_end::kPointBox;
@@ -1455,36 +1559,16 @@ void DrawNames(uint32_t joined) {
         }
         SetProp("nl" + n, "border-color", colour);
         std::string rml;
-        if (list.open) {
-            for (int k = 0; k < front_end::kListRows; ++k) {
-                const front_end::TagListView::Row& r = list.rows[static_cast<size_t>(k)];
-                if (r.text.empty()) continue;
-                std::snprintf(buf, sizeof(buf), "<div class=\"nrow %s%s%s%s\" style=\"top: %.0fdp;\">%s</div>", r.on ? "on t-lit" : "t-white",
-                              r.taken ? " taken" : "", k == front_end::kListRows - 1 ? " new" : "", "", front_end::kListEdge - 3 + static_cast<float>(k) * front_end::kListRowH,
-                              r.text.c_str());
-                rml += buf;
-            }
-            if (list.above) rml += "<div class=\"more\" style=\"top: 2dp;\">&#x2191;</div>";
-            if (list.below) rml += "<div class=\"more\" style=\"top: 128dp;\">&#x2193;</div>";
-        } else {
-            const bool caret = keys.text.size() < 10 && std::fmod(NowFrames(), 60.0f) < 35.0f;
-            std::snprintf(buf, sizeof(buf), "<div class=\"ntext %s\">%s%s</div><div class=\"ncount t-grey\">%zu/10</div>", keys.refused ? "t-red" : "t-white",
-                          keys.text.c_str(), caret ? "_" : "", keys.text.size());
+        for (int k = 0; k < front_end::kListRows; ++k) {
+            const front_end::TagListView::Row& r = list.rows[static_cast<size_t>(k)];
+            if (r.text.empty()) continue;
+            std::snprintf(buf, sizeof(buf), "<div class=\"nrow %s%s%s%s\" style=\"top: %.0fdp;\">%s</div>", r.on ? "on t-lit" : "t-white",
+                          r.taken ? " taken" : "", k == front_end::kListRows - 1 ? " new" : "", "", front_end::kListEdge - 3 + static_cast<float>(k) * front_end::kListRowH,
+                          r.text.c_str());
             rml += buf;
-            const int target = front_end::PointerTarget(p) - front_end::kPointKey;
-            const front_end::PointerRect panel = front_end::NamePanel(p);
-            for (int k = 0; k < front_end::kKeys; ++k) {
-                char letter[2] = {k < 28 ? front_end::kKeySets[keys.set][k] : ' ', 0};
-                if (k < 28 && letter[0] == ' ') continue;
-                if (!keys.capital && letter[0] >= 'A' && letter[0] <= 'Z') letter[0] = static_cast<char>(letter[0] + 32);
-                const char* const text = k < 28 ? letter : k == front_end::kKeySet ? (keys.set == 0 ? "123" : "ABC") : k == front_end::kKeySpace ? "Space" : k == front_end::kKeyDelete ? "Del" : "OK";
-                const front_end::PointerRect r = front_end::KeyRect(p, k);
-                std::snprintf(buf, sizeof(buf), "<div class=\"key%s%s\" style=\"left: %.0fdp; top: %.0fdp; width: %.0fdp; height: %.0fdp; line-height: %.0fdp;\">%s</div>",
-                              k < 28 ? "" : " wide", k == target ? " on t-lit" : k == front_end::kKeyOk ? " t-lit" : " t-white", r.x - panel.x - 3, r.y - panel.y - 3, r.w - 2, r.h - 2,
-                              r.h - 6, text);
-                rml += buf;
-            }
         }
+        if (list.above) rml += "<div class=\"more\" style=\"top: 2dp;\">&#x2191;</div>";
+        if (list.below) rml += "<div class=\"more\" style=\"top: 128dp;\">&#x2193;</div>";
         SetText("nl" + n, rml);
     }
 }
@@ -1495,6 +1579,7 @@ void DrawLobby(uint32_t joined, uint32_t count) {
     SetText("title", front_end::RulesOpen() ? std::string("Rules") : std::string(text));
     DrawJoinBoxes(joined);
     DrawNames(joined);
+    DrawKeyboard(joined);
     const std::array<uint32_t, 5> rules = front_end::Rules(); // class, CPU, items, races, courses
     const uint32_t picked[7] = {front_end::Mode(), rules[0], rules[1], rules[2], rules[4], 0, front_end::Tvs() >= 2 ? 1u : 0u};
     const uint32_t focus = front_end::Focus();
