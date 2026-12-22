@@ -160,7 +160,11 @@ constexpr Chars CharsFor(const Shape& s, int players, bool miis) {
         c.panelH = n > 4 ? 372 : 754;
     }
     c.panelW = (c.sideW - c.gap * (c.perRow - 1)) / c.perRow;
-    if (n <= 2) c.panelW = std::min(c.panelW, 640);
+    if (n <= 2 && c.panelW > 640) { // (beside the cards, not out at the sides)
+        c.sideW = c.panelW = 640;
+        c.leftX = c.cardX - between - 640;
+        c.rightX = c.cardX + gridW + between;
+    }
     return c;
 }
 
@@ -225,7 +229,8 @@ constexpr void OwnPanels(Courses& c, int players, int inner, int reach) {
     c.ownPanels = true;
     c.ownPerRow = half > 3 ? 2 : 1;
     const int lines = (half + c.ownPerRow - 1) / c.ownPerRow;
-    c.ownH = lines >= 3 ? 244 : 372;
+    c.ownH = lines >= 3 ? 244 : lines == 2 ? 372 : 440;
+    c.ownTop = lines == 1 ? 148 + (754 - 440) / 2 : 148;
     c.ownW = std::min((side - c.ownGap * (c.ownPerRow - 1)) / c.ownPerRow, 400);
     const int used = c.ownW * c.ownPerRow + c.ownGap * (c.ownPerRow - 1);
     c.ownLeft = 960 - inner / 2 - 30 - used;
@@ -363,6 +368,100 @@ constexpr Arenas ArenasFor(const Shape& s, int players, Courses& c) {
     a.w = a.stepX - 16;
     return a;
 }
+// ---- Rules, Teams and Screens ---------------------------------------------------------------------------------------
+
+struct Rules {
+    int labelX = 95, labelW = 435, lineW = 1300; // the label's plate, its underline running on past it
+    int optX = 538, optW = 275, pitch = 332;     // the options
+    int grow = 38;                               // how far the focused pick grows each side
+    int racesX = 965, racesW = 415, arrowL = 647, arrowR = 1600;
+    int okX = 442, okW = 1036;
+    int reach = 1860;
+};
+constexpr Rules RulesFor(const Shape& s) {
+    Rules r;
+    if (s.exact) return r;
+    if (s.kind == Kind::Narrow || s.width < 1890) { // (in from the sides, the options closer)
+        const int in = std::min(s.width, 1890) - 36, l = 960 - in / 2, labelW = 320 + (in - 1404) / 6;
+        r.labelX = l;
+        r.labelW = labelW;
+        r.optX = l + labelW + 8;
+        const int room = in - labelW - 8, gap = 18 + (in - 1404) / 12;
+        r.optW = (room - 3 * gap) / 4;
+        r.pitch = r.optW + gap;
+        r.grow = gap - 6;
+        r.reach = in;
+        const int middle = r.optX + room / 2;
+        r.racesX = middle - r.racesW / 2;
+        r.arrowL = r.optX + room / 14;
+        r.arrowR = r.optX + room - room / 14 - 90;
+        r.lineW = room + 8;
+        return r;
+    }
+    if (s.kind == Kind::Normal) return r;
+    r.labelX = -120;
+    r.labelW = 540;
+    r.optX = 430;
+    r.optW = 350;
+    r.pitch = 412;
+    r.lineW = 1620;
+    r.racesX = 1016;
+    r.arrowL = 600;
+    r.arrowR = 1757;
+    r.reach = 2160;
+    return r;
+}
+
+struct Panels {
+    int left = 70, right = 1000, w = 850;     // the two panels (178 to 662 dp down)
+    int head = 195, headW = 460, flag = 96;   // the head's plate and flag, from the panel's left
+    int leftKey = 24, leftKeyAlone = 120, rightKey = 665; // L (beside the flag, or without one), R
+    int random = 330, ok = 1055;              // the two buttons (540 wide)
+    int reach = 1860;
+};
+constexpr Panels PanelsFor(const Shape& s) {
+    Panels p;
+    if (s.exact) return p;
+    if (s.kind == Kind::Narrow || s.width < 1890) {
+        const int in = std::min(s.width, 1890) - 36;
+        p.w = (in - 16) / 2;
+        p.left = 960 - in / 2;
+        p.right = 968;
+        p.head = 166;
+        p.headW = 444;
+        p.flag = 82;
+        p.leftKey = 12;
+        p.leftKeyAlone = 92;
+        p.rightKey = 620;
+        p.random = 410;
+        p.ok = 970;
+        p.reach = in;
+        return p;
+    }
+    if (s.kind == Kind::Normal) return p;
+    p.w = 1040;
+    p.left = -120;
+    p.reach = 2160;
+    p.head = 290;
+    p.flag = 191;
+    p.leftKey = 119;
+    p.leftKeyAlone = 215;
+    p.rightKey = 760;
+    return p;
+}
+// A panel's boxes: how many across, their size (196, 160 or 124 dp), the gaps, the first row's top.
+struct Boxes {
+    int columns, size, gapX, gapY, top;
+};
+constexpr Boxes BoxesFor(const Panels& p, int n) {
+    if (p.w > 1000) { // (wide: two rows whatever the number)
+        const int columns = n > 10 ? 6 : n > 8 ? 5 : n > 6 ? 4 : 3, size = n > 10 ? 160 : 196;
+        return {columns, size, columns > 4 ? 8 : 60, 22, 240};
+    }
+    const int columns = n > 6 ? 4 : 3, size = n > 8 ? 124 : n > 6 ? 160 : 196;
+    return {columns, size, std::min(columns == 3 ? 60 : 30, (p.w - 24 - columns * size) / (columns - 1)), n > 8 ? 14 : 22, n > 8 ? 222 : 240};
+}
+
 constexpr Rect ArenaTile(const Arenas& a, int i) { return {a.x + i / 5 * a.stepX, a.y + i % 5 * a.stepY, a.w, a.h}; }
 
 } // namespace front_end_layout

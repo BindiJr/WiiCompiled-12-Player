@@ -59,6 +59,22 @@ int main() {
             }
         }
     }
+    for (int width = 1440; width <= 4100; ++width) {
+        const Shape s = ShapeFor(static_cast<float>(width), 1080.0f);
+        const Rules r = RulesFor(s);
+        std::vector<Rect> all{{r.labelX, 158, r.labelW, 66}, {r.racesX - r.grow, 588, r.racesW + 2 * r.grow, 70}, {r.arrowL, 598, 90, 50}, {r.arrowR, 598, 90, 50}};
+        for (int k = 0; k < 4; ++k) all.push_back({r.optX + k * r.pitch, 158, r.optW, 70});
+        Check("rules", s, 0, all, 80);
+        if (r.pitch - r.optW < r.grow) Fail("rules: the grown pick", width, 0, {});
+        const Panels p = PanelsFor(s);
+        Check("teams", s, 0, {{p.left, 178, p.w, 484}, {p.right, 178, p.w, 484}, {p.random, 720, 540, 100}, {p.ok, 720, 540, 100}}, 500);
+        Check("team heads", s, 0, {{p.left + p.leftKey, 147, 64, 64}, {p.left + p.flag, 139, 78, 78}, {p.left + p.head, 144, p.headW, 68}, {p.left + p.rightKey, 147, 64, 64}}, 60);
+        for (int n = 1; n <= 12; ++n) {
+            const Boxes b = BoxesFor(p, n);
+            const int w = b.columns * b.size + (b.columns - 1) * b.gapX, rows = (n + b.columns - 1) / b.columns;
+            if (w > p.w - 16 || b.gapX < 6 || b.top + rows * b.size + (rows - 1) * b.gapY > 660) Fail("team boxes", width, n, {w, b.gapX, b.size, rows});
+        }
+    }
     // 16:9, at any size: the numbers as they were.
     for (const auto& [w, h] : {std::pair{1920, 1080}, {1280, 720}, {1366, 768}, {2560, 1440}, {3840, 2160}}) {
         const Shape s = ShapeFor(static_cast<float>(w), static_cast<float>(h));

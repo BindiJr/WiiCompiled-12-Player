@@ -1419,6 +1419,8 @@ void DrawJoinBoxes(uint32_t joined) {
     s_was = joined;
 }
 
+void PlaceFrame(int reach); // below: the title, the band and Back at this window's shape
+void FitBand(int reach);
 void DrawLobby(uint32_t joined, uint32_t count) {
     char text[96];
     std::snprintf(text, sizeof(text), "Multiplayer (%uP)", count);
@@ -1429,15 +1431,17 @@ void DrawLobby(uint32_t joined, uint32_t count) {
     const uint32_t focus = front_end::Focus();
     const bool battle = front_end::Mode() >= 2;
     // The rows shown, packed from the top (battle: no Class; its Courses row the arenas).
+    const front_end_layout::Rules at = front_end_layout::RulesFor(g_shape);
+    PlaceFrame(at.reach);
     uint32_t slot = 0;
     for (uint32_t r = 0; r < kRowCount; ++r) {
         const bool shown = !(battle && r == 1);
         const int y = kRowY + static_cast<int>(slot) * kRowPitch;
         SetClass("lp" + N(r), "hide", !shown);
-        SetBox("lp" + N(r), 95, y - 2);
+        SetBox("lp" + N(r), at.labelX, y - 2, at.labelW, 66);
         SetClasses("lab" + N(r), r == focus ? "t-focus" : "t-dim");
         SetClass("ul" + N(r), "hide", !shown);
-        SetBox("ul" + N(r), 530, y + 61);
+        SetBox("ul" + N(r), at.labelX + at.labelW, y + 61, at.lineW, 3);
         SetText("lab" + N(r), r == kRowRaces && battle ? "Battles" : r == 4 && battle ? "Arenas" : kRowNames[r]);
         uint32_t column = 0;
         for (uint32_t k = 0; k < 4 && kRowOptions[r][k] != nullptr; ++k) {
@@ -1447,18 +1451,18 @@ void DrawLobby(uint32_t joined, uint32_t count) {
             SetClasses(id, std::string(k == picked[r] ? "row-opt opt picked t-white" : "row-opt opt t-grey") + (grown ? " grown" : "") +
                                (on ? "" : " hide"));
             if (!on) continue;
-            const int x = kOptX + static_cast<int>(column++) * kOptPitch;
-            // (the focused pick grown about its centre as the game's: 352 x 92 for 275 x 70)
-            if (grown) SetBox(id, x - 38, y - 11, 351, 92);
-            else SetBox(id, x, y, kOptW, 70);
-            FitText(id, grown ? 331 : 259, grown ? 67.0f : 53.0f);
+            const int x = at.optX + static_cast<int>(column++) * at.pitch;
+            // (the focused pick grown about its centre as the game's: 351 x 92 for 275 x 70)
+            if (grown) SetBox(id, x - at.grow, y - 11, at.optW + 2 * at.grow, 92);
+            else SetBox(id, x, y, at.optW, 70);
+            FitText(id, grown ? at.optW + 2 * at.grow - 20 : at.optW - 16, grown ? 67.0f : 53.0f);
         }
         if (r == kRowRaces) {
             SetClass("races", "grown", focus == kRowRaces);
-            if (focus == kRowRaces) SetBox("races", 965 - 38, y - 11, 491, 92);
-            else SetBox("races", 965, y, 415, 70);
-            SetBox("rl" + N(r), 647, y + 10);
-            SetBox("rr" + N(r), 1600, y + 10);
+            if (focus == kRowRaces) SetBox("races", at.racesX - at.grow, y - 11, at.racesW + 2 * at.grow, 92);
+            else SetBox("races", at.racesX, y, at.racesW, 70);
+            SetBox("rl" + N(r), at.arrowL, y + 10);
+            SetBox("rr" + N(r), at.arrowR, y + 10);
         }
         slot += shown ? 1 : 0;
     }
@@ -1467,7 +1471,7 @@ void DrawLobby(uint32_t joined, uint32_t count) {
     SetText("races", text);
     SetClass("races", "grown", focus == kRowRaces);
     SetClasses("start", std::string(focus == kRowStart ? "okb t-ok" : "rvb t-revise") + (count < 2 ? " off" : ""));
-    SetBox("start", 442, kRowY + static_cast<int>(slot) * kRowPitch + 4, 1036, kOkH);
+    SetBox("start", at.okX, kRowY + static_cast<int>(slot) * kRowPitch + 4, at.okW, kOkH);
     // Join: last time's rules in two lines, Go and Change rules, the frame on the one picked.
     const bool open = front_end::RulesOpen();
     SetClass("page", "rules", open);
@@ -1493,6 +1497,7 @@ void DrawLobby(uint32_t joined, uint32_t count) {
         SetClasses("rulesbtn", goFocus ? "rvb t-revise" : "okb t-ok");
         SetClass("jfr", "hide", true);
         SetText("band", front_end::Refused() ? "2 players or more to start." : "A: join.  Go, or change the rules.");
+        FitBand(at.reach);
         return;
     }
     // The band: what the focused pick does (as the game's Rules page), or why it can't start.
@@ -1502,6 +1507,7 @@ void DrawLobby(uint32_t joined, uint32_t count) {
     if (battle && focus == 4) help = picked[4] == 0 ? "Everyone votes for each arena." : picked[4] == 2 ? "The arenas, in order." : "A random arena each battle.";
     if (battle && focus == 0 && picked[0] < 2) help = kRowHelp[0][picked[0]];
     SetText("band", front_end::Refused() ? "2 players or more to start." : help);
+    FitBand(at.reach);
 }
 
 // A font size that fits: the text's width at its base size (dp) within `room` dp, else smaller (measured each frame;
@@ -1912,12 +1918,12 @@ void DrawChars(uint32_t joined) {
             float vehicleText = rowA.vehicleText;
             if (Rml::Element* w = Find("who" + n); w != nullptr && w->IsVisible()) {
                 const float scale = aurora::rmlui::get_ui_scale() > 0.0f ? aurora::rmlui::get_ui_scale() : 1.0f;
-                vehicleText = std::min(vehicleText, w->GetComputedValues().font_size() / scale * 0.8f);
+                vehicleText = std::min(vehicleText, std::max(w->GetComputedValues().font_size() / scale * 0.8f, layout.style == front_end_layout::Panel::Classic ? 0.0f : 27.0f));
             }
             FitText("vn" + n, rowA.vehicleRoom, vehicleText);
             FitText("vb" + n, rowA.vehicleRoom, vehicleText);
-            FitText("dc" + n, rowA.driftRoom, std::min(rowA.text, 54.0f));
-            FitText("dm" + n, rowA.driftRoom, std::min(rowA.text, 54.0f));
+            FitText("dc" + n, rowA.driftRoom, std::min(rowA.text, layout.style == front_end_layout::Panel::Lying ? 46.0f : 54.0f));
+            FitText("dm" + n, rowA.driftRoom, std::min(rowA.text, layout.style == front_end_layout::Panel::Lying ? 46.0f : 54.0f));
             continue;
         }
         LogPicture(p, model != 0 ? 1 : stage == 0 || far ? 2 : 3);
@@ -2130,6 +2136,8 @@ float NowFrames();
 
 // Teams (screen 3) and Screens (4): each panel's boxes in rows of 3 (big), or 4 when more than 6 hover there.
 void DrawPanels(uint32_t joined, bool tvs) {
+    const front_end_layout::Panels at = front_end_layout::PanelsFor(g_shape);
+    PlaceFrame(at.reach);
     SetText("title", tvs ? "Screen Settings" : "Team Settings");
     const uint32_t cap = front_end::PanelCap();
     static const char* const kHeads[2][2] = {{"Red Team", "Blue Team"}, {"Screen 1", "Screen 2"}};
@@ -2154,10 +2162,14 @@ void DrawPanels(uint32_t joined, bool tvs) {
         SetProp("pn" + n, "border-color", kPanelFrames[tvs ? 1 : 0][k]);
         SetClasses("pht" + n, kText[tvs ? 1 : 0][k]);
         SetClass("pfl" + n, "hide", tvs);
-        const uint32_t cols = count[k] > 6 ? 4 : 3, size = count[k] > 8 ? 124 : count[k] > 6 ? 160 : 196;
-        const uint32_t gapX = cols == 3 ? 60 : 30, gapY = count[k] > 8 ? 14 : 22;
-        const int left = (k == 0 ? 70 : 1000) + static_cast<int>(850 - cols * size - (cols - 1) * gapX) / 2;
-        const int top = count[k] > 8 ? 222 : 240;
+        const int panel = k == 0 ? at.left : at.right;
+        SetBox("pn" + n, panel, 178, at.w, 484);
+        SetBox("ph" + n, panel + at.head, 144, at.headW, 68);
+        SetBox("pfl" + n, panel + at.flag, 139);
+        const front_end_layout::Boxes boxes = front_end_layout::BoxesFor(at, static_cast<int>(count[k]));
+        const uint32_t cols = static_cast<uint32_t>(boxes.columns), size = static_cast<uint32_t>(boxes.size);
+        const uint32_t gapX = static_cast<uint32_t>(boxes.gapX), gapY = static_cast<uint32_t>(boxes.gapY);
+        const int left = panel + (at.w - static_cast<int>(cols * size + (cols - 1) * gapX)) / 2, top = boxes.top;
         for (uint32_t i = 0; i < count[k]; ++i) {
             const uint32_t p = members[k][i];
             const std::string b = "pb" + N(p);
@@ -2173,10 +2185,11 @@ void DrawPanels(uint32_t joined, bool tvs) {
     SetClass("prand", "hide", tvs);
     const bool all = picked == static_cast<uint32_t>(std::popcount(joined)) && picked > 0;
     SetClasses("pok", std::string("okb t-ok") + (all ? "" : " off"));
-    SetBox("pok", tvs ? 690 : 1055, 720);
+    SetBox("pok", tvs ? 690 : at.ok, 720);
+    SetBox("prand", at.random, 720);
     // L beside the left panel's head (left of its flag), R past the right one's.
-    SetBox("pL", tvs ? 190 : 94, 147);
-    SetBox("pR", 1665, 147);
+    SetBox("pL", at.left + (tvs ? at.leftKeyAlone : at.leftKey), 147);
+    SetBox("pR", at.right + at.rightKey, 147);
     std::string band = tvs ? "L / R: change screen.  A: OK.  B: undo." : "L / R: change team.  A: OK.  B: undo.  Y: random.";
     for (uint32_t k = 0; k < 2; ++k) {
         if (count[k] <= cap) continue;
@@ -2186,6 +2199,7 @@ void DrawPanels(uint32_t joined, bool tvs) {
         band = text;
     }
     SetText("band", band);
+    FitBand(at.reach);
 }
 
 void DrawCourses(uint32_t joined, bool two) {
@@ -2688,8 +2702,8 @@ void Watch(uint32_t joined) {
     }
 }
 
-// The pages that place themselves by the window's shape (doc 113); the others are whole 16:9 pages.
-bool Reshapes(uint32_t screen) { return screen == 1 || screen == 2; }
+// The pages that place themselves by the window's shape (doc 113): all but Join, still a whole 16:9 page.
+bool Reshapes(uint32_t screen) { return screen != 0 || front_end::RulesOpen(); }
 
 bool DrawRml(bool active) {
     if (!aurora::rmlui::is_initialized()) {
@@ -2773,10 +2787,6 @@ bool DrawRml(bool active) {
         SetClass("page", "on-courses", screen == 2);
         SetClass("page", "on-teams", screen == 3);
         SetClass("page", "on-tvs", screen == 4);
-        if (!Reshapes(screen)) {
-            PlaceFrame(1860);
-            FitBand(1860);
-        }
         if (screen == 0) {
             DrawLobby(joined, count);
         } else if (screen == 1) {
