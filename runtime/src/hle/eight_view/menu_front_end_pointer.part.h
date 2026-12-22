@@ -86,7 +86,7 @@ void PointerRumbleOff(uint32_t port) {
 void PointersPose(uint32_t port, PADStatus& status) {
     static const bool s_on = EnvSwitches::Get("MKW_TEST_FRONT_END_POINTERS") != nullptr;
     struct Pose { uint32_t port; float x, y; int8_t stickX, stickY; };
-    static constexpr Pose kPose[] = {{0, 1200, 440, 66, 5}, {4, 640, 560, 40, 40}, {6, 760, 470, -60, 10}, {9, 700, 820, 50, -20}, {11, 900, 740, 0, 0}};
+    static constexpr Pose kPose[] = {{0, 1200, 440, 66, 5}, {3, 600, 560, 40, 20}, {8, 640, 590, 40, 20}, {11, 690, 570, 40, 20}, {6, 1250, 760, -30, 10}, {9, 1230, 790, -30, 10}};
     if (!s_on || g_fe.visits != 1 || g_fe.pageFrames < 16 || g_fe.pageFrames > 32) return;
     for (const Pose& k : kPose) {
         if (k.port != port) continue;

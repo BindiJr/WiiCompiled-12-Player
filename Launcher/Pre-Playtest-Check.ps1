@@ -126,6 +126,9 @@ $t += 900; foreach ($k in 0..7) { $ev += "${t}:A"; $t += 150 }
 $soloScript = $ev -join ','
 
 # Screens = the N in "race screens 4 -> N"; Expect / Forbid = extra log lines (regex).
+$tags12 = "tags`t1`n"
+$n12 = @('Alex', 'WWWWWWWWWW', 'Jordan', 'Riley', '', 'DJ Max', 'Mmmmmmmmmm', 'Sam', 'xXSpeedXx', 'Casey', 'Quinn', 'Toni')
+foreach ($k in 0..11) { if ($n12[$k]) { $tags12 += "tag`t$($n12[$k])`t-1`t0`t1`t-1`npad`tplayer $($k + 1)`t$($n12[$k])`n" } }
 $cases = @(
     @{ Name = 'M8';   Env = $race + $pads + @{ MKW_BOOT_SECTION = '23' }; Args = $raceArgs; Screens = 8 }
     # No CPU with a player's character (eight_view_cpu_picks.cpp): M8 with a clash planted at race setup (the first CPU
@@ -346,6 +349,11 @@ $cases = @(
     @{ Name = 'FETAGFIND'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '2'; MKW_TEST_FRONT_END_DEMO = '1'; MKW_TEST_FRONT_END_TAGS = (Join-Path $env:TEMP 'mkw-check-name-tags.txt') }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 2; Timeout = 240; Until = 'front end: start: '
        Expect = @('front end: name tags: 1 loaded', 'front end: player 1''s tag: Kls', 'front end: player 1 starts on Kls''s last picks', 'front end: characters and vehicles \(2 players\)'); Forbid = @('player 1''s letters open', 'NOT saved') }
+    # FETAG12: 12 players, all but player 5 with a tag (two as wide as a tag can be), on the balloons and the results pages.
+    @{ Name = 'FETAG12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_FRONT_END_TAGS = (Join-Path $env:TEMP 'mkw-check-name-tags-12.txt'); MKW_TEST_RESULTS_PAGES = '2' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 240; Until = 'results: pages captured'
+       Write = @((Join-Path $env:TEMP 'mkw-check-name-tags-12.txt'), $tags12)
+       Expect = @('front end: name tags: 11 loaded') + @(1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12 | ForEach-Object { "name tag: player $_ on chara_name"; "name tag: player $_ on player_name" }); Forbid = @('name tag: player 5 on', 'NOT saved') }
     # Our front end and a controller that drops out: the game's reconnect window ("Communication with the controller has
     # been interrupted"). The demo's 6 players join; at lobby frame 200 one port reads as unplugged for 90 frames; the window
     # asks for it, its A closes it, and the demo plays on to the race's start. FEDROP / FEDROP2 (player 6 / 2): the window
@@ -606,6 +614,7 @@ function Start-Case($case, $slot) {
         Add-Content -LiteralPath (Join-Path $dir 'UserData\Config.toml') -Encoding UTF8 -Value ("`n[video]`nwindow_width = 1280`n" +
             "window_height = 720`nresolution_multiplier = 1`nmsaa = 1`nper_pixel_lighting = false`n")
     }
+    if ($case.ContainsKey('Write')) { [IO.File]::WriteAllText($case.Write[0], $case.Write[1]) } # (the check's own file)
     if ($case.ContainsKey('Fresh') -and (Test-Path -LiteralPath $case.Fresh)) { Remove-Item -LiteralPath $case.Fresh -Force } # (the check's own file)
     $caseEnv = @{}
     # Our front end is on by default (Dec 19, 2026): a case that doesn't name it runs the game's own menus, as it

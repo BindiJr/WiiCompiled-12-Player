@@ -1965,6 +1965,10 @@ void TagParty(PADStatus* statuses, uint32_t at) {
             hold(100, kB);
             for (uint32_t k = 0; k < p / 2 + 1; ++k) hold(110 + k * 8, kRight);
         }
+        // Then everyone done (the letters: OK; the list: B, no tag), Go, and on through the pages.
+        if (p % 3 == 0) hold(240, kStart);
+        else if (p % 3 == 1) hold(240, kB);
+        if (p == 0) for (uint32_t k = 0; k < 5; ++k) hold(300 + k * 40, kStart);
     }
 }
 void DemoPads(PADStatus* statuses) {
@@ -2412,6 +2416,10 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         bool press = false;
         if (g_fe.testStart > 0 && g_fe.pageFrames == 1) {
             g_fe.joined = (1u << g_fe.players) - 1u; // test: players 1-N in
+            for (uint32_t p = 0; p < g_fe.players && !TagsFile().empty(); ++p) { // (FETAG12: with the file's tags; no naming)
+                TagJoined(p);
+                g_tags[p].list = false;
+            }
         }
         DemoPads(statuses);
         const bool waiting = PadWait(statuses); // (a controller gone: the page waits, its presses already read)
@@ -2822,3 +2830,24 @@ PointerView PointerOf(uint32_t port) {
 }
 int PointerTarget(uint32_t port) { return port < PAD_MAX_CONTROLLERS && g_pointers[port].placed ? g_pointers[port].target : kPointNone; }
 } // namespace front_end
+
+// A player's name tag as a race text (the balloon over their kart, their results row; for eight_view_mode.cpp): a
+// message id styled like styleMessage, or 0 without one. Each player with a tag has one custom text of their own,
+// its words replaced in place.
+uint32_t EightViewTagMessage(uint32_t player, uint32_t styleMessage) {
+    static std::array<int32_t, PAD_MAX_CONTROLLERS> s_entry = [] {
+        std::array<int32_t, PAD_MAX_CONTROLLERS> none{};
+        none.fill(-1);
+        return none;
+    }();
+    const std::string tag = FrontEndOn() ? front_end::TagOf(player) : std::string();
+    if (tag.empty()) return 0;
+    if (s_entry[player] < 0) {
+        if (g_customCount >= kCustomSlots) return 0;
+        s_entry[player] = static_cast<int32_t>(g_customCount++);
+    }
+    CustomText& entry = g_customTexts[static_cast<size_t>(s_entry[player])];
+    entry = {styleMessage, {}};
+    for (size_t i = 0; i < tag.size() && i + 1 < entry.text.size(); ++i) entry.text[i] = static_cast<uint8_t>(tag[i]);
+    return kCustomMessageBase + static_cast<uint32_t>(s_entry[player]) + kPositiveIdFlag;
+}

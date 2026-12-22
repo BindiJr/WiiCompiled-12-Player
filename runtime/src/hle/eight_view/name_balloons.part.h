@@ -89,11 +89,48 @@ REGISTER_NATIVE_WRAPPER_AS(0x807F1094, CtrlRaceNameBalloon_UpdatePosition_807f10
 
 
 
+uint32_t EightViewTagMessage(uint32_t player, uint32_t styleMessage); // menu_front_end.part.h
+// Player `player`'s (0 is player 1) name tag on a text pane of a control, by the game's own text code. No tag: nothing.
+void ShowPlayerTag(CpuContext* ctx, uint32_t control, int32_t player, const char* pane) {
+    const uint32_t message = player >= 0 ? EightViewTagMessage(static_cast<uint32_t>(player), 9501) : 0;
+    if (message == 0) return;
+    const CpuContext saved = *ctx;
+    const uint32_t name = (ctx->gpr[1] - 0x200u) & ~0xFu; // (scratch below the stack)
+    uint32_t i = 0;
+    do Memory::Write8(name + i, static_cast<uint8_t>(pane[i])); while (pane[i++] != 0);
+    ctx->gpr[1] = name - 0x100u;
+    ctx->gpr[3] = control;
+    ctx->gpr[4] = name;
+    ctx->gpr[5] = message;
+    ctx->gpr[6] = 0;
+    MKW_GUEST_FUNC(8063DCBC)(ctx); // LayoutUIControl::SetTextBoxMessage
+    *ctx = saved;
+    static std::map<std::string, uint32_t> s_logged; // by pane: the players logged (once each)
+    uint32_t& logged = s_logged[pane];
+    if ((logged >> player & 1u) == 0) RT_LOGF("eight-view", "name tag: player %d on %s%c", player + 1, pane, 10);
+    logged |= 1u << player;
+}
+// A racer's player's name tag (doc 112) on a text pane of a race control, in place of the character's name. (The race
+// table knows the players; a 2-4 player race has none: the racer's own screen.)
+void ShowNameTag(CpuContext* ctx, uint32_t control, uint32_t racer, const char* pane) {
+    const uint32_t scenario = RaceScenario();
+    if (scenario == 0 || racer >= kPlayerCount) return;
+    int32_t player = -1;
+    if (const EightViewScreenInfo* e = RaceTableForResults().OfRacer(racer); e != nullptr) {
+        const bool person = e->kind == EightViewScreenKind::kNativePlayer || e->kind == EightViewScreenKind::kPadPlayer;
+        player = person ? e->playerNumber - 1 : -1;
+    } else if (const mkw::ScenarioPlayer p = mkw::RaceScenario(scenario).Player(racer); p.PlayerType().Get() == mkw::ScenarioPlayer::kTypeLocal) {
+        player = p.Screen().Get();
+    }
+    ShowPlayerTag(ctx, control, player, pane);
+}
+
 // CtrlRaceNameBalloon::UpdateInfo(balloon, racer): a local racer's balloon is coloured with its
 // player colour (GetHudSlotIdColor(racer index)); CPUs keep the plain balloon. Spectated racers are
 // players 5-8 here, so update theirs as a local racer's, coloured by their screen.
 extern "C" void CtrlRaceNameBalloon_UpdateInfo_807f0044(CpuContext* ctx) {
-    const uint32_t racer = ctx->gpr[4];
+    const uint32_t racer = ctx->gpr[4], balloon = ctx->gpr[3];
+    const bool changed = Memory::Read32(balloon + 376) != racer; // (it only writes its text then)
     if (g_hudPage != 0) {
         bool known = false;
         for (auto& [ctrl, named] : g_balloonRacers) {
@@ -110,6 +147,7 @@ extern "C" void CtrlRaceNameBalloon_UpdateInfo_807f0044(CpuContext* ctx) {
     const int32_t screen = g_hudPage != 0 && scenario != 0 ? ExtraPlayerScreen(RaceTableLive(), racer) : -1;
     if (screen < 0) {
         MKW_GUEST_NEXT(807F0044)(ctx);
+        if (changed) ShowNameTag(ctx, balloon, racer, "chara_name");
         return;
     }
     const mkw::ScopedGuestWrite<uint32_t> local(mkw::RaceScenario(scenario).Player(racer).PlayerType(),
@@ -117,6 +155,7 @@ extern "C" void CtrlRaceNameBalloon_UpdateInfo_807f0044(CpuContext* ctx) {
     g_colourSlotOverride = screen;
     MKW_GUEST_NEXT(807F0044)(ctx);
     g_colourSlotOverride = -1;
+    if (changed) ShowNameTag(ctx, balloon, racer, "chara_name");
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807F0044, CtrlRaceNameBalloon_UpdateInfo_807f0044, "CtrlRaceNameBalloon_UpdateInfo_807f0044");
 

@@ -205,6 +205,12 @@ img.pflag { top: 139dp; width: 78dp; height: 78dp; }
 .pbox img.pf { left: 43dp; top: 27dp; width: 110dp; height: 110dp; }
 .pbox img.pa { left: 150dp; top: 8dp; width: 38dp; height: 38dp; }
 .pbox .tag { left: 59dp; top: 153dp; }
+.pbname { display: none; }
+.pbox.named .pbname { display: block; left: 6dp; top: 154dp; width: 180dp; height: 34dp; text-align: center; font-size: 38dp; line-height: 34dp; background-color: #101014c8; }
+.pbox.s1.named .pbname { top: 119dp; width: 144dp; }
+.pbox.s2.named .pbname { top: 88dp; width: 108dp; height: 28dp; line-height: 28dp; }
+.pbox.named .tag { left: 5dp; top: 5dp; width: 56dp; height: 28dp; font-size: 30dp; line-height: 24dp; }
+.pbox.s2.named .tag { width: 44dp; height: 24dp; font-size: 25dp; line-height: 20dp; }
 .pbox.s1 { width: 160dp; height: 160dp; }
 .pbox.s1 img.pf { left: 37dp; top: 20dp; width: 86dp; height: 86dp; }
 .pbox.s1 img.pa { left: 116dp; top: 6dp; width: 36dp; height: 36dp; }
@@ -307,6 +313,7 @@ img.model { width: 116dp; height: 116dp; }
 .player.own .tag { display: none; }
 /* (The player's tag in the spot's outer top corner: the game's, as on the cards, over the model: the user, Dec 20.) */
 .tag.ptag { width: 78dp; height: 34dp; }
+.pname { height: 34dp; font-size: 40dp; line-height: 34dp; }
 .nstrip, .vplate, .dbtn { text-align: center; }
 .player .apan .arrow { left: 10%; top: 25%; width: 80%; height: 50%; }
 /* (The game's arrow points left: flipped on the panel at the spot's right, so both point out.) */
@@ -422,6 +429,7 @@ img.model { width: 116dp; height: 116dp; }
 .vrow { left: 1380dp; width: 480dp; height: 38dp; } /* (placed each frame: the courses' two columns, the arenas' one) */
 .vrow img { left: 6dp; top: 1dp; width: 34dp; height: 34dp; }
 .vrow .tag { left: 46dp; top: 0dp; }
+.vrow .vwho { left: 134dp; width: 172dp; top: 0dp; height: 34dp; font-size: 38dp; line-height: 34dp; }
 .vrow .vname { left: 134dp; width: 550dp; top: 0dp; font-size: 42dp; line-height: 34dp; } /* (the row's 34 dp inside its border, with room at any scale) */
 .vrow.gold { border: 3dp #ecc046; decorator: vertical-gradient(#c89a28f0 #8a6814f0); }
 .stack { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
@@ -755,8 +763,8 @@ std::string PageRml() {
         // (After the model: MKW_FRONT_END_CARDS's OK!, drawn over the driver's feet.)
         std::snprintf(buf, sizeof(buf),
                       "<img class=\"model hide\" id=\"mdl%d\" style=\"left: %ddp; top: %ddp;\" src=\"\"/>"
-                      "<div class=\"okstamp hide\" id=\"ok%d\">OK!</div><div class=\"tag ptag p%d hide\" id=\"pnum%d\">P%d</div>\n",
-                      p, (p % 2 == 0 ? 30 : 1890 - 560) + 44, 146 + (p / 2) * 125 + 6, p, p + 1, p, p + 1);
+                      "<div class=\"okstamp hide\" id=\"ok%d\">OK!</div><div class=\"tag ptag p%d hide\" id=\"pnum%d\">P%d</div><div class=\"pname t-white hide\" id=\"pwho%d\"></div>\n",
+                      p, (p % 2 == 0 ? 30 : 1890 - 560) + 44, 146 + (p / 2) * 125 + 6, p, p + 1, p, p + 1, p);
         models[p % 2] += buf;
     }
     chars += "<div class=\"stack\" id=\"lcol\">" + cols[0] + models[0] + "</div><div class=\"stack\" id=\"rcol\">" + cols[1] + models[1] +
@@ -816,8 +824,8 @@ std::string PageRml() {
     for (int k = 0; k < 12; ++k) {
         std::snprintf(buf, sizeof(buf),
                       "<div class=\"vrow glass hide\" id=\"vote%d\" style=\"left: %ddp; top: %ddp; width: 690dp;\"><img id=\"vote-face%d\" src=\"\"/>%s"
-                      "<div class=\"vname t-white\" id=\"vote-name%d\"></div></div>\n",
-                      k, kColumnsX + 420 + k / 6 * 724, 604 + k % 6 * 40, k, Tag(("vote-tag" + std::to_string(k)).c_str(), k + 1, 46, 0).c_str(), k);
+                      "<div class=\"vwho t-lit hide\" id=\"vote-who%d\"></div><div class=\"vname t-white\" id=\"vote-name%d\"></div></div>\n",
+                      k, kColumnsX + 420 + k / 6 * 724, 604 + k % 6 * 40, k, Tag(("vote-tag" + std::to_string(k)).c_str(), k + 1, 46, 0).c_str(), k, k);
         courses += buf;
     }
     courses += "</div>";
@@ -836,8 +844,8 @@ std::string PageRml() {
         std::snprintf(buf, sizeof(buf),
                       "<div class=\"pbox pl p%d hide\" id=\"pb%d\"><img class=\"pf\" id=\"pbf%d\" src=\"\"/>"
                       "<img class=\"pa\" src=\"game://Scene/UI/Race.szs/game_image/timg/tt_remokon_new_a.tpl\"/>"
-                      "<div class=\"tag p%d\">P%d</div></div>\n", // (no place of its own: .pbox .tag's, by the box's size)
-                      p + 1, p, p, p + 1, p + 1);
+                      "<div class=\"tag p%d\">P%d</div><div class=\"pbname t-white\" id=\"pbn%d\"></div></div>\n", // (no place of its own: .pbox .tag's, by the box's size)
+                      p + 1, p, p, p + 1, p + 1, p);
         panels += buf;
     }
     panels += "<img class=\"plr\" id=\"pL\" src=\"game://Scene/UI/Race.szs/game_image/timg/fm_cla_con_new_l.tpl\"/>"
@@ -1004,6 +1012,11 @@ void SetBox(const std::string& id, int left, int top, int width = -1, int height
         e->SetProperty("width", std::to_string(width) + "dp");
         e->SetProperty("height", std::to_string(height) + "dp");
     }
+}
+int BoxWidth(const std::string& id) { // (as SetBox last set it)
+    int box[4] = {0, 0, 0, 0};
+    if (Rml::Element* e = Find(id)) std::sscanf(e->GetAttribute<Rml::String>("data-box", "").c_str(), "%d %d %d %d", &box[0], &box[1], &box[2], &box[3]);
+    return box[2];
 }
 std::string N(uint32_t i) { return std::to_string(i); }
 // A player's picture: their card's icon, or on the Mii card the Mii's own face once drawn (the EFB copy RFL made of it,
@@ -1634,6 +1647,7 @@ RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t 
     SetBox("pnum" + n, left + 6, top + 6, 78, 34);
     SetProp("pnum" + n, "line-height", "30dp");
     SetProp("pnum" + n, "font-size", "36dp");
+    SetBox("pwho" + n, left + 90, top + 6, std::max(W - 98, 20), 34); // (their name tag beside it)
     SetBox("who" + n, pad, nameY, tw, nameH);
     SetProp("who" + n, "line-height", std::to_string(nameH) + "dp");
     r.nameRoom = tw - 16;
@@ -1869,6 +1883,12 @@ void DrawChars(uint32_t joined) {
                                   (cards ? " card" : "") + (far ? " far" : "") + (rowIn ? "" : " hide"));
         SetClass("mdl" + n, "far", far);
         SetClass("pnum" + n, "hide", !rowIn || cards);
+        const std::string tag = front_end::TagOf(p);
+        SetClass("pwho" + n, "hide", !rowIn || cards || tag.empty());
+        if (rowIn && !cards && !tag.empty()) {
+            SetText("pwho" + n, tag);
+            FitText("pwho" + n, BoxWidth("pwho" + n), 40.0f);
+        }
         if (!rowIn) {
             SetClass("mdl" + n, "hide", true);
             continue;
@@ -2060,7 +2080,11 @@ void DrawPanels(uint32_t joined, bool tvs) {
             const std::string b = "pb" + N(p);
             SetBox(b, left + static_cast<int>(i % cols * (size + gapX)), top + static_cast<int>(i / cols * (size + gapY)));
             SetClasses(b, "pbox pl p" + N(p + 1) + (tvs ? " pad" : "") + (size == 160 ? " s1" : size == 124 ? " s2" : "") +
-                              (front_end::Picked(p) ? " lit picked" : ""));
+                              (front_end::Picked(p) ? " lit picked" : "") + (front_end::TagOf(p).empty() ? "" : " named"));
+            if (const std::string tag = front_end::TagOf(p); !tag.empty()) { // (their P tag to the corner, the name where it was)
+                SetText("pbn" + N(p), tag);
+                FitText("pbn" + N(p), static_cast<int>(size) - 24, size == 124 ? 30.0f : 38.0f);
+            }
             SetSrc("pbf" + N(p), tvs ? std::string("game://Scene/UI/MenuMulti.szs/pad_recognize/timg/") + PadArt(p) + ".tpl" : FaceSrc(p));
         }
     }
@@ -2198,6 +2222,16 @@ void DrawCourses(uint32_t joined, bool two) {
         SetSrc("vote-face" + N(k), FaceSrc(p));
         SetClasses("vote-tag" + N(k), "tag p" + N(p + 1));
         SetText("vote-tag" + N(k), "P" + N(p + 1));
+        // (Their name tag between the P tag and the course; without one the course starts there, as before.)
+        const std::string tag = front_end::TagOf(p);
+        SetClass("vote-who" + N(k), "hide", tag.empty());
+        if (!tag.empty()) {
+            SetText("vote-who" + N(k), tag);
+            FitText("vote-who" + N(k), bt ? 116 : 170, 38.0f);
+        }
+        SetProp("vote-name" + N(k), "left", tag.empty() ? "134dp" : bt ? "256dp" : "312dp");
+        SetProp("vote-name" + N(k), "width", tag.empty() ? (bt ? "340dp" : "550dp") : bt ? "216dp" : "370dp");
+        FitText("vote-name" + N(k), tag.empty() ? (bt ? 340 : 550) : bt ? 216 : 370, 42.0f);
         SetText("vote-name" + N(k), v >= 0 ? name(static_cast<uint32_t>(v) % picks) : "...");
         SetClasses("vote-name" + N(k), v >= 0 ? (static_cast<int32_t>(k) == gold ? "vname t-lit" : "vname t-white") : "vname t-dim");
     }

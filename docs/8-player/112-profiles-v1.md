@@ -1,8 +1,9 @@
-# 112. Profiles v1: name tags (mockups)
+# 112. Profiles v1: name tags
 
 Row 4n of doc 40, Dec 22, 2026. In the user's words (Dec 21): "I don't think it's just names as much as names which
 are also profiles". A profile is a name tag. You pick it on the Join screen, from the saved list or by making a new
-one, and it is saved on the PC. This is the first version only. Mockups first; no code until the user picks.
+one, and it is saved on the PC. This is the first version only. Sections 1-7 are the mockups and
+the picks; section 8 is what was built, and where it differs.
 
 ## 1. What a tag holds (v1)
 
@@ -76,7 +77,7 @@ ain't on the list idk".
 - The keyboard and where the name shows are as in sections 3 and 4.
 - The build waits for `w/fe-feel`.
 
-## 7. Who points at what on Join (open, Dec 22, 2026)
+## 7. Who points at what on Join (Focus 2 picked, Dec 22, 2026)
 
 The user: P1 also has to reach Go and Change rules, so each player needs a way to move from their own box to those
 buttons ("once they get their name they will press A and then they can pan over there"). They asked whether Smash-style
@@ -90,4 +91,32 @@ cursors are the logical way, since Smash keeps picking a slot apart from picking
   - Each pad steers its own pointer anywhere. A on your plate opens your tags; P1's pointer on Go starts the race.
   - Familiar from Smash and keeps the steps apart. Slower with a stick, and 12 pointers at once is busy.
   - It also needs a rule for one player's pointer on another's plate (nothing happens).
-- Waiting for the user's pick.
+- **Picked: Focus 2, with Mario Kart Wii's own pointer.** The user: "a Smash style pointer is acceptable, only thing is
+  MKWii already has a pointer we can draw from, both for behaviour and the look of it".
+
+## 8. As built (`w/profiles`, Dec 22, 2026)
+
+**Naming is part of joining.** The user, on seeing the pointer: "people won't actually change their names unless they are
+almost made to do it, I don't want it to feel like work". So:
+- A controller that has played before gets its last tag back as it joins (known by its serial number, else its port).
+- Any other controller's list opens on its own box as it joins, on New tag. Go waits, saying for whom, until everyone has
+  a name or No tag. B closes the list: No tag.
+- The letters are in the player's own box, not one big window (section 3), so all 12 name themselves at once: a grid of 7
+  by 4, the digits and marks on a second set, Space, Del, OK. Y turns capitals on or off; Start is OK; a real keyboard
+  types into the last panel opened. A name that exists is refused.
+- Left/right on your box cycles; Y (or A on it) opens the list. Another player's tag is passed over.
+- Everything works with the D-pad alone, so the pointers could go if they aren't liked.
+
+**The pointer** (`front_end_pointer.cpp`, `menu_front_end_pointer.part.h`): the game's own pin art, pulse and trail; players
+5-12 the same art in their colours. The number is see-through light inside the pin's solid disc (the user: the plate
+looked grafted on). About 1.3 s across the page at full tilt, slower the less it is tilted; 0.4 of that and half size
+over a name panel. Only player 1's can press Go and Change rules.
+
+**A tag keeps** the character, vehicle, drift and, on a Mii card, the Mii (by its place in the list), saved as the race
+starts. Characters & Vehicles then starts on them, one A from done. The button layout isn't kept.
+
+**Where it shows:** the box on Join, the pick panels, the vote rows, Screens and Teams, the balloon over the kart, the
+results rows. Without a tag each looks as before.
+
+**The file:** `UserData/name-tags.txt`, written beside and moved over. Test runs don't touch it: they need
+`MKW_TEST_FRONT_END_TAGS=<file>`. Checks: `FETAGMAKE`, then `FETAGFIND` (a second run of the game on the same file).
