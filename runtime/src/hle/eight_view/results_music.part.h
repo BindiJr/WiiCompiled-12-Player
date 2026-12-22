@@ -172,6 +172,14 @@ extern "C" void CtrlRaceResult_Fill_807f5fec(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807F5FEC, CtrlRaceResult_Fill_807f5fec, "CtrlRaceResult_Fill_807f5fec");
 
+// CtrlRaceResult::FillName(row, racer) (USA 0x807EACCC): the row's name; a player's name tag in its place.
+extern "C" void CtrlRaceResult_FillName_807f52f4(CpuContext* ctx) {
+    const uint32_t row = ctx->gpr[3], racer = ctx->gpr[4] & 0xFFu;
+    MKW_GUEST_NEXT(807F52F4)(ctx);
+    ShowNameTag(ctx, row, racer, "player_name");
+}
+REGISTER_NATIVE_WRAPPER_AS(0x807F52F4, CtrlRaceResult_FillName_807f52f4, "CtrlRaceResult_FillName_807f52f4");
+
 // CtrlRaceResult (USA 0x807EB6FC; row in r3, racer in r4) sets the same highlight animation from the
 // racer's screen for the VS standings after a race (total points), so its rows get the same
 // treatment as CtrlRaceResult::Fill's.
@@ -189,6 +197,19 @@ extern "C" void CtrlRaceResult_SetHighlight_807f5d24(CpuContext* ctx) {
     ResultsCaptureNoteRow();
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807F5D24, CtrlRaceResult_SetHighlight_807f5d24, "CtrlRaceResult_SetHighlight_807f5d24");
+
+// CtrlRaceResultTeam::InitSelf(control) (USA 0x807EC3BC): a team's 6 rows. It sorts the team's racers into entries
+// (+372, 20 bytes each, the racer at +12), then names a row control (+kTeamRows, 372 bytes each) from each.
+extern "C" void CtrlRaceResultTeam_InitSelf_807f69e4(CpuContext* ctx) {
+    constexpr uint32_t kTeamRows = 496, kTeamRowBytes = 372;
+    const uint32_t control = ctx->gpr[3];
+    MKW_GUEST_NEXT(807F69E4)(ctx);
+    for (uint32_t i = 0; i < 6; ++i) {
+        const uint32_t row = control + kTeamRows + i * kTeamRowBytes, racer = Memory::Read32(control + 372 + i * 20 + 12);
+        if (racer < kPlayerCount) ShowNameTag(ctx, row, racer, "mii_name");
+    }
+}
+REGISTER_NATIVE_WRAPPER_AS(0x807F69E4, CtrlRaceResultTeam_InitSelf_807f69e4, "CtrlRaceResultTeam_InitSelf_807f69e4");
 
 // AnimationGroup::SetAnimation(group, index, frame) (USA 0x8060B4FC).
 extern "C" void AnimationGroup_SetAnimation_8063c91c(CpuContext* ctx) {
@@ -215,6 +236,7 @@ extern "C" void AwardDemoResultItem_SetValues_805bbbd0(CpuContext* ctx) {
     const uint32_t slot = ctx->gpr[4];
     const bool teams = ctx->gpr[5] != 0;
     MKW_GUEST_NEXT(805BBBD0)(ctx);
+    ShowPlayerTag(ctx, item, static_cast<int32_t>(slot), "mii_name"); // (an award slot is a racer: the players come first)
     if (slot < kMaxLocals && !teams) {
         NoteAwardRow(item, slot);
         static bool s_logged = false;
