@@ -62,6 +62,17 @@ int main() {
         if (!Require(config.loadError.empty() && !config.dvdRoot, "missing path treated as bad TOML")) return 1;
     }
     {
+        // Doc 111: a missing key means what the generated Config.toml writes (Auto, 4x MSAA).
+        std::istringstream input(RuntimeConfigFile::DefaultConfigText());
+        const RuntimeUserConfig config = RuntimeConfigFile::ParseConfig(input, "default.toml");
+        if (!Require(config.loadError.empty() &&
+                         config.resolutionMultiplier == RuntimeConfigFile::kDefaultResolutionMultiplier &&
+                         config.msaa == RuntimeConfigFile::kDefaultMsaa,
+                     "the generated Config.toml and the missing-key fallbacks disagree")) return 1;
+        if (!Require(RuntimeConfigFile::kDefaultResolutionMultiplier == 0.0f && RuntimeConfigFile::kDefaultMsaa == 4,
+                     "missing resolution_multiplier / msaa should mean Auto / 4x")) return 1;
+    }
+    {
         std::istringstream input("[video]\nframe_interpolation_fps = 240\n");
         const RuntimeUserConfig config = RuntimeConfigFile::ParseConfig(input, "interp240.toml");
         if (!Require(config.frameInterpolationFps == std::optional<uint32_t>{240u},

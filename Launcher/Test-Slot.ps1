@@ -313,6 +313,23 @@ function ConvertTo-SwitchTable([string[]]$Switches) {
 # Starts WiiCompiled.exe from $Dir with a clean environment: every MKW_* and AURORA_* variable of this shell is
 # removed for the game, then only -Env is set (a leftover MKW_EIGHT_VIEW_PADS in a test shell changed B14's runs).
 # Notes the game as this script's (see the top). -Window shows it (hidden by default).
+# Test games keep the video settings test copies always ran with: 1x and no MSAA, unless the case's Config.toml
+# names them (a missing key means Auto and 4x MSAA since doc 111). Keys go into the copy's [video] table if a case
+# already wrote one (two [video] headers are invalid TOML), else in a [video] table of their own.
+function Set-TestVideoDefaults([string]$Dir) {
+    $cfg = Join-Path $Dir 'UserData\Config.toml'
+    if (-not (Test-Path -LiteralPath $cfg)) { return }
+    $lines = [System.Collections.Generic.List[string]]@(Get-Content -LiteralPath $cfg)
+    $missing = @(@{ resolution_multiplier = '1'; msaa = '1' }.GetEnumerator() |
+        Where-Object { $k = $_.Key; -not ($lines | Where-Object { $_ -match "^\s*$k\s*=" }) } |
+        ForEach-Object { "$($_.Key) = $($_.Value)" })
+    if ($missing.Count -eq 0) { return }
+    $at = -1
+    for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^\s*\[video\]\s*$') { $at = $i; break } }
+    if ($at -ge 0) { $lines.InsertRange($at + 1, [string[]]$missing) } else { $lines.Add(''); $lines.Add('[video]'); $lines.AddRange([string[]]$missing) }
+    Set-Content -LiteralPath $cfg -Value $lines -Encoding UTF8
+}
+
 function Start-TestGame {
     param(
         [Parameter(Mandatory = $true)][string]$Dir,
@@ -322,6 +339,7 @@ function Start-TestGame {
     )
     $exe = Join-Path $Dir 'WiiCompiled.exe'
     if ($exe -match '\\native-build\\') { throw 'Copy the build to a test folder; never run from native-build.' }
+    Set-TestVideoDefaults $Dir
     $saved = @{}
     foreach ($e in @(Get-ChildItem Env: | Where-Object { $_.Name -match '^(MKW|AURORA)_' })) { $saved[$e.Name] = $e.Value }
     foreach ($k in $Env.Keys) { if (-not $saved.ContainsKey($k)) { $saved[$k] = $null } }

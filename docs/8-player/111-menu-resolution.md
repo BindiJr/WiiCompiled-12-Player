@@ -85,3 +85,44 @@ Windows display scaling. The third doesn't hold for `resolution_multiplier` and 
 
 Not verified here (needs a real display or motion): fixes 2 and 4, and the Look options on the page's models
 (by code reading only).
+
+## 5. Results (Dec 22, 2026, branch `w/menu-res-fixes`)
+
+1. **Defaults: done.** A missing `resolution_multiplier` now means Auto and a missing `msaa` means 4x.
+   - Both values are constants in runtime_config.h (`kDefaultResolutionMultiplier`, `kDefaultMsaa`), used by the
+     accessors' fallbacks and by the generated Config.toml (`DefaultConfigText()`).
+   - runtime_config_tests parses the template and checks it against the constants.
+   - main.cpp and the F10 combo's starting value (settings_overlay.cpp:111) no longer pass their own 1x.
+   - Test copies have always run without these keys (1x, no MSAA). `Start-TestGame` now writes
+     `resolution_multiplier = 1` and `msaa = 1` into the copy's `[video]` table unless the case names them, so check
+     results and pictures are unchanged.
+2. **Shimmer: checked, none to fix.** Consecutive frames at the user's settings (4x, 2560x1417, MSAA 4) of
+   Characters (models turning: `luigi-strip.png`, `bowser-strip.png`) and Courses (movies playing:
+   `movie-strip.png`), in `D:\mariokart_8_player\menu-res-fixes-out\mov4x`.
+   - Model edges and wheel spokes hold steady from frame to frame.
+   - The course tiles show the movie near its own size (little shrinking), and the windmill lattice is clean.
+   - Not checked: a 4K window, where the models shrink less and the movies the same.
+3. **One UI scale: done.** The page's dp is now `settings_overlay::ResolutionScale` (settings_scale.h), the
+   resolution step F10's `SettingsScale` is built on: the smaller of width / 1920 and height / 1080.
+   - Before, in a 4:3 window (640x480, the smallest window) the page, sized by height alone, was cut off at both
+     sides. Now it fits by width, whole and letterboxed. 16:9 windows are unchanged.
+   - The page doesn't take F10's DPI term or its small-window floor: it is a whole 1920x1080 layout that must fit
+     its window. F10's narrow-window fit (`MenuBarScale`) was already there.
+   - Captures at 640x480, 1280x720, 1920x1080 and 3840x2160: `menu-res-fixes-out/fix3/fix3-sheet.png`.
+4. **Mirror text: checked, no fix.** The second TV's page is laid out at the main window's size and fitted to the
+   mirror.
+   - With a mirror smaller than the main window (960x540 from 1280x720) the text is crisp.
+   - With one 1.5x larger (960x540 from 640x480) it's readable but softer (`mirror-text-down-vs-up.png`).
+   - At an event both TVs run at one resolution with the mirror maximised: 1:1.
+   - Worth fixing only if a TV is ever much larger than the players' window.
+5. **Per-TV resolution: queued (user, Dec 22: "Yes, queue it").** Two TVs render one double-wide frame sized from
+   the main window (window.cpp `frame_buffer_size`, `g_dualCanvas`), so TV 2 always gets TV 1's size. The second
+   page context is laid out at the main context's size (rmlui.cpp `record_second_frame`), and Auto looks at TV 1
+   only. A bigger TV 2 therefore gets a stretched, soft picture and soft menu text.
+   - The plan, at today's cost when both TVs are the same size:
+     - render at the larger TV's size, with an area-filtered shrink for the smaller one;
+     - an optional TV 2 resolution cap;
+     - the second page laid out at the mirror window's own size;
+     - Auto counting both TVs;
+     - the separate present thread kept.
+   - Size M. Needs a real two-display test.
