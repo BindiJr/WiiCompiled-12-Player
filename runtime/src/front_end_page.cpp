@@ -348,8 +348,8 @@ img.model { width: 116dp; height: 116dp; }
    then its 4 course buttons, each its band of the cup's movie dressed as the game's (screen-REFCOURSES-1): dark gold
    rails top and bottom, bright when a player is on it; an olive wash when nobody is; the name big, cream on brown
    (KartLit) lit, KartDim not. The preview and the vote list (two columns of six) under them. */
-.cup { width: 56dp; height: 56dp; top: 114dp; }
-.cban { top: 146dp; width: 226dp; height: 36dp; text-align: center; font-size: 30dp; line-height: 36dp;
+.cup { width: 46dp; height: 46dp; top: 103dp; }
+.cban { top: 149dp; width: 226dp; height: 36dp; text-align: center; font-size: 30dp; line-height: 36dp;
         decorator: image(game://Scene/UI/MenuMulti.szs/button/timg/tt_pattern_chek_alpha_nasi_32x32.tpl#ink repeat),
                    linear-gradient(90deg, #1446c800, #1662e8f0 22%, #14a6c8f0 78%, #14a6c800); }
 .ctile { width: 226dp; height: 90dp; }
@@ -370,7 +370,7 @@ img.model { width: 116dp; height: 116dp; }
 /* Arenas (battle's course page): the battle cups (Wii, Retro) as two columns, each its icon and its 5 arenas down it,
    each tile its arena's strip of the cup's movie (thp/battle: a 336 x 250 picture an arena), as the game's course
    buttons show a band; the names the course tiles' size. */
-#agrid, #cgrid { left: 0dp; top: 0dp; }
+#agrid, #cgrid { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
 #agrid { display: none; }
 #page.arenas #agrid { display: block; }
 #page.arenas #cgrid { display: none; }
@@ -745,12 +745,12 @@ std::string PageRml() {
     }
     courses += "</div><div id=\"cgrid\">";
     for (int c = 0; c < 8; ++c) {
+        std::snprintf(buf, sizeof(buf), "<div class=\"cban t-lit\" id=\"cban%d\" style=\"left: %ddp;\">%s Cup</div>\n", c, CupX(c), kCupArt[c].name);
+        courses += buf;
         std::snprintf(buf, sizeof(buf),
                       "<img class=\"cup\" id=\"cup%d\" style=\"left: %ddp; top: %ddp;\" "
                       "src=\"game://Scene/UI/MenuMulti.szs/button/timg/tt_cup_icon_%s_00.tpl\"/>\n",
-                      c, CupX(c) + (kColumnW - 56) / 2, 114, kCupArt[c].code);
-        courses += buf;
-        std::snprintf(buf, sizeof(buf), "<div class=\"cban t-lit\" id=\"cban%d\" style=\"left: %ddp;\">%s Cup</div>\n", c, CupX(c), kCupArt[c].name);
+                      c, CupX(c) + (kColumnW - 46) / 2, 103, kCupArt[c].code);
         courses += buf;
         for (int r = 0; r < 4; ++r) {
             const int i = c * 4 + r;
@@ -1779,34 +1779,36 @@ void SetAttr(const std::string& id, const char* name, const std::string& value) 
 // The course names on their tiles: one size for all 32 (the grid's one text size), the largest at which the
 // longest fits; measured once the page has laid them out.
 void FitNames() {
-    static std::array<Rml::ElementDocument*, 2> s_done{};
-    if (s_done[g_tv % 2] == g_doc) return;
     // The arenas: one size, the longest name's fit. The course buttons (226 wide): each name its own fit, from 40 dp.
-    float scale = 1.0f;
-    std::array<float, 32> fit{};
-    for (uint32_t i = 0; i < 32; ++i) {
-        Rml::Element* e = Find("cn" + N(i));
-        if (e == nullptr || e->GetClientWidth() <= 0) return;
-        const int width = Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML());
-        if (width <= 0) return;
-        fit[i] = std::min(1.0f, e->GetClientWidth() * 0.96f / static_cast<float>(width));
+    // (Each grid fitted once a page and TV, when it is the one laid out: the other is hidden, its widths 0.)
+    static std::array<Rml::ElementDocument*, 2> s_courses{}, s_arenas{};
+    if (s_courses[g_tv % 2] != g_doc) {
+        std::array<float, 32> fit{};
+        bool ready = true;
+        for (uint32_t i = 0; i < 32 && ready; ++i) {
+            Rml::Element* e = Find("cn" + N(i));
+            const int width = e != nullptr && e->GetClientWidth() > 0 ? Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML()) : 0;
+            ready = width > 0;
+            if (ready) fit[i] = std::min(1.0f, e->GetClientWidth() * 0.96f / static_cast<float>(width));
+        }
+        if (ready) {
+            s_courses[g_tv % 2] = g_doc;
+            for (uint32_t i = 0; i < 32; ++i) Find("cn" + N(i))->SetProperty("font-size", std::to_string(40.0f * fit[i]) + "dp");
+        }
     }
-    for (uint32_t i = 0; i < 10; ++i) {
-        Rml::Element* e = Find("an" + N(i));
-        if (e == nullptr || e->GetClientWidth() <= 0) return;
-        const int width = Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML());
-        if (width <= 0) return;
-        scale = std::min(scale, e->GetClientWidth() * (276.0f / 288.0f) / static_cast<float>(width));
-    }
-    s_done[g_tv % 2] = g_doc;
-    for (uint32_t i = 0; i < 10; ++i) {
-        if (Rml::Element* e = Find("an" + N(i))) e->SetProperty("font-size", std::to_string(45.3f * scale) + "dp");
-    }
-    for (uint32_t i = 0; i < 32; ++i) {
-        Rml::Element* e = Find("cn" + N(i));
-        const float size = 40.0f * fit[i];
-        e->SetProperty("font-size", std::to_string(size) + "dp");
-        e->SetProperty("line-height", std::to_string(std::max(46.0f, size)) + "dp");
+    if (s_arenas[g_tv % 2] != g_doc) {
+        float scale = 1.0f;
+        bool ready = true;
+        for (uint32_t i = 0; i < 10 && ready; ++i) {
+            Rml::Element* e = Find("an" + N(i));
+            const int width = e != nullptr && e->GetClientWidth() > 0 ? Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML()) : 0;
+            ready = width > 0;
+            if (ready) scale = std::min(scale, e->GetClientWidth() * (276.0f / 288.0f) / static_cast<float>(width));
+        }
+        if (ready) {
+            s_arenas[g_tv % 2] = g_doc;
+            for (uint32_t i = 0; i < 10; ++i) Find("an" + N(i))->SetProperty("font-size", std::to_string(45.3f * scale) + "dp");
+        }
     }
 }
 
@@ -2399,7 +2401,21 @@ bool DrawRml(bool active) {
         } else if (screen >= 3) {
             DrawPanels(joined, screen == 4);
         } else {
+            // (MKW_PERF_STATS: as the characters', our part of the course page's frame.)
+            static const bool s_perf = EnvSwitches::Get("MKW_PERF_STATS") != nullptr;
+            const uint64_t start = s_perf ? SDL_GetPerformanceCounter() : 0;
             DrawCourses(joined, front_end::Tvs() >= 2);
+            if (s_perf) {
+                static uint64_t s_ticks = 0;
+                static uint32_t s_frames = 0;
+                s_ticks += SDL_GetPerformanceCounter() - start;
+                if (++s_frames == 240) {
+                    RT_LOGF("front-end", "front end: page: courses: our part %.3f ms/frame%c",
+                            static_cast<double>(s_ticks) * 1000.0 / static_cast<double>(SDL_GetPerformanceFrequency()) / 240.0, 10);
+                    s_ticks = 0;
+                    s_frames = 0;
+                }
+            }
         }
         // A player's controller gone: the game's own reconnect window is up (menu_front_end.part.h PadWait), drawn
         // under our page, so the page steps aside until it has closed.
