@@ -32,6 +32,8 @@
 // MKW_TEST_FRONT_END_BACK=end|quit: after the race ends, A presses on port 1 every 1.5 s through the game's results
 // (end), or Quit as the pause page's Quit does (quit, 5 s in).
 // MKW_FRONT_END_PLAYERS (2-12, default 12), MKW_FRONT_END_TVS (1-2, default 2 at 9+ players), MKW_FRONT_END_TEAMS=1.
+#include <functional>
+
 void EightViewFrontEndSetPlayers(uint32_t players); // main_menu.part.h
 void FrameCaptureNamed(const char* name);           // frame_capture.cpp
 namespace front_end {
@@ -163,8 +165,15 @@ struct FrontEnd {
     std::vector<Sound> sounds;
     std::array<uint32_t, 256> soundAt{}; // the frame each sound id last played (+1)
     uint32_t voiceAt = 0, frame = 0;
+    // The page change, as the game's pages make it (doc 108 fix 1): a page change chosen with A waits for the
+    // button's OK animation (Menu::LoadNextPageWithDelayById, the button's delay), and no press counts until the new
+    // page is in (the game's pages take no input while they animate in or out). nextIn: frames to the change
+    // (g_feNext); hold: frames presses are still dropped; shownScreen: the page the hold was last set for.
+    uint32_t nextIn = 0, hold = 0;
+    int32_t shownScreen = -1;
 };
 FrontEnd g_fe;
+std::function<void()> g_feNext; // the page change waiting for the OK animation (nextIn)
 // The lobby's rows, top to bottom.
 enum : uint32_t { kRowMode, kRowClass, kRowCpu, kRowItems, kRowCourses, kRowRaces, kRowScreens, kRowStart, kRows };
 // The pages (g_fe.screen).
@@ -1456,6 +1465,17 @@ void Move(uint16_t now, uint32_t port) {
     }
 }
 constexpr uint32_t kGoAfterJoin = 40;
+// The page change (doc 108 fix 1). The OK animation's length (common_w004_menu_text_light_01_ok.brlan, 31 frames: the
+// PushButton delay the game's pages pass to Menu::LoadNextPageWithDelayById); B goes back at once, as the game's
+// pages do (no delay). Presses wait kPageChangeHold frames after the page changes: the old page out and the new one
+// in (front_end_page.cpp kPageOutFrames + kPageInFrames).
+constexpr uint32_t kOkDelayFrames = 31;
+constexpr uint32_t kPageChangeHold = 22;
+void ChangeAfterOk(std::function<void()> change) {
+    g_feNext = std::move(change);
+    g_fe.nextIn = kOkDelayFrames;
+}
+bool PageChanging() { return g_fe.nextIn > 0 || g_fe.hold > 0; }
 void EnterTestChars();
 bool TryStart(uint32_t port) {
     if (JoinedCount() < 2) {
@@ -1465,10 +1485,13 @@ bool TryStart(uint32_t port) {
     }
     Sfx(kSndOk, port);
     SaveRules();
-    g_fe.rulesOpen = false; // (back from the race: Join)
-    g_fe.joinFocus = 0;
-    if (TvsPageShown()) ToTvs();
-    else ToCharacters();
+    // (The page changes once Go's OK animation has played, as the game's buttons: ChangeAfterOk.)
+    ChangeAfterOk([] {
+        g_fe.rulesOpen = false; // (back from the race: Join)
+        g_fe.joinFocus = 0;
+        if (TvsPageShown()) ToTvs();
+        else ToCharacters();
+    });
     return true;
 }
 bool LobbyPress(uint32_t port, uint16_t now) { // (port: the player it moves to on a join)
@@ -1854,6 +1877,7 @@ constexpr DemoHold kDemo[] = {
     {0, 40, 0, 4, kA}, {0, 52, 1, 4, kA}, {0, 64, 2, 4, kA}, {0, 76, 3, 4, kA}, {0, 88, 4, 4, kA}, {0, 100, 5, 4, kA},
     {0, 112, 0, 4, kRight}, {0, 120, 0, 4, kA}, {0, 130, 0, 70, kDown}, {0, 230, 0, 35, kUp}, {0, 290, 0, 4, kUp}, {0, 320, 0, 4, kRight}, {0, 350, 0, 4, kLeft},
     {0, 380, 1, 4, kUp}, {0, 410, 1, 4, kRight}, {0, 440, 1, 4, kLeft}, {0, 460, 0, 4, kB}, {0, 480, 0, 4, kStart},
+    {0, 492, 0, 4, kA}, {1, 3, 0, 4, kA}, // (A again after Start, and on the page coming in: both dropped, doc 108 fix 1)
     {1, 30, 0, 35, kRight}, {1, 32, 1, 4, kDown}, {1, 34, 2, 4, kLeft}, {1, 50, 3, 20, kDown}, {1, 52, 4, 4, kRight},
     {1, 54, 5, 4, kDown}, {1, 90, 0, 4, kA}, {1, 100, 1, 4, kA}, {1, 110, 2, 4, kA}, {1, 130, 0, 4, kRight},
     {1, 145, 0, 4, kRight}, {1, 165, 0, 4, kA}, {1, 185, 0, 4, kRight}, {1, 205, 0, 4, kA}, {1, 235, 0, 4, kB},
@@ -2243,6 +2267,8 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             g_fe.pageShownAt = NowSeconds();
             g_fe.waitPort = -1;
             g_fe.goneFor.fill(0);
+            g_fe.nextIn = 0;
+            g_feNext = nullptr;
             ++g_fe.visits;
             RT_LOGF("eight-view", "front end: our page (visit %u)%s%c", g_fe.visits,
                     g_fe.racing ? ", back from the race" : "", 10);
@@ -2288,6 +2314,13 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             if (now == 0 || g_fe.pageFrames <= 30) {
                 continue;
             }
+            if (PageChanging()) { // (the page is changing: dropped, as the game's pages drop them)
+                if ((now & PAD_BUTTON_A) != 0 && (g_fe.joined >> p & 1u) != 0) {
+                    RT_LOGF("eight-view", "front end: player %u's A dropped: the page is changing (%u frames to the change, %u held)%c",
+                            p + 1, g_fe.nextIn, g_fe.hold, 10);
+                }
+                continue;
+            }
             if (g_fe.screen == 0) {
                 press |= LobbyPress(p, now);
             } else if ((g_fe.joined >> p & 1u) != 0) {
@@ -2300,7 +2333,14 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 }
             }
         }
-        TakeClicks(waiting);
+        TakeClicks(waiting || PageChanging());
+        // The page change chosen with A, once its OK animation has played; then presses wait while the pages trade
+        // places (doc 108 fix 1).
+        if (g_fe.nextIn > 0 && !waiting && --g_fe.nextIn == 0) {
+            std::function<void()> change = std::move(g_feNext);
+            g_feNext = nullptr;
+            if (change) change();
+        }
         // Test: a few presses on each page (moves, picks, a vote), for the sounds and the moves in the log.
         if (g_fe.testStart > 0 && g_fe.visits == 1) {
             struct TestPress {
@@ -2402,6 +2442,13 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         ++g_fe.screenFrames;
         if (g_fe.screen == 2 && !waiting) {
             DecideStep();
+        }
+        // A new page: presses wait while the old page goes out and the new one comes in.
+        if (static_cast<int32_t>(g_fe.screen) != g_fe.shownScreen) {
+            g_fe.shownScreen = static_cast<int32_t>(g_fe.screen);
+            g_fe.hold = kPageChangeHold;
+        } else if (g_fe.hold > 0 && !waiting) {
+            --g_fe.hold;
         }
         // Test: the course page (Choose), a picture, then the test's course.
         if (g_fe.testStart > 0 && g_fe.screen == 2 && g_fe.seriesRaces == 0) {
