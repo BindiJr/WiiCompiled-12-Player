@@ -227,6 +227,11 @@ img.pflag { top: 139dp; width: 78dp; height: 78dp; }
 .pbox.pad img.pf { left: 8dp; top: -6dp; width: 180dp; height: 180dp; }
 .pbox.pad.s1 img.pf { left: 7dp; top: -5dp; width: 146dp; height: 146dp; }
 .pbox.pad.s2 img.pf { left: 5dp; top: -4dp; width: 114dp; height: 114dp; }
+/* (Who has chosen their screen reads at a glance: choosing, a dark box framed in the player's colour, the controller
+   dimmed; chosen, the box full of their colour with a white edge, below at the players' colours.) */
+.pbox.pad img.pf { image-color: #9c9c9c; }
+.pbox.pad.picked img.pf { image-color: #ffffff; }
+.pbox.pad.picked .tag { background-color: #101014e0; }
 #prand { left: 330dp; top: 720dp; width: 540dp; height: 100dp; line-height: 94dp; text-align: center; font-size: 64dp; }
 #pok { top: 720dp; width: 540dp; height: 100dp; line-height: 94dp; text-align: center; font-size: 86dp; }
 #pok.okb { line-height: 88dp; }
@@ -701,6 +706,11 @@ std::string PageRml() {
                       Hex(c, 1, "").c_str(), Hex(c, 0.5 * 1.15, "e1").c_str(), Hex(c, 0.5 * 0.85, "e1").c_str(), p + 1,
                       Hex(c, 1, "").c_str(), p + 1, Hex(light, 1, "").c_str(), p + 1,
                       Hex(c, 0.45, "00").c_str(), Hex(c, 0.45, "d2").c_str(), Hex(c, 0.45, "d2").c_str(), Hex(c, 0.45, "00").c_str());
+        css += buf;
+        std::snprintf(buf, sizeof(buf),
+                      ".pbox.pad.p%d { border: 3dp %s; decorator: repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp), vertical-gradient(#141416dc #0c0c0edc); }\n"
+                      ".pbox.pad.picked.p%d { border: 3dp #ffffff; decorator: repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp), vertical-gradient(%s %s); }\n",
+                      p + 1, Hex(c, 0.9, "").c_str(), p + 1, Hex(c, 0.95, "ff").c_str(), Hex(c, 0.68, "ff").c_str());
         css += buf;
     }
     // The lobby (mockup 1): the 12 controllers, then the rules rows (the game's Rules page), Races, Screens, Start.
