@@ -94,6 +94,7 @@ struct FrontEnd {
     // The lobby (doc 102 redo mockup 1: the game's Rules page). Joining: A on a port not in yet; B leaves. Any
     // joined player moves the one cursor over the rows (kRow*); left / right picks in the row.
     uint32_t joined = 0; // bit per pad port (port p is player p + 1)
+    uint32_t joinOnArrival = 0; // ports joined as our page comes up (the title's A: title_hand_off.cpp)
     uint32_t focus = 0;  // the row
     uint32_t mode = 0;   // 0 VS, 1 Team VS, 2 Balloon Battle, 3 Coin Runners
     uint32_t cls = 2;    // 0 50cc, 1 100cc, 2 150cc, 3 Mirror
@@ -2211,6 +2212,10 @@ void FrontEndModelsStep(CpuContext* ctx);              // menu_front_end_models.
 void FrontEndModelsBeforeSection(uint32_t section);    // menu_front_end_models.part.h
 } // namespace
 
+namespace title_hand_off {
+void Step(CpuContext* ctx, uint32_t section); // title_hand_off.cpp
+}
+
 // The pad read (menu_texts.part.h EightViewRouteRead, last): our page's input, taken from the game's pages.
 void EightViewFrontEndRead(PADStatus* statuses) {
     LogSectionTimes(CurrentSection());
@@ -2219,6 +2224,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
     }
     const uint32_t section = CurrentSection();
     CpuContext* ctx = TryGetCpuContext();
+    title_hand_off::Step(ctx, section); // the title's A: our page, not the license select (title_hand_off.cpp)
     if (g_fe.testStart > 0) {
         // Test: ports 1-N (up to 4) read as connected, as the menu boot's port 1 (headless has no pads there).
         for (uint32_t p = 0; p < std::min<uint32_t>(g_fe.players, kNativeLocals); ++p) {
@@ -2244,6 +2250,10 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             g_fe.waitPort = -1;
             g_fe.goneFor.fill(0);
             ++g_fe.visits;
+            if (g_fe.joinOnArrival != 0) {
+                g_fe.joined |= g_fe.joinOnArrival; // (the title's A: that controller, on port 1, is player 1)
+                g_fe.joinOnArrival = 0;
+            }
             RT_LOGF("eight-view", "front end: our page (visit %u)%s%c", g_fe.visits,
                     g_fe.racing ? ", back from the race" : "", 10);
             if (g_fe.racing && g_fe.endFrames > 0) {
@@ -2526,6 +2536,10 @@ extern "C" void SectionMgr_SetNextSection_80635a3c(CpuContext* ctx) {
 REGISTER_NATIVE_WRAPPER_AS(0x80635A3C, SectionMgr_SetNextSection_80635a3c, "SectionMgr_SetNextSection_80635a3c");
 
 namespace front_end {
+bool On() { return FrontEndOn(); }
+void ChangeSectionTo(CpuContext* ctx, uint32_t section) { ChangeSection(ctx, section); }
+void HideGamePagesNow() { HideGamePages(); }
+void JoinOnArrival(uint32_t port) { g_fe.joinOnArrival |= 1u << port; }
 bool Active() { return FrontEndOn() && g_fe.onPage; }
 void Start() { g_fe.startWanted = true; }
 uint32_t& Players() { return g_fe.players; }
