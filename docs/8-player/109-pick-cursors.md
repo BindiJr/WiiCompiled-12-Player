@@ -18,11 +18,38 @@ button, another cursor jumps past it.
 - I read this in the code and didn't try it in play. Online play is a different case (each console picks for its own
   players).
 
-**On our page: yes.**
+**On our page: yes** (and now decided: see below).
 - Characters & Vehicles has no such rule. Any number of players can hover a card and pick it, and they then share one
   model (`menu_front_end_models.part.h`: "a model shared with another player on the same character").
 - At an event, two people wanting the same driver is likely, and blocking it would be a new argument at the table.
   **Recommendation: keep duplicates allowed and make them readable.** The rest of this doc works on that.
+
+**Decided (the user, Dec 22):** "for my mod I want us to be able to". Any number of players can pick the same
+character.
+
+### Does it already work? Yes, on the page and in the race
+
+**On the page:**
+- Characters & Vehicles has no lock per character. `CharsStep` moves a cursor over every card. The game's exclusive
+  `Occupied` rule is only on the game's own pages (`MKW_FRONT_END=0`).
+- The one cap is on Miis, `kMaxGameMiis`, and it's 12 (`eight_view_picks.h`), so it never bites.
+
+**In the race**, from test runs that raced with duplicates:
+- **FE12, Dec 21** (TestRuns 20261221-060018): character 0x0B twice (players 3 and 11). It reached the race and was
+  racing (race stage 2), with no errors in the log.
+- **FEMII3D, Dec 22** (TestRuns 20261222-084829): 4 racers on Mii character 0x1E, 4 on 0x20, 2 on 0x21, and 2 on 0x1F.
+  It also reached the race with no errors.
+- **Models:** racers on one character share a driver model (`menu_front_end_models.part.h` on the page; the race
+  loads each racer's own as usual).
+- **Voices:** voices are the character's, so two Marios sound alike. Miis past four get their own Mii's voice
+  (`eight_view_mii_voices.cpp`).
+- **The game's own online play** puts several racers on one character in a race every day. The race code was built for it.
+
+**What isn't checked:**
+- No playtest with duplicates, by eye or ear.
+- In the HUD, two racers on one character have the same face in the position list. Each player's own screen is told
+  apart by its tag and colour, but the list isn't. It's worth a look in a duplicate playtest. A fix, if needed, would
+  be the player's colour behind the face, as the tags have.
 
 ## 2. What the roster shows today, and why you can't see it
 
