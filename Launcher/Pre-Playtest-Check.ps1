@@ -335,7 +335,8 @@ $cases = @(
        Expect = @('front end: port 6 joined', 'front end: sound 9 for player 1', 'front end: sound: voice 0', 'front end: sound: voice 1',
                   'front end: sound 68 for player', 'front end: sound 6 for player 1', 'front end: characters and vehicles \(6 players\)',
                   'front end: vote: P5 ', 'front end: sound 69 for player', 'front end: sound 70 for player', 'front end: the vote draws P\d+''s [0-9A-F]{2} \(6 votes, \d+ hops\)',
-                  'front end: player 1''s A dropped: the page is changing \([1-9]\d* frames to the change', 'front end: player 1''s A dropped: the page is changing \(0 frames to the change, \d+ held\)') }
+                  'front end: player 1''s A dropped: the page is changing \([1-9]\d* frames to the change', 'front end: player 1''s A dropped: the page is changing \(0 frames to the change, \d+ held\)',
+                  'front end: sound 86 for player 1', 'test: sound start 86 \(started\)') }
     # Our front end and a controller that drops out: the game's reconnect window ("Communication with the controller has
     # been interrupted"). The demo's 6 players join; at lobby frame 200 one port reads as unplugged for 90 frames; the window
     # asks for it, its A closes it, and the demo plays on to the race's start. FEDROP / FEDROP2 (player 6 / 2): the window

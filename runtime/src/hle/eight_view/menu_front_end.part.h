@@ -201,6 +201,8 @@ constexpr uint32_t kSndPadWinClose = 31; // race's pause 211; A closes it with 3
 constexpr uint32_t kSndVote = 68;    // SE_UI_CRS_VOTE: a course vote (the online vote)
 constexpr uint32_t kSndHop = 69;     // SE_UI_CRS_ROULETTE: the online vote's light moving to the next vote
 constexpr uint32_t kSndDecide = 70;  // SE_UI_CRS_ROULETTE_DECIDE: the light stops on the drawn vote
+constexpr uint32_t kSndCharsIn = 86; // STRM_O_CRS_IN_FAN: the game starts it as its character page (107) opens
+                                     // (SNDREF log, doc 108 fix 3)
 constexpr uint32_t kVoice = 0x10000; // | kind: the character's voice (PlayPickVoice: 0 character, 1 vehicle)
 // The minimum frames between two plays of one sound, and between two voices: with 12 players moving at once one
 // click stands for the frame's moves, and the voices don't pile up.
@@ -636,6 +638,7 @@ void ToCharacters() {
     g_fe.stage = {};
     g_fe.allDone = 0;
     g_fe.mousePort = static_cast<uint32_t>(std::countr_zero(g_fe.joined | (1u << 31)));
+    Sfx(kSndCharsIn, g_fe.mousePort % PAD_MAX_CONTROLLERS); // (as the game's character page opening)
     RT_LOGF("eight-view", "front end: characters and vehicles (%u players)%c", static_cast<uint32_t>(std::popcount(g_fe.joined)), 10);
 }
 // A step of port p on Characters & Vehicles: the character, the vehicle, the drift; B goes back a step.
