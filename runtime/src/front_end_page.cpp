@@ -364,6 +364,10 @@ img.model { width: 116dp; height: 116dp; }
 .ctile .cname { left: 2dp; width: 212dp; top: 18dp; height: 46dp; text-align: center; font-size: 40dp; line-height: 46dp; }
 .ctile.gold { border: 4dp #ecc046; }
 #page.arenas .ctile .rail { display: none; }
+/* Someone on it: the who:: frame is its edge, drawn over the tile's own 2 dp border and its rails' place (the tile's
+   border clear, the rails hidden: one line, not two; the user, Dec 22). */
+.ctile.who { border-color: #00000000; }
+.ctile.who .rail { display: none; }
 .tag.locked { border: 3dp #ffffff; }
 .tag.more { background-color: #3c3c44; }
 .tag.mini { width: 50dp; height: 26dp; border-radius: 5dp; font-size: 27dp; line-height: 23dp; }
@@ -397,10 +401,10 @@ img.model { width: 116dp; height: 116dp; }
 #page.arenas #pvname { left: 1380dp; width: 480dp; top: 314dp; }
 #page.arenas .vrow .vname { width: 340dp; }
 #pfacts { left: 860dp; width: 1000dp; top: 41.6dp; text-align: right; white-space: pre; font-family: "KartTitle"; font-size: 64.2dp; line-height: 64.2dp; }
-.vrow { left: 1380dp; width: 480dp; height: 38dp; }
+.vrow { left: 1380dp; width: 480dp; height: 38dp; } /* (placed each frame: the courses' two columns, the arenas' one) */
 .vrow img { left: 6dp; top: 1dp; width: 34dp; height: 34dp; }
 .vrow .tag { left: 46dp; top: 0dp; }
-.vrow .vname { left: 134dp; width: 550dp; top: 0dp; font-size: 45.3dp; line-height: 36dp; }
+.vrow .vname { left: 134dp; width: 550dp; top: 0dp; font-size: 42dp; line-height: 34dp; } /* (the row's 34 dp inside its border, with room at any scale) */
 .vrow.gold { border: 3dp #ecc046; decorator: vertical-gradient(#c89a28f0 #8a6814f0); }
 .stack { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
 /* The slanted look (MKW_FRONT_END_LOOK=slant, doc 102 section 8.4): as the game's pages, whole stacks of buttons turn
@@ -786,9 +790,9 @@ std::string PageRml() {
                "<div class=\"t-lit\" id=\"pvname\"></div><div id=\"pfacts\"></div>";
     for (int k = 0; k < 12; ++k) {
         std::snprintf(buf, sizeof(buf),
-                      "<div class=\"vrow glass hide\" id=\"vote%d\" style=\"top: %ddp;\"><img id=\"vote-face%d\" src=\"\"/>%s"
+                      "<div class=\"vrow glass hide\" id=\"vote%d\" style=\"left: %ddp; top: %ddp; width: 690dp;\"><img id=\"vote-face%d\" src=\"\"/>%s"
                       "<div class=\"vname t-white\" id=\"vote-name%d\"></div></div>\n",
-                      k, 380 + k * 40, k, Tag(("vote-tag" + std::to_string(k)).c_str(), k + 1, 46, 0).c_str(), k);
+                      k, kColumnsX + 420 + k / 6 * 724, 604 + k % 6 * 40, k, Tag(("vote-tag" + std::to_string(k)).c_str(), k + 1, 46, 0).c_str(), k);
         courses += buf;
     }
     courses += "</div>";
@@ -2041,11 +2045,12 @@ void DrawCourses(uint32_t joined, bool two) {
     int mores = 0;
     for (uint32_t i = 0; i < 32; ++i) {
         const bool here = i < picks && on[i] != 0;
-        const Box4 cell{tileX(i), tileY(i), bt ? 584 : kTileW, bt ? 124 : kTileH};
+        // (the frame, 3 dp off `cell` and 4 wide, lands on the tile's 2 dp border and 2 dp in: inset `cell` 5)
+        const Box4 cell{tileX(i) + 5, tileY(i) + 5, (bt ? 584 : kTileW) - 10, (bt ? 124 : kTileH) - 10};
         who::Draw("tf", i, cell, on[i], voted[i], here, "cur", "tm", 4, mores);
         if (i >= picks) continue;
         const bool lit = in && i == sh;
-        SetClasses(tileId(i), lit ? tileClass + " gold live" : here && !in ? tileClass + " glass lit live" : tileClass + " glass");
+        SetClasses(tileId(i), lit ? tileClass + " gold live" : here && !in ? tileClass + " glass lit live who" : tileClass + " glass");
         if (!bt) SetClasses("cn" + N(i), lit || (here && !in) ? "cname t-lit" : "cname t-dim");
     }
     who::EndMores("tm", mores);
