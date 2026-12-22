@@ -149,10 +149,10 @@ the online vote's roulette (doc 102 sections 8.2, 8.7).
 | The online countdown (65-67) | 10 s, then 3, 2, 1 | No timer | **By design** |
 | Course movies | Each button its course's movie | Each tile its band of the cup's movie | **Same** (doc 102 section 8.3) |
 | The light on the list | `gold_parts` turning (`gold_loop`: a full turn every 49 frames) over the row | A gold border on the row, still | **Different**: missing the turning gold |
-| The light's slowing | `stop_position` (190 frames) | Our own curve: 0.045 + 0.32 t^3 s a hop (`HopFrames`, :998) | **Different** (close, not the game's keys) |
+| The light's slowing | Code, not `stop_position` (see "Timing" below) | The game's code since `w/fe-feel` | **Same** (was our own curve, 3 frames a hop at the start) |
 | The drawn row's flash | `decision_color`: the name darkens and back over 50 frames | A 50-frame cosine on opacity (`front_end_page.cpp:1917`) | **Same** in timing; ours fades the row, the game darkens the name's colour |
 | Voting | One picker offline | Everyone; Y votes at random | **By design** |
-| Vote to the race | The roulette, then the race's load | 160 frames after the stop (`decideIn`) | **Same** in feel |
+| Vote to the race | 180 frames after the stop | 180 (`kRouletteToRace`) | **Same** (was 160) |
 
 ## Arenas
 
@@ -202,6 +202,49 @@ First the ones the user would notice most at an event. Sizes: small (under a day
 | 7 | **The focus frame's scrolling check** (`fuchi_pattern`) | Small constant motion: part of the "soul" (doc 102 8.1) | Small | `fuchi_check_loop`'s RLTS track: 5 tiles over 200 frames |
 | 8 | **Unfocused buttons at 0.9 and darkened; `select_to_free` when focus leaves** | The game's depth between the focused and the rest | Small, but a look change | `free`, `select_to_free` (`color_down` 100, 5 frames). Needs the user's eye: doc 102 kept our look on purpose |
 | 9 | Check the title text's change against the game's band, and whether the lobby rows wrap in the game | Small details | Small | A capture of the game's pages |
+
+## Timing: ours against the game's (Dec 22, `w/fe-feel`)
+
+The user: the pages feel "too snappy", and the roulette doesn't bounce around properly. In frames at 60 a second. The
+game's numbers come from its code (the USA addresses, in the translated sources) and its BRLAN files; ours from
+`front_end_page.cpp` and `menu_front_end.part.h`.
+
+**The vote roulette** (`0x80612DC8` starts it, `0x806123C8` steps it once a frame; constants `0x80891E30`-`0x80891E48`):
+
+- The light starts on the list's first row, 0.3 rows a frame. Each frame its place gains the speed and the speed drops
+  by 0.001, down to 0.03 at the least.
+- Each new row lights (the entry's anim group 4) and plays 69.
+- Once the speed is under 0.05 (after 250 frames, about 4 s, some 44 rows down) the light stops on the drawn row the
+  next time it gets there. Then 70 plays, the row's `decision_color` starts, and 180 frames later the race.
+- So the light goes **round the list many times** whatever the vote count: 6 votes about 7 times, 2 votes about 22. It
+  starts fast (a row every 3-4 frames), and by the end it is one row every 20-33 frames.
+- Ours was `2n + win` hops on a curve: 2 laps (12 hops for 6 votes, 2-5 for 2), starting at 3 frames a hop, which is why
+  it looked like it barely moved. Ours is now the game's code above (FEDEMO, 6 votes: 48 hops, then 70, then the race).
+- `stop_position.brlan` (190 frames) has no keys that move anything: the movement is all in the code.
+- The game's own vote is online only, so there is no capture of the game's roulette. The strip is ours
+  (`fe-feel/roulette-strip.png`, every 20 frames).
+
+| What | Game | Ours | Mark |
+|---|---|---|---|
+| Roulette: first hop / last hop | 3.3 / up to 33 frames | Same | **Fixed** (was 3 / about 22, 2 laps) |
+| Roulette: stop to the race | 180 | 180 | **Fixed** (was 160) |
+| Held direction repeat | Once, then at 15 frames held, then every 15 (`0x805D4968`) | Same (`PadPresses`) | **Same** |
+| Cursor move response | The press's own frame | Same | **Same** |
+| Button select (grow + light) | 0.9 to 1 in 3 frames, light gone at 25-30 (`w004 free_to_select`) | The same keys | **Same** |
+| Button OK animation and the delay to the page change | 31 (`text_light_01_ok`; the button's delay to `LoadNextPageWithDelayById`) | 31 (`kOkDelayFrames`) | **Same** (doc 108 fix 1) |
+| Page out / gap / in | about 11 / 3 / 11 (measured, every 3rd frame) | 11 / 3 / 11 | **Same** (fix 2) |
+| Input ready after a page change | When the new page is in | 25 (`kPageChangeHold`) | **Same** |
+| Arrow press | 31, light gone at 28 (`w134/w135 ..._ok`) | The same keys | **Same** (fix 5) |
+| Join box fill | `entry_light`: white flash 255 to 0 over 8 | 8 | **Same** |
+| Join stripes | A tile per 25 frames, loop 24 (`borderline_loop`) | Same | **Same** (`9f6b538`) |
+| Reconnect window open / close | Its BRLAN keys | Same, 60 Hz clock | **Same** (`5cad0e0`) |
+| Title change | Fades with the page | Fades with the page out (11) | **Please playtest**: the game's title text, not timed |
+| Panel and kart arrival on Characters & Vehicles | The game's page shows one player's models | None of our own; the model as it loads | **Please playtest**: no game page with the same layout |
+| The drawn row's flash | `decision_color`, 50 | 50 | **Same** |
+
+Apart from the roulette, nothing we measured was faster than the game's. If the pages still feel quick, the likely
+places are the ones without a game page to compare (the stacks page's stage steps, which change in place with no page
+change), so **please playtest** and say which press feels too quick.
 
 ## Not checked
 
