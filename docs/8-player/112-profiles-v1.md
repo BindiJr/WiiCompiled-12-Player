@@ -75,3 +75,19 @@ ain't on the list idk".
 - "New tag..." can be reached either way.
 - The keyboard and where the name shows are as in sections 3 and 4.
 - The build waits for `w/fe-feel`.
+
+## 7. Who points at what on Join (open, Dec 22, 2026)
+
+The user: P1 also has to reach Go and Change rules, so each player needs a way to move from their own box to those
+buttons ("once they get their name they will press A and then they can pan over there"). They asked whether Smash-style
+cursors are the logical way, since Smash keeps picking a slot apart from picking a name.
+- **Focus 1** (`mock-F1.png`): no pointers.
+  - A on your tag sets it.
+  - Only P1 can then go right from their box to Go / Change rules (up/down between them), and left goes back.
+  - Everyone else's left/right stops at their box; B reopens the tag.
+  - Quick on pads, with nothing to steer.
+- **Focus 2** (`mock-F2.png`): a pointer each, as Smash.
+  - Each pad steers its own pointer anywhere. A on your plate opens your tags; P1's pointer on Go starts the race.
+  - Familiar from Smash and keeps the steps apart. Slower with a stick, and 12 pointers at once is busy.
+  - It also needs a rule for one player's pointer on another's plate (nothing happens).
+- Waiting for the user's pick.
