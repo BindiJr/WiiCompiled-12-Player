@@ -1141,7 +1141,7 @@ void CheckTextFits(const char* page) {
         Rml::Element* parent = owner->GetParentNode();
         // (Text straight on the page: inside the window, whose sides a wide or narrow window has elsewhere than the
         // page's 1920 dp box.)
-        for (const char* whole : {"page", "lobby", "chars", "courses", "panels", "cstack", "pstack", "cgrid", "agrid", "lcol", "rcol"}) {
+        for (const char* whole : {"page", "lobby", "chars", "courses", "panels", "cstack", "pstack", "cgrid", "agrid", "lcol", "rcol", "lstack", "jstack"}) {
             if (parent != nullptr && parent->GetId() == whole) parent = g_doc;
         }
         if (!inside(owner, top, bottom, left, left + width) || (parent != nullptr && !inside(parent, top, bottom, left, left + width))) {
@@ -1981,8 +1981,8 @@ void DrawChars(uint32_t joined) {
             }
             FitText("vn" + n, rowA.vehicleRoom, vehicleText);
             FitText("vb" + n, rowA.vehicleRoom, vehicleText);
-            FitText("dc" + n, rowA.driftRoom, std::min(rowA.text, layout.style == front_end_layout::Panel::Lying ? 46.0f : 54.0f));
-            FitText("dm" + n, rowA.driftRoom, std::min(rowA.text, layout.style == front_end_layout::Panel::Lying ? 46.0f : 54.0f));
+            FitText("dc" + n, rowA.driftRoom, std::min(rowA.text, layout.style == front_end_layout::Panel::Lying ? 46.0f : g_shape.exact ? 54.0f : 48.0f));
+            FitText("dm" + n, rowA.driftRoom, std::min(rowA.text, layout.style == front_end_layout::Panel::Lying ? 46.0f : g_shape.exact ? 54.0f : 48.0f));
             continue;
         }
         LogPicture(p, model != 0 ? 1 : stage == 0 || far ? 2 : 3);
@@ -2919,6 +2919,14 @@ bool DrawRml(bool active) {
             CheckClicks(kNames[screen]);
         }
         if (tv == 0 && screen < 5) TestResize(screen, kNames[screen]);
+        static uint32_t s_rules = 0; // (the rules, over Join: their own check, once)
+        if (tv == 0 && s_rules < 40) {
+            s_rules = screen == 0 && front_end::RulesOpen() ? s_rules + 1 : 0;
+            if (s_rules == 40) {
+                CheckTextFits("rules");
+                CheckClicks("rules");
+            }
+        }
     }
     g_doc = main;
     g_tv = 0;
