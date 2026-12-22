@@ -59,3 +59,22 @@ itself, and A gives every tile those. B copies the game's stacking but costs the
 **B, with Nitro and Retro cups by turns.** Each Nitro cup sits beside the Retro cup of the same rank: Mushroom,
 Shell, Flower, Banana, Star, Leaf, Special, Lightning. Picture: `mock-B2.png`. The build is to be sequenced after
 `w/fe-fidelity` (doc 108), which owns `front_end_page.cpp` and `menu_front_end.part.h` this round.
+
+## 5. Built (Dec 22, 2026, `w/fe-courses`)
+
+- Eight cup columns in the picked order. Left/right moves to the next column's cup in the same row; up/down moves within
+  the cup. Arenas are unchanged apart from the cursors.
+- Each column has its cup icon over the game's checker banner (`tt_pattern_chek_alpha_nasi` over a blue-to-teal fade)
+  with the cup's name in KartLit.
+- Each course is a button of 220 x 86: its band of the cup's movie, dark gold rails that turn bright when someone is on
+  it, and an olive wash when nobody is. The name is KartLit when lit and KartDim when not, and each name is fitted to
+  its own size from 40 dp.
+- Who is on a tile looks as it does on the character cards (doc 109 A, the shared `who::` helper): the frame split in
+  everyone's colours, a numbered tab each on the top edge (white-edged once voted), and "+N" past 4.
+- The preview sits under the columns at the left, with the vote list beside it in two columns of six.
+- Checks: FE12, FE8 and FEDEMO pass. The course page's "text inside its boxes" holds at 12 players and at 2.
+- Cost (FE12, MKW_PERF_STATS, this PC):
+  - our part: 0.04 ms a frame;
+  - busy ms a frame on the course page: median 0.67-0.71, against 0.64-0.70 for the old page.
+- Pictures (`D:\mariokart_8_player\notes\front-end-3\courses\`): `B-w12.png` (12 players), `B-w2.png` (2),
+  `B-p12.png` (11 on one course, "+8"), `B-p4.png` (3 on one course).
