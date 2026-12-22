@@ -1,11 +1,11 @@
 // Our own front end: the players' pointers, drawn (doc 112). The game's Wii Remote pointer (Scene/UI/MenuMulti.szs
-// dpd_pointer/, pointing_cursor.brlyt): the pin with its player's colour, its shadow, the plate on it and the trail of
-// 15 glows. One element draws all 12 from one texture (built here from the game's own pictures), so a moving pointer
+// dpd_pointer/, pointing_cursor.brlyt): the pin with its player's colour, its shadow and the trail of 15 glows. One element draws all 12 from one texture (built here from the game's own pictures), so a moving pointer
 // costs no layout.
 //   - The pin (tt_i_cursor_tongari): the layout's material runs white (the picture's black) to the player's colour (its
 //     white). Players 1-4 the game's yellow, blue, red and green; 5-12 their colour everywhere else, the same way.
-//   - The plate (tt_i_cursor_nakami): the game's shows which of the 4 Wii Remotes it is by its lights; 12 players don't
-//     fit 4 lights, so everyone's says P1-P12 as their tag does, in the plate's own white edge, dark line and colour.
+//   - The number: the game's pointer has a plate with 4 lights that say which of the 4 Wii Remotes it is; 12 players
+//     don't fit 4 lights. Ours is in the pin itself (the user, Dec 22: a plate looked stuck on): its disc solid in the
+//     player's colour, the number see-through light in it, pulsing with the pin.
 //   - Sizes and places: the layout's, at kScale (the game's pointer is made for 4 players' big boxes; Join's 12 boxes
 //     are the game's window at about half size too).
 #include "front_end_pointer.h"
@@ -39,22 +39,18 @@ bool RasterText(std::string_view text, float inkH, int w, int h, std::vector<flo
 
 namespace front_end_pointer {
 namespace {
-// The pin's colours (pointing_cursor_{yellow,blue,red,green}_cursor.brlan; 5-12 as front_end_page.cpp kColours) and
-// the plate's (the tags').
+// The pin's colours (pointing_cursor_{yellow,blue,red,green}_cursor.brlan; 5-12 as front_end_page.cpp kColours).
 constexpr uint8_t kPin[12][3] = {{230, 220, 0},  {50, 122, 255}, {220, 0, 0},   {0, 220, 0},    {150, 70, 255},  {255, 130, 0},
                                  {0, 190, 160}, {255, 80, 170}, {150, 90, 40}, {170, 240, 30}, {235, 235, 240}, {110, 110, 125}};
-constexpr uint8_t kPlate[12][3] = {{240, 200, 0}, {20, 130, 240}, {225, 30, 30}, {40, 190, 70},  {150, 70, 255},  {255, 130, 0},
-                                   {0, 190, 160}, {255, 80, 170}, {150, 90, 40}, {170, 240, 30}, {235, 235, 240}, {110, 110, 125}};
 constexpr float kScale = 0.65f;
 constexpr float kUnit = 1080.0f / 456.0f * kScale; // dp a layout unit
-constexpr float kPlateW = 72.0f, kPlateH = 36.0f;  // dp
 constexpr float kTrailAlpha[front_end::kPointerTrail] = {40, 37, 34, 31, 28, 25, 23, 21, 19, 17, 15, 13, 11, 9, 7};
 
-// The texture: a cell a player (the pin over their plate), then the glow.
-constexpr int kArt = 80, kCell = 96, kPad = 8, kPlateTexW = 120, kPlateTexH = 60;
-constexpr int kAtlasW = 13 * 128, kAtlasH = 192;
-constexpr int PinX(uint32_t p) { return static_cast<int>(p) * 128 + kPad; }
-constexpr int PlateY = kCell + kPad;
+// The texture: a cell a player (the pin at twice the game's texels, for a sharp number), then the glow.
+constexpr int kArt = 80, kPinTex = kArt * 2, kPad = 8, kCell = kPinTex + 2 * kPad;
+constexpr int kAtlasW = 13 * kCell, kAtlasH = kCell;
+constexpr int PinX(uint32_t p) { return static_cast<int>(p) * kCell + kPad; }
+constexpr float kDiscX = 80.0f, kDiscY = 111.0f, kDiscR = 37.0f; // the pin's disc, inside its white ring (kPinTex texels)
 
 // An 80x80 texture's texels: I8 (format 1, 8x4 blocks) or IA8 (format 3, 4x4 blocks, alpha then intensity).
 bool Decode(const char* name, std::vector<uint8_t>& intensity, std::vector<uint8_t>& alpha) {
@@ -97,14 +93,50 @@ void BuildAtlas() {
     g_atlas.assign(size_t(kAtlasW) * kAtlasH * 4, std::byte{0});
     std::vector<uint8_t> level, alpha;
     if (Decode("tt_i_cursor_tongari.tpl", level, alpha)) {
+        // (The picture at twice its size, between its texels, as the game's own filter draws it larger.)
+        const auto at = [](const std::vector<uint8_t>& t, int x, int y) {
+            const float fx = std::clamp((x + 0.5f) / 2 - 0.5f, 0.0f, kArt - 1.001f), fy = std::clamp((y + 0.5f) / 2 - 0.5f, 0.0f, kArt - 1.001f);
+            const int ix = static_cast<int>(fx), iy = static_cast<int>(fy);
+            const auto v = [&](int dx, int dy) { return static_cast<float>(t[size_t(iy + dy) * kArt + ix + dx]); };
+            const float top = v(0, 0) + (v(1, 0) - v(0, 0)) * (fx - ix), bottom = v(0, 1) + (v(1, 1) - v(0, 1)) * (fx - ix);
+            return (top + (bottom - top) * (fy - iy)) / 255.0f;
+        };
         for (uint32_t p = 0; p < front_end::kPointers; ++p) {
-            for (int y = 0; y < kArt; ++y) {
-                for (int x = 0; x < kArt; ++x) {
-                    const size_t at = size_t(y) * kArt + x;
-                    const float t = level[at] / 255.0f;
+            // The number: its shape, and a soft light round it (the shape blurred).
+            constexpr int kText = 80, kBlur = 4;
+            std::vector<float> cover, fill, glow(size_t(kText) * kText, 0.0f);
+            if (!front_end_font::RasterText(std::to_string(p + 1), p < 9 ? 44.0f : 36.0f, kText, kText, cover, fill)) fill.assign(glow.size(), 0.0f);
+            for (int y = kBlur; y < kText - kBlur; ++y) {
+                for (int x = kBlur; x < kText - kBlur; ++x) {
+                    float sum = 0, weight = 0;
+                    for (int dy = -kBlur; dy <= kBlur; ++dy) {
+                        for (int dx = -kBlur; dx <= kBlur; ++dx) {
+                            const float w = std::exp(-static_cast<float>(dx * dx + dy * dy) / 9.0f);
+                            sum += w * fill[size_t(y + dy) * kText + x + dx];
+                            weight += w;
+                        }
+                    }
+                    glow[size_t(y) * kText + x] = sum / weight;
+                }
+            }
+            for (int y = 0; y < kPinTex; ++y) {
+                for (int x = 0; x < kPinTex; ++x) {
+                    const float t = at(level, x, y), disc = std::clamp(kDiscR + 0.5f - std::hypot(x + 0.5f - kDiscX, y + 0.5f - kDiscY), 0.0f, 1.0f);
+                    const int tx = x - static_cast<int>(kDiscX) + kText / 2, ty = y - static_cast<int>(kDiscY) + kText / 2;
+                    const bool in = tx >= 0 && ty >= 0 && tx < kText && ty < kText;
+                    const size_t k = in ? size_t(ty) * kText + tx : 0;
+                    const float light = in ? 0.45f * glow[k] : 0.0f, text = in ? 0.8f * fill[k] : 0.0f;
                     float c[3];
-                    for (int i = 0; i < 3; ++i) c[i] = 255.0f + (kPin[p][i] - 255.0f) * t;
-                    Put(PinX(p) + x, kPad + y, c[0], c[1], c[2], alpha[at] / 255.0f);
+                    for (int i = 0; i < 3; ++i) {
+                        const float own = kPin[p][i];
+                        c[i] = 255.0f + (own - 255.0f) * t;
+                        float d = own * 0.62f;
+                        d += (own * 0.35f + 166.0f - d) * light;
+                        d += (255.0f - d) * text;
+                        c[i] += (d - c[i]) * disc;
+                    }
+                    const float a = at(alpha, x, y);
+                    Put(PinX(p) + x, kPad + y, c[0], c[1], c[2], a + (1 - a) * disc);
                 }
             }
         }
@@ -112,28 +144,6 @@ void BuildAtlas() {
     if (Decode("cursor0.tpl", level, alpha)) {
         for (int y = 0; y < kArt; ++y) {
             for (int x = 0; x < kArt; ++x) Put(PinX(12) + x, kPad + y, 255, 255, 255, level[size_t(y) * kArt + x] / 255.0f);
-        }
-    }
-    for (uint32_t p = 0; p < front_end::kPointers; ++p) {
-        std::vector<float> cover, fill;
-        if (!front_end_font::RasterText("P" + std::to_string(p + 1), 34.0f, kPlateTexW, kPlateTexH, cover, fill)) {
-            cover.assign(size_t(kPlateTexW) * kPlateTexH, 0.0f);
-            fill = cover;
-        }
-        for (int y = 0; y < kPlateTexH; ++y) {
-            for (int x = 0; x < kPlateTexW; ++x) {
-                constexpr float r = 9.0f;
-                const float qx = std::fabs(x + 0.5f - kPlateTexW / 2.0f) - (kPlateTexW / 2.0f - r), qy = std::fabs(y + 0.5f - kPlateTexH / 2.0f) - (kPlateTexH / 2.0f - r);
-                const float d = std::hypot(std::max(qx, 0.0f), std::max(qy, 0.0f)) + std::min(std::max(qx, qy), 0.0f) - r;
-                const float box = std::clamp(0.5f - d, 0.0f, 1.0f), dark = std::clamp(0.5f - (d + 4.0f), 0.0f, 1.0f), in = std::clamp(0.5f - (d + 8.0f), 0.0f, 1.0f);
-                const size_t at = size_t(y) * kPlateTexW + x;
-                float c[3];
-                for (int i = 0; i < 3; ++i) {
-                    c[i] = 255.0f * (1 - dark) + dark * (kPlate[p][i] * in + 16.0f * (1 - in));
-                    c[i] = c[i] * (1 - cover[at]) + 255.0f * fill[at] + 16.0f * (cover[at] - fill[at]);
-                }
-                Put(PinX(p) - 4 + x, PlateY + y, c[0], c[1], c[2], box);
-            }
         }
     }
 }
@@ -175,10 +185,8 @@ protected:
                 quad(view.trail[i][0] - s / 2, view.trail[i][1], s, s, PinX(12), kPad, kArt, kArt, c, c);
             }
             const float n = 0.9f * kUnit, y = n * 1.1f; // point_null_1, yajirushi
-            quad(view.x - 32 * n, view.y + 3 * n, 64 * n, 64 * n, PinX(k), kPad, kArt, kArt, {0, 0, 0, 0}, {0, 0, 0, 128});
-            quad(view.x - 32 * y, view.y - 6.22f * y, 64 * y, 64 * y, PinX(k), kPad, kArt, kArt, {pin, pin, pin, pin}, {pin, pin, pin, pin});
-            quad(view.x - kPlateW / 2, view.y + 38 * y - kPlateH / 2, kPlateW, kPlateH, PinX(k) - 4, PlateY, kPlateTexW, kPlateTexH,
-                 {255, 255, 255, 255}, {255, 255, 255, 255});
+            quad(view.x - 32 * n, view.y + 3 * n, 64 * n, 64 * n, PinX(k), kPad, kPinTex, kPinTex, {0, 0, 0, 0}, {0, 0, 0, 128});
+            quad(view.x - 32 * y, view.y - 6.22f * y, 64 * y, 64 * y, PinX(k), kPad, kPinTex, kPinTex, {pin, pin, pin, pin}, {pin, pin, pin, pin});
         }
         if (mesh.vertices.empty()) return;
         if (!m_texture) m_texture = manager->LoadTexture("fepointer://pointers");
