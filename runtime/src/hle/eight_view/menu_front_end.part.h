@@ -34,6 +34,12 @@
 // MKW_FRONT_END_PLAYERS (2-12, default 12), MKW_FRONT_END_TVS (1-2, default 2 at 9+ players), MKW_FRONT_END_TEAMS=1.
 #include <functional>
 
+#include "../../front_end_pointer.h"
+#include "../../front_end_profiles.h"
+
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_keyboard.h>
+
 void EightViewFrontEndSetPlayers(uint32_t players); // main_menu.part.h
 void FrameCaptureNamed(const char* name);           // frame_capture.cpp
 namespace front_end {
@@ -120,7 +126,6 @@ struct FrontEnd {
     // Quick start (doc 40 row 4c, the user's mockup): the lobby opens on Join (A to be in, last time's rules shown,
     // Go or Change rules); the rules rows only after Change rules (B back). The rules stay as last set.
     bool rulesOpen = false;
-    uint32_t joinFocus = 0; // on Join: 0 Go, 1 Change rules
     uint32_t joinedAt = 0;  // the page frame of the last join: Go waits a moment after it (one player's A, A
                             // doesn't start before the others are in)
     // A joined player's controller gone (PadWait): the page waits, as the game's own window (Common.bmg 9900), until
@@ -650,9 +655,13 @@ void StepVehicle(uint32_t port, int dir) {
 bool TvsPageShown();
 void ToTvs();
 bool TeamsMode() { return g_fe.mode != 0; } // Team VS and the battles: the Teams page after the picks
+void TagsStartPicks(); // menu_front_end_tags.part.h, as the two below
+void TagsKeepPicks();
+void SwapTags(uint32_t a, uint32_t b);
 void ToCharacters() {
     g_fe.screen = 1;
     g_fe.stage = {};
+    TagsStartPicks();
     g_fe.allDone = 0;
     g_fe.mousePort = static_cast<uint32_t>(std::countr_zero(g_fe.joined | (1u << 31)));
     Sfx(kSndCharsIn, g_fe.mousePort % PAD_MAX_CONTROLLERS); // (as the game's character page opening)
@@ -1407,6 +1416,7 @@ void CloseGaps() {
         std::swap(g_fe.last[from], g_fe.last[r]);
         std::swap(g_fe.team[from], g_fe.team[r]);
         std::swap(g_fe.tvOf[from], g_fe.tvOf[r]);
+        SwapTags(from, r);
         g_fe.joined = (g_fe.joined & ~(1u << from)) | (1u << r);
         RT_LOGF("eight-view", "front end: player %u is now player %u (port %u)%c", from + 1, r + 1, r + 1, 10);
     }
@@ -1418,6 +1428,7 @@ void StartRace(CpuContext* ctx) {
     CloseGaps();
     g_fe.players = std::clamp<uint32_t>(JoinedCount(), 2, kMaxLocals);
     g_fe.teams = g_fe.mode != 0;
+    TagsKeepPicks();
     LoadRaceMiis(ctx);
     WriteScenario();
     SetMenuState();
@@ -1561,12 +1572,14 @@ bool TryStart(uint32_t port) {
     // (The page changes once Go's OK animation has played, as the game's buttons: ChangeAfterOk.)
     ChangeAfterOk([] {
         g_fe.rulesOpen = false; // (back from the race: Join)
-        g_fe.joinFocus = 0;
         if (TvsPageShown()) ToTvs();
         else ToCharacters();
     });
     return true;
 }
+bool LobbyPress(uint32_t port, uint16_t now);
+#include "menu_front_end_tags.part.h"
+#include "menu_front_end_pointer.part.h"
 bool LobbyPress(uint32_t port, uint16_t now) { // (port: the player it moves to on a join)
     const uint32_t bit = 1u << port;
     if ((g_fe.joined & bit) == 0) {
@@ -1588,6 +1601,7 @@ bool LobbyPress(uint32_t port, uint16_t now) { // (port: the player it moves to 
             const uint32_t joinBit = 1u << port;
             g_fe.joined |= joinBit;
             g_fe.joinedAt = g_fe.pageFrames;
+            TagJoined(port);
             Sfx(kSndJoin, port);
             RT_LOGF("eight-view", "front end: port %u joined (%u in)%c", port + 1, JoinedCount(), 10);
         }
@@ -1595,11 +1609,11 @@ bool LobbyPress(uint32_t port, uint16_t now) { // (port: the player it moves to 
     }
     if ((now & PAD_BUTTON_B) != 0 && g_fe.rulesOpen) {
         g_fe.rulesOpen = false;
-        g_fe.joinFocus = 1;
         Sfx(kSndBack, port);
         RT_LOGF("eight-view", "front end: rules closed%c", 10);
         return false;
     }
+    if ((now & PAD_BUTTON_B) != 0 && TagBack(port)) return false; // (the keyboard's or the list's)
     if ((now & PAD_BUTTON_B) != 0) {
         g_fe.joined &= ~bit;
         Sfx(kSndBack, port);
@@ -1607,21 +1621,7 @@ bool LobbyPress(uint32_t port, uint16_t now) { // (port: the player it moves to 
         return false;
     }
     if (!g_fe.rulesOpen) {
-        // Join: Go and Change rules side by side; any direction goes to the other, A takes it, Start is Go.
-        constexpr uint16_t kDirs = PAD_BUTTON_UP | PAD_BUTTON_DOWN | PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT;
-        if ((now & kDirs) != 0) {
-            g_fe.joinFocus ^= 1u;
-            Sfx(kSndMove, port);
-        } else if ((now & PAD_BUTTON_START) != 0 || ((now & PAD_BUTTON_A) != 0 && g_fe.joinFocus == 0)) {
-            // (Go waits 40 frames after anyone joins: a join's A pressed twice doesn't start; the press is quietly
-            // dropped, as the game's pages drop presses while a page slides in.)
-            if (g_fe.pageFrames - g_fe.joinedAt >= kGoAfterJoin) TryStart(port);
-        } else if ((now & PAD_BUTTON_A) != 0) {
-            g_fe.rulesOpen = true;
-            g_fe.focus = kRowMode; // (mode first, then its rules)
-            Sfx(kSndRowOk, port);
-            RT_LOGF("eight-view", "front end: rules opened%c", 10);
-        }
+        PointerPress(port, now); // Join: the pointers (menu_front_end_pointer.part.h)
         return false;
     }
     Move(now, port);
@@ -1708,8 +1708,7 @@ void TakeClicks(bool waiting) {
             break;
         case front_end::kClickRules: // Join's Change rules
             if (g_fe.screen == 0 && !g_fe.rulesOpen) {
-                g_fe.joinFocus = 1;
-                (void)LobbyPress(port < PAD_MAX_CONTROLLERS && (g_fe.joined >> port & 1u) != 0 ? port : Picker(), PAD_BUTTON_A);
+                if (Picker() < PAD_MAX_CONTROLLERS) OpenRules(Picker());
             }
             break;
         case front_end::kClickBack: { // the Back button: a B press, as from the player the mouse acts for
@@ -1944,12 +1943,14 @@ void FlushSounds(CpuContext* ctx) {
 struct DemoHold {
     uint32_t screen, frame, port, frames;
     uint16_t buttons;
+    int8_t stickX = 0, stickY = 0;
 };
 constexpr uint16_t kA = PAD_BUTTON_A, kB = PAD_BUTTON_B, kUp = PAD_BUTTON_UP, kDown = PAD_BUTTON_DOWN, kLeft = PAD_BUTTON_LEFT,
                    kRight = PAD_BUTTON_RIGHT, kStart = PAD_BUTTON_START, kY = PAD_BUTTON_Y;
 constexpr DemoHold kDemo[] = {
     {0, 40, 0, 4, kA}, {0, 52, 1, 4, kA}, {0, 64, 2, 4, kA}, {0, 76, 3, 4, kA}, {0, 88, 4, 4, kA}, {0, 100, 5, 4, kA},
-    {0, 112, 0, 4, kRight}, {0, 120, 0, 4, kA}, {0, 130, 0, 70, kDown}, {0, 230, 0, 35, kUp}, {0, 290, 0, 4, kUp}, {0, 320, 0, 4, kRight}, {0, 350, 0, 4, kLeft},
+    {0, 56, 0, 48, 0, 70, -6}, {0, 106, 0, 14, 0, 0, -70}, {0, 130, 0, 4, kA}, // (the stick: to Go, down to Change rules)
+    {0, 138, 0, 62, kDown}, {0, 230, 0, 35, kUp}, {0, 290, 0, 4, kUp}, {0, 320, 0, 4, kRight}, {0, 350, 0, 4, kLeft},
     {0, 380, 1, 4, kUp}, {0, 410, 1, 4, kRight}, {0, 440, 1, 4, kLeft}, {0, 460, 0, 4, kB}, {0, 480, 0, 4, kStart},
     {0, 492, 0, 4, kA}, {1, 3, 0, 4, kA}, // (A again after Start, and on the page coming in: both dropped, doc 108 fix 1)
     {1, 30, 0, 35, kRight}, {1, 32, 1, 4, kDown}, {1, 34, 2, 4, kLeft}, {1, 50, 3, 4, kDown}, {1, 52, 4, 4, kRight},
@@ -1962,6 +1963,37 @@ constexpr DemoHold kDemo[] = {
     {2, 45, 2, 4, kUp}, {2, 70, 2, 4, kA}, {2, 55, 3, 4, kLeft}, {2, 90, 3, 4, kA}, {2, 65, 4, 4, kY},
     {2, 75, 5, 4, kDown}, {2, 95, 5, 4, kRight}, {2, 110, 5, 4, kA}, {2, 130, 1, 4, kB}, {2, 150, 1, 4, kRight},
     {2, 170, 1, 4, kA}, {2, 200, 0, 4, kA}};
+// With MKW_TEST_FRONT_END_TAGS=<file> too: Join's part is the name tags' instead. 2 players, no tag in the file (FETAGMAKE):
+// player 1 names themself with the D-pad, player 2 tries the same name (refused), backs out to No tag; Go waits for
+// them meanwhile; player 1 cycles and opens the list. The next run on that file (FETAGFIND): player 1's controller has its tag
+// and last picks back, player 2 finds it taken. 12 players: everyone naming at once, for a picture.
+constexpr DemoHold kTagMake[] = {
+    {0, 40, 0, 4, kA}, {0, 52, 1, 4, kA}, {0, 66, 0, 4, kA}, {0, 80, 0, 4, kA}, {0, 90, 0, 4, kRight}, {0, 98, 0, 4, kA}, {0, 103, 0, 2, kY}, {0, 106, 0, 4, kDown}, {0, 114, 0, 4, kA},
+    {0, 122, 0, 4, kStart}, {0, 124, 1, 4, kY}, {0, 78, 1, 4, kA}, {0, 90, 1, 4, kLeft}, {0, 130, 1, 4, kA}, {0, 140, 1, 4, kRight}, {0, 148, 1, 4, kA}, {0, 153, 1, 2, kY}, {0, 156, 1, 4, kDown}, {0, 164, 1, 4, kA},
+    {0, 172, 1, 4, kStart}, {0, 180, 0, 4, kStart}, {0, 188, 1, 4, kB}, {0, 196, 1, 4, kB}, {0, 204, 1, 4, kB}, {0, 212, 1, 4, kB}, {0, 240, 1, 4, kA},
+    {0, 250, 0, 4, kRight}, {0, 262, 0, 4, kLeft}, {0, 275, 0, 4, kY}, {0, 300, 0, 4, kA}, {0, 320, 0, 4, kStart}};
+constexpr DemoHold kTagFind[] = {{0, 40, 0, 4, kA}, {0, 52, 1, 4, kA}, {0, 80, 1, 4, kUp}, {0, 88, 1, 4, kA}, {0, 96, 1, 4, kUp}, {0, 104, 1, 4, kA}, {0, 150, 0, 4, kStart}};
+void TagParty(PADStatus* statuses, uint32_t at) {
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        statuses[p].err = PAD_ERR_NONE;
+        const auto hold = [&](uint32_t from, uint16_t button) { if (at >= from && at < from + 4) statuses[p].button |= button; };
+        hold(36 + p * 3, kA);
+        if (p % 3 == 0) { // the letters (player 7 hits the shared Shift now and then)
+            if (p == 6) hold(130, kY), hold(178, kY);
+            hold(100, kA);
+            for (uint32_t k = 0; k < p / 2 + 1; ++k) hold(116 + k * 16, kA), hold(124 + k * 16, k % 2 == 0 ? kRight : kUp);
+        } else if (p % 3 == 1) { // the list
+            for (uint32_t k = 0; k < p / 2 + 1; ++k) hold(100 + k * 8, kUp);
+        } else { // on a tag
+            hold(100, kB);
+            for (uint32_t k = 0; k < p / 2 + 1; ++k) hold(110 + k * 8, kRight);
+        }
+        // Then everyone done (the letters: OK; the list: B, no tag), Go, and on through the pages.
+        if (p % 3 == 0) hold(240, kStart);
+        else if (p % 3 == 1) hold(240, kB);
+        if (p == 0) for (uint32_t k = 0; k < 5; ++k) hold(300 + k * 40, kStart);
+    }
+}
 void DemoPads(PADStatus* statuses) {
     static const bool s_on = EnvSwitches::Get("MKW_TEST_FRONT_END_DEMO") != nullptr;
     static uint32_t s_screen = 0xFFFFFFFFu, s_from = 0;
@@ -1976,9 +2008,25 @@ void DemoPads(PADStatus* statuses) {
     for (uint32_t p = 0; p < 6; ++p) {
         statuses[p].err = PAD_ERR_NONE; // (headless has no pads there)
     }
+    static const bool s_tags = EnvSwitches::Get("MKW_TEST_FRONT_END_TAGS") != nullptr;
+    static const bool s_find = s_tags && (TagsLoad(), !front_end_profiles::All().empty());
+    if (s_tags && g_fe.screen == kScreenLobby) {
+        if (g_fe.players == PAD_MAX_CONTROLLERS) TagParty(statuses, at);
+        const auto play = [&](const DemoHold* d, size_t n) {
+            for (size_t i = 0; i < n && g_fe.players == 2; ++i) {
+                if (at >= d[i].frame && at < d[i].frame + d[i].frames) statuses[d[i].port].button |= d[i].buttons;
+            }
+        };
+        play(s_find ? kTagFind : kTagMake, s_find ? std::size(kTagFind) : std::size(kTagMake));
+        if ((at == 119 || at == 185 || at == 290) && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+            FrameCaptureNamed(at == 119 ? "fe-tags-1" : at == 185 ? "fe-tags-2" : "fe-tags-3");
+        }
+    }
     for (const DemoHold& d : kDemo) {
+        if (s_tags && d.screen == kScreenLobby) continue;
         if (d.screen == g_fe.screen && at >= d.frame && at < d.frame + d.frames) {
             statuses[d.port].button |= d.buttons;
+            if (d.stickX != 0 || d.stickY != 0) statuses[d.port].stickX = d.stickX, statuses[d.port].stickY = d.stickY;
         }
     }
 }
@@ -1986,7 +2034,8 @@ void DemoPads(PADStatus* statuses) {
 // The pad's presses this frame, as the game's menus read a pad (ReadExtraStep): buttons when they go down; a
 // direction (the D-pad if any of it is down, else the stick past 40, held while past 30) at once, then every 15
 // frames while held.
-uint16_t PadPresses(uint32_t p, const PADStatus& status) {
+// (The stick only while no pointer has it: stickDirs.)
+uint16_t PadPresses(uint32_t p, const PADStatus& status, bool stickDirs = true) {
     constexpr uint16_t kDirs = PAD_BUTTON_UP | PAD_BUTTON_DOWN | PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT;
     const bool there = status.err == PAD_ERR_NONE;
     const uint16_t held = there ? status.button : 0;
@@ -1996,7 +2045,7 @@ uint16_t PadPresses(uint32_t p, const PADStatus& status) {
     if ((held & kDirs) != 0) {
         dirs |= (held & PAD_BUTTON_UP) ? 1u : (held & PAD_BUTTON_DOWN) ? 2u : 0u;
         dirs |= (held & PAD_BUTTON_RIGHT) ? 4u : (held & PAD_BUTTON_LEFT) ? 8u : 0u;
-    } else if (there) {
+    } else if (there && stickDirs) {
         constexpr int32_t kOn = 40, kHold = 30;
         const auto past = [&](uint32_t bit) { return (g_fe.dirs[p] & bit) != 0 ? kHold : kOn; };
         if (status.stickY > past(1u)) dirs |= 1u;
@@ -2352,6 +2401,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             if (g_fe.joinOnArrival != 0) {
                 g_fe.joined |= g_fe.joinOnArrival; // (the title's A: that controller, on port 1, is player 1)
                 g_fe.joinOnArrival = 0;
+                TagJoined(0);
             }
             RT_LOGF("eight-view", "front end: our page (visit %u)%s%c", g_fe.visits,
                     g_fe.racing ? ", back from the race" : "", 10);
@@ -2389,12 +2439,18 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         bool press = false;
         if (g_fe.testStart > 0 && g_fe.pageFrames == 1) {
             g_fe.joined = (1u << g_fe.players) - 1u; // test: players 1-N in
+            for (uint32_t p = 0; p < g_fe.players && !TagsFile().empty(); ++p) { // (FETAG12: with the file's tags; no naming)
+                TagJoined(p);
+                g_tags[p].list = false;
+            }
         }
         DemoPads(statuses);
         const bool waiting = PadWait(statuses); // (a controller gone: the page waits, its presses already read)
+        PointersStep(statuses, waiting);
+        const bool typing = !waiting && KeyboardTyping();
         for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS && !waiting; ++p) {
-            const uint16_t now = PadPresses(p, statuses[p]);
-            if (now == 0 || g_fe.pageFrames <= 30) {
+            const uint16_t now = PadPresses(p, statuses[p], !PointersUp());
+            if (now == 0 || g_fe.pageFrames <= 30 || typing) {
                 continue;
             }
             if (PageChanging()) { // (the page is changing: dropped, as the game's pages drop them)
@@ -2431,7 +2487,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 uint16_t buttons;
             };
             static constexpr TestPress kPresses[] = {
-                {0, 34, 0, PAD_BUTTON_RIGHT}, {0, 37, 0, PAD_BUTTON_A}, {0, 40, 0, PAD_BUTTON_DOWN}, {0, 48, 1, PAD_BUTTON_RIGHT}, {0, 52, 1, PAD_BUTTON_LEFT}, {0, 56, 0, PAD_BUTTON_UP},
+                {0, 33, 0, PAD_BUTTON_DOWN}, {0, 35, 0, PAD_BUTTON_DOWN}, {0, 37, 0, PAD_BUTTON_A}, {0, 40, 0, PAD_BUTTON_DOWN}, {0, 48, 1, PAD_BUTTON_RIGHT}, {0, 52, 1, PAD_BUTTON_LEFT}, {0, 56, 0, PAD_BUTTON_UP},
                 {1, 5, 2, PAD_BUTTON_RIGHT}, {1, 4, 3, PAD_BUTTON_LEFT}, {1, 12, 2, PAD_BUTTON_DOWN}, {1, 9, 3, PAD_BUTTON_A},
                 {1, 20, 2, PAD_BUTTON_A}, {1, 28, 2, PAD_BUTTON_RIGHT}, {1, 36, 2, PAD_BUTTON_A}, {1, 44, 2, PAD_BUTTON_A},
                 {2, 5, 1, PAD_BUTTON_UP}, {2, 10, 1, PAD_BUTTON_A}};
@@ -2682,7 +2738,6 @@ uint32_t& Course() { return g_fe.course; }
 uint32_t Joined() { return g_fe.joined; }
 uint32_t Focus() { return g_fe.focus; }
 bool RulesOpen() { return g_fe.rulesOpen; }
-uint32_t JoinFocus() { return g_fe.joinFocus; }
 uint32_t Mode() { return g_fe.mode; }
 std::array<uint32_t, 5> Rules() { return {g_fe.cls, g_fe.cpu, g_fe.items, g_fe.races, CoursesRule()}; }
 uint32_t DriftOf(uint32_t port) { return g_fe.drift[port]; }
@@ -2754,4 +2809,70 @@ uint32_t TeamOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_fe.team[p
 uint32_t TvOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_fe.tvOf[port] % 2 : 0u; }
 bool Picked(uint32_t port) { return port < PAD_MAX_CONTROLLERS && (g_fe.ready >> port & 1u) != 0; }
 uint32_t PanelCap() { return FePanelCap(); }
+// The name tags (menu_front_end_tags.part.h).
+std::string TagOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS && (g_fe.joined >> port & 1u) != 0 ? g_tags[port].name : std::string(); }
+std::string TagBoxText(uint32_t port) {
+    if (port >= PAD_MAX_CONTROLLERS) return {};
+    const TagState& t = g_tags[port];
+    return t.atNew ? "New tag..." : t.name.empty() ? "No tag" : t.name;
+}
+TagListView TagListOf(uint32_t port) {
+    TagListView v;
+    if (port >= PAD_MAX_CONTROLLERS || !g_tags[port].list || !PointersUp()) return v;
+    v.open = true;
+    for (int k = 0; k < kListRows; ++k) {
+        const int row = ListRowAt(port, k);
+        if (row < 0) continue;
+        TagListView::Row& r = v.rows[static_cast<size_t>(k)];
+        r.text = row == 0 ? "No tag" : row == ListCount() - 1 ? "+ New tag" : front_end_profiles::All()[static_cast<size_t>(row - 1)].name;
+        r.on = row == g_tags[port].row;
+        r.taken = RowTaken(port, row);
+    }
+    v.above = g_tags[port].top > 0;
+    v.below = g_tags[port].top + kListRows - 1 < ListCount() - 1;
+    return v;
+}
+KeyboardView KeyboardOf(uint32_t port) {
+    if (port >= PAD_MAX_CONTROLLERS || !g_tags[port].letters || !PointersUp()) return {};
+    const TagState& t = g_tags[port];
+    return {true, t.text, t.refused > 0};
+}
+bool Capitals() { return g_capitals; }
+uint32_t KeyPresses(int key) { return key >= 0 && key < kKeys ? g_keyPresses[static_cast<size_t>(key)] : 0u; }
+uint32_t Naming() { return PointersUp() ? NamingPorts() : 0u; }
+bool NamingRefused() { return g_namingRefused > 0; }
+// The pointers on Join (menu_front_end_pointer.part.h).
+PointerView PointerOf(uint32_t port) {
+    PointerView v;
+    if (port >= PAD_MAX_CONTROLLERS || !PointersUp() || (g_fe.joined >> port & 1u) == 0 || !g_pointers[port].placed) return v;
+    const Pointer& p = g_pointers[port];
+    v.shown = true;
+    v.x = p.x;
+    v.y = p.y;
+    v.scale = g_tags[port].list || g_tags[port].letters ? 0.5f : 1.0f;
+    v.trail = p.trail;
+    return v;
+}
+int PointerTarget(uint32_t port) { return port < PAD_MAX_CONTROLLERS && g_pointers[port].placed ? g_pointers[port].target : kPointNone; }
 } // namespace front_end
+
+// A player's name tag as a race text (the balloon over their kart, their results row; for eight_view_mode.cpp): a
+// message id styled like styleMessage, or 0 without one. Each player with a tag has one custom text of their own,
+// its words replaced in place.
+uint32_t EightViewTagMessage(uint32_t player, uint32_t styleMessage) {
+    static std::array<int32_t, PAD_MAX_CONTROLLERS> s_entry = [] {
+        std::array<int32_t, PAD_MAX_CONTROLLERS> none{};
+        none.fill(-1);
+        return none;
+    }();
+    const std::string tag = FrontEndOn() ? front_end::TagOf(player) : std::string();
+    if (tag.empty()) return 0;
+    if (s_entry[player] < 0) {
+        if (g_customCount >= kCustomSlots) return 0;
+        s_entry[player] = static_cast<int32_t>(g_customCount++);
+    }
+    CustomText& entry = g_customTexts[static_cast<size_t>(s_entry[player])];
+    entry = {styleMessage, {}};
+    for (size_t i = 0; i < tag.size() && i + 1 < entry.text.size(); ++i) entry.text[i] = static_cast<uint8_t>(tag[i]);
+    return kCustomMessageBase + static_cast<uint32_t>(s_entry[player]) + kPositiveIdFlag;
+}
