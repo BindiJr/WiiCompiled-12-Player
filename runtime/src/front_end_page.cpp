@@ -1045,10 +1045,22 @@ void FitText(const std::string& id, int room, float base); // below
 // The light bar under it: the player's light pattern (aurora's kPattern, as their icon in a race: reconnect.part.h).
 // Opening and closing as the game's window does (measured frame by frame in a race's drop): it grows from its centre
 // over 6 frames and shrinks over 10, the wash fading with it.
+float NowFrames();
+// The game's frame clock (60 a second, by real time): the boxes' stripes, flashes and the window's opening count these,
+// not drawn frames, so they run at the game's speed at any refresh rate (at 240 Hz they ran 4 times fast: the user,
+// Dec 22).
+uint32_t GameTick() { return static_cast<uint32_t>(NowFrames()); }
+
 void DrawPadWindow(bool step) { // (step: once a frame, the first TV's draw)
-    static uint32_t s_frame = 0, s_backAt = 0, s_shown = 0, s_closing = 0;
+    static uint32_t s_frame = 0, s_backAt = 0, s_shown = 0, s_closing = 0, s_tick = GameTick();
     static int32_t s_port = -1;
     static bool s_back = false;
+    uint32_t adv = 0; // the game frames since the last step (none on a redraw within one; at most 3 after a stall)
+    if (step) {
+        const uint32_t tick = GameTick();
+        adv = std::min<uint32_t>(tick - s_tick, 3);
+        s_tick = tick;
+    }
     int32_t port = front_end::WaitingPort();
     if (!step) {
         port = s_port; // (the other TV: as the first drew it)
@@ -1058,10 +1070,10 @@ void DrawPadWindow(bool step) { // (step: once a frame, the first TV's draw)
             s_closing = 0;
         }
         s_port = port;
-        ++s_shown;
+        s_shown += adv;
     } else if (s_port >= 0 && s_closing < 10) {
         port = s_port; // (closing: the window as it was, shrinking)
-        ++s_closing;
+        s_closing = std::min<uint32_t>(s_closing + std::max<uint32_t>(adv, s_closing == 0 ? 1u : 0u), 10);
     } else {
         s_port = -1;
         s_closing = 0;
@@ -1071,10 +1083,10 @@ void DrawPadWindow(bool step) { // (step: once a frame, the first TV's draw)
     if (port < 0) {
         return;
     }
-    s_frame += step ? 1 : 0;
+    s_frame += adv;
     {
         constexpr float kOpen[6] = {0.05f, 0.25f, 0.47f, 0.70f, 0.90f, 1.0f};
-        float k = s_closing > 0 ? 1.0f - std::pow(static_cast<float>(s_closing) / 10.0f, 1.9f) : kOpen[std::min<uint32_t>(s_shown, 6) - 1];
+        float k = s_closing > 0 ? 1.0f - std::pow(static_cast<float>(s_closing) / 10.0f, 1.9f) : kOpen[std::clamp<uint32_t>(s_shown, 1, 6) - 1];
         k = std::max(k, 0.0f);
         char t[48];
         std::snprintf(t, sizeof(t), "scale(%.3f)", k);
@@ -1225,9 +1237,9 @@ std::string StripesFor(const int lit[3], double shift) {
 // the tag lit; joining flashes white copies of the controller and the frame for 8 frames, the game's entry_light); a
 // free one unlit (grey, the controller dark, no tag yet; the first free one the A to press), as the reconnect window's gone box.
 void DrawJoinBoxes(uint32_t joined) {
-    static uint32_t s_frame = 0, s_was = 0;
+    static uint32_t s_was = 0;
     static std::array<uint32_t, 12> s_joinedAt{};
-    ++s_frame;
+    const uint32_t s_frame = GameTick(); // (the game's frames, not drawn ones: called once a TV a drawn frame)
     const double shift = static_cast<double>(s_frame % 24) / 24.0;
     int next = 0; // the first free box: the only one with the A to press (the user, Dec 22)
     while (next < 12 && (joined >> next & 1u) != 0) ++next;
