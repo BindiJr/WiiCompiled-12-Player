@@ -54,6 +54,7 @@ uint32_t Tv(uint32_t port);
 uint32_t Screen();
 uint32_t CardOf(uint32_t port);
 uint32_t StageOf(uint32_t port);
+uint32_t ArrowPress(uint32_t port); // the last arrow press: a count times 2, plus 1 for right
 // Miis (doc 104): card 24 (CardCount() 25 with Miis on), the chooser in the player's box, the Mii's face.
 uint32_t CardCount();
 bool OnMii(uint32_t port);
@@ -2000,11 +2001,17 @@ constexpr Key kLightH[] = {{0, 1, -0.397f}, {1, 0.603f, -0.397f}, {1, 0.603f, 0.
 constexpr Key kLightAlpha[] = {{0, 255, -10.2f}, {25, 0, 0}};
 constexpr Key kPulseW[] = {{0, 1, 0}, {5, 1.054f, 0}, {11, 1.012f, -0.002f}, {30, 1, 0}};
 constexpr Key kPulseH[] = {{0, 1, -0.148f}, {1, 0.852f, -0.397f}, {1, 0.852f, 0.014f}, {21, 0.993f, 0.001f}, {30, 1, 0}};
+// An arrow pressed (common_w134 / w135_rule_rap_yaji_l / r_chara_light_01_ok, 31 frames: the game's left / right arrow
+// buttons): its light, a bright copy of the arrow, 2.79 wide and 2.244 tall at frame 1, back to 1 at 30, fading from 255
+// to 0 in 28 (doc 108 fix 5).
+constexpr Key kArrowLightW[] = {{0, 1, 0}, {1, 2.79f, 0.441f}, {1, 2.79f, 0.027f}, {30, 1, -0.062f}};
+constexpr Key kArrowLightH[] = {{0, 1, 0}, {1, 2.244f, 0.441f}, {1, 2.244f, 0.027f}, {30, 1, -0.043f}};
+constexpr Key kArrowLightAlpha[] = {{0, 255, -9.107f}, {28, 0, 0}};
 constexpr float kPageOutFrames = 11, kPageGapFrames = 3, kPageInFrames = 11;
 constexpr float kPageSlide = 1920; // dp: a whole screen, off the side (the game's controls leave the screen)
 template <size_t N> float Curve(const Key (&keys)[N], float f) { return Curve(keys, N, f); }
 
-enum AnimKind { kAnimSelect, kAnimOk, kAnimPageIn, kAnimPageOut };
+enum AnimKind { kAnimSelect, kAnimOk, kAnimPageIn, kAnimPageOut, kAnimArrow };
 struct Anim {
     Rml::Element* target = nullptr;
     Rml::Element* light = nullptr;
@@ -2076,6 +2083,14 @@ void StepAnims() {
             std::snprintf(buf, sizeof(buf), "translateX(%.1fdp)", a.slide * t * t);
             a.target->SetProperty("transform", buf);
             done = f >= kPageOutFrames;
+        } else if (a.kind == kAnimArrow) { // (the arrow stays; its light flashes over it)
+            if (a.light != nullptr) {
+                std::snprintf(buf, sizeof(buf), "scale(%.4f, %.4f)", Curve(kArrowLightW, f), Curve(kArrowLightH, f));
+                a.light->SetProperty("transform", buf);
+                std::snprintf(buf, sizeof(buf), "%.3f", Curve(kArrowLightAlpha, f) / 255.0f);
+                a.light->SetProperty("opacity", buf);
+            }
+            done = f >= 30;
         } else {
             sx = sy = Curve(kGrow, f);
             if (a.kind == kAnimOk) {
@@ -2136,6 +2151,7 @@ struct Seen {
     std::array<int32_t, 12> vote{};
     std::array<uint32_t, 12> cursor{};
     std::array<uint32_t, 12> panel{}, picked{};
+    std::array<uint32_t, 12> arrow{};
 };
 Seen g_seen;
 // The pages in the order they come (lobby, Screens, characters, Teams, courses), for which way a page slides in.
@@ -2179,6 +2195,7 @@ void Watch(uint32_t joined) {
             g_seen.cursor[p] = front_end::CursorOf(p);
             g_seen.panel[p] = screen == 4 ? front_end::TvOf(p) : front_end::TeamOf(p);
             g_seen.picked[p] = front_end::Picked(p) ? 1u : 0u;
+            g_seen.arrow[p] = front_end::ArrowPress(p);
         }
         return;
     }
@@ -2217,6 +2234,10 @@ void Watch(uint32_t joined) {
                 Animate("ride" + n, kAnimSelect);
             } else if (stage == 2 && drift != g_seen.drift[p]) {
                 Animate("dt" + n, kAnimSelect);
+            }
+            if (const uint32_t arrow = front_end::ArrowPress(p); arrow != g_seen.arrow[p]) { // an arrow pressed: its light
+                Animate(((arrow & 1u) != 0 ? "ar" : "al") + n, kAnimArrow);
+                g_seen.arrow[p] = arrow;
             }
             g_seen.card[p] = card;
             g_seen.stage[p] = stage;

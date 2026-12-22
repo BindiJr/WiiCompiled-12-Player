@@ -171,6 +171,9 @@ struct FrontEnd {
     // (g_feNext); hold: frames presses are still dropped; shownScreen: the page the hold was last set for.
     uint32_t nextIn = 0, hold = 0;
     int32_t shownScreen = -1;
+    // Each player's last arrow press on Characters & Vehicles (the vehicle's left / right, a Mii being chosen): a count
+    // times 2, plus 1 for right; the page lights that arrow (front_end_page.cpp, doc 108 fix 5).
+    std::array<uint32_t, PAD_MAX_CONTROLLERS> arrowPress{};
 };
 FrontEnd g_fe;
 std::function<void()> g_feNext; // the page change waiting for the OK animation (nextIn)
@@ -641,6 +644,9 @@ void ToCharacters() {
     Sfx(kSndCharsIn, g_fe.mousePort % PAD_MAX_CONTROLLERS); // (as the game's character page opening)
     RT_LOGF("eight-view", "front end: characters and vehicles (%u players)%c", static_cast<uint32_t>(std::popcount(g_fe.joined)), 10);
 }
+void ArrowPressed(uint32_t port, bool right) {
+    if (port < PAD_MAX_CONTROLLERS) g_fe.arrowPress[port] = (g_fe.arrowPress[port] / 2 + 1) * 2 + (right ? 1u : 0u);
+}
 // A step of port p on Characters & Vehicles: the character, the vehicle, the drift; B goes back a step.
 void CharsStep(uint32_t port, uint16_t now) {
     uint32_t& c = g_fe.card[port];
@@ -692,8 +698,8 @@ void CharsStep(uint32_t port, uint16_t now) {
             else g_fe.screen = 0;        // back to the lobby
         }
     } else if (st == kStageVehicle) {
-        if (left) { StepVehicle(port, -1); Sfx(kSndLeft, port); }
-        else if (right) { StepVehicle(port, 1); Sfx(kSndRight, port); }
+        if (left) { StepVehicle(port, -1); Sfx(kSndLeft, port); ArrowPressed(port, false); }
+        else if (right) { StepVehicle(port, 1); Sfx(kSndRight, port); ArrowPressed(port, true); }
         else if (a) { st = kStageDrift; Sfx(kSndOk, port, PickStep(port, kStageVehicle)); Sfx(kVoice | 1, port); }
         else if (b) { st = kStageCharacter; Sfx(kSndBack, port); }
     } else if (st == kStageDrift) {
@@ -713,6 +719,7 @@ void MiiChooserStep(uint32_t port, uint16_t now) {
         m.index = static_cast<int32_t>((static_cast<uint32_t>(std::max(m.index, 0)) + (right ? 1u : n - 1u)) % n);
         m.load = true;
         Sfx(right ? kSndRight : kSndLeft, port);
+        ArrowPressed(port, right);
     } else if ((now & PAD_BUTTON_A) != 0) {
         if (m.load || m.slot < 0) {
             Sfx(kSndCant, port); // (not loaded: a guest always loads, so only for a moment)
@@ -1606,6 +1613,7 @@ void TakeClicks(bool waiting) {
             if (g_fe.stage[c.index] == kStageVehicle) {
                 StepVehicle(c.index, c.kind == front_end::kClickVehicleRight ? 1 : -1);
                 Sfx(c.kind == front_end::kClickVehicleRight ? kSndRight : kSndLeft, c.index);
+                ArrowPressed(c.index, c.kind == front_end::kClickVehicleRight);
             } else if (g_fe.stage[c.index] == kStageCharacter && OnMiiCard(c.index) && g_mii[c.index].choosing) {
                 // (The arrows round a Mii being chosen, doc 106: the next or the last Mii, as right / left.)
                 MiiChooserStep(c.index, c.kind == front_end::kClickVehicleRight ? PAD_BUTTON_RIGHT : PAD_BUTTON_LEFT);
@@ -2635,6 +2643,7 @@ uint32_t MiiFaceBuffer(uint32_t port, uint32_t* width, uint32_t* height) {
     return data;
 }
 uint32_t StageOf(uint32_t port) { return g_fe.stage[port]; }
+uint32_t ArrowPress(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_fe.arrowPress[port] : 0u; }
 uint32_t VehicleOf(uint32_t port) { return PortVehicle(port); }
 uint32_t MousePort() { return g_fe.mousePort; }
 uint32_t CursorOf(uint32_t port) { return g_fe.cursor[port] % 32; }
