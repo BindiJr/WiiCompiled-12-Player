@@ -178,13 +178,14 @@ protected:
         for (uint32_t k = front_end::kPointers; k-- > 0;) { // (player 1 on top)
             const front_end::PointerView view = front_end::PointerOf(k);
             if (!view.shown) continue;
+            const float unit = kUnit * view.scale;
             for (uint32_t i = front_end::kPointerTrail; i-- > 0;) {
-                const float s = 64.0f * kUnit, a = kTrailAlpha[i] / 255.0f;
+                const float s = 64.0f * unit, a = kTrailAlpha[i] / 255.0f;
                 const Rml::ColourbPremultiplied c(static_cast<uint8_t>(kPin[k][0] * a), static_cast<uint8_t>(kPin[k][1] * a),
                                                   static_cast<uint8_t>(kPin[k][2] * a), static_cast<uint8_t>(kTrailAlpha[i]));
                 quad(view.trail[i][0] - s / 2, view.trail[i][1], s, s, PinX(12), kPad, kArt, kArt, c, c);
             }
-            const float n = 0.9f * kUnit, y = n * 1.1f; // point_null_1, yajirushi
+            const float n = 0.9f * unit, y = n * 1.1f; // point_null_1, yajirushi
             quad(view.x - 32 * n, view.y + 3 * n, 64 * n, 64 * n, PinX(k), kPad, kPinTex, kPinTex, {0, 0, 0, 0}, {0, 0, 0, 128});
             quad(view.x - 32 * y, view.y - 6.22f * y, 64 * y, 64 * y, PinX(k), kPad, kPinTex, kPinTex, {pin, pin, pin, pin}, {pin, pin, pin, pin});
         }

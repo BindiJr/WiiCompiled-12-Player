@@ -35,17 +35,31 @@ void PointerTo(uint32_t port, float x, float y) {
     p.y = y;
     p.ramp = 0;
 }
-// Where a pointer rests on a target: its tip on the box's lower right corner (the tag stays readable), or the right
-// part of a button.
+// Where a pointer rests on a target: beside the controller on their box (the name stays readable, and the pin on their own box), under a key's letter, or
+// on the right part of a button.
 void PointerHop(uint32_t port, int target) {
     const front_end::PointerRect r = target == front_end::kPointGo      ? front_end::kGoRect
                                      : target == front_end::kPointRules ? front_end::kRulesRect
+                                     : target >= front_end::kPointKey && target < front_end::kPointKey + front_end::kKeys
+                                         ? front_end::KeyRect(port, target - front_end::kPointKey)
                                                                         : front_end::JoinBox(port);
-    if (target == front_end::kPointBox) PointerTo(port, r.x + 178, r.y + 170);
+    if (target == front_end::kPointBox) PointerTo(port, r.x + 180, r.y + 38);
+    else if (target >= front_end::kPointKey) PointerTo(port, r.x + r.w / 2, r.y + r.h - 8);
     else PointerTo(port, r.x + r.w - 90, r.y + r.h - 50);
 }
 int PointerHit(uint32_t port) {
     const Pointer& p = g_pointers[port];
+    if (g_tags[port].letters) { // (the letters: their keys only)
+        for (int k = 0; k < front_end::kKeys; ++k) {
+            if (front_end::KeyRect(port, k).Has(p.x, p.y)) return k < 28 && front_end::kKeySets[g_tags[port].set][k] == ' ' ? front_end::kPointNone : front_end::kPointKey + k;
+        }
+        return front_end::kPointNone;
+    }
+    if (g_tags[port].list) { // (the list: its rows only)
+        const front_end::PointerRect r = front_end::NamePanel(port);
+        const int k = std::clamp(static_cast<int>((p.y - r.y - front_end::kListEdge) / front_end::kListRowH), 0, kListRows - 1);
+        return ListRowAt(port, k) >= 0 ? front_end::kPointRow + k : front_end::kPointNone;
+    }
     if (front_end::JoinBox(port).Has(p.x, p.y)) return front_end::kPointBox;
     if (front_end::kBackRect.Has(p.x, p.y)) return front_end::kPointBack;
     if (port == Picker()) { // (Go and Change rules are player 1's: the user, Dec 22)
@@ -82,9 +96,38 @@ void PointersPose(uint32_t port, PADStatus& status) {
         status.stickY = k.stickY;
     }
 }
+// The pointer in the open list: kept on it; pushed past its top or bottom, the rows scroll under it.
+void ListPointer(uint32_t port, float stickY) {
+    TagState& t = g_tags[port];
+    Pointer& p = g_pointers[port];
+    const front_end::PointerRect r = front_end::NamePanel(port);
+    const float top = r.y + front_end::kListEdge, bottom = top + (kListRows - 1) * front_end::kListRowH; // (the scrolling rows)
+    const bool up = p.y < top && stickY > kStickDead, down = p.y > bottom + front_end::kListRowH - 2 && stickY < -kStickDead;
+    p.x = std::clamp(p.x, r.x + 8, r.x + r.w - 8);
+    p.y = std::clamp(p.y, top, bottom + front_end::kListRowH - 2);
+    t.push = up || down ? t.push + 1 : 0;
+    if (t.push > 0 && t.push % 6 == 1) {
+        const int was = t.top;
+        t.top = std::clamp(t.top + (down ? 1 : -1), 0, std::max(ListCount() - kListRows, 0));
+        if (t.top != was) {
+            if (up) t.row = t.top;
+            Sfx(kSndMove, port);
+        }
+    }
+}
+// The pointer onto the list's row (opened, or the D-pad moved it).
+void ListHop(uint32_t port) {
+    const TagState& t = g_tags[port];
+    const int k = t.row == ListCount() - 1 ? kListRows - 1 : t.row - t.top;
+    const front_end::PointerRect r = front_end::NamePanel(port);
+    PointerTo(port, r.x + r.w - 40, r.y + front_end::kListEdge + (static_cast<float>(k) + 0.6f) * front_end::kListRowH);
+    g_pointers[port].target = front_end::kPointRow + k; // (its move has its own sound)
+}
 // Each frame on our page, before the presses: the sticks move the pointers.
 void PointersStep(const PADStatus* statuses, bool waiting) {
     const bool up = PointersUp();
+    if (g_namingRefused > 0) --g_namingRefused;
+    for (TagState& t : g_tags) t.refused -= t.refused > 0 ? 1u : 0u;
     for (uint32_t port = 0; port < PAD_MAX_CONTROLLERS; ++port) {
         Pointer& p = g_pointers[port];
         if (p.rumble > 0 && --p.rumble == 0) Rumble(port, false);
@@ -92,6 +135,8 @@ void PointersStep(const PADStatus* statuses, bool waiting) {
             // (Left, or another page: placed again next time. Behind the rules it stays where it was.)
             PointerRumbleOff(port);
             if (!g_fe.rulesOpen) p.placed = false;
+            g_tags[port].list = false;
+            if (g_tags[port].letters) LettersClose(port);
             continue;
         }
         if (!p.placed) {
@@ -110,20 +155,27 @@ void PointersStep(const PADStatus* statuses, bool waiting) {
         if (len > kStickDead) {
             const float t = std::min((len - kStickDead) / (kStickFull - kStickDead), 1.0f);
             p.ramp = std::min(p.ramp + 1.0f / kRampFrames, 1.0f);
-            const float speed = (kPointerSlow + (kPointerFast - kPointerSlow) * t * t) * (kRampStart + (1.0f - kRampStart) * p.ramp);
+            const float speed = (kPointerSlow + (kPointerFast - kPointerSlow) * t * t) * (kRampStart + (1.0f - kRampStart) * p.ramp) * (g_tags[port].list || g_tags[port].letters ? 0.4f : 1.0f);
             p.x = std::clamp(p.x + sx / len * speed, 0.0f, 1919.0f);
             p.y = std::clamp(p.y - sy / len * speed, 0.0f, 1079.0f);
         } else {
             p.ramp = 0;
         }
+        if (g_tags[port].list) ListPointer(port, sy);
+        if (g_tags[port].letters) { // (kept on its panel)
+            const front_end::PointerRect r = front_end::NamePanel(port);
+            p.x = std::clamp(p.x, r.x + 6, r.x + r.w - 6);
+            p.y = std::clamp(p.y, r.y + 20, r.y + r.h - 6);
+        }
         const int target = PointerHit(port);
         if (target != p.target) {
             p.target = target;
+            if (target >= front_end::kPointRow) g_tags[port].row = ListRowAt(port, target - front_end::kPointRow);
             if (target != front_end::kPointNone) {
                 Sfx(kSndMove, port);
                 p.rumble = kPointerRumble;
                 Rumble(port, true);
-                RT_LOGF("eight-view", "front end: player %u's pointer on %s%c", port + 1,
+                if (target < front_end::kPointKey) RT_LOGF("eight-view", "front end: player %u's pointer on %s%c", port + 1,
                         target == front_end::kPointGo ? "Go" : target == front_end::kPointRules ? "Change rules"
                         : target == front_end::kPointBack ? "Back" : "their box", 10);
             }
@@ -140,6 +192,30 @@ void OpenRules(uint32_t port) {
 // A joined player's presses on Join (LobbyPress; B is its own).
 void PointerPress(uint32_t port, uint16_t now) {
     const Pointer& p = g_pointers[port];
+    constexpr uint16_t kDirs = PAD_BUTTON_UP | PAD_BUTTON_DOWN | PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT;
+    TagState& t = g_tags[port];
+    if (t.letters) {
+        const int key = p.target >= front_end::kPointKey && p.target < front_end::kPointKey + front_end::kKeys ? p.target - front_end::kPointKey : -1;
+        if ((now & PAD_BUTTON_START) != 0) LettersOk(port);
+        else if ((now & kDirs) != 0) PointerHop(port, front_end::kPointKey + KeyBeside(t.set, key, now));
+        else if ((now & PAD_BUTTON_Y) != 0) t.capital = !t.capital, Sfx(kSndMove, port);
+        else if ((now & PAD_BUTTON_A) != 0 && key >= 0) LettersKey(key, port);
+        return;
+    }
+    if (g_tags[port].list) {
+        if ((now & kDirs) != 0) ListMove(port, now), ListHop(port);
+        else if ((now & PAD_BUTTON_A) != 0 && g_fe.pageFrames - t.openedAt >= 20) TagTake(port, g_tags[port].row);
+        return;
+    }
+    if ((now & PAD_BUTTON_Y) != 0 || ((now & PAD_BUTTON_A) != 0 && p.target == front_end::kPointBox)) {
+        if ((now & PAD_BUTTON_A) != 0 && g_tags[port].atNew) TagTake(port, ListCount() - 1);
+        else if (g_fe.pageFrames - g_fe.joinedAt >= kGoAfterJoin || (now & PAD_BUTTON_Y) != 0) ListOpen(port), ListHop(port); // (not a join's A twice)
+        return;
+    }
+    if ((now & (PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT)) != 0) {
+        TagCycle(port, (now & PAD_BUTTON_RIGHT) != 0);
+        return;
+    }
     if ((now & (PAD_BUTTON_UP | PAD_BUTTON_DOWN)) != 0 && port == Picker()) {
         // Box, Go, Change rules, round (from open page: the first of them that way).
         const int at = p.target == front_end::kPointGo ? 1 : p.target == front_end::kPointRules ? 2 : 0;
@@ -148,7 +224,10 @@ void PointerPress(uint32_t port, uint16_t now) {
         return; // (PointersStep's next look plays its sound)
     }
     const bool go = (now & PAD_BUTTON_START) != 0 || ((now & PAD_BUTTON_A) != 0 && p.target == front_end::kPointGo);
-    if (go && port == Picker()) {
+    if (go && port == Picker() && NamingPorts() != 0) { // (someone is still picking a name)
+        g_namingRefused = 120;
+        Sfx(kSndCant, port);
+    } else if (go && port == Picker()) {
         // (Go waits 40 frames after anyone joins: a join's A pressed twice doesn't start; the press is quietly
         // dropped, as the game's pages drop presses while a page slides in.)
         if (g_fe.pageFrames - g_fe.joinedAt >= kGoAfterJoin) TryStart(port);

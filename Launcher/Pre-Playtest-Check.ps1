@@ -337,6 +337,15 @@ $cases = @(
                   'front end: vote: P5 ', 'front end: sound 69 for player', 'front end: sound 70 for player', 'front end: the vote draws P\d+''s [0-9A-F]{2} \(6 votes, \d+ hops\)',
                   'front end: player 1''s A dropped: the page is changing \([1-9]\d* frames to the change', 'front end: player 1''s A dropped: the page is changing \(0 frames to the change, \d+ held\)',
                   'front end: sound 86 for player 1', 'test: sound start 86 \(started\)') }
+    # Name tags (doc 112): FETAGMAKE makes one on Join (and the same name twice: refused; Go waits for whoever is still
+    # naming), races, and leaves the file; FETAGFIND, another run of the game on that file, gets the tag and its picks back.
+    # FETAGFIND needs a FETAGMAKE before it: run -Only FETAGMAKE, then -Only FETAGFIND. (FETAGMAKE starts from no file.)
+    @{ Name = 'FETAGMAKE'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '2'; MKW_TEST_FRONT_END_DEMO = '1'; MKW_TEST_FRONT_END_TAGS = (Join-Path $env:TEMP 'mkw-check-name-tags.txt') }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 2; Timeout = 240; Until = 'front end: start: '; Fresh = (Join-Path $env:TEMP 'mkw-check-name-tags.txt')
+       Expect = @('front end: name tags: 0 loaded', 'front end: player 1 made the tag "Kls"', 'front end: player 2''s new tag "Kls" refused', 'front end: player 1''s tag: Kls', 'front end: name tags: 1 saved', 'front end: characters and vehicles \(2 players\)'); Forbid = @('NOT saved', 'text past its box') }
+    @{ Name = 'FETAGFIND'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '2'; MKW_TEST_FRONT_END_DEMO = '1'; MKW_TEST_FRONT_END_TAGS = (Join-Path $env:TEMP 'mkw-check-name-tags.txt') }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 2; Timeout = 240; Until = 'front end: start: '
+       Expect = @('front end: name tags: 1 loaded', 'front end: player 1''s tag: Kls', 'front end: player 1 starts on Kls''s last picks', 'front end: characters and vehicles \(2 players\)'); Forbid = @('player 1''s letters open', 'NOT saved') }
     # Our front end and a controller that drops out: the game's reconnect window ("Communication with the controller has
     # been interrupted"). The demo's 6 players join; at lobby frame 200 one port reads as unplugged for 90 frames; the window
     # asks for it, its A closes it, and the demo plays on to the race's start. FEDROP / FEDROP2 (player 6 / 2): the window
@@ -597,6 +606,7 @@ function Start-Case($case, $slot) {
         Add-Content -LiteralPath (Join-Path $dir 'UserData\Config.toml') -Encoding UTF8 -Value ("`n[video]`nwindow_width = 1280`n" +
             "window_height = 720`nresolution_multiplier = 1`nmsaa = 1`nper_pixel_lighting = false`n")
     }
+    if ($case.ContainsKey('Fresh') -and (Test-Path -LiteralPath $case.Fresh)) { Remove-Item -LiteralPath $case.Fresh -Force } # (the check's own file)
     $caseEnv = @{}
     # Our front end is on by default (Dec 19, 2026): a case that doesn't name it runs the game's own menus, as it
     # always did (MKW_FRONT_END=0); the FE cases set MKW_FRONT_END=1.
