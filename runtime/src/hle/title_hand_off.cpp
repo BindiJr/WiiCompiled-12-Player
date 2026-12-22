@@ -4,7 +4,8 @@
 //
 // With our front end on (MKW_FRONT_END, the default) the boot runs the game's own title section, 0x3F: the opening
 // movie, the "Press A" title (page 0x57, Mario or Luigi, the opening music) and, left alone, the attract demos
-// (section 0x44 and back). The game's A on the title opens the license select, then the main menu, all in 0x3F. Here,
+// (section 0x44 and back). An A during the opening movie (page 0x59) starts 0x3F again on the title. The game's A on
+// the title opens the license select, then the main menu, all in 0x3F. Here,
 // the moment the title page stops being on top in 0x3F (A or Start was pressed: the license select is coming), the
 // section changes to our page (0x54) instead, and the game's pages are hidden under the fade. No license is picked:
 // the front end, the races and the save's records then run as from a boot straight into 0x54 (FE12, FE8); unlocks are
@@ -28,7 +29,9 @@ namespace title_hand_off {
 namespace {
 constexpr uint32_t kSectionTitle = 0x3F;      // the title section from boot (opening, title, license select, main menu)
 constexpr uint32_t kSectionFrontEnd = 0x54;   // the multiplayer menus' section: our page
-constexpr uint32_t kPageTitle = 0x57;         // Pages::Title ("Press A")
+constexpr uint32_t kPageTitle = 0x57;         // Pages::Title ("Press A"; also on top while the opening movie plays)
+constexpr uint32_t kPageOpeningSkip = 0x59;   // A during the opening movie: the section starts again on the title
+constexpr uint32_t kNativeLocals = 4;
 bool g_wasTitle = false; // the title page was on top at the last read
 bool g_sent = false;     // the change to our page is asked for; the game's pages stay hidden till the section goes
 uint32_t g_lastPage = 0xFFFFFFFFu;
@@ -52,9 +55,16 @@ void Step(CpuContext* ctx, uint32_t section) {
         front_end::HideGamePagesNow();
         return;
     }
-    if (g_wasTitle && page != kPageTitle && page != 0xFFFFFFFFu && ctx != nullptr) {
+    if (g_wasTitle && page != kPageTitle && page != kPageOpeningSkip && page != 0xFFFFFFFFu && ctx != nullptr) {
         RT_LOGF("title", "title hand-off: A on the title (page 0x%02X next); our page (section 0x%02X) instead of the "
                          "license select and main menu%c", page, kSectionFrontEnd, 10);
+        // The menus' player count, as the main menu's 2-4 Players buttons leave it: section 0x54's pages load the
+        // multiplayer layouts by it (with the title's count, 0x54's character select found no CharacterSelect4_3
+        // layout and panicked). Our page sets the real count when the race starts.
+        const mkw::SectionParams params = mkw::SectionMgr::Get().Params();
+        if (params.Valid()) {
+            params.MenuPlayerCount().Set(kNativeLocals);
+        }
         front_end::ChangeSectionTo(ctx, kSectionFrontEnd);
         front_end::JoinOnArrival(0); // the controller that pressed A: port 1 (EightViewRouteRead), player 1
         front_end::HideGamePagesNow();
