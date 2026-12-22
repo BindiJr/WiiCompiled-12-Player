@@ -76,10 +76,10 @@ TagListView TagListOf(uint32_t port);
 struct KeyboardView {
     bool open = false;
     std::string text;
-    bool capital = false;
     bool refused = false; // the name is there already
 };
 KeyboardView KeyboardOf(uint32_t port);
+bool Capitals(); // the Shift everyone shares
 uint32_t KeyPresses(int key); // how often a key has been pressed (each starts its flash)
 uint32_t Naming();        // the players whose panel is open (bits): Go waits for them
 bool NamingRefused();     // Go was just pressed while it waits

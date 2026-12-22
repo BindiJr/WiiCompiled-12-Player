@@ -8,8 +8,8 @@
 //   - Y (or A on your box) opens the list, at your tag: the pointer or up / down picks a row, left / right jumps a
 //     letter, pushing past an end scrolls; A takes it, B closes it. The last row is New tag.
 //   - The letters: one big keyboard for everyone naming (front_end::KeyRect), each with their own pointer, the name in
-//     the plate on their own box. The pointer's A or the D-pad's focus presses keys, Y turns capitals on or off (a word's first letter
-//     is one by itself), a real keyboard types too (into the last panel opened); Start is OK, B takes a letter back,
+//     the plate on their own box. The pointer's A or the D-pad's focus presses keys, Y or Shift turns capitals on or
+//     off for everyone at once (the user, Dec 22: "everyone on screen would be fighting over" it), a real keyboard types too (into the last panel opened); Start is OK, B takes a letter back,
 //     then goes back to the list.
 // A tag remembers its player's last character, vehicle and drift: Characters & Vehicles starts on them, one A from done.
 constexpr int kListRows = front_end::kListRows;
@@ -22,7 +22,6 @@ struct TagState {
     uint32_t openedAt = 0; // the page frame the panel opened (a join's A pressed twice isn't a pick)
     bool letters = false;  // the letters are open
     std::string text;
-    bool capital = true;
     uint32_t refused = 0;  // frames left of "there already"
 };
 std::array<TagState, PAD_MAX_CONTROLLERS> g_tags;
@@ -164,6 +163,7 @@ int FirstKey(uint32_t port) {
     return static_cast<int>(keys.find(kFirstKeys[port % 12]));
 }
 std::array<uint32_t, front_end::kKeys> g_keyPresses{};
+bool g_capitals = true; // the one Shift everyone shares: on as the keyboard comes up, then as it was last left
 bool KeyboardUp() {
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
         if ((g_fe.joined >> p & 1u) != 0 && g_tags[p].letters) return true;
@@ -171,12 +171,18 @@ bool KeyboardUp() {
     return false;
 }
 void PointersOffKeyboard();
+void ShiftPress(uint32_t port) {
+    g_capitals = !g_capitals;
+    ++g_keyPresses[front_end::kKeyShift];
+    Sfx(kSndMove, port);
+    RT_LOGF("eight-view", "front end: player %u turned capitals %s for everyone%c", port + 1, g_capitals ? "on" : "off", 10);
+}
 void LettersOpen(uint32_t port) {
     TagState& t = g_tags[port];
+    if (!KeyboardUp()) g_capitals = true;
     t.list = false;
     t.letters = true;
     t.text.clear();
-    t.capital = true;
     t.refused = 0;
     g_typer = static_cast<int>(port);
     PointerHop(port, front_end::kPointKey + FirstKey(port));
@@ -201,7 +207,6 @@ void LettersType(char c, uint32_t port) {
     }
     t.text += c;
     t.refused = 0;
-    t.capital = c == ' ';
     Sfx(kSndOk, port);
 }
 void LettersToList(uint32_t port) {
@@ -216,7 +221,6 @@ void LettersDelete(uint32_t port) {
         return;
     }
     t.text.pop_back();
-    t.capital = t.text.empty() || t.text.back() == ' ';
     t.refused = 0;
     Sfx(kSndBack, port);
 }
@@ -238,20 +242,18 @@ void LettersOk(uint32_t port) {
     PointerHop(port, front_end::kPointBox);
 }
 void LettersKey(int key, uint32_t port) {
-    TagState& t = g_tags[port];
-    ++g_keyPresses[static_cast<size_t>(key)];
+    if (key != front_end::kKeyShift) ++g_keyPresses[static_cast<size_t>(key)];
     if (key < front_end::kKeyLetters) {
         const char c = front_end::kKeyChars[key];
-        LettersType(!t.capital && c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c, port);
+        LettersType(!g_capitals && c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c, port);
     } else if (key == front_end::kKeyShift) {
-        t.capital = !t.capital;
-        Sfx(kSndMove, port);
+        ShiftPress(port);
     } else if (key == front_end::kKeyBack) {
         LettersToList(port);
     } else if (key == front_end::kKeySpace) {
         LettersType(' ', port);
     } else if (key == front_end::kKeyDelete) {
-        if (!t.text.empty()) LettersDelete(port);
+        if (!g_tags[port].text.empty()) LettersDelete(port);
         else Sfx(kSndCant, port);
     } else {
         LettersOk(port);

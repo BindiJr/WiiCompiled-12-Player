@@ -204,7 +204,7 @@ void PointerPress(uint32_t port, uint16_t now) {
         const int key = p.target >= front_end::kPointKey && p.target < front_end::kPointKey + front_end::kKeys ? p.target - front_end::kPointKey : -1;
         if ((now & PAD_BUTTON_START) != 0) LettersOk(port);
         else if ((now & kDirs) != 0) PointerHop(port, front_end::kPointKey + KeyBeside(port, key, now));
-        else if ((now & PAD_BUTTON_Y) != 0) t.capital = !t.capital, Sfx(kSndMove, port);
+        else if ((now & PAD_BUTTON_Y) != 0) ShiftPress(port);
         else if ((now & PAD_BUTTON_A) != 0 && key >= 0) LettersKey(key, port);
         return;
     }

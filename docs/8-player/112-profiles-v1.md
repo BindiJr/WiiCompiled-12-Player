@@ -102,7 +102,7 @@ almost made to do it, I don't want it to feel like work". So:
 - Any other controller's list opens on its own box as it joins, on New tag. Go waits, saying for whom, until everyone has
   a name or No tag. B closes the list: No tag.
 - The letters are one big keyboard that everyone naming types on at once (section 9), each name in the plate on its
-  player's own box. Y is Shift; Start is OK; a real keyboard types too, for whoever opened it last. A name that exists is refused.
+  player's own box. Y is Shift, for everyone; Start is OK; a real keyboard types too, for whoever opened it last. A name that exists is refused.
 - Left/right on your box cycles; Y (or A on it) opens the list. Another player's tag is passed over.
 - Everything works with the D-pad alone, so the pointers could go if they aren't liked.
 
@@ -168,8 +168,10 @@ https://www.nintendo.com/eu/media/downloads/support_1/wii_21/Wii_Channels_Settin
 - The keys as the game's: checker edge (its own texture, still, not scrolling), the grow over 3 frames, the lime flash
   over 30. The wide keys grow less, to stay off their neighbours.
 - Twelve different first keys (`kFirstKeys`), so players opening it together don't start in a pile.
-- The key under a pointer shows the letter as it would type it: a capital first, then small ones. Shift is each
-  player's own.
+- One Shift for everyone (the user: "then everyone on screen would be fighting over it, it seems beautifully absurd"):
+  it, or Y, flips capitals for all who are typing, every key's letter changes, and Shift stays lit while they are on.
+  They are on when the keyboard comes up. Nothing else changes them (no small letters by themselves after the first).
+- The pointers are drawn over the keys, the grown one too (the user's correction).
 - The D-pad goes key to key, round at the edges; up and down take the nearest key.
 - It covers Go and Change rules while anyone types. Player 1's Start then says who is still naming, and a pointer that
   was under it goes back to its box.

@@ -1946,8 +1946,8 @@ constexpr DemoHold kDemo[] = {
 // them meanwhile; player 1 cycles and opens the list. The next run on that file (FETAGFIND): player 1's controller has its tag
 // and last picks back, player 2 finds it taken. 12 players: everyone naming at once, for a picture.
 constexpr DemoHold kTagMake[] = {
-    {0, 40, 0, 4, kA}, {0, 52, 1, 4, kA}, {0, 66, 0, 4, kA}, {0, 80, 0, 4, kA}, {0, 90, 0, 4, kRight}, {0, 98, 0, 4, kA}, {0, 106, 0, 4, kDown}, {0, 114, 0, 4, kA},
-    {0, 122, 0, 4, kStart}, {0, 78, 1, 4, kA}, {0, 90, 1, 4, kLeft}, {0, 130, 1, 4, kA}, {0, 140, 1, 4, kRight}, {0, 148, 1, 4, kA}, {0, 156, 1, 4, kDown}, {0, 164, 1, 4, kA},
+    {0, 40, 0, 4, kA}, {0, 52, 1, 4, kA}, {0, 66, 0, 4, kA}, {0, 80, 0, 4, kA}, {0, 90, 0, 4, kRight}, {0, 98, 0, 4, kA}, {0, 103, 0, 2, kY}, {0, 106, 0, 4, kDown}, {0, 114, 0, 4, kA},
+    {0, 122, 0, 4, kStart}, {0, 124, 1, 4, kY}, {0, 78, 1, 4, kA}, {0, 90, 1, 4, kLeft}, {0, 130, 1, 4, kA}, {0, 140, 1, 4, kRight}, {0, 148, 1, 4, kA}, {0, 153, 1, 2, kY}, {0, 156, 1, 4, kDown}, {0, 164, 1, 4, kA},
     {0, 172, 1, 4, kStart}, {0, 180, 0, 4, kStart}, {0, 188, 1, 4, kB}, {0, 196, 1, 4, kB}, {0, 204, 1, 4, kB}, {0, 212, 1, 4, kB}, {0, 240, 1, 4, kA},
     {0, 250, 0, 4, kRight}, {0, 262, 0, 4, kLeft}, {0, 275, 0, 4, kY}, {0, 300, 0, 4, kA}, {0, 320, 0, 4, kStart}};
 constexpr DemoHold kTagFind[] = {{0, 40, 0, 4, kA}, {0, 52, 1, 4, kA}, {0, 80, 1, 4, kUp}, {0, 88, 1, 4, kA}, {0, 96, 1, 4, kUp}, {0, 104, 1, 4, kA}, {0, 150, 0, 4, kStart}};
@@ -1956,7 +1956,8 @@ void TagParty(PADStatus* statuses, uint32_t at) {
         statuses[p].err = PAD_ERR_NONE;
         const auto hold = [&](uint32_t from, uint16_t button) { if (at >= from && at < from + 4) statuses[p].button |= button; };
         hold(36 + p * 3, kA);
-        if (p % 3 == 0) { // the letters
+        if (p % 3 == 0) { // the letters (player 7 hits the shared Shift now and then)
+            if (p == 6) hold(130, kY), hold(178, kY);
             hold(100, kA);
             for (uint32_t k = 0; k < p / 2 + 1; ++k) hold(116 + k * 16, kA), hold(124 + k * 16, k % 2 == 0 ? kRight : kUp);
         } else if (p % 3 == 1) { // the list
@@ -2812,8 +2813,9 @@ TagListView TagListOf(uint32_t port) {
 KeyboardView KeyboardOf(uint32_t port) {
     if (port >= PAD_MAX_CONTROLLERS || !g_tags[port].letters || !PointersUp()) return {};
     const TagState& t = g_tags[port];
-    return {true, t.text, t.capital, t.refused > 0};
+    return {true, t.text, t.refused > 0};
 }
+bool Capitals() { return g_capitals; }
 uint32_t KeyPresses(int key) { return key >= 0 && key < kKeys ? g_keyPresses[static_cast<size_t>(key)] : 0u; }
 uint32_t Naming() { return PointersUp() ? NamingPorts() : 0u; }
 bool NamingRefused() { return g_namingRefused > 0; }

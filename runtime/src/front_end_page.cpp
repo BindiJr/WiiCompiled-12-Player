@@ -288,11 +288,12 @@ img.plr { top: 147dp; width: 64dp; height: 64dp; }
 /* The name keyboard (front_end_pointer.h KeyRect): the keys are the game's own friend code page's (common_w044_id_key): a
    checker edge round a black base, the letters dim; under a pointer 0.9 to full size, the edge in the player's colour and
    the letter lit; pressed, a lime letter stretched wide that settles as it fades. */
-#kb { left: 1122dp; top: 168dp; width: 776dp; height: 632dp; border: 3dp #6b6900; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012e6 #0c0c0ee6); }
+#kb { z-index: 0; /* (its own stack: a grown key stays under the pointers) */ left: 1122dp; top: 168dp; width: 776dp; height: 632dp; border: 3dp #6b6900; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012e6 #0c0c0ee6); }
 #kb .kbhead { left: 0dp; top: 14dp; width: 770dp; text-align: center; font-size: 58dp; line-height: 64dp; }
 #kb .kbhint { left: 0dp; top: 566dp; width: 770dp; text-align: center; font-size: 34dp; line-height: 44dp; white-space: pre; }
 .kbkey { background-color: #8a8678; decorator: image(game://Scene/UI/MenuMulti.szs/button/timg/tt_pattern_chek_alpha_nasi_32x32.tpl#ink repeat); transform: scale(0.93); }
 .kbkey .kbin { left: 5dp; top: 5dp; decorator: vertical-gradient(#24231f #060606); }
+.kbkey.held .kbin { decorator: vertical-gradient(#5a5200 #262300); } /* (Shift while capitals are on) */
 .kbkey.on .kbin { decorator: vertical-gradient(#7a4a00 #2a1600); }
 .kbkey .kbt, .kbkey .kbf { left: 0dp; top: 0dp; text-align: center; font-size: 50dp; font-family: "Kart"; color: #cec4b0; } /* ("Kart": the plain style, which takes a colour) */
 .kbkey.on .kbt { font-family: "KartLit"; color: #ffffff; }
@@ -757,7 +758,7 @@ std::string PageRml() {
                       k, w, h - 4, text.c_str(), k, w, h - 4, text.c_str());
         lobby += buf;
     }
-    lobby += "<div class=\"kbhint t-white\">A: press   B: delete   Y: Shift   Start: OK</div></div>";
+    lobby += "<div class=\"kbhint t-white\">A: press   B: delete   Y: Shift for everyone   Start: OK</div></div>";
     // Characters & Vehicles (mockup 2): the cards in the middle (5 x 5, pictures only), the players in rows down both
     // sides (odd left, even right): tag, character and name; the vehicle, then the drift, each a step with arrows.
     std::string chars;
@@ -1501,14 +1502,15 @@ void DrawKeyboard(uint32_t joined) {
         SetClass("kb" + n, "on", p >= 0);
         SetProp("kb" + n, "background-color", p < 0 ? std::string("#8a8678") : HexRgb(kColours[p][0], kColours[p][1], kColours[p][2]));
         SetProp("kb" + n, "z-index", p >= 0 ? "1" : "0");
-        SetText("kbt" + n, KeyText(k, p < 0 || front_end::KeyboardOf(static_cast<uint32_t>(p)).capital)); // (as it would type it)
-        SetText("kbf" + n, KeyText(k, p < 0 || front_end::KeyboardOf(static_cast<uint32_t>(p)).capital));
+        SetText("kbt" + n, KeyText(k, front_end::Capitals()));
+        SetText("kbf" + n, KeyText(k, front_end::Capitals()));
+        if (k == front_end::kKeyShift) SetClass("kb" + n, "held", front_end::Capitals());
         const float left = presses == 0 ? 0.0f : 1.0f - std::clamp((now - s_pressedAt[i]) / 30.0f, 0.0f, 1.0f);
         std::snprintf(t, sizeof(t), "%.3f", left);
         SetProp("kbf" + n, "opacity", t);
         std::snprintf(t, sizeof(t), "%.3f", std::clamp((1.0f - left) * 3.0f - 0.5f, 0.0f, 1.0f)); // (back while the flash still fades)
         SetProp("kbt" + n, "opacity", t);
-        std::snprintf(t, sizeof(t), "scale(%.3f, %.3f)", 1.0f + 0.8f * left * left, 1.0f - 0.4f * left * left);
+        std::snprintf(t, sizeof(t), "scale(%.3f, %.3f)", 1.0f + (k < front_end::kKeyLetters ? 0.8f : 0.0f) * left * left, 1.0f - 0.4f * left * left);
         SetProp("kbf" + n, "transform", t);
     }
 }
