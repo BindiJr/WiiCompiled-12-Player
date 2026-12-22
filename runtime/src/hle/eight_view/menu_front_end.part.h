@@ -1964,9 +1964,9 @@ void TagParty(PADStatus* statuses, uint32_t at) {
             for (uint32_t k = 0; k < p / 2 + 1; ++k) hold(116 + k * 16, kA), hold(124 + k * 16, k % 2 == 0 ? kRight : kUp);
         } else if (p % 3 == 1) { // the list
             for (uint32_t k = 0; k < p / 2 + 1; ++k) hold(100 + k * 8, kUp);
-        } else { // on a tag
-            hold(100, kB);
-            for (uint32_t k = 0; k < p / 2 + 1; ++k) hold(110 + k * 8, kRight);
+        } else { // on a tag, taken from the list
+            for (uint32_t k = 0; k < p / 2 + 1; ++k) hold(100 + k * 8, kUp);
+            hold(156, kA);
         }
         // Then everyone done (the letters: OK; the list: B, no tag), Go, and on through the pages.
         if (p % 3 == 0) hold(240, kStart);
@@ -2794,7 +2794,7 @@ std::string TagOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS && (g_fe.jo
 std::string TagBoxText(uint32_t port) {
     if (port >= PAD_MAX_CONTROLLERS) return {};
     const TagState& t = g_tags[port];
-    return t.atNew ? "New tag..." : t.name.empty() ? "No tag" : t.name;
+    return t.name.empty() ? "No tag" : t.name;
 }
 TagListView TagListOf(uint32_t port) {
     TagListView v;

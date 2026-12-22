@@ -9,8 +9,8 @@
 // Ours: how the stick moves it. Past a dead zone of 14 (of 70) the speed is kSlow at the edge rising with the square
 // of the tilt to kFast, and a held stick takes kRampFrames to get there, so a nudge lands on a button and a full tilt
 // crosses the page in about 1.3 seconds.
-// The stick is only the pointer's; the D-pad is the player's own box (their name tag), and up / down on it hop player
-// 1's pointer between their box, Go and Change rules (so a pad without a stick plays too).
+// The stick is only the pointer's; the D-pad hops it (so a pad without a stick plays too): along the list or the
+// keyboard, and player 1's between their box, Go and Change rules (nobody else has anywhere to go).
 struct Pointer {
     bool placed = false;
     float x = 0, y = 0;
@@ -214,18 +214,22 @@ void PointerPress(uint32_t port, uint16_t now) {
         return;
     }
     if ((now & PAD_BUTTON_Y) != 0 || ((now & PAD_BUTTON_A) != 0 && p.target == front_end::kPointBox)) {
-        if ((now & PAD_BUTTON_A) != 0 && g_tags[port].atNew) TagTake(port, ListCount() - 1);
-        else if (g_fe.pageFrames - g_fe.joinedAt >= kGoAfterJoin || (now & PAD_BUTTON_Y) != 0) ListOpen(port), ListHop(port); // (not a join's A twice)
+        if (g_fe.pageFrames - g_fe.joinedAt >= kGoAfterJoin || (now & PAD_BUTTON_Y) != 0) ListOpen(port), ListHop(port); // (not a join's A twice)
         return;
     }
-    if ((now & (PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT)) != 0) {
-        TagCycle(port, (now & PAD_BUTTON_RIGHT) != 0);
-        return;
-    }
-    if ((now & (PAD_BUTTON_UP | PAD_BUTTON_DOWN)) != 0 && port == Picker()) {
-        // Box, Go, Change rules, round (from open page: the first of them that way).
+    if ((now & kDirs) != 0) {
+        if (port != Picker()) return;
+        // Up / down: box, Go, Change rules, round (from open page: the first of them that way).
         if (KeyboardUp()) { // (it covers them)
             PointerHop(port, front_end::kPointBox);
+            return;
+        }
+        if ((now & PAD_BUTTON_LEFT) != 0) { // (the box is left of the buttons)
+            PointerHop(port, front_end::kPointBox);
+            return;
+        }
+        if ((now & PAD_BUTTON_RIGHT) != 0) {
+            if (p.target != front_end::kPointGo && p.target != front_end::kPointRules) PointerHop(port, front_end::kPointGo);
             return;
         }
         const int at = p.target == front_end::kPointGo ? 1 : p.target == front_end::kPointRules ? 2 : 0;

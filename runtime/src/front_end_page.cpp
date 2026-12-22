@@ -279,9 +279,6 @@ img.plr { top: 147dp; width: 64dp; height: 64dp; }
 .jb .tag { left: 42dp; top: 42dp; width: 116dp; height: 56dp; border-radius: 10dp; border: 4dp #141414; font-size: 56dp; line-height: 48dp; }
 /* The name plate on a joined player's box, and the name panel over it, the tag list (doc 112). */
 .nplate { width: 180dp; height: 50dp; border: 3dp #808088; background-color: #101014; text-align: center; font-size: 42dp; line-height: 44dp; }
-.nplate .arrow { top: 9dp; width: 18dp; height: 26dp; image-color: #ffe060; }
-.nplate .arrow.left { left: 4dp; }
-.nplate .arrow.right { left: 152dp; }
 .npanel { width: 246dp; height: 210dp; border: 3dp #808088; background-color: #0c0c10f4; }
 .npanel .nrow { left: 2dp; width: 236dp; height: 40dp; padding-left: 12dp; font-size: 41dp; line-height: 40dp; }
 .npanel .nrow.on { background-color: #9d2a00; }
@@ -711,8 +708,8 @@ std::string PageRml() {
                       ""
                       "<div class=\"tag\" id=\"jbt%d\">P%d</div></div>\n"
                       "<div class=\"nplate hide\" id=\"np%d\" style=\"left: %ddp; top: %ddp;\"><div id=\"npt%d\" style=\"width: 174dp;\"></div>"
-                      "<div class=\"arrow left\" id=\"npl%d\"></div><div class=\"arrow right\" id=\"npr%d\"></div><div class=\"caret hide\" id=\"npc%d\"></div></div>\n",
-                      p, front_end::JoinBoxX(p), front_end::JoinBoxY(p), p, p, kPr, p, kPr, p, kPr, p, kPr, p, kPr, p, p + 1, p, front_end::JoinBoxX(p) + 20, front_end::JoinBoxY(p) + 146, p, p, p, p);
+                      "<div class=\"caret hide\" id=\"npc%d\"></div></div>\n",
+                      p, front_end::JoinBoxX(p), front_end::JoinBoxY(p), p, p, kPr, p, kPr, p, kPr, p, kPr, p, kPr, p, p + 1, p, front_end::JoinBoxX(p) + 20, front_end::JoinBoxY(p) + 146, p, p);
         lobby += buf;
     }
     lobby += "<div class=\"stack\" id=\"lstack\">";
@@ -1524,7 +1521,7 @@ void DrawKeyboard(uint32_t joined) {
         SetProp("kbf" + n, "transform", t);
     }
 }
-// The name plates and panels (menu_front_end_tags.part.h): a joined player's tag on their box, the arrows while their
+// The name plates and panels (menu_front_end_tags.part.h): a joined player's tag on their box, lit while their
 // pointer is on it, the name as they type it; the list over the box while they pick.
 void DrawNames(uint32_t joined) {
     char buf[400];
@@ -1543,8 +1540,6 @@ void DrawNames(uint32_t joined) {
             SetClasses("npt" + n, keys.refused ? "typed t-red" : "typed t-white");
             FitText("npt" + n, 155, 42.0f);
             SetProp("np" + n, "border-color", colour);
-            SetClass("npl" + n, "hide", true);
-            SetClass("npr" + n, "hide", true);
             // The caret after the name (measured when the name or its size changes).
             Rml::Element* const e = Find("npt" + n);
             Rml::Element* const c = Find("npc" + n);
@@ -1561,12 +1556,10 @@ void DrawNames(uint32_t joined) {
         }
         if (!list.open) {
             SetText("npt" + n, front_end::TagBoxText(p));
-            FitText("npt" + n, 138, 42.0f);
+            FitText("npt" + n, 160, 42.0f);
             const bool on = front_end::PointerTarget(p) == front_end::kPointBox;
             SetClasses("npt" + n, on ? "t-lit" : front_end::TagOf(p).empty() ? "t-grey" : "t-white");
             SetProp("np" + n, "border-color", colour);
-            SetClass("npl" + n, "hide", !on);
-            SetClass("npr" + n, "hide", !on);
             continue;
         }
         SetProp("nl" + n, "border-color", colour);

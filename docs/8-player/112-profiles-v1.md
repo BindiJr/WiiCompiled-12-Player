@@ -68,6 +68,8 @@ Mockup script: `D:\mariokart_8_player\notes\front-end-3\profiles\tools\mock.py`.
 
 ## 6. The user's pick (Dec 22, 2026)
 
+(Changed after the playtest: only the list is left, section 8.)
+
 **A with B's list as a fallback.** The user's words: "Cycle on the box methinks with an abiltiy to opena list if you
 ain't on the list idk".
 - Left/right on your box cycles the tags, as in A.
@@ -103,7 +105,9 @@ almost made to do it, I don't want it to feel like work". So:
   a name or No tag. B closes the list: No tag.
 - The letters are one big keyboard that everyone naming types on at once (section 9), each name in the plate on its
   player's own box. Y is Shift, for everyone; Start is OK; a real keyboard types too, for whoever opened it last. A name that exists is refused.
-- Left/right on your box cycles; Y (or A on it) opens the list. Another player's tag is passed over.
+- A on your box, or Y, opens the list. Left/right never changes the name (the user, Dec 22, after playing: "that should
+  be controlling the cursor"), so the box has no arrows: the D-pad's right hops player 1's pointer to Go, left back to
+  their box, and does nothing for anyone else. This replaces section 6's cycling. Another player's tag can't be taken.
 - Everything works with the D-pad alone, so the pointers could go if they aren't liked.
 
 **The pointer** (`front_end_pointer.cpp`, `menu_front_end_pointer.part.h`): the game's own pin art, pulse and trail; players

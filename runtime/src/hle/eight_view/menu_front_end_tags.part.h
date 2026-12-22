@@ -3,10 +3,9 @@
 // Naming is part of joining (the user, Dec 22: people won't name themselves if it feels like work): a controller that
 // has played before gets its last tag back; any other's list opens on its own box as it joins, on New tag, and Go waits
 // until everyone has picked a name or No tag. Everyone has their own panel, so all 12 can do it at once.
-//   - The D-pad's left / right goes through the tags on your own box: A to Z, No tag, New tag..., and round; a tag
-//     another player has is passed over. A on New tag... opens the letters.
 //   - Y (or A on your box) opens the list, at your tag: the pointer or up / down picks a row, left / right jumps a
 //     letter, pushing past an end scrolls; A takes it, B closes it. The last row is New tag.
+//     (Left / right on the closed box moves the pointer, never the name: the user, Dec 22.)
 //   - The letters: one big keyboard for everyone naming (front_end::KeyRect), each with their own pointer, the name in
 //     the plate on their own box. The pointer's A or the D-pad's focus presses keys, Y or Shift turns capitals on or
 //     off for everyone at once (the user, Dec 22: "everyone on screen would be fighting over" it), a real keyboard types too (into the last panel opened); Start is OK, B takes a letter back,
@@ -15,7 +14,6 @@
 constexpr int kListRows = front_end::kListRows;
 struct TagState {
     std::string name;      // the tag ("" none)
-    bool atNew = false;    // the box is on New tag...
     bool list = false;     // the list is open
     int row = 0, top = 0;  // its row (0 No tag, then the tags, then New tag) and first shown row
     uint32_t push = 0;     // frames the pointer has pushed past an end
@@ -63,7 +61,6 @@ bool TagTaken(const std::string& name, uint32_t port) { // (by another player)
 // The tag put on a port, with its last picks ("" none: the picks stay as they are).
 void TagSet(uint32_t port, const std::string& name) {
     g_tags[port].name = name;
-    g_tags[port].atNew = false;
     const int i = name.empty() ? -1 : front_end_profiles::IndexOf(name);
     if (i >= 0) {
         const front_end_profiles::Picks& k = front_end_profiles::All()[static_cast<size_t>(i)].picks;
@@ -123,7 +120,6 @@ void TagJoined(uint32_t port) {
 // ---- The list ----
 int ListCount() { return static_cast<int>(front_end_profiles::All().size()) + 2; } // No tag, the tags, New tag
 int RowOf(uint32_t port) {
-    if (g_tags[port].atNew) return ListCount() - 1;
     return g_tags[port].name.empty() ? 0 : front_end_profiles::IndexOf(g_tags[port].name) + 1;
 }
 // Another player's: not to be taken.
@@ -311,7 +307,7 @@ int KeyBeside(uint32_t port, int key, uint16_t now) {
 }
 
 // ---- Your box ----
-void TagTake(uint32_t port, int row) { // (a list's row, or the box's)
+void TagTake(uint32_t port, int row) { // (a list's row)
     if (row == ListCount() - 1) {
         LettersOpen(port);
     } else if (RowTaken(port, row)) {
@@ -322,26 +318,6 @@ void TagTake(uint32_t port, int row) { // (a list's row, or the box's)
         Sfx(kSndOk, port);
         PointerHop(port, front_end::kPointBox);
     }
-}
-// Left / right: A to Z, No tag, New tag..., round.
-void TagCycle(uint32_t port, bool right) {
-    const int n = ListCount();
-    // (The order as places: the tags 0..n-3, No tag n-2, New tag n-1.)
-    const int row = RowOf(port);
-    int at = row == 0 ? n - 2 : row == n - 1 ? n - 1 : row - 1;
-    for (int k = 0; k < n; ++k) {
-        at = (at + (right ? 1 : n - 1)) % n;
-        const int to = at == n - 2 ? 0 : at == n - 1 ? n - 1 : at + 1;
-        if (RowTaken(port, to)) continue;
-        if (to == n - 1) {
-            g_tags[port].name.clear();
-            g_tags[port].atNew = true;
-        } else {
-            TagSet(port, to == 0 ? std::string() : front_end_profiles::All()[static_cast<size_t>(to - 1)].name);
-        }
-        break;
-    }
-    Sfx(right ? kSndRight : kSndLeft, port);
 }
 void ListMove(uint32_t port, uint16_t now) {
     TagState& t = g_tags[port];
