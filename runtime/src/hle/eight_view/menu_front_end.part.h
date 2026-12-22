@@ -2418,6 +2418,10 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             if (g_fe.screenFrames == std::max<uint32_t>(TestHold(), 40) - 10 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
                 FrameCaptureNamed("fe-courses");
             }
+            // (And half a second sooner: the pair shows the movies moving.)
+            if (g_fe.screenFrames == std::max<uint32_t>(TestHold(), 40) - 40 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+                FrameCaptureNamed("fe-courses-early");
+            }
             if (g_fe.screenFrames == std::max<uint32_t>(TestHold(), 40)) {
                 g_fe.startWanted = true; // (g_fe.course: MKW_FRONT_END_COURSE)
             }
