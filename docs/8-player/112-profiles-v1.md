@@ -64,3 +64,14 @@ players find themselves.
   It is sequenced after `w/fe-feel`.
 
 Mockup script: `D:\mariokart_8_player\notes\front-end-3\profiles\tools\mock.py`.
+
+## 6. The user's pick (Dec 22, 2026)
+
+**A with B's list as a fallback.** The user's words: "Cycle on the box methinks with an abiltiy to opena list if you
+ain't on the list idk".
+- Left/right on your box cycles the tags, as in A.
+- Y on your box opens the full list, as in B (A to Z, letters jump with left/right), to reach a tag far from the one
+  you're on.
+- "New tag..." can be reached either way.
+- The keyboard and where the name shows are as in sections 3 and 4.
+- The build waits for `w/fe-feel`.
