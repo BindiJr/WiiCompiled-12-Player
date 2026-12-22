@@ -1534,7 +1534,10 @@ RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t 
     SetBox("ar" + n, W - pad - aw, areaTop + (areaH - ah) / 2, aw, ah);
     // (At most 520: the model's texture is drawn no larger than about twice its size in the tallest panels. A kart's
     // wheels and wings pass its 56% on some: 72% kept inside the panel.)
-    const int s = std::min(520, stage == 0 ? std::min(areaH * 100 / 51, room * 100 / 30) : std::min(room * 100 / 72, areaH * 100 / 40));
+    // (A kart keeps its vehicle step's size, between the arrows, after them: it grew when they went on OK, the user,
+    // Dec 22: "just looks odd seeing them get bigger").
+    const int kartRoom = tw - 2 * aw - 8;
+    const int s = std::min(520, stage == 0 ? std::min(areaH * 100 / 51, room * 100 / 30) : std::min(kartRoom * 100 / 72, areaH * 100 / 40));
     // (The figure centred in its area: in a tall panel the room above it shared, its feet no lower than the name.)
     const int seen = s * (stage == 0 ? 51 : 40) / 100, floor = std::min(nameY - 6, areaTop + (areaH + seen) / 2);
     r.model = s;
