@@ -1468,9 +1468,9 @@ constexpr uint32_t kGoAfterJoin = 40;
 // The page change (doc 108 fix 1). The OK animation's length (common_w004_menu_text_light_01_ok.brlan, 31 frames: the
 // PushButton delay the game's pages pass to Menu::LoadNextPageWithDelayById); B goes back at once, as the game's
 // pages do (no delay). Presses wait kPageChangeHold frames after the page changes: the old page out and the new one
-// in (front_end_page.cpp kPageOutFrames + kPageInFrames).
+// in (front_end_page.cpp kPageOutFrames + kPageGapFrames + kPageInFrames: 11 + 3 + 11).
 constexpr uint32_t kOkDelayFrames = 31;
-constexpr uint32_t kPageChangeHold = 22;
+constexpr uint32_t kPageChangeHold = 25;
 void ChangeAfterOk(std::function<void()> change) {
     g_feNext = std::move(change);
     g_fe.nextIn = kOkDelayFrames;
@@ -2449,6 +2449,15 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             g_fe.hold = kPageChangeHold;
         } else if (g_fe.hold > 0 && !waiting) {
             --g_fe.hold;
+            // Test pictures of the first page change mid-slide (MKW_TEST_FRONT_END with MKW_CAPTURE_DIR): the lobby
+            // going out, then the next page coming in. (The slide runs on the clock, so a slow headless frame can
+            // land a few frames either side.)
+            static uint32_t s_slideShots = 0;
+            if (g_fe.testStart > 0 && g_fe.visits == 1 && s_slideShots < 2 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr &&
+                (g_fe.hold == kPageChangeHold - 6 || g_fe.hold == 6)) {
+                FrameCaptureNamed(g_fe.hold == 6 ? "fe-slide-in" : "fe-slide-out");
+                ++s_slideShots;
+            }
         }
         // Test: the course page (Choose), a picture, then the test's course.
         if (g_fe.testStart > 0 && g_fe.screen == 2 && g_fe.seriesRaces == 0) {

@@ -186,6 +186,8 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .arrow.right { decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl flip-horizontal); }
 #lobby, #chars, #courses, #panels { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; display: none; }
 #page.on-lobby #lobby, #page.on-chars #chars, #page.on-courses #courses, #page.on-teams #panels, #page.on-tvs #panels { display: block; }
+/* (The page going out, doc 108 fix 2: shown while it slides away.) */
+#page.out-lobby #lobby, #page.out-chars #chars, #page.out-courses #courses, #page.out-panels #panels { display: block; }
 /* Teams and Screens (front-end-2, the user's mockups): two panels, Red / Blue or Screen 1 / 2, each player's box in
    theirs (its plate in the player's colour, lit once picked; the character or the controller; the tag; A until picked). */
 .pnl { top: 178dp; width: 850dp; height: 484dp; background-color: #0000006e; border: 2dp #6e6e6e; }
@@ -900,7 +902,9 @@ void FeedMouse(Rml::Context* context) {
 }
 
 // Changes only when the value differs (RmlUi lays out again on any change).
+bool TextFrozen(const std::string& id); // below: the title and band keep the old page's words while it goes out
 void SetText(const std::string& id, const std::string& text) {
+    if (TextFrozen(id)) return;
     if (Rml::Element* e = Find(id); e != nullptr && e->GetInnerRML() != text) {
         e->SetInnerRML(text);
     }
@@ -1954,7 +1958,10 @@ void DrawCourses(uint32_t joined, bool two) {
 //  - ok (text_light_01_ok, 31 frames): the same grow and light when a button is chosen, and the text's own pulse
 //    (text_light_02_select: 1.054 wide at frame 5, 1.012 at 11, 1 at 30; 0.852 tall at 1, back to 1 at 30);
 //  - the focused button's loop (fuchi_check_loop, 200 frames): the light and the grow again at frame 100;
-//  - the page in (fade_in, 11 frames).
+//  - the page change (doc 108 fix 2, measured from the game's own pages: SNDREF frames every 3rd, Dec 22): the old
+//    page's controls slide off the side in about 11 frames, speeding up (UIControl::SetPositionAnim on the page's
+//    exit), then after about 3 frames the new page's slide in from the other side in about 11, slowing; no fade. The
+//    title and the band's words fade out with the old page and in with the new.
 // Each is a light element (a copy of the button, drawn over it, no plate) and the button's own transform.
 struct Key {
     float frame, value, slope;
@@ -1979,16 +1986,19 @@ constexpr Key kLightH[] = {{0, 1, -0.397f}, {1, 0.603f, -0.397f}, {1, 0.603f, 0.
 constexpr Key kLightAlpha[] = {{0, 255, -10.2f}, {25, 0, 0}};
 constexpr Key kPulseW[] = {{0, 1, 0}, {5, 1.054f, 0}, {11, 1.012f, -0.002f}, {30, 1, 0}};
 constexpr Key kPulseH[] = {{0, 1, -0.148f}, {1, 0.852f, -0.397f}, {1, 0.852f, 0.014f}, {21, 0.993f, 0.001f}, {30, 1, 0}};
-constexpr float kPageInFrames = 11;
+constexpr float kPageOutFrames = 11, kPageGapFrames = 3, kPageInFrames = 11;
+constexpr float kPageSlide = 1920; // dp: a whole screen, off the side (the game's controls leave the screen)
 template <size_t N> float Curve(const Key (&keys)[N], float f) { return Curve(keys, N, f); }
 
-enum AnimKind { kAnimSelect, kAnimOk, kAnimPageIn };
+enum AnimKind { kAnimSelect, kAnimOk, kAnimPageIn, kAnimPageOut };
 struct Anim {
     Rml::Element* target = nullptr;
     Rml::Element* light = nullptr;
     AnimKind kind = kAnimSelect;
     float start = 0;
-    float slide = 0; // the page in: from this many dp to the side
+    float slide = 0;      // the page in: from this many dp to the side (out: to it)
+    float wait = 0;       // the page in: frames before it starts (the old page's way out)
+    std::string outClass; // the page out: #page's class that shows it, taken off at the end
 };
 std::vector<Anim> g_anims;
 float NowFrames() { return static_cast<float>(SDL_GetTicks()) * 0.06f; }
@@ -2000,10 +2010,12 @@ void EndAnim(Anim& a) {
     a.light = nullptr;
     if (a.target != nullptr) {
         a.target->RemoveProperty("transform");
-        if (a.kind == kAnimPageIn) a.target->RemoveProperty("opacity");
+    }
+    if (!a.outClass.empty() && g_doc != nullptr) {
+        SetClass("page", a.outClass.c_str(), false);
     }
 }
-void Animate(const std::string& id, AnimKind kind, float slide = 0) {
+void Animate(const std::string& id, AnimKind kind, float slide = 0, float wait = 0, const std::string& outClass = {}) {
     Rml::Element* target = g_doc != nullptr ? Find(id) : nullptr;
     if (target == nullptr) {
         return;
@@ -2015,11 +2027,11 @@ void Animate(const std::string& id, AnimKind kind, float slide = 0) {
         }
     }
     std::erase_if(g_anims, [](const Anim& a) { return a.target == nullptr; });
-    Anim a{target, nullptr, kind, NowFrames(), slide};
+    Anim a{target, nullptr, kind, NowFrames(), slide, wait, outClass};
     // (No light for the focus frame, a plate only, a player's row, whose parts have ids of their own, or a course row:
     // grown as one piece, a light as wide as the row drew its name a second time, well off the first.)
     const bool light = id != "fr" && id.rfind("row", 0) != 0 && id.rfind("course", 0) != 0;
-    if (kind != kAnimPageIn && light && target->GetParentNode() != nullptr) {
+    if (kind != kAnimPageIn && kind != kAnimPageOut && light && target->GetParentNode() != nullptr) {
         // The light: a copy of the button without its plate, over it, letting the mouse through.
         Rml::ElementPtr copy = target->Clone();
         copy->SetId("");
@@ -2040,13 +2052,16 @@ void StepAnims() {
         const float f = now - a.start;
         float sx = 1, sy = 1;
         bool done = false;
-        if (a.kind == kAnimPageIn) {
-            const float t = std::min(f / kPageInFrames, 1.0f);
-            std::snprintf(buf, sizeof(buf), "%.3f", t);
-            a.target->SetProperty("opacity", buf);
+        if (a.kind == kAnimPageIn) { // (waits off the side while the old page goes, then slides in, slowing)
+            const float t = std::clamp((f - a.wait) / kPageInFrames, 0.0f, 1.0f);
             std::snprintf(buf, sizeof(buf), "translateX(%.1fdp)", a.slide * (1.0f - t) * (1.0f - t));
             a.target->SetProperty("transform", buf);
-            done = f >= kPageInFrames;
+            done = f >= a.wait + kPageInFrames;
+        } else if (a.kind == kAnimPageOut) { // (slides off, speeding up)
+            const float t = std::min(f / kPageOutFrames, 1.0f);
+            std::snprintf(buf, sizeof(buf), "translateX(%.1fdp)", a.slide * t * t);
+            a.target->SetProperty("transform", buf);
+            done = f >= kPageOutFrames;
         } else {
             sx = sy = Curve(kGrow, f);
             if (a.kind == kAnimOk) {
@@ -2069,6 +2084,32 @@ void StepAnims() {
         }
     }
     std::erase_if(g_anims, [](const Anim& a) { return a.target == nullptr; });
+}
+
+// The title and the band during a page change: the old page's words stay and fade out with it, the new page's fade in
+// with it (as the game's band texts, measured with the slides above).
+float g_pageChangeAt = -1000;
+bool TextFrozen(const std::string& id) {
+    return (id == "title" || id == "band") && NowFrames() - g_pageChangeAt < kPageOutFrames;
+}
+void StepPageTexts() {
+    const float f = NowFrames() - g_pageChangeAt;
+    const float in = kPageOutFrames + kPageGapFrames;
+    float opacity = 1.0f;
+    if (f < kPageOutFrames) opacity = 1.0f - f / kPageOutFrames;
+    else if (f < in) opacity = 0.0f;
+    else if (f < in + kPageInFrames) opacity = (f - in) / kPageInFrames;
+    for (const char* id : {"title", "band"}) {
+        if (Rml::Element* e = Find(id)) {
+            if (opacity >= 1.0f) {
+                e->RemoveProperty("opacity");
+            } else {
+                char buf[16];
+                std::snprintf(buf, sizeof(buf), "%.3f", opacity);
+                e->SetProperty("opacity", buf);
+            }
+        }
+    }
 }
 
 // What changed since the last frame, and the game's animation for it.
@@ -2100,9 +2141,19 @@ void Watch(uint32_t joined) {
         Animate("back", kAnimOk);
     }
     if (screen != g_seen.screen) {
-        // The page in (also when our page first shows): from the side it comes from (forward: the right; back: the left).
+        // The page change (doc 108 fix 2): the old page slides off one side, then the new one in from the other
+        // (forward: out to the left, in from the right; back: the other way). When our page first shows, only the in.
         static const char* const kScreens[5] = {"lobby", "chars", "courses", "panels", "panels"};
-        Animate(kScreens[screen % 5], kAnimPageIn, g_seen.screen < 0 || PageOrder(screen) > PageOrder(g_seen.screen) ? 120.0f : -120.0f);
+        const float dir = g_seen.screen < 0 || PageOrder(screen) > PageOrder(g_seen.screen) ? 1.0f : -1.0f;
+        float wait = 0;
+        if (g_seen.screen >= 0 && std::strcmp(kScreens[g_seen.screen % 5], kScreens[screen % 5]) != 0) {
+            const std::string old = kScreens[g_seen.screen % 5];
+            SetClass("page", ("out-" + old).c_str(), true);
+            Animate(old, kAnimPageOut, -dir * kPageSlide, 0, "out-" + old);
+            wait = kPageOutFrames + kPageGapFrames;
+            g_pageChangeAt = now;
+        }
+        Animate(kScreens[screen % 5], kAnimPageIn, dir * kPageSlide, wait);
         g_seen.screen = screen;
         g_seen.focusId.clear();
         for (uint32_t p = 0; p < 12; ++p) {
@@ -2305,6 +2356,7 @@ bool DrawRml(bool active) {
     g_tv = 0;
     Watch(joined);
     StepAnims();
+    StepPageTexts();
     return true;
 }
 #endif
