@@ -458,6 +458,7 @@ img.model { width: 116dp; height: 116dp; }
 .own img.of { left: 94dp; top: 4dp; width: 44dp; height: 44dp; }
 .own .ok { top: 2dp; width: 110dp; height: 46dp; line-height: 46dp; font-size: 46dp; text-align: right; color: #ffe14a; font-family: "KartFocus"; }
 .own .on { text-align: center; }
+.own .owho { height: 36dp; line-height: 36dp; text-align: center; background-color: #101014c8; } /* (their name tag, over the picture's top) */
 .own.pl.gold { border: 6dp #fff0a0; }
 .vrow.gold { border: 3dp #ecc046; decorator: vertical-gradient(#c89a28f0 #8a6814f0); }
 .stack { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
@@ -884,8 +885,8 @@ std::string PageRml() {
     for (int p = 0; p < 12; ++p) {
         std::snprintf(buf, sizeof(buf),
                       "<div class=\"own hide\" id=\"own%d\"><img class=\"ov\" id=\"ownv%d\" src=\"\"/><div class=\"tag p%d\">P%d</div><img class=\"of\" id=\"ownf%d\" src=\"\"/>"
-                      "<div class=\"ok hide\" id=\"ownk%d\">OK!</div><div class=\"on t-white\" id=\"ownn%d\"></div></div>\n",
-                      p, p, p + 1, p + 1, p, p, p);
+                      "<div class=\"ok hide\" id=\"ownk%d\">OK!</div><div class=\"on t-white\" id=\"ownn%d\"></div><div class=\"owho t-lit hide\" id=\"ownw%d\"></div></div>\n",
+                      p, p, p + 1, p + 1, p, p, p, p);
         courses += buf;
     }
     courses += "</div><div class=\"stack\" id=\"pstack\"><div id=\"prev\"><img id=\"pvimg\" src=\"movie://kinoko\" rect=\"0 0 400 144\"/></div>"
@@ -2288,8 +2289,8 @@ void DrawChars(uint32_t joined) {
             }
             FitText("vn" + n, rowA.vehicleRoom, vehicleText);
             FitText("vb" + n, rowA.vehicleRoom, vehicleText);
-            FitText("dc" + n, rowA.driftRoom, std::min(rowA.text, layout.style == front_end_layout::Panel::Lying ? 46.0f : g_shape.exact ? 54.0f : 48.0f));
-            FitText("dm" + n, rowA.driftRoom, std::min(rowA.text, layout.style == front_end_layout::Panel::Lying ? 46.0f : g_shape.exact ? 54.0f : 48.0f));
+            FitText("dc" + n, rowA.driftRoom, std::min(rowA.text, g_shape.exact && layout.style != front_end_layout::Panel::Lying ? 54.0f : 46.0f));
+            FitText("dm" + n, rowA.driftRoom, std::min(rowA.text, g_shape.exact && layout.style != front_end_layout::Panel::Lying ? 54.0f : 46.0f));
             continue;
         }
         LogPicture(p, model != 0 ? 1 : stage == 0 || far ? 2 : 3);
@@ -2467,6 +2468,7 @@ CourseLayout PlaceCourses(bool bt, int players) {
             const int w = r.w - 4, h = r.h - 4;
             SetBox("ownv" + n, 0, 52, w, h - 52 - 70);
             SetBox("ownk" + n, w - 118, 2);
+            SetBox("ownw" + n, 0, 52, w, 36);
             SetBox("ownn" + n, 4, h - 68, w - 8, 66);
         }
     }
@@ -2711,17 +2713,28 @@ void DrawCourses(uint32_t joined, bool two) {
         SetText("vote-tag" + N(k), "P" + N(p + 1));
         // (Their name tag between the P tag and the course; without one the course starts there, as before.)
         const std::string tag = front_end::TagOf(p);
-        SetClass("vote-who" + N(k), "hide", tag.empty());
-        if (!tag.empty()) {
+        // Other shapes: the same by the row's own width. A row too short for both (4:3) shows the player's name until they
+        // vote, then their course.
+        const int at = g_shape.exact ? 134 : row.h - 6 + 100, room = g_shape.exact ? (bt ? 340 : 550) : row.w - at - 6;
+        const int whoW = bt ? 116 : 170, both = g_shape.exact ? room - (bt ? 124 : 180) : room - whoW - 8;
+        const bool swap = !g_shape.exact && both < (bt ? 200 : 290);
+        const bool who = !tag.empty() && !(swap && v >= 0), name2 = !(who && swap);
+        SetClass("vote-who" + N(k), "hide", !who);
+        const float nameSize = g_shape.exact ? 42.0f : std::min(52.0f, 42.0f * static_cast<float>(row.h) / 40.0f);
+        if (who) {
+            if (!g_shape.exact) {
+                SetBox("vote-who" + N(k), at, 0, swap ? room : whoW + 2, row.h - 4);
+                SetProp("vote-who" + N(k), "line-height", std::to_string(row.h - 4) + "dp");
+            }
             SetText("vote-who" + N(k), tag);
-            FitText("vote-who" + N(k), bt ? 116 : 170, 38.0f);
+            FitText("vote-who" + N(k), swap ? room : whoW, swap ? nameSize : 38.0f);
         }
-        SetProp("vote-name" + N(k), "left", tag.empty() ? "134dp" : bt ? "256dp" : "312dp");
-        SetProp("vote-name" + N(k), "width", tag.empty() ? (bt ? "340dp" : "550dp") : bt ? "216dp" : "370dp");
-        FitText("vote-name" + N(k), tag.empty() ? (bt ? 340 : 550) : bt ? 216 : 370, 42.0f);
-        SetText("vote-name" + N(k), v >= 0 ? name(static_cast<uint32_t>(v) % picks) : "...");
+        const int left = !who ? at : g_shape.exact ? (bt ? 256 : 312) : at + whoW + 8, wide = who && !swap ? (g_shape.exact ? (bt ? 216 : 370) : both) : room;
+        SetProp("vote-name" + N(k), "left", std::to_string(left) + "dp");
+        SetProp("vote-name" + N(k), "width", std::to_string(wide) + "dp");
+        SetText("vote-name" + N(k), v >= 0 ? name(static_cast<uint32_t>(v) % picks) : name2 ? "..." : "");
         SetClasses("vote-name" + N(k), v >= 0 ? (static_cast<int32_t>(k) == gold ? "vname t-lit" : "vname t-white") : "vname t-dim");
-        FitText("vote-name" + N(k), g_shape.exact ? 10000 : row.w - layout.c.voteH - 100, g_shape.exact ? 42.0f : std::min(52.0f, 42.0f * static_cast<float>(row.h) / 40.0f));
+        FitText("vote-name" + N(k), g_shape.exact && tag.empty() ? 10000 : wide, nameSize);
     }
     // 32:9: a panel a player, half each side in port order, as on Characters & Vehicles: the course they are on, OK! once
     // voted; the roulette's light goes from panel to panel, the drawn one's stays lit.
@@ -2751,6 +2764,12 @@ void DrawCourses(uint32_t joined, bool two) {
         SetAttr("ownv" + id, "rect", CoverRect(bt, i, r.w - 4, r.h - 4 - 122));
         SetProp("ownv" + id, "opacity", voted ? "1" : "0.6");
         SetClass("ownk" + id, "hide", !voted);
+        const std::string who = front_end::TagOf(p);
+        SetClass("ownw" + id, "hide", who.empty());
+        if (!who.empty()) {
+            SetText("ownw" + id, who);
+            FitText("ownw" + id, r.w - 24, 40.0f);
+        }
         std::string line;
         const std::string two = TwoLineName(name(i), &line);
         SetText("ownn" + id, two);

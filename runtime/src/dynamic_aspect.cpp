@@ -45,6 +45,7 @@ const uint32_t kEggScreenAspectHandler = MKW_GADDR(8023E53C);
 const uint32_t kMkwUpdateAllScreens = MKW_GADDR(805653D0);
 const uint32_t kMkwGfxDrawList = MKW_GADDR(809C1830);
 const uint32_t kSystemManagerInstance = MKW_GADDR(80386000);
+constexpr uint32_t kSystemManagerWidescreen = 0x58; // (SystemManager's init: 1 when SCGetAspectRatio says 16:9)
 
 // The draw list is an nw4r::ut::List: +0x00 head, +0x04 tail, +0x08 u16 count,
 // +0x0A u16 link offset, with next = *(node + linkOffset + 4) (List_GetNext,
@@ -246,6 +247,10 @@ extern "C" void SectionMgr_LoadSection_80634fbc(CpuContext* ctx) {
     if (in43 != g_menuIn43) {
         g_menuIn43 = in43;
         g_lastEggWidth43 = 0; // (so the game sets its screens up again)
+        // (The game's own flag, asked for once at boot: a menu's panes are 0.73 as wide with it, for a 16:9 picture.)
+        if (const uint32_t system = Memory::Read32(kSystemManagerInstance); system != 0) {
+            Memory::Write32(system + kSystemManagerWidescreen, in43 ? 0u : 1u);
+        }
         ApplyEggScreenRecords(g_surfaceWidth, g_surfaceHeight);
         RT_LOG(RT_TAG_RUNTIME) << "section 0x" << std::hex << next << std::dec << (in43 ? ": the 4:3 menu layout" : ": the 16:9 layout")
                                << " (window " << g_surfaceAspect << ")" << std::endl;
