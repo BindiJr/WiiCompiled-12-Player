@@ -910,6 +910,15 @@ void EnterTestChars() {
         g_fe.slot[p] = p % 12;
         g_fe.drift[p] = p % 3 == 1 ? 0u : 1u; // a mix of Modern and Classic
     }
+    // MKW_TEST_FRONT_END_CHAR_PILE=<card>[:<players>]: players 1-N (all by default) on that card (doc 109: who is on a
+    // card, for a picture), still at their mix of stages: some choosing on it, some having picked it.
+    if (const char* pile = EnvSwitches::Get("MKW_TEST_FRONT_END_CHAR_PILE"); pile != nullptr) {
+        char* end = nullptr;
+        const unsigned long card = std::strtoul(pile, &end, 10);
+        const unsigned long count = end != nullptr && *end == ':' ? std::strtoul(end + 1, nullptr, 10) : PAD_MAX_CONTROLLERS;
+        for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS && p < count && card < 24; ++p) g_fe.card[p] = static_cast<uint32_t>(card);
+        RT_LOGF("eight-view", "front end: test: players 1-%lu on card %lu%c", std::min<unsigned long>(count, PAD_MAX_CONTROLLERS), card, 10);
+    }
     // MKW_TEST_FRONT_END_MII=1,3,6 (players): those players on a Mii card with a guest Mii each (the k-th listed the
     // k-th guest, outfit cards A, B by turn); one still at the character step has the chooser open, but player 3, who
     // the test's presses take from outfit B's card to A's, into the chooser, a Mii on and back, and A.
