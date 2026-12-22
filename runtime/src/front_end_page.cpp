@@ -1135,7 +1135,7 @@ void DrawPadWindow(bool step) { // (step: once a frame, the first TV's draw)
     // rows, falls off over 5, dark for the rest: lerp(black, c1, texel).
     {
         const double tile = 156.0 / 20.0 * 1080.0 / 456.0;
-        const double shift = tile * static_cast<double>(s_frame % 24) / 24.0;
+        const double shift = tile * static_cast<double>(s_frame % 24) / 25.0; // (borderline_loop: 24 frames, the texture 0 to 1 by frame 25)
         static const float kFall[] = {1.0f, 238 / 255.0f, 213 / 255.0f, 180 / 255.0f, 131 / 255.0f, 57 / 255.0f, 0.0f};
         std::string g = "repeating-linear-gradient(180deg";
         char t[64];
@@ -1240,7 +1240,7 @@ void DrawJoinBoxes(uint32_t joined) {
     static uint32_t s_was = 0;
     static std::array<uint32_t, 12> s_joinedAt{};
     const uint32_t s_frame = GameTick(); // (the game's frames, not drawn ones: called once a TV a drawn frame)
-    const double shift = static_cast<double>(s_frame % 24) / 24.0;
+    const double shift = static_cast<double>(s_frame % 24) / 25.0; // (borderline_loop: 24 frames, the texture 0 to 1 by frame 25)
     int next = 0; // the first free box: the only one with the A to press (the user, Dec 22)
     while (next < 12 && (joined >> next & 1u) != 0) ++next;
     for (int p = 0; p < 12; ++p) {
