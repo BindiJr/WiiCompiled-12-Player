@@ -887,17 +887,50 @@ bool PanelsBack(CpuContext* ctx, uint32_t confirm, uint32_t player) {
 // RegisteredPads::OnInit (menu_texts.part.h, after players 5-N's boxes): one header a panel, the page's own Revise
 // button (button/ctrl/PlayerEntryButton.brctr, variant "Reset"), with no player of the page's cursors (never picked),
 // hidden until the page is Screen Settings.
+//
+// PushButton::Load and ::Init take the page's manager (+56) as a ControlsManipulatorManager; Load adds the button to its
+// list. This page has a plain ManipulatorManager (it has no buttons of its own), so they got NULL: the list was guest
+// address 0x10, which kept pointing at the last menu's freed buttons (a PushButton never leaves its list), and the
+// next menu load walked them and wrote through the last one (doc 40, 4l). So the panels have a manager of their own,
+// never activated and never asked for input, which the page shows only during those two calls.
+namespace {
+constexpr uint32_t kPageManager = 56, kButtonManager = 432; // (the button's: set by Load, with the list)
+constexpr uint32_t kControlsManagerSize = 548; // ControlsManipulatorManager, as the game's own pages embed it
+uint32_t g_panelsManager = 0;
+} // namespace
+
+// PushButton::Init(button) (USA 0x805B5F3C): run as the page is built and again each time it comes up.
+extern "C" void PushButton_Init_805bdbe0(CpuContext* ctx) {
+    const uint32_t button = ctx->gpr[3];
+    if (g_panelsManager == 0 || Memory::Read32(button + kButtonManager) != g_panelsManager) {
+        MKW_GUEST_NEXT(805BDBE0)(ctx);
+        return;
+    }
+    const uint32_t page = Memory::Read32(Memory::Read32(button + 100) + 12); // (its control group's, as Init reads it)
+    const uint32_t own = Memory::Read32(page + kPageManager);
+    Memory::Write32(page + kPageManager, g_panelsManager);
+    MKW_GUEST_NEXT(805BDBE0)(ctx);
+    Memory::Write32(page + kPageManager, own);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x805BDBE0, PushButton_Init_805bdbe0, "PushButton_Init_805bdbe0");
+
 void PanelsBuildHeaders(CpuContext* ctx, uint32_t page, uint32_t firstIndex) {
     g_panels.header = {};
     g_panels.frame = {};
     g_panels.spot = {};
     g_panels.arrow = {};
+    g_panelsManager = 0;
     const CpuContext saved = *ctx;
     ctx->gpr[3] = 160;
     MKW_GUEST_FUNC(80229DCC)(ctx); // operator new (while the page is built): the names
     const uint32_t s = ctx->gpr[3];
     *ctx = saved;
     if (!IsGuestPointer(s)) {
+        return;
+    }
+    g_panelsManager = NewObject(ctx, kControlsManagerSize, MKW_GADDR(805F09A8)); // ControlsManipulatorManager::__ct
+    *ctx = saved;
+    if (g_panelsManager == 0) {
         return;
     }
     PutString(s, "button");
@@ -927,7 +960,10 @@ void PanelsBuildHeaders(CpuContext* ctx, uint32_t page, uint32_t firstIndex) {
         ctx->gpr[7] = 0; // no player of the page's cursor manager
         ctx->gpr[8] = 0;
         ctx->gpr[9] = 0;
+        const uint32_t own = Memory::Read32(page + kPageManager);
+        Memory::Write32(page + kPageManager, g_panelsManager);
         MKW_GUEST_FUNC(805BD518)(ctx); // PushButton::Load
+        Memory::Write32(page + kPageManager, own);
         Memory::Write32(button + 576, id); // (an id of its own)
         mkw::ui::UIControl(button).Hidden().Set(1);
         *ctx = saved;
