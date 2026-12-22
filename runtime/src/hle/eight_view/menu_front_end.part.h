@@ -1012,6 +1012,8 @@ void PanelsTest() {
         PanelStep(s_partner, kTo[s_from]);
     } else if (f == 16 && !Picked(mover)) {
         PanelStep(mover, PAD_BUTTON_A);
+    } else if (f == 18 && tvs && Picked(PAD_MAX_CONTROLLERS - 1)) {
+        PanelStep(PAD_MAX_CONTROLLERS - 1, PAD_BUTTON_B); // (the picture: player 11 chosen, player 12 choosing)
     } else if (f == hold - 5 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
         FrameCaptureNamed(tvs ? "fe-screens" : "fe-teams");
     } else if (f == hold) {
