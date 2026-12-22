@@ -148,6 +148,7 @@ struct FrontEnd {
     int32_t drawn = -1;
     bool roulette = false, decided = false;
     uint32_t voters = 0, hop = 0, hops = 0, hopIn = 0, decideIn = 0;
+    float rPos = 0.0f, rSpeed = 0.0f; // the roulette's light: its place down the list (rows) and speed (rows a frame)
     uint32_t screenFrames = 0;
     // The series: races started in it (0 = none yet: the next start zeroes the points), why we came back.
     uint32_t seriesRaces = 0;
@@ -1022,12 +1023,13 @@ uint32_t VoteRows(uint32_t* rows) {
     return n;
 }
 
-// The roulette's wait before hop i of n (frames): quick, then slowing to a stop (the mockup's curve, as the
-// game's stop_position animation slows).
-uint32_t HopFrames(uint32_t i, uint32_t n) {
-    const double t = n > 0 ? static_cast<double>(i) / n : 1.0;
-    return std::max<uint32_t>(3, static_cast<uint32_t>(60.0 * (0.045 + 0.32 * t * t * t) + 0.5));
-}
+// The game's online vote roulette (USA 0x80612DC8 starts it, 0x806123C8 steps it each frame; its constants at
+// 0x80891E30-0x80891E48): the light starts on the list's first row at 0.3 rows a frame; each frame its place gains its
+// speed and the speed loses 0.001, to no less than 0.03; each new row lights with sound 69; once the speed is under
+// 0.05 and the light reaches the drawn row it stops there (sound 70) and the race follows 180 frames later. So at
+// least about 44 hops over 4 s and more, whatever the number of votes.
+constexpr float kRouletteSpeed = 0.3f, kRouletteSlowing = 0.001f, kRouletteMinSpeed = 0.03f, kRouletteStopSpeed = 0.05f;
+constexpr uint32_t kRouletteToRace = 180;
 
 // A vote (cursor index); once everyone joined has voted, one vote is drawn (each a ticket, as the game's online
 // vote) and the roulette shows it: the light runs down the vote list twice and slows onto the drawn row.
@@ -1048,8 +1050,11 @@ void CastVote(uint32_t port, uint32_t index) {
     g_fe.voters = n;
     g_fe.roulette = true;
     g_fe.hop = 0;
-    g_fe.hops = 2 * n + win; // (the light starts on the first row)
-    g_fe.hopIn = 40;         // (a moment on the full list first)
+    g_fe.hops = win;  // (the drawn row's place in the list)
+    g_fe.rPos = 0.0f; // (the light starts on the first row)
+    g_fe.rSpeed = kRouletteSpeed;
+    g_fe.hopIn = 40; // (a moment on the full list first)
+    Sfx(kSndHop, static_cast<uint32_t>(g_fe.drawn));
 }
 
 // Each frame on Courses: the roulette's hops (a sound each), the stop (the decide sound), then the race.
@@ -1060,22 +1065,43 @@ void DecideStep() {
         }
         return;
     }
-    if (!g_fe.roulette || g_fe.decided || --g_fe.hopIn != 0) {
+    if (!g_fe.roulette || g_fe.decided) {
         return;
     }
-    if (g_fe.hop < g_fe.hops) {
-        ++g_fe.hop;
-        Sfx(kSndHop, static_cast<uint32_t>(g_fe.drawn));
-        g_fe.hopIn = g_fe.hop < g_fe.hops ? HopFrames(g_fe.hop, g_fe.hops) : 30; // (the last row held, then the stop)
+    if (g_fe.hopIn > 0) {
+        --g_fe.hopIn;
+        return;
+    }
+    // (Test pictures, with MKW_CAPTURE_DIR: the roulette every 20 frames, for a strip.)
+    if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+        static uint32_t s_rouletteFrames = 0;
+        if (s_rouletteFrames % 20 == 0 && s_rouletteFrames <= 600) {
+            char name[32];
+            std::snprintf(name, sizeof(name), "fe-roulette-%03u", s_rouletteFrames);
+            FrameCaptureNamed(name);
+        }
+        ++s_rouletteFrames;
+    }
+    // (As the game's, a frame: the place gains the speed, the speed slows; a new row lights; slow and on the drawn row:
+    // the stop.)
+    g_fe.rPos += g_fe.rSpeed;
+    g_fe.rSpeed = std::max(g_fe.rSpeed - kRouletteSlowing, kRouletteMinSpeed);
+    const uint32_t at = static_cast<uint32_t>(g_fe.rPos);
+    if (at == g_fe.hop) {
+        return;
+    }
+    g_fe.hop = at;
+    Sfx(kSndHop, static_cast<uint32_t>(g_fe.drawn));
+    if (g_fe.rSpeed >= kRouletteStopSpeed || g_fe.hop % g_fe.voters != g_fe.hops) {
         return;
     }
     const uint32_t i = static_cast<uint32_t>(g_fe.vote[static_cast<uint32_t>(g_fe.drawn)]);
     g_fe.course = CourseAt(i);
     g_fe.decided = true;
-    g_fe.decideIn = 160; // (the row flashes, the preview shows the course)
+    g_fe.decideIn = kRouletteToRace; // (the row flashes, the preview shows the course)
     Sfx(kSndDecide, static_cast<uint32_t>(g_fe.drawn));
     RT_LOGF("eight-view", "front end: the vote draws P%u's %02X (%u votes, %u hops)%c", g_fe.drawn + 1, g_fe.course, g_fe.voters,
-            g_fe.hops, 10);
+            g_fe.hop, 10);
 }
 
 // The course page's cup columns (doc 110, the user's pick): Nitro and Retro by turns, each Nitro cup beside the Retro

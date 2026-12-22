@@ -263,8 +263,6 @@ img.plr { top: 147dp; width: 64dp; height: 64dp; }
 .jb .jb-light { opacity: 0.5; }
 .jb .jb-flash { left: -8.8dp; top: -43.5dp; width: 443.7dp; height: 443.7dp; opacity: 0; }
 .jb .jb-wflash { opacity: 0; }
-.jb .jb-a { left: 150dp; top: 120dp; width: 126dp; height: 126dp; display: none; }
-.jb.next .jb-a { display: block; } /* (the A on the next free box only: the user, Dec 22) */
 .jb .tag { left: 119.7dp; top: 283.6dp; width: 187dp; height: 82dp; border-radius: 14dp; border: 5dp #141414; font-size: 86dp; line-height: 72dp; }
 #page.join #lstack { display: none; }
 #page.rules #jstack { display: none; }
@@ -379,6 +377,7 @@ img.model { width: 116dp; height: 116dp; }
 .tag.tab.locked { border: 2dp #ffffff; }
 .tag.tab.more { width: 38dp; }
 .cside { width: 4dp; height: 4dp; }
+#chars .card.who { border-color: #00000000; } /* (its edge clear while the who frame is on it: one line, not two) */
 /* Arenas (battle's course page): the battle cups (Wii, Retro) as two columns, each its icon and its 5 arenas down it,
    each tile its arena's strip of the cup's movie (thp/battle: a 336 x 250 picture an arena), as the game's course
    buttons show a band; the names the course tiles' size. */
@@ -654,7 +653,7 @@ std::string PageRml() {
                       "<img class=\"jb-waku\" id=\"jbw%d\" src=\"%stt_gccon_waku.tpl\"/><img class=\"jb-wflash\" id=\"jbwf%d\" src=\"%stt_gccon_waku.tpl#white\"/>"
                       "<img class=\"jb-light\" id=\"jbl%d\" src=\"%stt_gccon_light.tpl\"/><img class=\"jb-con\" id=\"art%d\" src=\"%stt_gccon_body.tpl\"/>"
                       "<img class=\"jb-flash\" id=\"jbf%d\" src=\"%stt_gccon_body.tpl#white\"/>"
-                      "<img class=\"jb-a\" src=\"game://Scene/UI/Race.szs/game_image/timg/tt_remokon_new_a.tpl\"/>"
+                      ""
                       "<div class=\"tag\" id=\"jbt%d\">P%d</div></div>\n",
                       p, 118 + (p % 4) * 253, 168 + (p / 4) * 216, p, p, kPr, p, kPr, p, kPr, p, kPr, p, kPr, p, p + 1);
         lobby += buf;
@@ -1355,20 +1354,17 @@ std::string StripesFor(const int lit[3], double shift) {
 }
 // Join's 12 boxes: a joined player's lit in their set (the frame, the scrolling stripes, the glow, the controller white,
 // the tag lit; joining flashes white copies of the controller and the frame for 8 frames, the game's entry_light); a
-// free one unlit (grey, the controller dark, no tag yet; the first free one the A to press), as the reconnect window's gone box.
+// free one unlit (grey, the controller dark, no tag yet, no A: the user, Dec 22), as the reconnect window's gone box.
 void DrawJoinBoxes(uint32_t joined) {
     static uint32_t s_was = 0;
     static std::array<uint32_t, 12> s_joinedAt{};
     const uint32_t s_frame = GameTick(); // (the game's frames, not drawn ones: called once a TV a drawn frame)
     const double shift = static_cast<double>(s_frame % 24) / 25.0; // (borderline_loop: 24 frames, the texture 0 to 1 by frame 25)
-    int next = 0; // the first free box: the only one with the A to press (the user, Dec 22)
-    while (next < 12 && (joined >> next & 1u) != 0) ++next;
     for (int p = 0; p < 12; ++p) {
         const std::string n = N(static_cast<uint32_t>(p));
         const bool in = (joined >> p & 1u) != 0;
         if (in && (s_was >> p & 1u) == 0) s_joinedAt[p] = s_frame;
         SetClass("jb" + n, "in", in);
-        SetClass("jb" + n, "next", p == next);
         int set[3][3];
         PlayerSet(p, set);
         if (!in) {
@@ -1738,7 +1734,10 @@ void DrawChars(uint32_t joined) {
         const uint32_t on = onCard[i];
         if (std::popcount(on) == 1) first[i] = std::countr_zero(on);
         const bool shown = on != 0 && !((cards && !anyChoosing) || i >= front_end::CardCount());
-        who::Draw("cf", i, CardCell(i, cards, gridLeft), on, picked, shown, "ct", "ctm", !cards && i >= 24 ? 12 : 4, more);
+        // (The cell inset by 5, as the course tiles: the frame inside the card's own edge, which goes clear while anyone
+        // is on it (.card.who), not a second line outside it: the user, Dec 22.)
+        const Box4 c = CardCell(i, cards, gridLeft);
+        who::Draw("cf", i, {c.x + 5, c.y + 5, c.w - 10, c.h - 10}, on, picked, shown, "ct", "ctm", !cards && i >= 24 ? 12 : 4, more);
     }
     who::EndMores("ctm", more);
     for (uint32_t p = 0; p < 12; ++p) {
@@ -1872,7 +1871,7 @@ void DrawChars(uint32_t joined) {
         const Box4 cell = CardCell(i, cards, gridLeft);
         SetBox("card" + N(i), cell.x, cell.y);
         SetClasses("card" + N(i), (first[i] >= 0 ? "card pl lit p" + N(static_cast<uint32_t>(first[i]) + 1) : std::string("card glass")) +
-                                      (cards ? " mini" : " six") + (!cards && i >= 24 ? " wide" : "") +
+                                      (cards ? " mini" : " six") + (!cards && i >= 24 ? " wide" : "") + (onCard[i] != 0 ? " who" : "") +
                                       ((cards && !anyChoosing) || i >= front_end::CardCount() ? " hide" : ""));
         if (!cards && i >= 24) FitText("olab" + N(i), 186, 52.0f);
     }
