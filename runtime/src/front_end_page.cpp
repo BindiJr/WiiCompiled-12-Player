@@ -19,6 +19,7 @@
 
 #include "hle/input/pad_hle.h"
 #include "env_switches.h"
+#include "front_end_layout.h"
 #include "settings_scale.h"
 #include "runtime_log.h"
 
@@ -76,7 +77,9 @@ int32_t VoteOf(uint32_t port);
 uint32_t VoteOrderOf(uint32_t port);
 bool VoteIn();
 int32_t Drawn();
-int32_t RouletteRow();
+int32_t RoulettePlayer();
+void SetVotesByPort(bool on);
+void SetCourseRows(uint32_t tv, bool rows);
 bool Decided();
 bool ModelsOn();
 uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height);
@@ -406,6 +409,14 @@ img.model { width: 116dp; height: 116dp; }
 .vrow img { left: 6dp; top: 1dp; width: 34dp; height: 34dp; }
 .vrow .tag { left: 46dp; top: 0dp; }
 .vrow .vname { left: 134dp; width: 550dp; top: 0dp; font-size: 42dp; line-height: 34dp; } /* (the row's 34 dp inside its border, with room at any scale) */
+/* A player's own panel on Courses (32:9, doc 113): their tag and face, OK! once voted, the picture and the name of the
+   course they are on. */
+.own { border: 2dp #808088; }
+.own .tag { left: 8dp; top: 8dp; }
+.own img.of { left: 94dp; top: 4dp; width: 44dp; height: 44dp; }
+.own .ok { top: 2dp; width: 110dp; height: 46dp; line-height: 46dp; font-size: 46dp; text-align: right; color: #ffe14a; font-family: "KartFocus"; }
+.own .on { text-align: center; }
+.own.pl.gold { border: 6dp #fff0a0; }
 .vrow.gold { border: 3dp #ecc046; decorator: vertical-gradient(#c89a28f0 #8a6814f0); }
 .stack { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
 /* The slanted look (MKW_FRONT_END_LOOK=slant, doc 102 section 8.4): as the game's pages, whole stacks of buttons turn
@@ -592,7 +603,7 @@ std::string PadWindowRml() {
     std::string r = "<div id=\"padwait\" class=\"hide\"><div id=\"pw-wash\">";
     char buf[200];
     for (int y = 0; y < 12; ++y) {
-        for (int x = y % 2; x < 22; x += 2) {
+        for (int x = y % 2 - 12; x < 34; x += 2) { // (past both sides of 16:9: a 32:9 window)
             std::snprintf(buf, sizeof(buf), "<div class=\"pw-ck\" style=\"left: %ddp; top: %ddp;\"></div>", 2000 + x * 90 - 30, 2000 + y * 90);
             r += buf;
         }
@@ -697,8 +708,8 @@ std::string PageRml() {
     for (int i = 0; i < kCardCount; ++i) {
         std::snprintf(buf, sizeof(buf),
                       "<div class=\"card glass\" id=\"card%d\" style=\"left: %ddp; top: %ddp;\">"
-                      "<img src=\"game://Scene/UI/MenuMulti.szs/button/timg/tt_%s_64x64.tpl\"/>%s</div>\n",
-                      i, 620 + (i % 5) * 138, 146 + (i / 5) * 152, kCardArt[i].code,
+                      "<img id=\"cimg%d\" src=\"game://Scene/UI/MenuMulti.szs/button/timg/tt_%s_64x64.tpl\"/>%s</div>\n",
+                      i, 620 + (i % 5) * 138, 146 + (i / 5) * 152, i, kCardArt[i].code,
                       i == 24 ? "<div class=\"olab t-white\" id=\"olab24\">Outfit A</div>"
                       : i == 25 ? "<div class=\"olab t-white\" id=\"olab25\">Outfit B</div>" : "");
         chars += buf;
@@ -787,6 +798,14 @@ std::string PageRml() {
         const std::string id = "cur" + std::to_string(p);
         courses += Tag(id.c_str(), p + 1, 0, 0);
     }
+    // (32:9: each player's own panel in place of the vote list.)
+    for (int p = 0; p < 12; ++p) {
+        std::snprintf(buf, sizeof(buf),
+                      "<div class=\"own hide\" id=\"own%d\"><img class=\"ov\" id=\"ownv%d\" src=\"\"/><div class=\"tag p%d\">P%d</div><img class=\"of\" id=\"ownf%d\" src=\"\"/>"
+                      "<div class=\"ok hide\" id=\"ownk%d\">OK!</div><div class=\"on t-white\" id=\"ownn%d\"></div></div>\n",
+                      p, p, p + 1, p + 1, p, p, p);
+        courses += buf;
+    }
     courses += "</div><div class=\"stack\" id=\"pstack\"><div id=\"prev\"><img id=\"pvimg\" src=\"movie://kinoko\" rect=\"0 0 400 144\"/></div>"
                "<div class=\"t-lit\" id=\"pvname\"></div><div id=\"pfacts\"></div>";
     for (int k = 0; k < 12; ++k) {
@@ -865,6 +884,8 @@ Rml::Element* Find(const std::string& id) {
 }
 uint32_t g_tv = 0;
 bool g_perTv = false;
+// The window's shape on the TV being drawn (doc 113, front_end_layout.h): the pages place themselves by it.
+front_end_layout::Shape g_shape;
 
 // The mouse's clicks: the clicked element (or the nearest one above it with an id we know) to front_end::Clicked.
 bool IdNumber(const Rml::String& id, const char* prefix, uint32_t& out) {
@@ -1059,7 +1080,12 @@ void CheckTextFits(const char* page) {
                                                                             : at.x;
         ++texts;
         Rml::Element* parent = owner->GetParentNode();
-        if (!inside(owner, top, bottom, left, left + width) || (parent != nullptr && parent != g_doc && !inside(parent, top, bottom, left, left + width))) {
+        // (Text straight on the page: inside the window, whose sides a wide or narrow window has elsewhere than the
+        // page's 1920 dp box.)
+        for (const char* whole : {"page", "lobby", "chars", "courses", "panels", "cstack", "pstack", "cgrid", "agrid", "lcol", "rcol"}) {
+            if (parent != nullptr && parent->GetId() == whole) parent = g_doc;
+        }
+        if (!inside(owner, top, bottom, left, left + width) || (parent != nullptr && !inside(parent, top, bottom, left, left + width))) {
             ++past;
             const Rml::String& id = owner->GetId().empty() && parent != nullptr ? parent->GetId() : owner->GetId();
             // (The numbers: the text's left and width, the box's left and width, in the window's pixels.)
@@ -1073,6 +1099,7 @@ void CheckTextFits(const char* page) {
 }
 
 void FitText(const std::string& id, int room, float base); // below
+float Dp() { return aurora::rmlui::get_ui_scale() > 0.0f ? aurora::rmlui::get_ui_scale() : 1.0f; }
 // A player's controller gone (menu_front_end.part.h PadWait): the game's window over the page (both TVs), driven as the
 // game drives its RecognizePad (pad_recognize/ctrl/RecognizePad.brctr, the w055 animations):
 // - Player/color_change: the frame (waku c1), the stripes (borderline c1) and the controller's glow (con_light c1) in
@@ -1513,67 +1540,115 @@ struct RowA {
     int nameRoom, vehicleRoom, driftRoom;
     int okX, okY, okW, okH;         // done: the OK!'s box in the panel
     float text, vehicleText;        // the name's size, the vehicle's
-    int vehicleY, lineH;            // the vehicle's slot (two lines)
+    int vehicleX, vehicleY, vehicleW, lineH; // the vehicle's slot (two lines, or one)
+    bool oneLine, narrow;           // the vehicle on one line; its name split in two early
 };
-RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t stage, bool arrows) {
+// The panels' styles (front_end_layout.h Panel): Classic, 16:9's; Tall, bigger, its arrows by the vehicle's name, so
+// the kart has the panel's width; Short (4:3, two rows): the vehicle on one line, the drift side by side; Lying
+// (32:9, 9 or more): the model at the left, the words at its right.
+RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t stage, bool arrows, front_end_layout::Panel style) {
+    using front_end_layout::Panel;
     SetBox("row" + n, left, top, W, H);
     RowA r{};
-    const bool narrow = W < 250;
-    constexpr int pad = 8, gap = 6, nameH = 46, lineH = 32, driftH = 40;
+    const bool classic = style == Panel::Classic, tall = style == Panel::Tall, brief = style == Panel::Short, lying = style == Panel::Lying,
+               slim = style == Panel::Slim;
+    const bool narrow = lying || (W < 250 && !brief), big = tall && W >= 340;
+    const int pad = brief ? 6 : lying ? 10 : 8, gap = brief ? 4 : 6, nameH = brief ? 38 : big ? 58 : 46, lineH = big ? 40 : lying ? 36 : 32, driftH = brief ? 36 : big ? 48 : 40;
+    const int lines = brief ? 1 : 2;
     const int endH = narrow ? 2 * driftH + gap : driftH;
-    const int nameY = H - pad - (nameH + 2 * lineH + endH + 2 * gap), vehY = nameY + nameH + gap, endY = vehY + 2 * lineH + gap;
-    const int tw = W - 2 * pad;
-    r.text = narrow ? 44.0f : 52.0f;
-    r.vehicleText = narrow ? 30.0f : 34.0f;
+    // The words' column: the panel's width, or at a lying panel's right.
+    const int modelW = lying ? W * 52 / 100 : W;
+    const int tx = lying ? modelW : pad, tw = lying ? W - modelW - pad : W - 2 * pad;
+    const int nameY = H - pad - (nameH + lines * lineH + endH + 2 * gap), vehY = nameY + nameH + gap, endY = vehY + lines * lineH + gap;
+    r.text = brief ? 40.0f : big ? 64.0f : narrow && !lying ? 44.0f : 52.0f;
+    r.vehicleText = brief ? 30.0f : big ? 42.0f : lying ? 36.0f : narrow ? 30.0f : 34.0f;
     r.vehicleY = vehY;
     r.lineH = lineH;
+    r.oneLine = brief;
+    r.narrow = narrow;
     SetBox("pnum" + n, left + 6, top + 6, 78, 34);
     SetProp("pnum" + n, "line-height", "30dp");
     SetProp("pnum" + n, "font-size", "36dp");
-    SetBox("who" + n, pad, nameY, tw, nameH);
+    SetBox("who" + n, tx, nameY, tw, nameH);
     SetProp("who" + n, "line-height", std::to_string(nameH) + "dp");
     r.nameRoom = tw - 16;
-    r.vehicleRoom = tw - 8;
+    // (The arrows by the vehicle's name: its room is what they leave, on every step, so it keeps its size.)
+    const int aw = brief ? 24 : 30, beside = tall || lying ? aw + 4 : 0;
+    r.vehicleX = tx + beside;
+    r.vehicleW = tw - 2 * beside;
+    r.vehicleRoom = tw - 8 - 2 * beside;
     for (const char* id : {"vn", "vb"}) SetProp(id + n, "line-height", std::to_string(lineH) + "dp");
     if (narrow) {
-        SetBox("dc" + n, pad, endY, tw, driftH);
-        SetBox("dm" + n, pad, endY + driftH + gap, tw, driftH);
+        SetBox("dc" + n, tx, endY, tw, driftH);
+        SetBox("dm" + n, tx, endY + driftH + gap, tw, driftH);
         r.driftRoom = tw - 16;
     } else {
         const int bw = (tw - gap) / 2;
-        SetBox("dc" + n, pad, endY, bw, driftH);
-        SetBox("dm" + n, pad + bw + gap, endY, bw, driftH);
+        SetBox("dc" + n, tx, endY, bw, driftH);
+        SetBox("dm" + n, tx + bw + gap, endY, bw, driftH);
         r.driftRoom = bw - 16;
     }
     SetProp("dc" + n, "line-height", std::to_string(driftH - 4) + "dp");
     SetProp("dm" + n, "line-height", std::to_string(driftH - 4) + "dp");
-    r.okX = pad;
-    r.okH = std::max(endH, 56);
+    r.okX = tx;
+    r.okH = std::max(endH, brief ? 46 : big ? 60 : 56);
     r.okY = std::min(endY, H - r.okH);
     r.okW = tw;
     // The model: the game's texture is a square with wide empty sides; a kart takes about 56% of its width and 51-91%
     // of its height, a standing driver about 30% and 40-91%. Its feet over the name strip.
-    const int areaTop = 44, areaH = nameY - 6 - areaTop;
-    const int aw = 30, ah = std::min(84, areaH * 6 / 10), room = arrows ? tw - 2 * aw - 8 : tw;
-    SetBox("al" + n, pad, areaTop + (areaH - ah) / 2, aw, ah);
-    SetBox("ar" + n, W - pad - aw, areaTop + (areaH - ah) / 2, aw, ah);
+    const int areaTop = brief ? 10 : lying ? 12 : 44, feet = lying ? H - 14 : nameY - 6, areaH = feet - areaTop;
+    const int mw = lying ? modelW - 2 * pad : W - 2 * pad, mx = lying ? modelW / 2 : W / 2;
+    // (The arrows round the figure: always in a 16:9 or short panel; in the others only while choosing a Mii.)
+    const bool round = classic || brief || stage == 0;
+    const int ah = std::min(84, areaH * 6 / 10), room = arrows && round ? mw - 2 * aw - 8 : mw;
+    if (round) {
+        SetBox("al" + n, pad, areaTop + (areaH - ah) / 2, aw, ah);
+        SetBox("ar" + n, pad + mw - aw, areaTop + (areaH - ah) / 2, aw, ah);
+    } else if (slim) { // (under the vehicle's name, where the drift comes next)
+        SetBox("al" + n, tx, endY, (tw - gap) / 2, driftH + 16);
+        SetBox("ar" + n, tx + tw - (tw - gap) / 2, endY, (tw - gap) / 2, driftH + 16);
+    } else {
+        SetBox("al" + n, tx, vehY, aw, 2 * lineH);
+        SetBox("ar" + n, tx + tw - aw, vehY, aw, 2 * lineH);
+    }
     // (At most 520: the model's texture is drawn no larger than about twice its size in the tallest panels. A kart's
     // wheels and wings pass its 56% on some: 72% kept inside the panel.)
     // (A kart keeps its vehicle step's size, between the arrows, after them: it grew when they went on OK, the user,
     // Dec 22: "just looks odd seeing them get bigger").
-    const int kartRoom = tw - 2 * aw - 8;
-    const int s = std::min(520, stage == 0 ? std::min(areaH * 100 / 51, room * 100 / 30) : std::min(kartRoom * 100 / 72, areaH * 100 / 40));
+    const int kartRoom = classic || brief ? mw - 2 * aw - 8 : mw, most = classic ? 520 : 660;
+    // (Low panels: the height the tallest take, Wario standing and Bowser on a bike, so no head is in the panel above.)
+    const int stand = brief || lying ? 62 : 51, ride = brief ? 48 : lying ? 52 : 40, wide = lying ? 62 : 72;
+    const int s = std::min(most, stage == 0 ? std::min(areaH * 100 / stand, room * 100 / 30) : std::min(kartRoom * 100 / wide, areaH * 100 / ride));
     // (The figure centred in its area: in a tall panel the room above it shared, its feet no lower than the name.)
-    const int seen = s * (stage == 0 ? 51 : 40) / 100, floor = std::min(nameY - 6, areaTop + (areaH + seen) / 2);
+    const int seen = s * (stage == 0 ? 51 : 40) / 100, floor = std::min(feet, areaTop + (areaH + seen) / 2);
     r.model = s;
-    r.modelLeft = W / 2 - s / 2;
+    r.modelLeft = mx - s / 2;
     r.modelTop = floor - s * 91 / 100;
     // The flat pictures: the face, from the vehicle step over the flat vehicle.
     const int rideW = std::min(140, room), rideH = rideW * 46 / 88;
     const int face = std::min({84, room, stage == 0 ? areaH : areaH - rideH + 10});
-    SetBox("ride" + n, W / 2 - rideW / 2, floor - rideH, rideW, rideH);
-    SetBox("face" + n, W / 2 - face / 2, stage == 0 ? areaTop + (areaH - face) / 2 : floor - (rideH + face - 10), face, face);
+    SetBox("ride" + n, mx - rideW / 2, floor - rideH, rideW, rideH);
+    SetBox("face" + n, mx - face / 2, stage == 0 ? areaTop + (areaH - face) / 2 : floor - (rideH + face - 10), face, face);
     return r;
+}
+
+// The title, the band and the Back button at this window's shape (doc 113): out where the page's own pieces reach.
+// (While a page goes out its words stay where they were.)
+void PlaceFrame(int reach) {
+    const front_end_layout::Frame f = front_end_layout::FrameFor(g_shape, reach);
+    SetBox("back", f.back, 940);
+    SetBox("back-shadow", f.back + 2, 946);
+    if (TextFrozen("title")) return;
+    SetProp("title", "left", std::to_string(f.title) + "dp");
+    SetProp("band", "right", std::to_string(1920 - f.bandRight) + "dp");
+    // (4:3: the game's top band rises 520 dp in; the title ends before it.)
+    FitText("title", g_shape.kind == front_end_layout::Kind::Narrow ? 500 : 10000, 64.2f);
+}
+// The band's words: at 16:9 always their own size; elsewhere what fits beside the Back button and the game's curve
+// (its lower band drops about a third of the way across).
+void FitBand(int reach) {
+    const front_end_layout::Frame f = front_end_layout::FrameFor(g_shape, reach);
+    FitText("band", g_shape.exact ? 10000 : f.bandRight - std::max(f.back + 330, g_shape.left + g_shape.width * 325 / 1000), 56.7f);
 }
 
 // A vehicle's name as two lines (a narrow panel's: at the space nearest the middle), or one.
@@ -1590,12 +1665,13 @@ std::pair<std::string, std::string> TwoLines(const std::string& name, bool narro
 
 // MKW_FRONT_END_CARDS's grid: 2 rows of 12 small cards (the cursor follows: front_end::SetCardColumns).
 constexpr int kGridCols = 12, kMiniPitchX = 112, kMiniPitchY = 120;
-// Doc 106 (layout C): the 6 x 4 grid of 106 x 116 cells, 8 apart, centred between the panels, the Mii outfit cards a
-// fifth row, three cells wide each.
-constexpr int kSixX = 622, kSixY = 217, kSixW = 106, kSixH = 116, kSixPitchX = 114, kSixPitchY = 124;
-Box4 CardCell(uint32_t i, bool cards, int gridLeft) {
-    if (!cards && i >= 24) return {kSixX + static_cast<int>(i - 24) * 3 * kSixPitchX, kSixY + 4 * kSixPitchY, 3 * kSixW + 2 * 8, kSixH};
-    if (!cards) return {kSixX + static_cast<int>(i % 6) * kSixPitchX, kSixY + static_cast<int>(i / 6) * kSixPitchY, kSixW, kSixH};
+// Doc 106 (layout C): the 6 x 4 grid between the panels, the Mii outfit cards a fifth row, three cells wide each; at
+// 4:3 two rows of 12 (Double Dash's pairs) with an outfit at each one's end (front_end_layout.h).
+Box4 CardCell(uint32_t i, bool cards, int gridLeft, const front_end_layout::Chars& layout) {
+    if (!cards) {
+        const front_end_layout::Rect r = front_end_layout::CardRect(layout, layout.columns >= 12 ? front_end::CardPlace(i, 12) : i);
+        return {r.x, r.y, r.w, r.h};
+    }
     const uint32_t place = front_end::CardPlace(i, kGridCols); // (Double Dash's pairs in columns)
     return {gridLeft + static_cast<int>(place % kGridCols) * kMiniPitchX, 146 + static_cast<int>(place / kGridCols) * kMiniPitchY, 104, 112};
 }
@@ -1661,16 +1737,17 @@ void DrawChars(uint32_t joined) {
     // P11 P12 (the user, Dec 21). More than 8: 180 x 371, 3 a row; 5-8: 275 x 371, 2 a row; 4 or fewer one row of
     // full-height panels, 275 wide (560, a side's width, at 2 or 1). A row short of full centred in its side.
     // Two TVs: every player in the same place on both, the other TV's dimmed.
-    const int count = std::popcount(shown), leftCount = (count + 1) / 2;
-    const int panelW = count > 8 ? 180 : count > 2 ? 275 : 560, perRow = count > 8 ? 3 : count > 2 ? 2 : 1;
-    const int panelH = count > 4 ? 371 : 752;
+    const int count = std::popcount(shown);
+    const front_end_layout::Chars layout = front_end_layout::CharsFor(g_shape, count, front_end::CardCount() > 24);
+    const int panelW = layout.panelW, panelH = layout.panelH, reach = front_end_layout::Reach(g_shape, count);
+    PlaceFrame(reach);
     // MKW_FRONT_END_CARDS=1 (the user's tall-cards idea, Dec 19): on a TV with 6 or fewer of its players, tall cards
     // along the bottom and the grid above in 2 rows of 12, gone once nobody on the TV is choosing a character (the
     // cards then take the height); a done player's card narrower, with OK!; on two TVs the other TV's players on a
     // dimmed shelf at the right.
     static const bool cardsOn = EnvSwitches::Get("MKW_FRONT_END_CARDS") != nullptr;
     const bool cards = cardsOn && std::popcount(own) >= 1 && std::popcount(own) <= 6;
-    front_end::SetCardColumns(g_tv, cards ? kGridCols : 6);
+    front_end::SetCardColumns(g_tv, cards ? kGridCols : layout.columns);
     const bool shelf = cards && g_perTv && others != 0;
     bool anyChoosing = false;
     for (uint32_t p = 0; p < 12; ++p) anyChoosing |= (own >> p & 1u) != 0 && front_end::StageOf(p) == 0;
@@ -1710,6 +1787,7 @@ void DrawChars(uint32_t joined) {
         }
     }
     SetText("band", "Character, vehicle, then drift.  Everyone at once.");
+    FitBand(reach);
     int chip = 0;
     for (uint32_t p = 0; p < 12; ++p) {
         const bool other = g_perTv && !sides && !cards && (others >> p & 1u) != 0;
@@ -1736,8 +1814,8 @@ void DrawChars(uint32_t joined) {
         const bool shown = on != 0 && !((cards && !anyChoosing) || i >= front_end::CardCount());
         // (The cell inset by 5, as the course tiles: the frame inside the card's own edge, which goes clear while anyone
         // is on it (.card.who), not a second line outside it: the user, Dec 22.)
-        const Box4 c = CardCell(i, cards, gridLeft);
-        who::Draw("cf", i, {c.x + 5, c.y + 5, c.w - 10, c.h - 10}, on, picked, shown, "ct", "ctm", !cards && i >= 24 ? 12 : 4, more);
+        const Box4 c = CardCell(i, cards, gridLeft, layout);
+        who::Draw("cf", i, {c.x + 5, c.y + 5, c.w - 10, c.h - 10}, on, picked, shown, "ct", "ctm", !cards && i >= 24 && !layout.miiTiles ? 12 : 4, more);
     }
     who::EndMores("ctm", more);
     for (uint32_t p = 0; p < 12; ++p) {
@@ -1748,18 +1826,14 @@ void DrawChars(uint32_t joined) {
         const std::string n = N(p);
         const bool far = (sides || shelf) && (others >> p & 1u) != 0;
         const int index = std::popcount(shown & ((1u << p) - 1u));
-        const bool rightSide = index >= leftCount;
-        const int within = rightSide ? index - leftCount : index, onSide = rightSide ? count - leftCount : leftCount;
-        const int line = within / perRow, inLine = std::min(perRow, onSide - line * perRow);
-        const int lineX = (rightSide ? 1330 : 30) + (560 - (inLine * panelW + (inLine - 1) * 10)) / 2;
-        const int rowX = cards ? place[p].x : lineX + (within % perRow) * (panelW + 10);
-        const int rowY = cards ? place[p].y : 147 + line * (panelH + 10);
+        const front_end_layout::Rect panel = front_end_layout::PanelRect(layout, count, index);
+        const int rowX = cards ? place[p].x : panel.x, rowY = cards ? place[p].y : panel.y;
         Box4 modelBox{};
         if (cards && (in || far)) modelBox = PlaceCard(n, place[p], far, stage >= 3 ? 3 : 2); // (.pl's border: 3 dp lit)
         RowA rowA{};
         // (The arrow panels round the figure on the vehicle step and while choosing a Mii.)
         const bool miiChoosing = stage == 0 && front_end::MiiChoosing(p), arrows = stage == 1 || miiChoosing;
-        if (!(cards && (in || far))) rowA = PlaceStack(n, rowX, rowY, panelW, panelH, stage, arrows);
+        if (!(cards && (in || far))) rowA = PlaceStack(n, rowX, rowY, panelW, panelH, stage, arrows, layout.style);
         const bool rowIn = cards ? in || far : (shown >> p & 1u) != 0;
         SetClasses("row" + n, std::string(cards ? "player pl p" : "player own pl p") + N(p + 1) + (stage >= 3 ? " lit" : "") +
                                   (cards ? " card" : "") + (far ? " far" : "") + (rowIn ? "" : " hide"));
@@ -1809,14 +1883,14 @@ void DrawChars(uint32_t joined) {
             SetClass("ride" + n, "hide", shown || stage == 0);
             SetClasses("who" + n, "nstrip t-white" + col);
             // The vehicle's name, a step under the name (one line centred in its two, or two); "Vehicle" till then.
-            const bool narrow = panelW < 250;
             const auto [line1, line2] = stage == 0 ? std::pair<std::string, std::string>{"Vehicle", ""}
-                                                   : TwoLines(VehicleName(front_end::VehicleOf(p)), narrow);
+                                                   : rowA.oneLine ? std::pair<std::string, std::string>{VehicleName(front_end::VehicleOf(p)), ""}
+                                                                 : TwoLines(VehicleName(front_end::VehicleOf(p)), rowA.narrow);
             SetText("vn" + n, line1);
             SetText("vb" + n, line2);
-            const int vw = panelW - 16, vy = rowA.vehicleY + (line2.empty() ? rowA.lineH / 2 : 0);
-            SetBox("vn" + n, 8, vy, vw, rowA.lineH);
-            SetBox("vb" + n, 8, rowA.vehicleY + rowA.lineH, vw, rowA.lineH);
+            const int vx = rowA.vehicleX, vw = rowA.vehicleW, vy = rowA.vehicleY + (line2.empty() && !rowA.oneLine ? rowA.lineH / 2 : 0);
+            SetBox("vn" + n, vx, vy, vw, rowA.lineH);
+            SetBox("vb" + n, vx, rowA.vehicleY + rowA.lineH, vw, rowA.lineH);
             SetClasses("vn" + n, std::string("vline ") + (stage == 0 ? "t-dim" : "t-lit"));
             SetClasses("vb" + n, std::string("vline t-lit") + (line2.empty() ? " hide" : ""));
             SetClasses("al" + n, "apan pl lit" + col + (arrows ? "" : " hide"));
@@ -1842,8 +1916,8 @@ void DrawChars(uint32_t joined) {
             }
             FitText("vn" + n, rowA.vehicleRoom, vehicleText);
             FitText("vb" + n, rowA.vehicleRoom, vehicleText);
-            FitText("dc" + n, rowA.driftRoom, rowA.text);
-            FitText("dm" + n, rowA.driftRoom, rowA.text);
+            FitText("dc" + n, rowA.driftRoom, std::min(rowA.text, 54.0f));
+            FitText("dm" + n, rowA.driftRoom, std::min(rowA.text, 54.0f));
             continue;
         }
         LogPicture(p, model != 0 ? 1 : stage == 0 || far ? 2 : 3);
@@ -1868,12 +1942,21 @@ void DrawChars(uint32_t joined) {
         FitText("vn" + n, room, 36.0f);
     }
     for (uint32_t i = 0; i < static_cast<uint32_t>(kCardCount); ++i) {
-        const Box4 cell = CardCell(i, cards, gridLeft);
-        SetBox("card" + N(i), cell.x, cell.y);
+        const Box4 cell = CardCell(i, cards, gridLeft, layout);
+        const bool wide = !cards && i >= 24 && !layout.miiTiles;
+        SetBox("card" + N(i), cell.x, cell.y, cell.w, cell.h);
+        // (The picture grows with the card.)
+        if (cards) SetBox("cimg" + N(i), 12, 16, 80, 80);
+        else if (wide) SetBox("cimg" + N(i), 16, 10 + (cell.h - 116) / 2, 96, 96);
+        else SetBox("cimg" + N(i), 13 * cell.w / 106, 18 * cell.h / 116, 80 * cell.w / 106, 80 * cell.w / 106);
         SetClasses("card" + N(i), (first[i] >= 0 ? "card pl lit p" + N(static_cast<uint32_t>(first[i]) + 1) : std::string("card glass")) +
-                                      (cards ? " mini" : " six") + (!cards && i >= 24 ? " wide" : "") + (onCard[i] != 0 ? " who" : "") +
+                                      (cards ? " mini" : " six") + (wide ? " wide" : "") + (onCard[i] != 0 ? " who" : "") +
                                       ((cards && !anyChoosing) || i >= front_end::CardCount() ? " hide" : ""));
-        if (!cards && i >= 24) FitText("olab" + N(i), 186, 52.0f);
+        if (wide) {
+            SetBox("olab" + N(i), 126, 0, cell.w - 138, cell.h - 4);
+            SetProp("olab" + N(i), "line-height", std::to_string(cell.h - 4) + "dp");
+            FitText("olab" + N(i), cell.w - 148, 52.0f);
+        }
     }
 }
 
@@ -1883,40 +1966,164 @@ void SetAttr(const std::string& id, const char* name, const std::string& value) 
     }
 }
 
-// The course names on their tiles: one size for all 32 (the grid's one text size), the largest at which the
-// longest fits; measured once the page has laid them out.
-void FitNames() {
-    // The arenas: one size, the longest name's fit. The course buttons (226 wide): each name its own fit, from 40 dp.
-    // (Each grid fitted once a page and TV, when it is the one laid out: the other is hidden, its widths 0.)
-    static std::array<Rml::ElementDocument*, 2> s_courses{}, s_arenas{};
-    if (s_courses[g_tv % 2] != g_doc) {
+// A course's or an arena's name in two lines (the names under their pictures, a player's own panel): split at the space
+// that leaves the shorter longest line.
+std::string TwoLineName(const std::string& name, std::string* longest = nullptr) {
+    size_t best = std::string::npos;
+    for (size_t i = name.find(' '); i != std::string::npos; i = name.find(' ', i + 1)) {
+        const auto longer = [&](size_t at) { return std::max(at, name.size() - at - 1); };
+        if (best == std::string::npos || longer(i) < longer(best)) best = i;
+    }
+    if (name.size() <= 13 || best == std::string::npos) {
+        if (longest != nullptr) *longest = name;
+        return name;
+    }
+    const std::string first = name.substr(0, best), second = name.substr(best + 1);
+    if (longest != nullptr) *longest = first.size() > second.size() ? first : second;
+    return first + "<br/>" + second;
+}
+// The part of a course's strip (400 x 144 in its cup's movie) or an arena's picture (336 x 250) that fills W x H
+// without stretching it.
+std::string CoverRect(bool arena, uint32_t i, int W, int H) {
+    const int fullW = arena ? static_cast<int>(front_end_movie::kArenaW) : 400;
+    const int fullH = static_cast<int>(arena ? front_end_movie::kArenaH : front_end_movie::kBandHeight);
+    const int w = std::min(fullW, fullH * W / std::max(H, 1)), h = std::min(fullH, fullW * H / std::max(W, 1));
+    const uint32_t r = i % 5;
+    const int x = arena ? static_cast<int>(r / 3 * front_end_movie::kArenaW) : 0;
+    const int y = static_cast<int>(arena ? r % 3 * front_end_movie::kArenaH : i % 4 * front_end_movie::kBandHeight);
+    return std::to_string(x + (fullW - w) / 2) + " " + std::to_string(y + (fullH - h) / 2) + " " + std::to_string(w) + " " + std::to_string(h);
+}
+void SetSize(Rml::Element* e, int w, int h) {
+    if (w >= 0) e->SetProperty("width", std::to_string(w) + "dp");
+    if (h >= 0) e->SetProperty("height", std::to_string(h) + "dp");
+}
+void SetTop(Rml::Element* e, int top) { e->SetProperty("top", std::to_string(top) + "dp"); }
+
+// The course (or arena) page's fixed pieces at this window's shape: the tiles and what is in them, the cups, the vote
+// rows' insides. Placed once a page, shape, player count and TV; true while the names still wait for their size.
+struct CourseLayout {
+    front_end_layout::Courses c;
+    front_end_layout::Arenas a;
+};
+CourseLayout PlaceCourses(bool bt, int players) {
+    CourseLayout l;
+    l.c = front_end_layout::CoursesFor(g_shape, players);
+    if (bt) l.a = front_end_layout::ArenasFor(g_shape, players, l.c);
+    const front_end_layout::Courses& c = l.c;
+    struct Placed {
+        Rml::ElementDocument* doc = nullptr;
+        int width = 0, players = 0;
+        bool named = false;
+    };
+    static std::array<std::array<Placed, 2>, 2> s_placed{};
+    Placed& placed = s_placed[g_tv % 2][bt ? 1 : 0];
+    if (placed.doc != g_doc || placed.width != g_shape.width || placed.players != players) {
+        placed = {g_doc, g_shape.width, players, false};
+        const int total = bt ? 10 : 32;
+        for (int i = 0; i < total; ++i) {
+            const front_end_layout::Rect r = bt ? front_end_layout::ArenaTile(l.a, i)
+                                                : front_end_layout::TileRect(c, static_cast<int>(front_end::CupColumn(static_cast<uint32_t>(i / 4))), i % 4);
+            const std::string id = (bt ? "arena" : "course") + N(static_cast<uint32_t>(i));
+            SetBox(id, r.x, r.y, r.w, r.h);
+            Rml::Element* tile = Find(id);
+            if (tile == nullptr) continue;
+            // (Inside the 2 dp border: the picture, over its whole height or above the name's plate; the wash; the rails.)
+            const int w = r.w - 4, h = r.h - 4, pictureH = c.under && !bt ? h - c.nameH : h;
+            SetSize(tile->GetChild(0), w, pictureH);
+            if (!g_shape.exact) tile->GetChild(0)->SetAttribute("rect", CoverRect(bt, static_cast<uint32_t>(i), w, pictureH));
+            else tile->GetChild(0)->SetAttribute("rect", bt ? ArenaRect(static_cast<uint32_t>(i), 70)
+                                                            : "0 " + N(static_cast<uint32_t>(i % 4) * front_end_movie::kBandHeight) + " 400 " + N(front_end_movie::kBandHeight));
+            SetSize(tile->GetChild(1), w, pictureH);
+            Rml::Element* name = Find((bt ? "an" : "cn") + N(static_cast<uint32_t>(i)));
+            if (name == nullptr) continue;
+            if (bt) {
+                SetSize(name, w, -1);
+                SetTop(name, h - 44);
+                continue;
+            }
+            SetSize(tile->GetChild(2), w, -1);
+            SetSize(tile->GetChild(3), w, -1);
+            SetTop(tile->GetChild(3), pictureH - 5);
+            const std::string text = CourseName(front_end::CupCourse(static_cast<uint32_t>(i / 4), static_cast<uint32_t>(i % 4)));
+            // (16:10: a long name on two lines, or it is too small to read.)
+            const std::string shown = c.under || (!g_shape.exact && !c.rows && text.size() > 14) ? TwoLineName(text) : text;
+            if (name->GetInnerRML() != shown) name->SetInnerRML(shown);
+            const bool two = shown.size() > text.size();
+            SetSize(name, w - 4, c.under ? c.nameH - 4 : two ? 64 : 46);
+            SetTop(name, c.under ? pictureH + 2 : (h - (two ? 64 : 46)) / 2);
+            name->SetProperty("line-height", std::to_string(!c.under ? two ? 32 : 46 : two ? (c.nameH - 4) / 2 : c.nameH - 4) + "dp");
+        }
+        if (bt) {
+            for (int k = 0; k < 2; ++k) SetBox("acup" + N(static_cast<uint32_t>(k)), l.a.x + k * l.a.stepX + (l.a.w - l.a.cupSize) / 2, l.a.cupY, l.a.cupSize, l.a.cupSize);
+        }
+        for (int k = 0; k < 8 && !bt; ++k) {
+            const std::string n = N(static_cast<uint32_t>(k));
+            const front_end_layout::Rect r = front_end_layout::TileRect(c, static_cast<int>(front_end::CupColumn(static_cast<uint32_t>(k))), 0);
+            SetText("cban" + n, std::string(kCupArt[k].name) + (c.rows ? "" : " Cup"));
+            if (c.rows) { // (before the row: the icon, the name)
+                SetBox("cup" + n, r.x - 180, r.y + (r.h - 46) / 2, 46, 46);
+                SetBox("cban" + n, r.x - 132, r.y + (r.h - 36) / 2, 124, 36);
+            } else if (c.under) { // (over the column: the icon, the name beside it)
+                SetBox("cup" + n, r.x, c.cupY, 46, 46);
+                SetBox("cban" + n, r.x + 46, c.cupY + 5, r.w - 46, 36);
+            } else {
+                SetBox("cup" + n, r.x + (r.w - 46) / 2, c.cupY, 46, 46);
+                SetBox("cban" + n, r.x, c.cupY + 46, r.w, 36);
+            }
+        }
+        // The vote rows: 38 high at 16:9; a taller row's picture, tag and name in its middle, the name bigger.
+        for (uint32_t k = 0; k < 12; ++k) {
+            const int in = c.voteH - 4, face = c.voteH == 38 ? 34 : in - 2;
+            SetBox("vote-face" + N(k), 6, c.voteH == 38 ? 1 : 1, face, face);
+            SetBox("vote-tag" + N(k), face + 12, (in - 34) / 2);
+            SetBox("vote-name" + N(k), face + 100, 0, c.voteW - 106 - face, in);
+            SetProp("vote-name" + N(k), "line-height", std::to_string(in) + "dp");
+        }
+        const front_end_layout::Rect& v = c.previewShown ? c.preview : c.winner;
+        SetBox("prev", v.x, v.y, v.w, v.h);
+        SetBox("pvimg", 0, 0, v.w - 6, v.h - 6);
+        SetBox("pvname", v.x, c.previewShown ? c.previewNameY : v.Bottom() - 76, v.w, c.previewShown ? 57 : 72);
+        SetProp("pvname", "line-height", c.previewShown ? "56.7dp" : "72dp");
+        const int left = front_end_layout::FrameFor(g_shape, front_end_layout::Reach(g_shape, players)).title;
+        SetBox("pfacts", g_shape.exact ? 860 : std::max(c.factsRight - 1000, left + 270), 42, g_shape.exact ? 1000 : std::min(1000, c.factsRight - left - 270), 65);
+        SetProp("pfacts", "top", "41.6dp");
+        for (int p = 0; p < players && c.ownPanels; ++p) {
+            const std::string n = N(static_cast<uint32_t>(p)); // (the panel's place: its owner is DrawOwn's)
+            const front_end_layout::Rect r = front_end_layout::OwnRect(c, players, p);
+            SetBox("own" + n, r.x, r.y, r.w, r.h);
+            const int w = r.w - 4, h = r.h - 4;
+            SetBox("ownv" + n, 0, 52, w, h - 52 - 70);
+            SetBox("ownk" + n, w - 118, 2);
+            SetBox("ownn" + n, 4, h - 68, w - 8, 66);
+        }
+    }
+    // The names' size. The course buttons at 16:9 and narrower: each name its own fit, from 40 dp; under their pictures
+    // and the arenas': one size, the longest name's fit. (Measured once the page has laid them out: hidden, its
+    // widths are 0.)
+    if (!placed.named) {
+        const uint32_t total = bt ? 10 : 32;
+        const float base = bt ? 45.3f : c.under ? 36.0f : 40.0f;
         std::array<float, 32> fit{};
         bool ready = true;
-        for (uint32_t i = 0; i < 32 && ready; ++i) {
-            Rml::Element* e = Find("cn" + N(i));
-            const int width = e != nullptr && e->GetClientWidth() > 0 ? Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML()) : 0;
-            ready = width > 0;
-            if (ready) fit[i] = std::min(1.0f, e->GetClientWidth() * 0.96f / static_cast<float>(width));
+        for (uint32_t i = 0; i < total && ready; ++i) {
+            Rml::Element* e = Find((bt ? "an" : "cn") + N(i));
+            std::string text = bt ? ArenaName(i) : CourseName(front_end::CupCourse(i / 4, i % 4));
+            if (e != nullptr && !bt && e->GetNumChildren() > 1) TwoLineName(text, &text);
+            const float font = e != nullptr ? e->GetComputedValues().font_size() / Dp() : 0.0f;
+            const int width = e != nullptr && e->GetClientWidth() > 0 ? Rml::ElementUtilities::GetStringWidth(e, text) : 0;
+            ready = width > 0 && font > 0.0f;
+            // (What the width would be at the base size.)
+            if (ready) fit[i] = std::min(1.0f, e->GetClientWidth() * 0.96f / (static_cast<float>(width) * base / font));
         }
         if (ready) {
-            s_courses[g_tv % 2] = g_doc;
-            for (uint32_t i = 0; i < 32; ++i) Find("cn" + N(i))->SetProperty("font-size", std::to_string(40.0f * fit[i]) + "dp");
+            placed.named = true;
+            const float one = *std::min_element(fit.begin(), fit.begin() + total);
+            for (uint32_t i = 0; i < total; ++i) {
+                Find((bt ? "an" : "cn") + N(i))->SetProperty("font-size", std::to_string(base * (bt || c.under ? one : fit[i])) + "dp");
+            }
         }
     }
-    if (s_arenas[g_tv % 2] != g_doc) {
-        float scale = 1.0f;
-        bool ready = true;
-        for (uint32_t i = 0; i < 10 && ready; ++i) {
-            Rml::Element* e = Find("an" + N(i));
-            const int width = e != nullptr && e->GetClientWidth() > 0 ? Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML()) : 0;
-            ready = width > 0;
-            if (ready) scale = std::min(scale, e->GetClientWidth() * (276.0f / 288.0f) / static_cast<float>(width));
-        }
-        if (ready) {
-            s_arenas[g_tv % 2] = g_doc;
-            for (uint32_t i = 0; i < 10; ++i) Find("an" + N(i))->SetProperty("font-size", std::to_string(45.3f * scale) + "dp");
-        }
-    }
+    return l;
 }
 
 float NowFrames();
@@ -1986,15 +2193,23 @@ void DrawCourses(uint32_t joined, bool two) {
     const bool bt = front_end::Mode() >= 2;
     const uint32_t picks = bt ? 10u : 32u;
     SetClass("page", "arenas", bt);
+    const int players = std::popcount(joined);
+    const int reach = front_end_layout::Reach(g_shape, players);
+    PlaceFrame(reach);
     SetText("title", bt ? "Arenas" : "Courses");
+    const CourseLayout layout = PlaceCourses(bt, players);
+    const bool own = layout.c.ownPanels;
+    front_end::SetCourseRows(g_tv, layout.c.rows && !bt);
+    if (g_tv == 0) front_end::SetVotesByPort(own); // (32:9: the roulette's light goes round the panels, in their order)
     const auto tileId = [&](uint32_t i) { return (bt ? "arena" : "course") + N(i); };
-    const auto tileX = [&](uint32_t i) { return bt ? ArenaX(i) : TileX(static_cast<int>(i / 4)); };
-    const auto tileY = [&](uint32_t i) { return bt ? ArenaY(i) : TileY(static_cast<int>(i % 4)); };
+    const auto tile = [&](uint32_t i) {
+        return bt ? front_end_layout::ArenaTile(layout.a, static_cast<int>(i))
+                  : front_end_layout::TileRect(layout.c, static_cast<int>(front_end::CupColumn(i / 4)), static_cast<int>(i % 4));
+    };
     const auto name = [&](uint32_t i) { return bt ? ArenaName(i) : CourseName(front_end::CupCourse(i / 4, i % 4)); };
     const bool in = front_end::VoteIn();
     const int32_t drawn = front_end::Drawn();
     const bool decided = front_end::Decided();
-    const int32_t gold = front_end::RouletteRow(); // the vote list's row under the roulette's light (-1 none)
     // Where each player is: their vote, else their cursor.
     std::array<int32_t, 12> at{};
     std::array<int, 32> count{};
@@ -2011,11 +2226,14 @@ void DrawCourses(uint32_t joined, bool two) {
             if ((joined >> p & 1u) == 0 || (front_end::VoteOf(p) >= 0) != (pass == 0)) continue;
             order[n++] = p;
         }
-        if (pass == 0) {
+        if (pass == 0 && !own) {
             std::sort(order.begin(), order.begin() + n,
                       [](uint32_t a, uint32_t b) { return front_end::VoteOrderOf(a) < front_end::VoteOrderOf(b); });
         }
     }
+    // The vote list's row under the roulette's light (-1 none).
+    int32_t gold = -1;
+    for (uint32_t k = 0; k < n; ++k) gold = static_cast<int32_t>(order[k]) == front_end::RoulettePlayer() ? static_cast<int32_t>(k) : gold;
     // The preview: the vote under the roulette's light, the drawn one once decided, else the course most players
     // are on (the first such).
     int32_t shown = decided && drawn >= 0 && drawn < 12 ? front_end::VoteOf(static_cast<uint32_t>(drawn))
@@ -2039,27 +2257,38 @@ void DrawCourses(uint32_t joined, bool two) {
         const uint32_t i = static_cast<uint32_t>(at[p]);
         on[i] |= 1u << p;
         if (front_end::VoteOf(p) >= 0) voted[i] |= 1u << p;
-        want |= in ? 0u : 1u << (bt ? 8 + i / 5 : i / 4);
+        want |= in && !own ? 0u : 1u << (bt ? 8 + i / 5 : i / 4);
     }
-    FitNames();
     const std::string tileClass = bt ? "ctile atile" : "ctile";
     int mores = 0;
+    const bool covered = !layout.c.previewShown && decided; // (the drawn course's picture is over the tiles)
+    if (covered) {
+        for (uint32_t p = 0; p < 12; ++p) SetClass("cur" + N(p), "hide", true);
+    }
     for (uint32_t i = 0; i < 32; ++i) {
-        const bool here = i < picks && on[i] != 0;
+        const bool here = i < picks && on[i] != 0 && !covered;
         // (the frame, 3 dp off `cell` and 4 wide, lands on the tile's 2 dp border and 2 dp in: inset `cell` 5)
-        const Box4 cell{tileX(i) + 5, tileY(i) + 5, (bt ? 584 : kTileW) - 10, (bt ? 124 : kTileH) - 10};
+        const front_end_layout::Rect t = i < picks ? tile(i) : front_end_layout::Rect{};
+        const Box4 cell{t.x + 5, t.y + 5, t.w - 10, t.h - 10};
         who::Draw("tf", i, cell, on[i], voted[i], here, "cur", "tm", 4, mores);
         if (i >= picks) continue;
-        const bool lit = in && i == sh;
+        const bool lit = in && i == sh && !covered;
         SetClasses(tileId(i), lit ? tileClass + " gold live" : here && !in ? tileClass + " glass lit live who" : tileClass + " glass");
         if (!bt) SetClasses("cn" + N(i), lit || (here && !in) ? "cname t-lit" : "cname t-dim");
     }
     who::EndMores("tm", mores);
     front_end_movie::Want(want);
     SetSrc("pvimg", std::string("movie://") + kMovies[sc]);
-    SetAttr("pvimg", "rect", bt ? ArenaRect(sh, 121) : "0 " + N(sr * front_end_movie::kBandHeight) + " 400 " + N(front_end_movie::kBandHeight));
+    const front_end_layout::Rect& pv = layout.c.previewShown ? layout.c.preview : layout.c.winner;
+    SetAttr("pvimg", "rect", !g_shape.exact ? CoverRect(bt, sh, pv.w - 6, pv.h - 6) : bt ? ArenaRect(sh, 121) : "0 " + N(sr * front_end_movie::kBandHeight) + " 400 " + N(front_end_movie::kBandHeight));
     SetClass("prev", "gold", decided);
     SetText("pvname", name(sh));
+    // (No preview at 4:3 and 32:9: the drawn course's picture comes up big over the tiles, which step back.)
+    const bool big = !layout.c.previewShown;
+    SetClass("prev", "hide", big && !decided);
+    SetClass("pvname", "hide", big && !decided);
+    SetProp(bt ? "agrid" : "cgrid", "opacity", big && decided ? "0.4" : "1");
+    FitText("pvname", g_shape.exact ? 10000 : pv.w - 24, big ? 83.1f : g_shape.kind == front_end_layout::Kind::Wide ? 64.0f : 56.7f);
     // The vote list. The roulette's light: the row gold, its shine turning as the game's (common_w058_vote_gold_loop:
     // gold_parts' texture turns 7.2 degrees a frame, a turn every 50 frames); decided, the drawn row's name darkens and
     // comes back (decision_color, 50 frames, looping: the name's colour 197 197 112, 55 55 55 at 25, 192 192 100 at 50).
@@ -2074,11 +2303,10 @@ void DrawCourses(uint32_t joined, bool two) {
     std::snprintf(decidedColour, sizeof(decidedColour), "rgb(%d, %d, %d)", static_cast<int>(lerp(197, 55, 192)),
                   static_cast<int>(lerp(197, 55, 192)), static_cast<int>(lerp(112, 55, 100)));
     for (uint32_t k = 0; k < 12; ++k) {
-        SetClass("vote" + N(k), "hide", k >= n);
-        if (k >= n) continue;
-        // (the courses: two columns of six beside the preview; the arenas: one down the right, as before)
-        if (bt) SetBox("vote" + N(k), 1380, 380 + static_cast<int>(k) * 40, 480, 38);
-        else SetBox("vote" + N(k), kColumnsX + 420 + static_cast<int>(k / 6) * 724, 604 + static_cast<int>(k % 6) * 40, 690, 38);
+        SetClass("vote" + N(k), "hide", k >= n || own);
+        if (k >= n || own) continue;
+        const front_end_layout::Rect row = front_end_layout::VoteRect(layout.c, static_cast<int>(k));
+        SetBox("vote" + N(k), row.x, row.y, row.w, row.h);
         const uint32_t p = order[k];
         const int32_t v = front_end::VoteOf(p);
         const bool lit = static_cast<int32_t>(k) == gold;
@@ -2096,6 +2324,43 @@ void DrawCourses(uint32_t joined, bool two) {
         SetText("vote-tag" + N(k), "P" + N(p + 1));
         SetText("vote-name" + N(k), v >= 0 ? name(static_cast<uint32_t>(v) % picks) : "...");
         SetClasses("vote-name" + N(k), v >= 0 ? (static_cast<int32_t>(k) == gold ? "vname t-lit" : "vname t-white") : "vname t-dim");
+        FitText("vote-name" + N(k), g_shape.exact ? 10000 : row.w - layout.c.voteH - 100, g_shape.exact ? 42.0f : std::min(52.0f, 42.0f * static_cast<float>(row.h) / 40.0f));
+    }
+    // 32:9: a panel a player, half each side in port order, as on Characters & Vehicles: the course they are on, OK! once
+    // voted; the roulette's light goes from panel to panel, the drawn one's stays lit.
+    for (uint32_t k = 0, p = 0; k < 12; ++k) {
+        while (p < 12 && (joined >> p & 1u) == 0) ++p;
+        const std::string id = N(k);
+        const bool has = own && p < 12;
+        if (!has) {
+            SetClass("own" + id, "hide", true);
+            continue;
+        }
+        const uint32_t i = static_cast<uint32_t>(at[p]) % picks;
+        const bool voted = front_end::VoteOf(p) >= 0, lit = static_cast<int32_t>(p) == front_end::RoulettePlayer();
+        SetClasses("own" + id, "own pl p" + N(p + 1) + (lit ? " gold" : voted ? " lit" : ""));
+        if (Rml::Element* panel = Find("own" + id)) {
+            if (lit) panel->SetProperty("decorator", goldShine);
+            else if (panel->GetLocalProperty("decorator") != nullptr) panel->RemoveProperty("decorator");
+        }
+        Rml::Element* tag = Find("own" + id) != nullptr ? Find("own" + id)->GetChild(1) : nullptr;
+        if (tag != nullptr && tag->GetInnerRML() != "P" + N(p + 1)) {
+            tag->SetInnerRML("P" + N(p + 1));
+            tag->SetClassNames("tag p" + N(p + 1));
+        }
+        const front_end_layout::Rect r = front_end_layout::OwnRect(layout.c, players, static_cast<int>(k));
+        SetSrc("ownf" + id, FaceSrc(p));
+        SetSrc("ownv" + id, std::string("movie://") + kMovies[bt ? 8 + i / 5 : i / 4]);
+        SetAttr("ownv" + id, "rect", CoverRect(bt, i, r.w - 4, r.h - 4 - 122));
+        SetProp("ownv" + id, "opacity", voted ? "1" : "0.6");
+        SetClass("ownk" + id, "hide", !voted);
+        std::string line;
+        const std::string two = TwoLineName(name(i), &line);
+        SetText("ownn" + id, two);
+        SetProp("ownn" + id, "line-height", two.size() > std::strlen(name(i)) ? "33dp" : "66dp");
+        // (One size in every panel: the longest line of any course's name at it is 15 letters.)
+        SetProp("ownn" + id, "font-size", "38dp");
+        ++p;
     }
     char text[96];
     SetText("band", decided ? std::string(name(sh)) + "!"
@@ -2108,6 +2373,9 @@ void DrawCourses(uint32_t joined, bool two) {
     else std::snprintf(text, sizeof(text), "Race %u of %u   %s %s%s", front_end::SeriesRace(), front_end::SeriesRaces(),
                        kRowOptions[1][rules[0] % 4], kRowOptions[0][mode], two ? "   Two TVs" : "");
     SetText("pfacts", text);
+    const int left = front_end_layout::FrameFor(g_shape, reach).title;
+    FitText("pfacts", g_shape.exact ? 10000 : std::min(1000, layout.c.factsRight - left - 270), 64.2f);
+    FitBand(reach);
 }
 
 
@@ -2154,7 +2422,8 @@ constexpr Key kArrowLightW[] = {{0, 1, 0}, {1, 2.79f, 0.441f}, {1, 2.79f, 0.027f
 constexpr Key kArrowLightH[] = {{0, 1, 0}, {1, 2.244f, 0.441f}, {1, 2.244f, 0.027f}, {30, 1, -0.043f}};
 constexpr Key kArrowLightAlpha[] = {{0, 255, -9.107f}, {28, 0, 0}};
 constexpr float kPageOutFrames = 11, kPageGapFrames = 3, kPageInFrames = 11;
-constexpr float kPageSlide = 1920; // dp: a whole screen, off the side (the game's controls leave the screen)
+// dp: a whole screen, off the side (the game's controls leave the screen)
+float PageSlide() { return static_cast<float>(std::max(1920, g_shape.width)); }
 template <size_t N> float Curve(const Key (&keys)[N], float f) { return Curve(keys, N, f); }
 
 enum AnimKind { kAnimSelect, kAnimOk, kAnimPageIn, kAnimPageOut, kAnimArrow };
@@ -2197,7 +2466,7 @@ void Animate(const std::string& id, AnimKind kind, float slide = 0, float wait =
     Anim a{target, nullptr, kind, NowFrames(), slide, wait, outClass};
     // (No light for the focus frame, a plate only, a player's row, whose parts have ids of their own, or a course row:
     // grown as one piece, a light as wide as the row drew its name a second time, well off the first.)
-    const bool light = id != "fr" && id.rfind("row", 0) != 0 && id.rfind("course", 0) != 0;
+    const bool light = id != "fr" && id != "prev" && id.rfind("row", 0) != 0 && id.rfind("course", 0) != 0;
     if (kind != kAnimPageIn && kind != kAnimPageOut && light && target->GetParentNode() != nullptr) {
         // The light: a copy of the button without its plate, over it, letting the mouse through.
         Rml::ElementPtr copy = target->Clone();
@@ -2295,6 +2564,7 @@ struct Seen {
     uint32_t loops = 0;
     std::array<uint32_t, 12> card{}, stage{}, vehicle{}, drift{};
     std::array<int32_t, 12> vote{};
+    bool decided = false;
     std::array<uint32_t, 12> cursor{};
     std::array<uint32_t, 12> panel{}, picked{};
     std::array<uint32_t, 12> arrow{};
@@ -2325,11 +2595,11 @@ void Watch(uint32_t joined) {
         if (g_seen.screen >= 0 && std::strcmp(kScreens[g_seen.screen % 5], kScreens[screen % 5]) != 0) {
             const std::string old = kScreens[g_seen.screen % 5];
             SetClass("page", ("out-" + old).c_str(), true);
-            Animate(old, kAnimPageOut, -dir * kPageSlide, 0, "out-" + old);
+            Animate(old, kAnimPageOut, -dir * PageSlide(), 0, "out-" + old);
             wait = kPageOutFrames + kPageGapFrames;
             g_pageChangeAt = now;
         }
-        Animate(kScreens[screen % 5], kAnimPageIn, dir * kPageSlide, wait);
+        Animate(kScreens[screen % 5], kAnimPageIn, dir * PageSlide(), wait);
         g_seen.screen = screen;
         g_seen.focusId.clear();
         for (uint32_t p = 0; p < 12; ++p) {
@@ -2400,6 +2670,12 @@ void Watch(uint32_t joined) {
             g_seen.picked[p] = picked;
         }
     } else if (screen == 2) {
+        // (The drawn course's big picture, where there is no preview: it comes up growing, as the buttons do.)
+        if (front_end::Decided() && !g_seen.decided && (g_shape.kind == front_end_layout::Kind::Narrow || g_shape.kind == front_end_layout::Kind::Ultra)) {
+            Animate("prev", kAnimSelect);
+            Animate("pvname", kAnimSelect);
+        }
+        g_seen.decided = front_end::Decided();
         for (uint32_t p = 0; p < 12; ++p) { // a cursor's move: the tile's select; a vote: the tag's OK
             if ((joined >> p & 1u) == 0) continue;
             const int32_t v = front_end::VoteOf(p);
@@ -2411,6 +2687,9 @@ void Watch(uint32_t joined) {
         }
     }
 }
+
+// The pages that place themselves by the window's shape (doc 113); the others are whole 16:9 pages.
+bool Reshapes(uint32_t screen) { return screen == 1 || screen == 2; }
 
 bool DrawRml(bool active) {
     if (!aurora::rmlui::is_initialized()) {
@@ -2464,9 +2743,14 @@ bool DrawRml(bool active) {
     }
     front_end_movie::Pump();
     FeedMouse(context);
-    // dp = the mockup's pixels: F10's size step (settings_scale.h), so a 4:3 window fits the page by its width.
+    // dp: 1080 to the window's height at every shape, 4:3 the narrowest (doc 113, front_end_layout.h): each page
+    // places itself by the window's width. The lobby (Join) is still a whole 16:9 page, fitted by the smaller of width
+    // and height (settings_scale.h), as at 16:9 itself.
     const Rml::Vector2i size = context->GetDimensions();
-    if (const float dp = ResolutionScale(static_cast<float>(size.x), static_cast<float>(size.y)); dp > 0.0f) {
+    const float sizeX = static_cast<float>(size.x), sizeY = static_cast<float>(size.y);
+    const front_end_layout::Shape shape = front_end_layout::ShapeFor(sizeX, sizeY);
+    const bool fitted = shape.exact || !Reshapes(front_end::Screen());
+    if (const float dp = fitted ? ResolutionScale(sizeX, sizeY) : front_end_layout::PageScale(sizeX, sizeY); dp > 0.0f) {
         aurora::rmlui::set_ui_scale(dp);
     }
     const uint32_t joined = front_end::Joined();
@@ -2477,11 +2761,22 @@ bool DrawRml(bool active) {
         g_doc = tv == 0 ? main : g_doc2;
         g_tv = tv;
         g_perTv = g_doc2 != nullptr;
+        // (TV 2's page is laid out at the first window's size: aurora's record_second_frame.)
+        g_shape = fitted ? front_end_layout::Shape{} : shape;
+        static std::array<int, 2> s_width{};
+        if (s_width[tv] != g_shape.width) {
+            s_width[tv] = g_shape.width;
+            RT_LOGF("front-end", "front end: page: TV %u is %d dp wide (%d x %d)%c", tv + 1, g_shape.width, size.x, size.y, 10);
+        }
         SetClass("page", "on-lobby", screen == 0);
         SetClass("page", "on-chars", screen == 1);
         SetClass("page", "on-courses", screen == 2);
         SetClass("page", "on-teams", screen == 3);
         SetClass("page", "on-tvs", screen == 4);
+        if (!Reshapes(screen)) {
+            PlaceFrame(1860);
+            FitBand(1860);
+        }
         if (screen == 0) {
             DrawLobby(joined, count);
         } else if (screen == 1) {

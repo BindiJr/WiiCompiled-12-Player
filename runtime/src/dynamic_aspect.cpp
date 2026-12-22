@@ -3,7 +3,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include "abi_bridge.h"
 #include "aurora_events.h"
+#include "guest_abi/guest_region.h"
+#include "guest_function_imports.h"
 #include "runtime_log.h"
 #include "hle/gx/gx_dynamic_aspect.h"
 
@@ -16,6 +19,12 @@ extern "C" int g_gxFrameCount;
 namespace {
 
 bool g_widescreen = true;
+// The scene up now is a menu loaded in a window narrower than 16:9: set up as the game's own 4:3 (doc 113). Its 4:3
+// background fills the height; the 16:9 one, widened downwards, stops short of the top and bottom.
+bool g_menuIn43 = false;
+float g_surfaceAspect = 0.0f;
+uint32_t g_surfaceWidth = 0, g_surfaceHeight = 0;
+bool SceneWidescreen() { return g_widescreen && !g_menuIn43; }
 bool g_forceAspect = false;
 std::atomic_bool g_requestedForceAspect{false};
 bool g_policyDirty = false;
@@ -130,11 +139,14 @@ void WriteEggScreenRecord(uint32_t recordAddr, uint32_t width) {
 
 void ApplyEggScreenRecords(uint32_t surfaceWidth, uint32_t surfaceHeight) {
     using namespace MkwDynamicAspect;
+    g_surfaceWidth = surfaceWidth;
+    g_surfaceHeight = surfaceHeight;
+    g_surfaceAspect = surfaceHeight > 0 ? static_cast<float>(surfaceWidth) / static_cast<float>(surfaceHeight) : 0.0f;
     if (g_forceAspect) {
         surfaceWidth = g_widescreen ? 16u : 4u;
         surfaceHeight = g_widescreen ? 9u : 3u;
     }
-    const float referenceAspect = g_widescreen ? kPresentationAspect169 : kPresentationAspect43;
+    const float referenceAspect = SceneWidescreen() ? kPresentationAspect169 : kPresentationAspect43;
     const uint32_t width43 =
         EggRecordWidth(kEggRecordWidth43, surfaceWidth, surfaceHeight, referenceAspect);
     const uint32_t width169 =
@@ -219,8 +231,28 @@ bool MkwWidescreenForSceneLoad() {
         RT_LOG(RT_TAG_RUNTIME) << "aspect ratio " << (g_widescreen ? "16:9" : "4:3") << " from this load on (frame "
                                << g_gxFrameCount << ")" << std::endl;
     }
-    return g_widescreen;
+    return SceneWidescreen();
 }
+
+// SectionMgr::LoadSection: a menu's or a race's scene is about to be made (the old one gone). Menus in a window narrower
+// than 16:9 take the 4:3 layout before their pages are built; anything else (every race) the layout it always had.
+// (0x3F-0x43 the title and main menu, 0x45-0x5F the pages after them; 0x44 is the attract demo.) Kept for the whole
+// scene: a window resized during it widens or narrows the shape it loaded with.
+extern "C" void SectionMgr_LoadSection_80634fbc(CpuContext* ctx) {
+    const uint32_t mgr = ctx->gpr[3];
+    const uint32_t next = Memory::Read32(mgr + 0x0Cu); // (the section being loaded; +4 is the one booted into)
+    const bool menu = next >= 0x3Fu && next <= 0x5Fu && next != 0x44u;
+    const bool in43 = menu && g_widescreen && !g_forceAspect && g_surfaceAspect > 0.0f && g_surfaceAspect < 1.76f;
+    if (in43 != g_menuIn43) {
+        g_menuIn43 = in43;
+        g_lastEggWidth43 = 0; // (so the game sets its screens up again)
+        ApplyEggScreenRecords(g_surfaceWidth, g_surfaceHeight);
+        RT_LOG(RT_TAG_RUNTIME) << "section 0x" << std::hex << next << std::dec << (in43 ? ": the 4:3 menu layout" : ": the 16:9 layout")
+                               << " (window " << g_surfaceAspect << ")" << std::endl;
+    }
+    MKW_GUEST_NEXT(80634FBC)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80634FBC, SectionMgr_LoadSection_80634fbc, "SectionMgr_LoadSection_80634fbc");
 
 void ConfigureMkwDynamicAspect(bool widescreen, bool forceAspect, uint32_t surfaceWidth, uint32_t surfaceHeight) {
     g_widescreen = widescreen;

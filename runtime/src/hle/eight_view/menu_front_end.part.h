@@ -59,14 +59,25 @@ void SetCardColumns(uint32_t tv, uint32_t columns) { g_cardColumns[tv % 2] = col
 constexpr std::array<uint8_t, 26> kPairOrder{8, 10, 12, 4, 0, 2, 6, 18, 19, 16, 21, 22,
                                              9, 11, 13, 5, 1, 3, 7, 14, 15, 17, 20, 23,
                                              24, 25}; // (the Mii outfit cards, doc 106: a third row of two)
-// A card's place in the grid (the 12-wide grid's pairs, or the cards' own order).
+// A card's place in the grid (the 12-wide grid's pairs, 13 wide the same with a Mii outfit at each row's end (4:3,
+// doc 113), or the cards' own order), and the card in a place.
+uint32_t CardAt(uint32_t place, uint32_t columns) {
+    if (columns == 13) place = place % 13 == 12 ? 24 + place / 13 : place / 13 * 12 + place % 13;
+    return columns >= 12 && place < kPairOrder.size() ? kPairOrder[place] : place;
+}
 uint32_t CardPlace(uint32_t card, uint32_t columns) {
-    if (columns != 12) return card;
+    if (columns < 12) return card;
     for (uint32_t i = 0; i < kPairOrder.size(); ++i) {
-        if (kPairOrder[i] == card) return i;
+        if (CardAt(i, columns) == card) return i;
     }
     return card;
 }
+// The course page a cup a row (4:3, doc 113) on each TV: left and right then go along the cup, up and down to the next.
+std::array<bool, 2> g_courseRows{};
+void SetCourseRows(uint32_t tv, bool rows) { g_courseRows[tv % 2] = rows; }
+// The votes in the players' order, not the order cast (32:9's panels): the way the roulette's light goes round.
+bool g_votesByPort = false;
+void SetVotesByPort(bool on) { g_votesByPort = on; }
 } // namespace front_end
 extern "C" void RealControllerHolder_SetDriftType_80520f2c(CpuContext* ctx); // race_input.part.h's hook
 namespace {
@@ -146,6 +157,7 @@ struct FrontEnd {
     std::array<uint32_t, PAD_MAX_CONTROLLERS> voteOrder{};
     uint32_t votes = 0;
     int32_t drawn = -1;
+    std::array<uint32_t, PAD_MAX_CONTROLLERS> voteRows{}; // the players in the order the roulette goes round them
     bool roulette = false, decided = false;
     uint32_t voters = 0, hop = 0, hops = 0, hopIn = 0, decideIn = 0;
     float rPos = 0.0f, rSpeed = 0.0f; // the roulette's light: its place down the list (rows) and speed (rows a frame)
@@ -677,7 +689,7 @@ void CharsStep(uint32_t port, uint16_t now) {
         k = std::min(k, length(r) - 1);
         if (left) k = (k + length(r) - 1) % length(r);
         else if (right) k = (k + 1) % length(r);
-        c = kCols == 12 ? front_end::kPairOrder[r * kCols + k] : r * kCols + k;
+        c = front_end::CardAt(r * kCols + k, kCols);
         if (c != was) {
             Sfx(kSndMove, port);
         } else if (a && kCards[c].character == 0xFF) {
@@ -1019,7 +1031,7 @@ uint32_t VoteRows(uint32_t* rows) {
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
         if ((g_fe.joined >> p & 1u) != 0 && g_fe.vote[p] >= 0) rows[n++] = p;
     }
-    std::sort(rows, rows + n, [](uint32_t a, uint32_t b) { return g_fe.voteOrder[a] < g_fe.voteOrder[b]; });
+    if (!front_end::g_votesByPort) std::sort(rows, rows + n, [](uint32_t a, uint32_t b) { return g_fe.voteOrder[a] < g_fe.voteOrder[b]; });
     return n;
 }
 
@@ -1048,6 +1060,7 @@ void CastVote(uint32_t port, uint32_t index) {
     const uint32_t win = static_cast<uint32_t>(SDL_GetTicks() * 2654435761ull >> 9) % n;
     g_fe.drawn = static_cast<int32_t>(rows[win]);
     g_fe.voters = n;
+    std::copy(rows, rows + n, g_fe.voteRows.begin());
     g_fe.roulette = true;
     g_fe.hop = 0;
     g_fe.hops = win;  // (the drawn row's place in the list)
@@ -1060,6 +1073,7 @@ void CastVote(uint32_t port, uint32_t index) {
 // Each frame on Courses: the roulette's hops (a sound each), the stop (the decide sound), then the race.
 void DecideStep() {
     if (g_fe.decideIn != 0) {
+        if (g_fe.decideIn == 110 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed("fe-decided"); // (test pictures)
         if (--g_fe.decideIn == 0) {
             g_fe.startWanted = true;
         }
@@ -1128,6 +1142,14 @@ void CoursesStep(uint32_t port, uint16_t now) {
         if ((now & PAD_BUTTON_UP) != 0) at = at / 5 * 5 + (at + 4) % 5;
         else if ((now & PAD_BUTTON_DOWN) != 0) at = at / 5 * 5 + (at + 1) % 5;
     } else { // (a cup a column, its 4 courses down it: left/right the next column's cup, the same row)
+        if (front_end::g_courseRows[front_end::Tv(port) % 2]) { // (4:3: a cup a row; the directions swapped)
+            uint16_t turned = 0;
+            if ((now & PAD_BUTTON_LEFT) != 0) turned = PAD_BUTTON_UP;
+            else if ((now & PAD_BUTTON_RIGHT) != 0) turned = PAD_BUTTON_DOWN;
+            else if ((now & PAD_BUTTON_UP) != 0) turned = PAD_BUTTON_LEFT;
+            else if ((now & PAD_BUTTON_DOWN) != 0) turned = PAD_BUTTON_RIGHT;
+            now = static_cast<uint16_t>((now & ~(PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT | PAD_BUTTON_UP | PAD_BUTTON_DOWN)) | turned);
+        }
         if ((now & PAD_BUTTON_LEFT) != 0) at = kColumnCup[(kCupColumn[at / 4 % 8] + 7) % 8] * 4 + at % 4;
         else if ((now & PAD_BUTTON_RIGHT) != 0) at = kColumnCup[(kCupColumn[at / 4 % 8] + 1) % 8] * 4 + at % 4;
         if ((now & PAD_BUTTON_UP) != 0) at = at / 4 * 4 + (at + 3) % 4;
@@ -2709,8 +2731,8 @@ uint32_t VoteOrderOf(uint32_t port) { return g_fe.voteOrder[port]; }
 bool VoteIn() { return g_fe.roulette; }
 int32_t Drawn() { return g_fe.drawn; }
 bool Decided() { return g_fe.decided; }
-int32_t RouletteRow() { // the vote list's row under the light (-1 none)
-    return g_fe.roulette && g_fe.voters > 0 ? static_cast<int32_t>(g_fe.hop % g_fe.voters) : -1;
+int32_t RoulettePlayer() { // the player whose vote is under the light (-1 none)
+    return g_fe.roulette && g_fe.voters > 0 ? static_cast<int32_t>(g_fe.voteRows[g_fe.hop % g_fe.voters]) : -1;
 }
 uint32_t CupCourse(uint32_t cup, uint32_t row) { return kCups[cup % 8][row % 4]; }
 uint32_t CupColumn(uint32_t cup) { return kCupColumn[cup % 8]; }
