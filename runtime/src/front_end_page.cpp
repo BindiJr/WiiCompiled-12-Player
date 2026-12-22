@@ -69,6 +69,7 @@ std::string MiiTabText(uint32_t port);
 uint32_t VehicleOf(uint32_t port);
 uint32_t MousePort();
 uint32_t CupCourse(uint32_t cup, uint32_t row);
+uint32_t CupColumn(uint32_t cup); // the course page's column (doc 110: Nitro and Retro by turns)
 uint32_t CursorOf(uint32_t port);
 int32_t VoteOf(uint32_t port);
 uint32_t VoteOrderOf(uint32_t port);
@@ -342,16 +343,27 @@ img.model { width: 116dp; height: 116dp; }
 .dbox.empty { border: 1dp #5a5a5a96; }
 .dbox .frame { left: -5dp; top: -5dp; width: 192dp; height: 50dp; display: none; }
 .dbox.picking .frame { display: block; }
-/* Courses (doc 102 section 8.2): 8 cups as rows of 4 tiles, each its course's band of the cup's movie; the
-   preview and the vote list on the right. */
-.cup { left: 60dp; width: 84dp; height: 84dp; }
-.ctile { width: 292dp; height: 84dp; }
-.ctile img.mv { left: 0dp; top: 0dp; width: 288dp; height: 80dp; }
-.ctile.pl img.mv { left: -1dp; top: -1dp; width: 288dp; height: 80dp; }
-.ctile .dim { left: 0dp; top: 0dp; width: 288dp; height: 80dp; background-color: #0a0a0e80; }
+/* Courses (doc 110, option B, the user's pick): 8 cups as columns, each the game's course page: the cup's icon over
+   its banner (the game's blue-to-teal checker strip, fading at both ends; the cup's name in the buttons' lit style),
+   then its 4 course buttons, each its band of the cup's movie dressed as the game's (screen-REFCOURSES-1): dark gold
+   rails top and bottom, bright when a player is on it; an olive wash when nobody is; the name big, cream on brown
+   (KartLit) lit, KartDim not. The preview and the vote list (two columns of six) under them. */
+.cup { width: 46dp; height: 46dp; top: 99dp; }
+.cban { top: 145dp; width: 220dp; height: 36dp; text-align: center; font-size: 30dp; line-height: 36dp;
+        decorator: image(game://Scene/UI/MenuMulti.szs/button/timg/tt_pattern_chek_alpha_nasi_32x32.tpl#ink repeat),
+                   linear-gradient(90deg, #1446c800, #1662e8f0 22%, #14a6c8f0 78%, #14a6c800); }
+.ctile { width: 220dp; height: 86dp; }
+.ctile.glass { border: 2dp #4a4418; }
+.ctile img.mv { left: 0dp; top: 0dp; width: 216dp; height: 82dp; }
+.ctile.pl img.mv { left: -1dp; top: -1dp; width: 216dp; height: 82dp; }
+.ctile .dim { left: 0dp; top: 0dp; width: 216dp; height: 82dp; background-color: #3a3214a8; }
 .ctile.live .dim { display: none; }
-.ctile .cname { left: 0dp; width: 288dp; top: 36dp; height: 44dp; text-align: center; font-size: 45.3dp; line-height: 44dp; }
+.ctile .rail { left: 0dp; width: 216dp; height: 5dp; background-color: #6e641e; }
+.ctile .rail.b { top: 77dp; }
+.ctile.live .rail { background-color: #b7a800; }
+.ctile .cname { left: 2dp; width: 212dp; top: 18dp; height: 46dp; text-align: center; font-size: 40dp; line-height: 46dp; }
 .ctile.gold { border: 4dp #ecc046; }
+#page.arenas .ctile .rail { display: none; }
 .tag.locked { border: 3dp #ffffff; }
 .tag.more { background-color: #3c3c44; }
 .tag.mini { width: 50dp; height: 26dp; border-radius: 5dp; font-size: 27dp; line-height: 23dp; }
@@ -364,24 +376,31 @@ img.model { width: 116dp; height: 116dp; }
 /* Arenas (battle's course page): the battle cups (Wii, Retro) as two columns, each its icon and its 5 arenas down it,
    each tile its arena's strip of the cup's movie (thp/battle: a 336 x 250 picture an arena), as the game's course
    buttons show a band; the names the course tiles' size. */
-#agrid, #cgrid { left: 0dp; top: 0dp; }
+#agrid, #cgrid { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
 #agrid { display: none; }
 #page.arenas #agrid { display: block; }
 #page.arenas #cgrid { display: none; }
 .acup { width: 84dp; height: 84dp; top: 140dp; }
 .atile { width: 584dp; height: 124dp; }
 .atile img.mv, .atile .dim { width: 580dp; height: 120dp; }
+.atile .dim { background-color: #0a0a0e80; }
+.atile.glass { border: 2dp #808088; }
 .atile.pl img.mv { width: 580dp; height: 120dp; }
 .atile .cname { width: 580dp; top: 76dp; }
-#prev { left: 1380dp; top: 136dp; width: 480dp; height: 173dp; border: 3dp #808088; }
+#prev { left: 38dp; top: 604dp; width: 400dp; height: 150dp; border: 3dp #b7a800; }
 #prev.gold { border: 4dp #ecc046; }
-#prev img { left: 0dp; top: 0dp; width: 474dp; height: 167dp; }
-#pvname { left: 1380dp; width: 480dp; top: 314dp; text-align: center; line-height: 56.7dp; }
+#prev img { left: 0dp; top: 0dp; width: 394dp; height: 144dp; }
+#pvname { left: 38dp; width: 400dp; top: 760dp; text-align: center; line-height: 56.7dp; }
+#page.arenas #prev { left: 1380dp; top: 136dp; width: 480dp; height: 173dp; border: 3dp #808088; }
+#page.arenas #prev.gold { border: 4dp #ecc046; }
+#page.arenas #prev img { width: 474dp; height: 167dp; }
+#page.arenas #pvname { left: 1380dp; width: 480dp; top: 314dp; }
+#page.arenas .vrow .vname { width: 340dp; }
 #pfacts { left: 860dp; width: 1000dp; top: 41.6dp; text-align: right; white-space: pre; font-family: "KartTitle"; font-size: 64.2dp; line-height: 64.2dp; }
 .vrow { left: 1380dp; width: 480dp; height: 38dp; }
 .vrow img { left: 6dp; top: 1dp; width: 34dp; height: 34dp; }
 .vrow .tag { left: 46dp; top: 0dp; }
-.vrow .vname { left: 134dp; width: 340dp; top: 0dp; font-size: 45.3dp; line-height: 36dp; }
+.vrow .vname { left: 134dp; width: 550dp; top: 0dp; font-size: 45.3dp; line-height: 36dp; }
 .vrow.gold { border: 3dp #ecc046; decorator: vertical-gradient(#c89a28f0 #8a6814f0); }
 .stack { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
 /* The slanted look (MKW_FRONT_END_LOOK=slant, doc 102 section 8.4): as the game's pages, whole stacks of buttons turn
@@ -526,7 +545,7 @@ std::string Tag(const char* id, int player, int left, int top) {
     return buf;
 }
 
-// MKW_FRONT_END_LOOK=slant: the slanted look (the course rows also step right, Cascade() a row).
+// MKW_FRONT_END_LOOK=slant: the slanted look.
 bool Slant() {
     static const bool s_slant = [] {
         const char* v = EnvSwitches::Get("MKW_FRONT_END_LOOK");
@@ -534,9 +553,9 @@ bool Slant() {
     }();
     return s_slant;
 }
-int Cascade() { return Slant() ? 22 : 0; }
 
-// The courses' grid (mockup 3): the cup icon's column, then 4 tiles of 292 x 84, a row every 94.
+// The courses (doc 110, option B): a cup a column, the game's course page eight times over: the cup's icon over its
+// checker banner, then its 4 course buttons (226 x 90, one every 96) down it; the columns Nitro and Retro by turns.
 constexpr const char* kMovies[10] = {"kinoko", "flower", "star",    "special",    "koura",
                                      "banana", "konoha", "thunder", "battle_wii", "battle_retro"};
 // The arenas (ids 0x20-0x29, the game's order: the Wii cup's 5, the Retro cup's 5), and their grid: a cup a column.
@@ -555,8 +574,10 @@ std::string ArenaRect(uint32_t i, uint32_t height) {
     return std::to_string(x) + " " + std::to_string(y + (front_end_movie::kArenaH - height) / 2) + " " +
            std::to_string(front_end_movie::kArenaW) + " " + std::to_string(height);
 }
-int TileX(int c, int r) { return 60 + 92 + r * 300 + c * Cascade() / 3; }
-int TileY(int c) { return 136 + c * 94; }
+constexpr int kTileW = 220, kTileH = 86, kColumnW = kTileW, kColumnStep = 232, kColumnsX = (1920 - (8 * kColumnStep - (kColumnStep - kColumnW))) / 2;
+int CupX(int c) { return kColumnsX + static_cast<int>(front_end::CupColumn(static_cast<uint32_t>(c))) * kColumnStep; }
+int TileX(int c) { return CupX(c); }
+int TileY(int r) { return 191 + r * 100; }
 
 // The game's reconnect window (DrawPadWindow; menu_front_end.part.h PadWait): the wash's checker cells, the bubble with
 // the game's words (Common.bmg 9900, its three lines), the controller's box (common_w055: the frame tinted in the
@@ -716,8 +737,8 @@ std::string PageRml() {
                       Tag("", p + 1, 0, 0).c_str(), p);
         chars += buf;
     }
-    // Courses (doc 102 section 8.2): the 8 cups as rows (the cup's icon, its 4 courses as tiles, each its band of the
-    // cup's movie, the name on it), a cursor tag for each player; the preview and the vote list on the right.
+    // Courses (doc 110): the 8 cups as columns (the cup's icon and banner, its 4 courses as buttons down it, each its
+    // band of the cup's movie, the name on it), a cursor tag for each player; the preview and the vote list under them.
     std::string courses = "<div class=\"stack\" id=\"cstack\"><div id=\"agrid\">";
     for (uint32_t c = 0; c < 2; ++c) {
         std::snprintf(buf, sizeof(buf), "<img class=\"acup\" id=\"acup%u\" style=\"left: %ddp;\" src=\"game://Scene/UI/MenuMulti.szs/button/timg/%s.tpl\"/>\n",
@@ -734,30 +755,32 @@ std::string PageRml() {
     }
     courses += "</div><div id=\"cgrid\">";
     for (int c = 0; c < 8; ++c) {
+        std::snprintf(buf, sizeof(buf), "<div class=\"cban t-lit\" id=\"cban%d\" style=\"left: %ddp;\">%s Cup</div>\n", c, CupX(c), kCupArt[c].name);
+        courses += buf;
         std::snprintf(buf, sizeof(buf),
                       "<img class=\"cup\" id=\"cup%d\" style=\"left: %ddp; top: %ddp;\" "
                       "src=\"game://Scene/UI/MenuMulti.szs/button/timg/tt_cup_icon_%s_00.tpl\"/>\n",
-                      c, 60 + c * Cascade() / 3, 136 + c * 94, kCupArt[c].code);
+                      c, CupX(c) + (kColumnW - 46) / 2, 99, kCupArt[c].code);
         courses += buf;
         for (int r = 0; r < 4; ++r) {
             const int i = c * 4 + r;
             std::snprintf(buf, sizeof(buf),
                           "<div class=\"ctile glass\" id=\"course%d\" style=\"left: %ddp; top: %ddp;\">"
                           "<img class=\"mv\" src=\"movie://%s\" rect=\"0 %u 400 %u\"/><div class=\"dim\"></div>"
-                          "<div class=\"cname t-white\" id=\"cn%d\">%s</div></div>\n",
-                          i, TileX(c, r), TileY(c), kMovies[c], r * front_end_movie::kBandHeight, front_end_movie::kBandHeight, i,
+                          "<div class=\"rail\"></div><div class=\"rail b\"></div>"
+                          "<div class=\"cname t-dim\" id=\"cn%d\">%s</div></div>\n",
+                          i, TileX(c), TileY(r), kMovies[c], r * front_end_movie::kBandHeight, front_end_movie::kBandHeight, i,
                           CourseName(front_end::CupCourse(static_cast<uint32_t>(c), static_cast<uint32_t>(r))));
             courses += buf;
         }
     }
     courses += "</div>";
+    // Who is on a tile: the character cards' look (doc 109 A, the shared who:: helper): a frame split in everyone's
+    // colours, a numbered tab each on its top edge (white-edged once voted), "+N" past 4.
+    courses += who::Markup("tf", 32, "tm");
     for (int p = 0; p < 12; ++p) {
         const std::string id = "cur" + std::to_string(p);
         courses += Tag(id.c_str(), p + 1, 0, 0);
-    }
-    for (int i = 0; i < 32; ++i) { // (more than 4 on a tile: 3 tags and "+N")
-        std::snprintf(buf, sizeof(buf), "<div class=\"tag more hide\" id=\"more%d\"></div>\n", i);
-        courses += buf;
     }
     courses += "</div><div class=\"stack\" id=\"pstack\"><div id=\"prev\"><img id=\"pvimg\" src=\"movie://kinoko\" rect=\"0 0 400 144\"/></div>"
                "<div class=\"t-lit\" id=\"pvname\"></div><div id=\"pfacts\"></div>";
@@ -1858,23 +1881,36 @@ void SetAttr(const std::string& id, const char* name, const std::string& value) 
 // The course names on their tiles: one size for all 32 (the grid's one text size), the largest at which the
 // longest fits; measured once the page has laid them out.
 void FitNames() {
-    static std::array<Rml::ElementDocument*, 2> s_done{};
-    if (s_done[g_tv % 2] == g_doc) return;
-    float scale = 1.0f;
-    for (uint32_t i = 0; i < 32; ++i) {
-        Rml::Element* e = Find("cn" + N(i));
-        if (e == nullptr || e->GetClientWidth() <= 0) return;
-        const int width = Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML());
-        if (width <= 0) return;
-        const float room = e->GetClientWidth() * (276.0f / 288.0f);
-        scale = std::min(scale, room / static_cast<float>(width));
+    // The arenas: one size, the longest name's fit. The course buttons (226 wide): each name its own fit, from 40 dp.
+    // (Each grid fitted once a page and TV, when it is the one laid out: the other is hidden, its widths 0.)
+    static std::array<Rml::ElementDocument*, 2> s_courses{}, s_arenas{};
+    if (s_courses[g_tv % 2] != g_doc) {
+        std::array<float, 32> fit{};
+        bool ready = true;
+        for (uint32_t i = 0; i < 32 && ready; ++i) {
+            Rml::Element* e = Find("cn" + N(i));
+            const int width = e != nullptr && e->GetClientWidth() > 0 ? Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML()) : 0;
+            ready = width > 0;
+            if (ready) fit[i] = std::min(1.0f, e->GetClientWidth() * 0.96f / static_cast<float>(width));
+        }
+        if (ready) {
+            s_courses[g_tv % 2] = g_doc;
+            for (uint32_t i = 0; i < 32; ++i) Find("cn" + N(i))->SetProperty("font-size", std::to_string(40.0f * fit[i]) + "dp");
+        }
     }
-    s_done[g_tv % 2] = g_doc;
-    for (uint32_t i = 0; i < 10; ++i) {
-        if (Rml::Element* e = Find("an" + N(i))) e->SetProperty("font-size", std::to_string(45.3f * scale) + "dp");
-    }
-    for (uint32_t i = 0; i < 32; ++i) {
-        Find("cn" + N(i))->SetProperty("font-size", std::to_string(45.3f * scale) + "dp");
+    if (s_arenas[g_tv % 2] != g_doc) {
+        float scale = 1.0f;
+        bool ready = true;
+        for (uint32_t i = 0; i < 10 && ready; ++i) {
+            Rml::Element* e = Find("an" + N(i));
+            const int width = e != nullptr && e->GetClientWidth() > 0 ? Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML()) : 0;
+            ready = width > 0;
+            if (ready) scale = std::min(scale, e->GetClientWidth() * (276.0f / 288.0f) / static_cast<float>(width));
+        }
+        if (ready) {
+            s_arenas[g_tv % 2] = g_doc;
+            for (uint32_t i = 0; i < 10; ++i) Find("an" + N(i))->SetProperty("font-size", std::to_string(45.3f * scale) + "dp");
+        }
     }
 }
 
@@ -1947,10 +1983,9 @@ void DrawCourses(uint32_t joined, bool two) {
     SetClass("page", "arenas", bt);
     SetText("title", bt ? "Arenas" : "Courses");
     const auto tileId = [&](uint32_t i) { return (bt ? "arena" : "course") + N(i); };
-    const auto tileX = [&](uint32_t i) { return bt ? ArenaX(i) : TileX(static_cast<int>(i / 4), static_cast<int>(i % 4)); };
-    const auto tileY = [&](uint32_t i) { return bt ? ArenaY(i) : TileY(static_cast<int>(i / 4)); };
+    const auto tileX = [&](uint32_t i) { return bt ? ArenaX(i) : TileX(static_cast<int>(i / 4)); };
+    const auto tileY = [&](uint32_t i) { return bt ? ArenaY(i) : TileY(static_cast<int>(i % 4)); };
     const auto name = [&](uint32_t i) { return bt ? ArenaName(i) : CourseName(front_end::CupCourse(i / 4, i % 4)); };
-    const int perTile = bt ? 7 : 4; // (the tags a tile's top holds; more: one fewer and "+N")
     const bool in = front_end::VoteIn();
     const int32_t drawn = front_end::Drawn();
     const bool decided = front_end::Decided();
@@ -1990,34 +2025,30 @@ void DrawCourses(uint32_t joined, bool two) {
     uint32_t want = 1u << sc;
     // The tags in a strip along the tile's top, above the name: up to 4; more, and the first 3 and "+N".
     std::array<int, 32> placed{};
-    std::array<uint32_t, 32> last{};
+    std::array<uint32_t, 32> on{}, voted{};
     for (uint32_t p = 0; p < 12; ++p) {
-        const uint32_t i = at[p] >= 0 ? static_cast<uint32_t>(at[p]) : 0;
-        const int k = at[p] >= 0 ? placed[i]++ : 0;
-        if (at[p] < 0 || (count[i] > perTile && k >= perTile - 1)) {
+        if (at[p] < 0) {
             SetClass("cur" + N(p), "hide", true);
-            if (at[p] >= 0) last[i] = p;
             continue;
         }
-        last[i] = p;
+        const uint32_t i = static_cast<uint32_t>(at[p]);
+        on[i] |= 1u << p;
+        if (front_end::VoteOf(p) >= 0) voted[i] |= 1u << p;
         want |= in ? 0u : 1u << (bt ? 8 + i / 5 : i / 4);
-        SetClasses("cur" + N(p), "tag p" + N(p + 1) + (front_end::VoteOf(p) >= 0 ? " locked" : ""));
-        SetBox("cur" + N(p), tileX(i) + 2 + k * 71, tileY(i) + 1);
     }
     FitNames();
     const std::string tileClass = bt ? "ctile atile" : "ctile";
+    int mores = 0;
     for (uint32_t i = 0; i < 32; ++i) {
-        const bool more = i < picks && count[i] > perTile;
-        SetClass("more" + N(i), "hide", !more);
-        if (more) {
-            SetText("more" + N(i), "+" + N(static_cast<uint32_t>(count[i] - (perTile - 1))));
-            SetBox("more" + N(i), tileX(i) + 2 + (perTile - 1) * 71, tileY(i) + 1);
-        }
+        const bool here = i < picks && on[i] != 0;
+        const Box4 cell{tileX(i), tileY(i), bt ? 584 : kTileW, bt ? 124 : kTileH};
+        who::Draw("tf", i, cell, on[i], voted[i], here, "cur", "tm", 4, mores);
         if (i >= picks) continue;
-        const bool here = placed[i] > 0 && !in;
         const bool lit = in && i == sh;
-        SetClasses(tileId(i), lit ? tileClass + " gold live" : here ? tileClass + " pl lit p" + N(last[i] + 1) + " live" : tileClass + " glass");
+        SetClasses(tileId(i), lit ? tileClass + " gold live" : here && !in ? tileClass + " glass lit live" : tileClass + " glass");
+        if (!bt) SetClasses("cn" + N(i), lit || (here && !in) ? "cname t-lit" : "cname t-dim");
     }
+    who::EndMores("tm", mores);
     front_end_movie::Want(want);
     SetSrc("pvimg", std::string("movie://") + kMovies[sc]);
     SetAttr("pvimg", "rect", bt ? ArenaRect(sh, 121) : "0 " + N(sr * front_end_movie::kBandHeight) + " 400 " + N(front_end_movie::kBandHeight));
@@ -2039,6 +2070,9 @@ void DrawCourses(uint32_t joined, bool two) {
     for (uint32_t k = 0; k < 12; ++k) {
         SetClass("vote" + N(k), "hide", k >= n);
         if (k >= n) continue;
+        // (the courses: two columns of six beside the preview; the arenas: one down the right, as before)
+        if (bt) SetBox("vote" + N(k), 1380, 380 + static_cast<int>(k) * 40, 480, 38);
+        else SetBox("vote" + N(k), kColumnsX + 420 + static_cast<int>(k / 6) * 724, 604 + static_cast<int>(k % 6) * 40, 690, 38);
         const uint32_t p = order[k];
         const int32_t v = front_end::VoteOf(p);
         const bool lit = static_cast<int32_t>(k) == gold;
@@ -2463,7 +2497,21 @@ bool DrawRml(bool active) {
         } else if (screen >= 3) {
             DrawPanels(joined, screen == 4);
         } else {
+            // (MKW_PERF_STATS: as the characters', our part of the course page's frame.)
+            static const bool s_perf = EnvSwitches::Get("MKW_PERF_STATS") != nullptr;
+            const uint64_t start = s_perf ? SDL_GetPerformanceCounter() : 0;
             DrawCourses(joined, front_end::Tvs() >= 2);
+            if (s_perf) {
+                static uint64_t s_ticks = 0;
+                static uint32_t s_frames = 0;
+                s_ticks += SDL_GetPerformanceCounter() - start;
+                if (++s_frames == 240) {
+                    RT_LOGF("front-end", "front end: page: courses: our part %.3f ms/frame%c",
+                            static_cast<double>(s_ticks) * 1000.0 / static_cast<double>(SDL_GetPerformanceFrequency()) / 240.0, 10);
+                    s_ticks = 0;
+                    s_frames = 0;
+                }
+            }
         }
         // A player's controller gone: the game's own reconnect window is up (menu_front_end.part.h PadWait), drawn
         // under our page, so the page steps aside until it has closed.

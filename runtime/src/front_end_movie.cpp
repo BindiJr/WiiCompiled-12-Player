@@ -491,12 +491,18 @@ void Pump() {
         if (!m.fresh) continue;
         m.fresh = false;
         const std::string source = std::string("movie://") + kCups[cup];
-        (void)aurora::rmlui::update_runtime_texture(
+        // (Logged once a movie: its first frame taken by a texture, or by none: no picture shows it.)
+        static std::array<int, kMovieCount> s_logged{};
+        const bool took = aurora::rmlui::update_runtime_texture(
             source, aurora::rmlui::RuntimeTexture{.width = m.width,
                                                   .height = m.height,
                                                   .rgba8 = std::span<const std::byte>(
                                                       reinterpret_cast<const std::byte*>(m.front.data()), m.front.size()),
                                                   .premultipliedAlpha = true});
+        if (s_logged[cup] != (took ? 1 : 2)) {
+            s_logged[cup] = took ? 1 : 2;
+            RT_LOGF("front-end", "movie: %s: %s%c", kCups[cup], took ? "playing (a frame taken)" : "a frame taken by no texture", 10);
+        }
     }
 #endif
 }
