@@ -34,6 +34,8 @@
 // MKW_FRONT_END_PLAYERS (2-12, default 12), MKW_FRONT_END_TVS (1-2, default 2 at 9+ players), MKW_FRONT_END_TEAMS=1.
 #include <functional>
 
+#include "../../front_end_pointer.h"
+
 void EightViewFrontEndSetPlayers(uint32_t players); // main_menu.part.h
 void FrameCaptureNamed(const char* name);           // frame_capture.cpp
 namespace front_end {
@@ -109,7 +111,6 @@ struct FrontEnd {
     // Quick start (doc 40 row 4c, the user's mockup): the lobby opens on Join (A to be in, last time's rules shown,
     // Go or Change rules); the rules rows only after Change rules (B back). The rules stay as last set.
     bool rulesOpen = false;
-    uint32_t joinFocus = 0; // on Join: 0 Go, 1 Change rules
     uint32_t joinedAt = 0;  // the page frame of the last join: Go waits a moment after it (one player's A, A
                             // doesn't start before the others are in)
     // A joined player's controller gone (PadWait): the page waits, as the game's own window (Common.bmg 9900), until
@@ -1539,12 +1540,13 @@ bool TryStart(uint32_t port) {
     // (The page changes once Go's OK animation has played, as the game's buttons: ChangeAfterOk.)
     ChangeAfterOk([] {
         g_fe.rulesOpen = false; // (back from the race: Join)
-        g_fe.joinFocus = 0;
         if (TvsPageShown()) ToTvs();
         else ToCharacters();
     });
     return true;
 }
+bool LobbyPress(uint32_t port, uint16_t now);
+#include "menu_front_end_pointer.part.h"
 bool LobbyPress(uint32_t port, uint16_t now) { // (port: the player it moves to on a join)
     const uint32_t bit = 1u << port;
     if ((g_fe.joined & bit) == 0) {
@@ -1573,7 +1575,6 @@ bool LobbyPress(uint32_t port, uint16_t now) { // (port: the player it moves to 
     }
     if ((now & PAD_BUTTON_B) != 0 && g_fe.rulesOpen) {
         g_fe.rulesOpen = false;
-        g_fe.joinFocus = 1;
         Sfx(kSndBack, port);
         RT_LOGF("eight-view", "front end: rules closed%c", 10);
         return false;
@@ -1585,21 +1586,7 @@ bool LobbyPress(uint32_t port, uint16_t now) { // (port: the player it moves to 
         return false;
     }
     if (!g_fe.rulesOpen) {
-        // Join: Go and Change rules side by side; any direction goes to the other, A takes it, Start is Go.
-        constexpr uint16_t kDirs = PAD_BUTTON_UP | PAD_BUTTON_DOWN | PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT;
-        if ((now & kDirs) != 0) {
-            g_fe.joinFocus ^= 1u;
-            Sfx(kSndMove, port);
-        } else if ((now & PAD_BUTTON_START) != 0 || ((now & PAD_BUTTON_A) != 0 && g_fe.joinFocus == 0)) {
-            // (Go waits 40 frames after anyone joins: a join's A pressed twice doesn't start; the press is quietly
-            // dropped, as the game's pages drop presses while a page slides in.)
-            if (g_fe.pageFrames - g_fe.joinedAt >= kGoAfterJoin) TryStart(port);
-        } else if ((now & PAD_BUTTON_A) != 0) {
-            g_fe.rulesOpen = true;
-            g_fe.focus = kRowMode; // (mode first, then its rules)
-            Sfx(kSndRowOk, port);
-            RT_LOGF("eight-view", "front end: rules opened%c", 10);
-        }
+        PointerPress(port, now); // Join: the pointers (menu_front_end_pointer.part.h)
         return false;
     }
     Move(now, port);
@@ -1686,8 +1673,7 @@ void TakeClicks(bool waiting) {
             break;
         case front_end::kClickRules: // Join's Change rules
             if (g_fe.screen == 0 && !g_fe.rulesOpen) {
-                g_fe.joinFocus = 1;
-                (void)LobbyPress(port < PAD_MAX_CONTROLLERS && (g_fe.joined >> port & 1u) != 0 ? port : Picker(), PAD_BUTTON_A);
+                if (Picker() < PAD_MAX_CONTROLLERS) OpenRules(Picker());
             }
             break;
         case front_end::kClickBack: { // the Back button: a B press, as from the player the mouse acts for
@@ -1922,12 +1908,14 @@ void FlushSounds(CpuContext* ctx) {
 struct DemoHold {
     uint32_t screen, frame, port, frames;
     uint16_t buttons;
+    int8_t stickX = 0, stickY = 0;
 };
 constexpr uint16_t kA = PAD_BUTTON_A, kB = PAD_BUTTON_B, kUp = PAD_BUTTON_UP, kDown = PAD_BUTTON_DOWN, kLeft = PAD_BUTTON_LEFT,
                    kRight = PAD_BUTTON_RIGHT, kStart = PAD_BUTTON_START, kY = PAD_BUTTON_Y;
 constexpr DemoHold kDemo[] = {
     {0, 40, 0, 4, kA}, {0, 52, 1, 4, kA}, {0, 64, 2, 4, kA}, {0, 76, 3, 4, kA}, {0, 88, 4, 4, kA}, {0, 100, 5, 4, kA},
-    {0, 112, 0, 4, kRight}, {0, 120, 0, 4, kA}, {0, 130, 0, 70, kDown}, {0, 230, 0, 35, kUp}, {0, 290, 0, 4, kUp}, {0, 320, 0, 4, kRight}, {0, 350, 0, 4, kLeft},
+    {0, 56, 0, 48, 0, 70, -6}, {0, 106, 0, 11, 0, 0, -70}, {0, 120, 0, 4, kA}, // (the stick: to Go, down to Change rules)
+    {0, 130, 0, 70, kDown}, {0, 230, 0, 35, kUp}, {0, 290, 0, 4, kUp}, {0, 320, 0, 4, kRight}, {0, 350, 0, 4, kLeft},
     {0, 380, 1, 4, kUp}, {0, 410, 1, 4, kRight}, {0, 440, 1, 4, kLeft}, {0, 460, 0, 4, kB}, {0, 480, 0, 4, kStart},
     {0, 492, 0, 4, kA}, {1, 3, 0, 4, kA}, // (A again after Start, and on the page coming in: both dropped, doc 108 fix 1)
     {1, 30, 0, 35, kRight}, {1, 32, 1, 4, kDown}, {1, 34, 2, 4, kLeft}, {1, 50, 3, 4, kDown}, {1, 52, 4, 4, kRight},
@@ -1957,6 +1945,7 @@ void DemoPads(PADStatus* statuses) {
     for (const DemoHold& d : kDemo) {
         if (d.screen == g_fe.screen && at >= d.frame && at < d.frame + d.frames) {
             statuses[d.port].button |= d.buttons;
+            if (d.stickX != 0 || d.stickY != 0) statuses[d.port].stickX = d.stickX, statuses[d.port].stickY = d.stickY;
         }
     }
 }
@@ -1964,7 +1953,8 @@ void DemoPads(PADStatus* statuses) {
 // The pad's presses this frame, as the game's menus read a pad (ReadExtraStep): buttons when they go down; a
 // direction (the D-pad if any of it is down, else the stick past 40, held while past 30) at once, then every 15
 // frames while held.
-uint16_t PadPresses(uint32_t p, const PADStatus& status) {
+// (The stick only while no pointer has it: stickDirs.)
+uint16_t PadPresses(uint32_t p, const PADStatus& status, bool stickDirs = true) {
     constexpr uint16_t kDirs = PAD_BUTTON_UP | PAD_BUTTON_DOWN | PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT;
     const bool there = status.err == PAD_ERR_NONE;
     const uint16_t held = there ? status.button : 0;
@@ -1974,7 +1964,7 @@ uint16_t PadPresses(uint32_t p, const PADStatus& status) {
     if ((held & kDirs) != 0) {
         dirs |= (held & PAD_BUTTON_UP) ? 1u : (held & PAD_BUTTON_DOWN) ? 2u : 0u;
         dirs |= (held & PAD_BUTTON_RIGHT) ? 4u : (held & PAD_BUTTON_LEFT) ? 8u : 0u;
-    } else if (there) {
+    } else if (there && stickDirs) {
         constexpr int32_t kOn = 40, kHold = 30;
         const auto past = [&](uint32_t bit) { return (g_fe.dirs[p] & bit) != 0 ? kHold : kOn; };
         if (status.stickY > past(1u)) dirs |= 1u;
@@ -2370,8 +2360,9 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         }
         DemoPads(statuses);
         const bool waiting = PadWait(statuses); // (a controller gone: the page waits, its presses already read)
+        PointersStep(statuses, waiting);
         for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS && !waiting; ++p) {
-            const uint16_t now = PadPresses(p, statuses[p]);
+            const uint16_t now = PadPresses(p, statuses[p], !PointersUp());
             if (now == 0 || g_fe.pageFrames <= 30) {
                 continue;
             }
@@ -2409,7 +2400,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 uint16_t buttons;
             };
             static constexpr TestPress kPresses[] = {
-                {0, 34, 0, PAD_BUTTON_RIGHT}, {0, 37, 0, PAD_BUTTON_A}, {0, 40, 0, PAD_BUTTON_DOWN}, {0, 48, 1, PAD_BUTTON_RIGHT}, {0, 52, 1, PAD_BUTTON_LEFT}, {0, 56, 0, PAD_BUTTON_UP},
+                {0, 33, 0, PAD_BUTTON_DOWN}, {0, 35, 0, PAD_BUTTON_DOWN}, {0, 37, 0, PAD_BUTTON_A}, {0, 40, 0, PAD_BUTTON_DOWN}, {0, 48, 1, PAD_BUTTON_RIGHT}, {0, 52, 1, PAD_BUTTON_LEFT}, {0, 56, 0, PAD_BUTTON_UP},
                 {1, 5, 2, PAD_BUTTON_RIGHT}, {1, 4, 3, PAD_BUTTON_LEFT}, {1, 12, 2, PAD_BUTTON_DOWN}, {1, 9, 3, PAD_BUTTON_A},
                 {1, 20, 2, PAD_BUTTON_A}, {1, 28, 2, PAD_BUTTON_RIGHT}, {1, 36, 2, PAD_BUTTON_A}, {1, 44, 2, PAD_BUTTON_A},
                 {2, 5, 1, PAD_BUTTON_UP}, {2, 10, 1, PAD_BUTTON_A}};
@@ -2660,7 +2651,6 @@ uint32_t& Course() { return g_fe.course; }
 uint32_t Joined() { return g_fe.joined; }
 uint32_t Focus() { return g_fe.focus; }
 bool RulesOpen() { return g_fe.rulesOpen; }
-uint32_t JoinFocus() { return g_fe.joinFocus; }
 uint32_t Mode() { return g_fe.mode; }
 std::array<uint32_t, 5> Rules() { return {g_fe.cls, g_fe.cpu, g_fe.items, g_fe.races, CoursesRule()}; }
 uint32_t DriftOf(uint32_t port) { return g_fe.drift[port]; }
@@ -2732,4 +2722,16 @@ uint32_t TeamOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_fe.team[p
 uint32_t TvOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_fe.tvOf[port] % 2 : 0u; }
 bool Picked(uint32_t port) { return port < PAD_MAX_CONTROLLERS && (g_fe.ready >> port & 1u) != 0; }
 uint32_t PanelCap() { return FePanelCap(); }
+// The pointers on Join (menu_front_end_pointer.part.h).
+PointerView PointerOf(uint32_t port) {
+    PointerView v;
+    if (port >= PAD_MAX_CONTROLLERS || !PointersUp() || (g_fe.joined >> port & 1u) == 0 || !g_pointers[port].placed) return v;
+    const Pointer& p = g_pointers[port];
+    v.shown = true;
+    v.x = p.x;
+    v.y = p.y;
+    v.trail = p.trail;
+    return v;
+}
+int PointerTarget(uint32_t port) { return port < PAD_MAX_CONTROLLERS && g_pointers[port].placed ? g_pointers[port].target : kPointNone; }
 } // namespace front_end

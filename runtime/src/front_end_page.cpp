@@ -47,7 +47,6 @@ uint32_t& Course();
 uint32_t Joined();
 uint32_t Focus();
 bool RulesOpen();
-uint32_t JoinFocus();
 uint32_t Mode();
 std::array<uint32_t, 5> Rules();
 bool Refused();
@@ -106,6 +105,7 @@ void Clicked(int kind, uint32_t index);
 void* GuestToHostPtr(uint32_t addr, size_t len); // hle/gx: an EFB copy's destination as aurora keys it
 
 #include "front_end_movie.h"
+#include "front_end_pointer.h"
 namespace front_end_art {
 void Register(); // front_end_art.cpp
 }
@@ -135,6 +135,7 @@ body { width: 100%; height: 100%; font-family: "KartWhite"; font-size: 56.7dp; c
   button-b: 176px 0px 43px 51px;
 }
 #page { position: absolute; left: 50%; top: 50%; width: 1920dp; height: 1080dp; margin-left: -960dp; margin-top: -540dp; }
+pointers { position: absolute; display: block; left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; pointer-events: none; }
 div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .hide { display: none; }
 .t-lit { font-family: "KartLit"; }
@@ -655,7 +656,7 @@ std::string PageRml() {
                       "<img class=\"jb-flash\" id=\"jbf%d\" src=\"%stt_gccon_body.tpl#white\"/>"
                       ""
                       "<div class=\"tag\" id=\"jbt%d\">P%d</div></div>\n",
-                      p, 118 + (p % 4) * 253, 168 + (p / 4) * 216, p, p, kPr, p, kPr, p, kPr, p, kPr, p, kPr, p, p + 1);
+                      p, front_end::JoinBoxX(p), front_end::JoinBoxY(p), p, p, kPr, p, kPr, p, kPr, p, kPr, p, kPr, p, p + 1);
         lobby += buf;
     }
     lobby += "<div class=\"stack\" id=\"lstack\">";
@@ -827,7 +828,7 @@ std::string PageRml() {
            // The game's Back button (its menus' bottom left): the arrow, the red B (the button pictures' font) and Back,
            // in the title's grey, on the white plate. A click is a B press (menu_front_end.part.h).
            "<div id=\"back-shadow\"></div><div id=\"back\"><div class=\"inner\"></div><div class=\"arrow-glyph\">&#x2190;</div>"
-           "<div class=\"b\"></div><div class=\"word\">Back</div></div>" + PadWindowRml() + "</div></body></rml>";
+           "<div class=\"b\"></div><div class=\"word\">Back</div></div><pointers id=\"pointers\"></pointers>" + PadWindowRml() + "</div></body></rml>";
 }
 
 Rml::ElementDocument* g_doc = nullptr;
@@ -1461,11 +1462,13 @@ void DrawLobby(uint32_t joined, uint32_t count) {
         FitText("rsum2", 680, 41.0f);
         FitText("rsum3", 680, 41.0f);
         // (as the game's OK and Revise: the focused one the lit plate, the other dark with its text dim)
-        const bool goFocus = front_end::JoinFocus() == 0;
+        // Lit while player 1's pointer is on it (Go and Change rules are player 1's).
+        const int target = front_end::PointerTarget(front_end::PickerPort());
+        const bool goFocus = target == front_end::kPointGo;
         SetClasses("go", std::string(goFocus ? "okb t-ok" : "rvb t-revise") + (count < 2 ? " off" : ""));
-        SetClasses("rulesbtn", goFocus ? "rvb t-revise" : "okb t-ok");
+        SetClasses("rulesbtn", target == front_end::kPointRules ? "okb t-ok" : "rvb t-revise");
         SetClass("jfr", "hide", true);
-        SetText("band", front_end::Refused() ? "2 players or more to start." : "A: join.  Go, or change the rules.");
+        SetText("band", front_end::Refused() ? "2 players or more to start." : "A: join.  Player 1: Go, or change the rules.");
         return;
     }
     // The band: what the focused pick does (as the game's Rules page), or why it can't start.
@@ -2351,7 +2354,9 @@ void Watch(uint32_t joined) {
         const uint32_t focus = front_end::Focus();
         const std::array<uint32_t, 5> rules = front_end::Rules();
         const uint32_t picked[7] = {front_end::Mode(), rules[0], rules[1], rules[2], rules[4], 0, front_end::Tvs() >= 2 ? 1u : 0u};
-        focusId = focus == kRowStart ? "start" : focus == kRowRaces ? "races" : "o" + std::to_string(focus * 8 + picked[focus]);
+        const int target = front_end::PointerTarget(front_end::PickerPort());
+        if (!front_end::RulesOpen()) focusId = target == front_end::kPointGo ? "go" : target == front_end::kPointRules ? "rulesbtn" : "";
+        else focusId = focus == kRowStart ? "start" : focus == kRowRaces ? "races" : "o" + std::to_string(focus * 8 + picked[focus]);
     }
     if (focusId != g_seen.focusId) {
         if (!focusId.empty() && !g_seen.focusId.empty()) {
@@ -2438,6 +2443,7 @@ bool DrawRml(bool active) {
     if (g_doc == nullptr) {
         front_end_art::Register();
         front_end_movie::Register();
+        front_end_pointer::Register();
         if (const char* test = EnvSwitches::Get("MKW_TEST_FRONT_END_MOVIE")) {
             front_end_movie::SelfTest(test);
         }
