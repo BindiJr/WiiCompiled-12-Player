@@ -1,0 +1,217 @@
+# 108. Our front end against the game's menus: sounds, behaviour, animations (study, Dec 22, 2026)
+
+The user, Dec 22: "overall just want to make sure noises, behaviour, animations are all base game. Might be worth doing
+a once around for it."
+
+This is that once-around. Each page of our front end (on by default since Dec 19, `MKW_FRONT_END=0` is the game's) is
+set against the game's own page for the same job. No code changed; the fixes at the end wait for the user's pick.
+
+**How it was checked.**
+- The code: `runtime/src/hle/eight_view/menu_front_end.part.h` (input, sounds: `Sfx`, `FlushSounds`, `PadPresses`),
+  `runtime/src/front_end_page.cpp` (drawing and animations: `Animate`, `StepAnims`, `Watch`),
+  `menu_front_end_models.part.h` (the 3D drivers), and the game-side pages `menu_*_select.part.h`.
+- The game's data: the BRLAN files in `D:\mariokart_8_player\frontend-study\x\MenuMulti` (read with
+  `frontend-study\anim\brlan.py`) and the sound names in `frontend-study\snd\sounds.txt` (`revo_kart.brsar`).
+- Two runs on today's MergePlay build (Dec 22, 07:54) with `MKW_TEST_SOUNDLOG`: `SNDREF` (the game's own pages) and
+  `FEDEMO` (ours). Logs: `%LOCALAPPDATA%\Programs\WiiCompiled\TestRuns\20261222-080724-25704`. Neither reached its
+  end marker (see "Not checked" below), but both logged the sounds up to where they stopped.
+- Docs 102 (section 7, the sound table; section 8.1, the "soul" list), 105, 106 and 78.
+
+**Marks.** **Same**: matches the game. **Different**: how is said. **Missing**: the game has it, we don't.
+**By design**: different on purpose, a decision the user already made (left alone unless they say otherwise).
+
+## What is already the game's
+
+Much of this was done in doc 102's section 7 and holds up:
+- **Every sound is the game's own**, played through the game's player (`Page::PlaySound` 0x80602CF8 on the top page of
+  section 0x54; voices through `PlayPickVoice`). The OK sound's note rises with the order of picking, as the game's
+  `PickSoundNote`.
+- **The pad reading** is the game's menu reading (`ReadExtraStep`, `menu_extra_players.part.h:42`): D-pad first, else
+  the stick past 40 and held while past 30; a held direction moves at once, then every 15 frames (`PadPresses`,
+  `menu_front_end.part.h:1891`). Buttons count when they go down.
+- **The button animations** use the game's keyframes on the game's curves (`front_end_page.cpp:1949`): select
+  (`free_to_select`, the 0.9 to 1 grow and the light), OK (`text_light_01_ok` plus `text_light_02_select`'s pulse), the
+  resting focus's light every 200 frames (`fuchi_check_loop`, 199 frames: light at frame 100).
+- **The backdrop and bands are the game's**: pages 92 and 94 stay up under ours (`kKeepPages`,
+  `menu_front_end.part.h:1659`), so the band edges' scroll and the backdrop's `bg_Loop` run as in the game. The waving
+  flag is the game's model, asked for as the game's Multiplayer page asks (`ShowBackModel`, `RequestModel` 2 / 3).
+- **The music** is the section's own: 85 `SEQ_O_SELECT` starts with section 0x54 and plays through our pages (both
+  logs).
+- **The drivers and karts** are the game's models, posed with the game's own call (`MenuDriverModel::SwitchState`
+  0x8082FB78: standing, on the kart choosing, on the kart picked); the kart turns on the game's turntable
+  (`MenuKartModel::Update`).
+
+## Join (controller registration)
+
+The game's page: `Pages::RegisterPad` (page 98), then `ConfirmPads` (OK / Change). Ours: Join (Go / Change rules).
+
+| Item | Game | Ours | Mark |
+|---|---|---|---|
+| Sound: a controller joins | 32 `SE_UI_CTRL_ON` (SNDREF: one per join on page 98) | 32 (`LobbyPress`, :1495) | **Same** (confirmed by log) |
+| Sound: leaving | No per-player leave; B goes back a page (6) | B leaves: 6 | **By design** (the game's page has no leave) |
+| Sound: Go / Change rules cursor | 7 between OK and Change | 7 | **Same** |
+| Sound: Go | 8 | 8 | **Same** |
+| Sound: Go with fewer than 2 | (the game can't get there) | 14 `SE_UI_TAB_OK_NONE` | **By design** |
+| A pressed twice on joining | The page ignores presses while it changes | Go waits 40 frames after a join, presses dropped quietly (`kGoAfterJoin`, :1458) | **Same** in effect |
+| The box's art and entry flash | `common_w055` box, `entry_light` 8 frames | The game's art; white copies fade over 8 frames (`front_end_page.cpp:1244`) | **Same** |
+| Wii Remote pointer | Hand cursor (`pointing_cursor_*`) | Mouse only | **Missing**, not needed (GameCube pads at events) |
+
+## Rules (each mode)
+
+The game's pages: `MultiPlayer` (VS / Battle), then the VS or Battle rules page (radio rows, a Race Count up-down, OK).
+Ours: one Rules page with Mode as a row; Class hidden in battle (`RowShown`).
+
+| Item | Game | Ours | Mark |
+|---|---|---|---|
+| Sound: up / down onto a radio row | 9 `SE_UI_RADIO_IN` | 9 (`RowInSound`, :1432) | **Same** |
+| Sound: onto Race Count / onto OK | 15 `SE_UI_UD_IN` / 7 | 15 / 7 | **Same** |
+| Sound: left / right in a row | 10 `SE_UI_RADIO_OPT_IN` | 10 | **Same** |
+| Sound: Race Count left / right | 17 / 18 | 17 / 18; none at an end | **Same** |
+| Sound: A on a row | 11 `SE_UI_RADIO_OK`, on to the next row | 11, on to the next row (:1535) | **Same** |
+| Mode as a row | Its own page before the rules | A row | **By design** (doc 102) |
+| Up / down past the ends | Not checked against the game | Wraps top to bottom (`Move`, :1444) | **Not checked** |
+| Race Count at its ends | Stops | Stops (`Change`, :1412) | **Same** |
+| Focused button: grow and light | `free_to_select` | Same keys | **Same** |
+| Focused button: resting light | `fuchi_check_loop`, light at 100 of 199 | At 100, then every 200 | **Same** |
+| Focus frame's moving check pattern | `fuchi_pattern` scrolls 5 tiles over 200 frames (`fuchi_check_loop`, RLTS) | Still | **Missing** |
+| Unfocused buttons | At 0.9 with a dark overlay (`color_down` 100 in `free`) | Full size, no overlay | **Different** (doc 102 kept our look on purpose) |
+| Focus leaving a button | `select_to_free`: shrinks 1 to 0.9 and darkens over 5 frames | Snaps back | **Missing** (goes with the row above) |
+| The band's help text | The focused option explained | The same idea (`front_end_page.cpp:1335`) | **Same** |
+| Title text | In the top band, from the game's message file | Our own text over the band (`#title`), swapped at once | **Not checked** (whether the game's title animates on a page change) |
+
+## Screens / Teams
+
+The game's team page (`menu_team_select.part.h`); Screens has no game page (the fork's Screen Settings, doc 91).
+
+| Item | Game (team page) | Ours | Mark |
+|---|---|---|---|
+| Sound: a box moves | 7 (:595) | 7 (`PanelStep`, :848) | **Same** |
+| Sound: pick | 8, note by order (:608) | 8, note by order (:856) | **Same** |
+| Sound: team full | 14 (:601) | 14 | **Same** |
+| Sound: unpick / back | 6 | 6 | **Same** |
+| L / R as well as left / right; a pick stays put | | Both move; picked boxes stay | **By design** (the user, Dec 19) |
+| Y random teams | None | Player 1's Y, sound 8 | **By design** (ours only) |
+| Box animations | Select on move, OK on pick | Select on move, OK on pick (`Watch`, :2165) | **Same** |
+| Page on after all picked | The last pick's OK delay, then the page changes | 40 frames (`allDone == 40`, :2390) | **Same** in feel (not timed against the game) |
+
+## Characters & Vehicles (the two-player stacks page, doc 106)
+
+The game's pages: Characters (107), Vehicles (129), Drift (130), one after the other. Ours: all three steps on one page,
+each player at their own pace.
+
+| Item | Game | Ours | Mark |
+|---|---|---|---|
+| Sound: cursor on the grid | 7 `SE_UI_BTN_IN` | 7 (`CharsStep`, :662) | **Same** |
+| Sound: character picked | 8 (note by order) and the character's voice | 8 (note) and the voice (`kVoice \| 0`) | **Same** (FEDEMO: voices 926, 935, 942, 943 started) |
+| Sound: vehicle left / right | 17 / 18 (the up-down) | 17 / 18 | **Same** |
+| Sound: vehicle picked | 8 and the vehicle voice | 8 and `kVoice \| 1` | **Same** |
+| Sound: drift move / pick | 7 / 8 (`menu_drift_select.part.h:415`, :425) | 7 / 8 | **Same** |
+| Sound: B | 6 | 6 | **Same** |
+| **Crowd stream on arriving** | **86 `STRM_O_CRS_IN_FAN` starts as the character page opens** (SNDREF: right after the 114 to 107 page change) | Never played | **Missing** |
+| 12 players at once | 4 at most | One play of a sound per 3 frames, one voice per 8 (`kSoundGap`, `kVoiceGap`) | **By design** |
+| Grid wrap | Both ways (`Neighbour`, `menu_character_select.part.h`) | Both ways | **Same** |
+| One page for all three steps | Three pages | One | **By design** (doc 102, 106) |
+| B on the character step | Back a page | Back to Screens or the lobby for everyone, by any player | **Different**: one player's B takes all 12 back. The game's B on a multi page also goes back for everyone, but with 4 players. At 12 a stray B costs more |
+| Card select light, OK pulse | `w006_chara` keys | Same keys (`Watch`, :2146) | **Same** |
+| Vehicle arrows on a press | The arrow buttons light (`yaji` `chara_light_01/02`) | The vehicle name grows; the arrows don't move | **Missing** |
+| Driver on a character pick | Stands on the character page; the vehicle page puts it on the kart | Standing until picked, then on the kart (pose 2), picked (pose 3) | **Same** calls |
+| Kart turntable | `MenuKartModel::Update` | Same | **Same** |
+| Pick to Courses | Drift page's OK delay, then the section's next page | 40 frames after the last pick (`allDone`) | **Same** in feel |
+
+## The Mii picking
+
+The game's: a page of its own (96), tabs Wii Console / Guest, 10 faces a sheet (doc 105). Ours: the Mii outfit cards
+and a strip of faces in the player's own panel (doc 105 option C, doc 106).
+
+| Item | Game | Ours | Mark |
+|---|---|---|---|
+| Sound: moving between Miis | 7 (a grid of buttons) | 17 / 18 (an up-down: `MiiChooserStep`, :703) | **By design**: ours is a left / right strip, so the up-down's sounds fit it |
+| Sound: A on the Mii card | 8, then the Mii page | 8, the strip opens | **Same** |
+| Sound: Mii taken | 8 | 8 (note by order) | **Same** |
+| Sound: a voice on the Mii pick | Not checked | None (`FlushSounds` skips Miis, :1799) | **Not checked** |
+| Sound: too many Miis / not loaded yet | (none) | 14 | **By design** |
+| B | 6, back to the characters | 6 | **Same** |
+| Page change to the Mii page and back | About 1 s (doc 105) | None | **By design** (the point of option C) |
+
+## Courses (the vote and roulette)
+
+The game's offline page: one picker, the cup page then the course page. Its online vote (the one ours follows):
+everyone's pick in a list, a gold light runs down it and stops. Ours: 32 courses, a cursor and a vote per player, then
+the online vote's roulette (doc 102 sections 8.2, 8.7).
+
+| Item | Game | Ours | Mark |
+|---|---|---|---|
+| Sound: cursor move | 7 | 7 (`CoursesStep`, :1077) | **Same** |
+| Sound: a vote | 68 `SE_UI_CRS_VOTE` (online) | 68 | **Same** |
+| Sound: a vote taken back | 6 | 6 | **Same** |
+| Sound: each hop of the light | 69 `SE_UI_CRS_ROULETTE` | 69 | **Same** |
+| Sound: the stop | 70 `SE_UI_CRS_ROULETTE_DECIDE` | 70 | **Same** |
+| The online countdown (65-67) | 10 s, then 3, 2, 1 | No timer | **By design** |
+| Course movies | Each button its course's movie | Each tile its band of the cup's movie | **Same** (doc 102 section 8.3) |
+| The light on the list | `gold_parts` turning (`gold_loop`: a full turn every 49 frames) over the row | A gold border on the row, still | **Different**: missing the turning gold |
+| The light's slowing | `stop_position` (190 frames) | Our own curve: 0.045 + 0.32 t^3 s a hop (`HopFrames`, :998) | **Different** (close, not the game's keys) |
+| The drawn row's flash | `decision_color`: the name darkens and back over 50 frames | A 50-frame cosine on opacity (`front_end_page.cpp:1917`) | **Same** in timing; ours fades the row, the game darkens the name's colour |
+| Voting | One picker offline | Everyone; Y votes at random | **By design** |
+| Vote to the race | The roulette, then the race's load | 160 frames after the stop (`decideIn`) | **Same** in feel |
+
+## Arenas
+
+The same page and code as Courses with the 10 arenas (two cups of five; `Battle()`, `CoursesStep`, :1066), so the
+same marks. Up / down wrap in a cup, left / right go to the other cup.
+
+## The return after the results / Quit
+
+The results and the Next Race / Quit menu are the game's own (`Pages::VSRaceEnd`, doc 14), so their sounds and
+animations are the game's. Then the game would go to its menu sections; ours comes back to section 0x54 (`SetNextSection`
+hook, doc 102 section 1.2).
+
+| Item | Game | Ours | Mark |
+|---|---|---|---|
+| Results, Next Race / Quit | The game's | The game's | **Same** |
+| Next Race, courses Choose | The game's course pick (section 0x4B) | Our Courses, votes cleared | **Same** in flow |
+| Next Race, In order / Random | The next race at once | The next race at once (`nextNow`) | **Same** |
+| The series' end, or Quit | The game's menus | Our Join page, last time's rules kept | **By design** |
+| Music on the way back | 85 again with the section | 85 again with the section | **Same** |
+| The page coming in | The game's page slides in | Our page-in (fade and 120 dp slide) | **Different** (see the page change below) |
+
+## Every page: the page change
+
+The thing the eye and the thumbs notice most, on every page.
+
+| Item | Game | Ours | Mark |
+|---|---|---|---|
+| **A on OK to the page change** | The button plays its OK animation; the page changes after the button's delay (`Menu::LoadNextPageWithDelayById`, the `delay` argument: `menu_extra_players.part.h:128`) | The page changes the same frame (`TryStart`, `ToCharacters`, :1460) | **Different** |
+| **Presses while a page comes in** | Dropped until the new page's controls are in | Live from the next frame (only the first 30 frames of a section visit are dropped, :2288) | **Different**: a second A meant for Go picks a character; A mashed after the last drift votes for whatever course the cursor is on |
+| **The old page going out** | Its controls slide out (`UIControl::SetPositionAnim`; `fade_out` 11 frames per button group; doc 102 8.1: "the old page's buttons slide out as the new ones slide in") | Cut at once | **Missing** |
+| **The new page coming in** | Its controls slide in from the side (`SetPositionAnim`), no fade | Whole page fades from 0 and slides 120 dp over 11 frames (`kAnimPageIn`, `front_end_page.cpp:2043`) | **Different** |
+| The karts between pages | Stay put (`DriverModelControl` +384 flag) | Stay (one page) | **Same** |
+| Back plate on B | Lights | Lights (`Animate("back", kAnimOk)`) | **Same** |
+
+## The fixes, ranked
+
+First the ones the user would notice most at an event. Sizes: small (under a day), medium (1-3 days), large (more).
+
+| # | Fix | Why it matters at an event | Size | From the game's code or data |
+|---|---|---|---|---|
+| 1 | **Drop presses while a page comes in**, and **change pages after the OK's delay**, not on the same frame | Twelve people mash A. Today a double A at Go picks a character, and A mashed after the last drift votes a course nobody chose | Small | The OK animation's length (`text_light_01_ok`, 31 frames) as the delay, as `LoadNextPageWithDelayById` gets it; drop presses for the page-in's length |
+| 2 | **Page hand-off: the old page slides out while the new one slides in**, no opacity fade | Every page change looks like a cut, the clearest "not the game" moment | Medium | `fade_out` / `fade_in` (11 frames each) and the slide's distance and timing from `UIControl::SetPositionAnim` (the numbers want one look in the game's code, or a 60 fps capture of the game's pages) |
+| 3 | **The crowd stream 86 (`STRM_O_CRS_IN_FAN`) when Characters & Vehicles opens** | The game's character page sounds alive (a cheering crowd under the music); ours has the music only | Small | Sound 86, started where the game starts it (SNDREF: on the change to the character page). Check how the game stops it (probably the section's next sound change) |
+| 4 | **The roulette's turning gold** (`gold_loop`, a turn every 49 frames) and the game's slowing (`stop_position`) | The vote's big moment; ours is a still border | Small | `common_w058_vote_gold_loop`, `stop_position`, `select_gold_parts` |
+| 5 | **The vehicle arrows light on a press** | Every vehicle change, every player | Small | `yaji` arrows' `chara_light_01` / `02` (the game's arrow buttons) |
+| 6 | **One stray B shouldn't send 12 players back**: on the character step, B by one player could need a second B, or only the picker | A stray B undoes everyone's place on the page | Small | (behaviour, ours) |
+| 7 | **The focus frame's scrolling check** (`fuchi_pattern`) | Small constant motion: part of the "soul" (doc 102 8.1) | Small | `fuchi_check_loop`'s RLTS track: 5 tiles over 200 frames |
+| 8 | **Unfocused buttons at 0.9 and darkened; `select_to_free` when focus leaves** | The game's depth between the focused and the rest | Small, but a look change | `free`, `select_to_free` (`color_down` 100, 5 frames). Needs the user's eye: doc 102 kept our look on purpose |
+| 9 | Check the title text's change against the game's band, and whether the lobby rows wrap in the game | Small details | Small | A capture of the game's pages |
+
+## Not checked
+
+- **The page change's exact numbers in the game** (the slide's distance and timing, the OK delay in frames): from the
+  layouts and our hooks, not timed in a run. SNDREF's log has the page order but no times.
+- **SNDREF and FEDEMO don't finish on today's build.** SNDREF stays on the character page (its scripted moves log no
+  7, its A and B alternate 8 and 6); FEDEMO stays on Characters & Vehicles after player 4 lands on the Mii card and takes
+  a Mii (the script predates doc 106's grid). Their sound lines up to there are what this doc uses. Both checks need
+  their scripts brought up to date: a follow-up, not done here.
+- **Sound 1080** started once in FEDEMO, from nothing our page asks for (perhaps a model's or the kart's); not traced.
+- Whether the game's Rules rows wrap top to bottom; whether the title animates; a Mii's voice on its pick.
+- The two-display page (Screens) has no game page to compare.
+- Nothing was heard: sounds are by id from the logs and code, not by ear.
