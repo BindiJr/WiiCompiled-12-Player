@@ -109,7 +109,8 @@ almost made to do it, I don't want it to feel like work". So:
 
 **The pointer** (`front_end_pointer.cpp`, `menu_front_end_pointer.part.h`): the game's own pin art, pulse and trail; players
 5-12 the same art in their colours. The number is see-through light inside the pin's solid disc (the user: the plate
-looked grafted on). About 1.3 s across the page at full tilt, slower the less it is tilted; 0.4 of that and half size
+looked grafted on, then: "labeled with the player number so folks know"). The pin never tilts, so the number stays upright.
+Where two overlap, the colour and the pin's point tell them apart (`pointer-overlap-12.png`). About 1.3 s across the page at full tilt, slower the less it is tilted; 0.4 of that and half size
 over a name panel. Only player 1's can press Go and Change rules.
 
 **A tag keeps** the character, vehicle, drift and, on a Mii card, the Mii (by its place in the list), saved as the race
@@ -122,8 +123,8 @@ its own text code (`ShowPlayerTag` sets a custom message on the control's name p
 |---|---|---|
 | Balloon over a racer | `CtrlRaceNameBalloon::UpdateInfo`, pane `chara_name` | FETAG12, 12 players on two TVs |
 | Race results, total points (VS and battle rows) | new hook `CtrlRaceResult::FillName` (PAL 807F52F4), `player_name` | FETAG12, VS |
-| Team totals | new hook `CtrlRaceResultTeam::InitSelf` (PAL 807F69E4), `mii_name` | see section 10 |
-| End-of-cup award rows | `AwardDemoResultItem::SetValues`, `mii_name` | see section 10 |
+| Team totals | new hook `CtrlRaceResultTeam::InitSelf` (PAL 807F69E4), `mii_name` | FETEAM12 with tags: in the log, no picture of the page |
+| End-of-cup award rows | `AwardDemoResultItem::SetValues`, `mii_name` | not run: no check reaches the end of a cup |
 | TV tower, TV caption | their rows call the same `FillName` | not run |
 | The results files (doc 94) | still `Player N` | a follow-up |
 
