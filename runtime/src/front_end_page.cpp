@@ -348,20 +348,20 @@ img.model { width: 116dp; height: 116dp; }
    then its 4 course buttons, each its band of the cup's movie dressed as the game's (screen-REFCOURSES-1): dark gold
    rails top and bottom, bright when a player is on it; an olive wash when nobody is; the name big, cream on brown
    (KartLit) lit, KartDim not. The preview and the vote list (two columns of six) under them. */
-.cup { width: 46dp; height: 46dp; top: 103dp; }
-.cban { top: 149dp; width: 226dp; height: 36dp; text-align: center; font-size: 30dp; line-height: 36dp;
+.cup { width: 46dp; height: 46dp; top: 99dp; }
+.cban { top: 145dp; width: 220dp; height: 36dp; text-align: center; font-size: 30dp; line-height: 36dp;
         decorator: image(game://Scene/UI/MenuMulti.szs/button/timg/tt_pattern_chek_alpha_nasi_32x32.tpl#ink repeat),
                    linear-gradient(90deg, #1446c800, #1662e8f0 22%, #14a6c8f0 78%, #14a6c800); }
-.ctile { width: 226dp; height: 90dp; }
+.ctile { width: 220dp; height: 86dp; }
 .ctile.glass { border: 2dp #4a4418; }
-.ctile img.mv { left: 0dp; top: 0dp; width: 222dp; height: 86dp; }
-.ctile.pl img.mv { left: -1dp; top: -1dp; width: 222dp; height: 86dp; }
-.ctile .dim { left: 0dp; top: 0dp; width: 222dp; height: 86dp; background-color: #3a3214a8; }
+.ctile img.mv { left: 0dp; top: 0dp; width: 216dp; height: 82dp; }
+.ctile.pl img.mv { left: -1dp; top: -1dp; width: 216dp; height: 82dp; }
+.ctile .dim { left: 0dp; top: 0dp; width: 216dp; height: 82dp; background-color: #3a3214a8; }
 .ctile.live .dim { display: none; }
-.ctile .rail { left: 0dp; width: 222dp; height: 5dp; background-color: #6e641e; }
-.ctile .rail.b { top: 81dp; }
+.ctile .rail { left: 0dp; width: 216dp; height: 5dp; background-color: #6e641e; }
+.ctile .rail.b { top: 77dp; }
 .ctile.live .rail { background-color: #b7a800; }
-.ctile .cname { left: 2dp; width: 218dp; top: 36dp; height: 46dp; text-align: center; font-size: 40dp; line-height: 46dp; }
+.ctile .cname { left: 2dp; width: 212dp; top: 18dp; height: 46dp; text-align: center; font-size: 40dp; line-height: 46dp; }
 .ctile.gold { border: 4dp #ecc046; }
 #page.arenas .ctile .rail { display: none; }
 .tag.locked { border: 3dp #ffffff; }
@@ -387,10 +387,10 @@ img.model { width: 116dp; height: 116dp; }
 .atile.glass { border: 2dp #808088; }
 .atile.pl img.mv { width: 580dp; height: 120dp; }
 .atile .cname { width: 580dp; top: 76dp; }
-#prev { left: 35dp; top: 592dp; width: 400dp; height: 150dp; border: 3dp #b7a800; }
+#prev { left: 38dp; top: 604dp; width: 400dp; height: 150dp; border: 3dp #b7a800; }
 #prev.gold { border: 4dp #ecc046; }
 #prev img { left: 0dp; top: 0dp; width: 394dp; height: 144dp; }
-#pvname { left: 35dp; width: 400dp; top: 748dp; text-align: center; line-height: 56.7dp; }
+#pvname { left: 38dp; width: 400dp; top: 760dp; text-align: center; line-height: 56.7dp; }
 #page.arenas #prev { left: 1380dp; top: 136dp; width: 480dp; height: 173dp; border: 3dp #808088; }
 #page.arenas #prev.gold { border: 4dp #ecc046; }
 #page.arenas #prev img { width: 474dp; height: 167dp; }
@@ -574,10 +574,10 @@ std::string ArenaRect(uint32_t i, uint32_t height) {
     return std::to_string(x) + " " + std::to_string(y + (front_end_movie::kArenaH - height) / 2) + " " +
            std::to_string(front_end_movie::kArenaW) + " " + std::to_string(height);
 }
-constexpr int kColumnW = 226, kColumnStep = 232, kColumnsX = (1920 - (8 * kColumnStep - (kColumnStep - kColumnW))) / 2;
+constexpr int kTileW = 220, kTileH = 86, kColumnW = kTileW, kColumnStep = 232, kColumnsX = (1920 - (8 * kColumnStep - (kColumnStep - kColumnW))) / 2;
 int CupX(int c) { return kColumnsX + static_cast<int>(front_end::CupColumn(static_cast<uint32_t>(c))) * kColumnStep; }
 int TileX(int c) { return CupX(c); }
-int TileY(int r) { return 191 + r * 96; }
+int TileY(int r) { return 191 + r * 100; }
 
 // The game's reconnect window (DrawPadWindow; menu_front_end.part.h PadWait): the wash's checker cells, the bubble with
 // the game's words (Common.bmg 9900, its three lines), the controller's box (common_w055: the frame tinted in the
@@ -760,7 +760,7 @@ std::string PageRml() {
         std::snprintf(buf, sizeof(buf),
                       "<img class=\"cup\" id=\"cup%d\" style=\"left: %ddp; top: %ddp;\" "
                       "src=\"game://Scene/UI/MenuMulti.szs/button/timg/tt_cup_icon_%s_00.tpl\"/>\n",
-                      c, CupX(c) + (kColumnW - 46) / 2, 103, kCupArt[c].code);
+                      c, CupX(c) + (kColumnW - 46) / 2, 99, kCupArt[c].code);
         courses += buf;
         for (int r = 0; r < 4; ++r) {
             const int i = c * 4 + r;
@@ -775,13 +775,12 @@ std::string PageRml() {
         }
     }
     courses += "</div>";
+    // Who is on a tile: the character cards' look (doc 109 A, the shared who:: helper): a frame split in everyone's
+    // colours, a numbered tab each on its top edge (white-edged once voted), "+N" past 4.
+    courses += who::Markup("tf", 32, "tm");
     for (int p = 0; p < 12; ++p) {
         const std::string id = "cur" + std::to_string(p);
         courses += Tag(id.c_str(), p + 1, 0, 0);
-    }
-    for (int i = 0; i < 32; ++i) { // (more than 4 on a tile: 3 tags and "+N")
-        std::snprintf(buf, sizeof(buf), "<div class=\"tag more hide\" id=\"more%d\"></div>\n", i);
-        courses += buf;
     }
     courses += "</div><div class=\"stack\" id=\"pstack\"><div id=\"prev\"><img id=\"pvimg\" src=\"movie://kinoko\" rect=\"0 0 400 144\"/></div>"
                "<div class=\"t-lit\" id=\"pvname\"></div><div id=\"pfacts\"></div>";
@@ -1987,7 +1986,6 @@ void DrawCourses(uint32_t joined, bool two) {
     const auto tileX = [&](uint32_t i) { return bt ? ArenaX(i) : TileX(static_cast<int>(i / 4)); };
     const auto tileY = [&](uint32_t i) { return bt ? ArenaY(i) : TileY(static_cast<int>(i % 4)); };
     const auto name = [&](uint32_t i) { return bt ? ArenaName(i) : CourseName(front_end::CupCourse(i / 4, i % 4)); };
-    const int perTile = bt ? 7 : 3; // (the tags a tile's top holds; more: one fewer and "+N")
     const bool in = front_end::VoteIn();
     const int32_t drawn = front_end::Drawn();
     const bool decided = front_end::Decided();
@@ -2027,35 +2025,30 @@ void DrawCourses(uint32_t joined, bool two) {
     uint32_t want = 1u << sc;
     // The tags in a strip along the tile's top, above the name: up to 4; more, and the first 3 and "+N".
     std::array<int, 32> placed{};
-    std::array<uint32_t, 32> last{};
+    std::array<uint32_t, 32> on{}, voted{};
     for (uint32_t p = 0; p < 12; ++p) {
-        const uint32_t i = at[p] >= 0 ? static_cast<uint32_t>(at[p]) : 0;
-        const int k = at[p] >= 0 ? placed[i]++ : 0;
-        if (at[p] < 0 || (count[i] > perTile && k >= perTile - 1)) {
+        if (at[p] < 0) {
             SetClass("cur" + N(p), "hide", true);
-            if (at[p] >= 0) last[i] = p;
             continue;
         }
-        last[i] = p;
+        const uint32_t i = static_cast<uint32_t>(at[p]);
+        on[i] |= 1u << p;
+        if (front_end::VoteOf(p) >= 0) voted[i] |= 1u << p;
         want |= in ? 0u : 1u << (bt ? 8 + i / 5 : i / 4);
-        SetClasses("cur" + N(p), "tag p" + N(p + 1) + (front_end::VoteOf(p) >= 0 ? " locked" : ""));
-        SetBox("cur" + N(p), tileX(i) + 2 + k * 71, tileY(i) + 1);
     }
     FitNames();
     const std::string tileClass = bt ? "ctile atile" : "ctile";
+    int mores = 0;
     for (uint32_t i = 0; i < 32; ++i) {
-        const bool more = i < picks && count[i] > perTile;
-        SetClass("more" + N(i), "hide", !more);
-        if (more) {
-            SetText("more" + N(i), "+" + N(static_cast<uint32_t>(count[i] - (perTile - 1))));
-            SetBox("more" + N(i), tileX(i) + 2 + (perTile - 1) * 71, tileY(i) + 1);
-        }
+        const bool here = i < picks && on[i] != 0;
+        const Box4 cell{tileX(i), tileY(i), bt ? 584 : kTileW, bt ? 124 : kTileH};
+        who::Draw("tf", i, cell, on[i], voted[i], here, "cur", "tm", 4, mores);
         if (i >= picks) continue;
-        const bool here = placed[i] > 0 && !in;
         const bool lit = in && i == sh;
-        SetClasses(tileId(i), lit ? tileClass + " gold live" : here ? tileClass + " pl lit p" + N(last[i] + 1) + " live" : tileClass + " glass");
-        if (!bt) SetClasses("cn" + N(i), lit || here ? "cname t-lit" : "cname t-dim");
+        SetClasses(tileId(i), lit ? tileClass + " gold live" : here && !in ? tileClass + " glass lit live" : tileClass + " glass");
+        if (!bt) SetClasses("cn" + N(i), lit || (here && !in) ? "cname t-lit" : "cname t-dim");
     }
+    who::EndMores("tm", mores);
     front_end_movie::Want(want);
     SetSrc("pvimg", std::string("movie://") + kMovies[sc]);
     SetAttr("pvimg", "rect", bt ? ArenaRect(sh, 121) : "0 " + N(sr * front_end_movie::kBandHeight) + " 400 " + N(front_end_movie::kBandHeight));
@@ -2079,7 +2072,7 @@ void DrawCourses(uint32_t joined, bool two) {
         if (k >= n) continue;
         // (the courses: two columns of six beside the preview; the arenas: one down the right, as before)
         if (bt) SetBox("vote" + N(k), 1380, 380 + static_cast<int>(k) * 40, 480, 38);
-        else SetBox("vote" + N(k), kColumnsX + 420 + static_cast<int>(k / 6) * 724, 592 + static_cast<int>(k % 6) * 40, 690, 38);
+        else SetBox("vote" + N(k), kColumnsX + 420 + static_cast<int>(k / 6) * 724, 604 + static_cast<int>(k % 6) * 40, 690, 38);
         const uint32_t p = order[k];
         const int32_t v = front_end::VoteOf(p);
         const bool lit = static_cast<int32_t>(k) == gold;
