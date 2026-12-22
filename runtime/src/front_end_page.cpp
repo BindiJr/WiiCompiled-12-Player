@@ -1916,9 +1916,19 @@ void DrawCourses(uint32_t joined, bool two) {
     SetAttr("pvimg", "rect", bt ? ArenaRect(sh, 121) : "0 " + N(sr * front_end_movie::kBandHeight) + " 400 " + N(front_end_movie::kBandHeight));
     SetClass("prev", "gold", decided);
     SetText("pvname", name(sh));
-    // The vote list. The roulette's light: the row gold; decided, the drawn row flashes (the game's decision_color,
-    // 50 frames: bright, dim, bright).
-    const float flash = 0.55f + 0.45f * std::cos(NowFrames() * 6.2831853f / 50.0f);
+    // The vote list. The roulette's light: the row gold, its shine turning as the game's (common_w058_vote_gold_loop:
+    // gold_parts' texture turns 7.2 degrees a frame, a turn every 50 frames); decided, the drawn row's name darkens and
+    // comes back (decision_color, 50 frames, looping: the name's colour 197 197 112, 55 55 55 at 25, 192 192 100 at 50).
+    // (doc 108 fix 4)
+    const float now = NowFrames();
+    char goldShine[160];
+    std::snprintf(goldShine, sizeof(goldShine), "linear-gradient(%.1fdeg, #8a6814f0, #f4d468f0 50%%, #8a6814f0)",
+                  std::fmod(now * 7.2f, 360.0f));
+    const float df = std::fmod(now, 50.0f);
+    const auto lerp = [&](float a, float b, float c) { return df < 25.0f ? a + (b - a) * df / 25.0f : b + (c - b) * (df - 25.0f) / 25.0f; };
+    char decidedColour[48];
+    std::snprintf(decidedColour, sizeof(decidedColour), "rgb(%d, %d, %d)", static_cast<int>(lerp(197, 55, 192)),
+                  static_cast<int>(lerp(197, 55, 192)), static_cast<int>(lerp(112, 55, 100)));
     for (uint32_t k = 0; k < 12; ++k) {
         SetClass("vote" + N(k), "hide", k >= n);
         if (k >= n) continue;
@@ -1927,8 +1937,12 @@ void DrawCourses(uint32_t joined, bool two) {
         const bool lit = static_cast<int32_t>(k) == gold;
         SetClasses("vote" + N(k), v < 0 ? std::string("vrow glass") : lit ? std::string("vrow gold") : "vrow pl p" + N(p + 1));
         if (Rml::Element* row = Find("vote" + N(k))) {
-            const float opacity = decided && lit ? flash : 1.0f;
-            if (std::fabs(row->GetProperty<float>("opacity") - opacity) > 0.01f) row->SetProperty("opacity", std::to_string(opacity));
+            if (lit) row->SetProperty("decorator", goldShine);
+            else if (row->GetLocalProperty("decorator") != nullptr) row->RemoveProperty("decorator");
+        }
+        if (Rml::Element* nameEl = Find("vote-name" + N(k))) {
+            if (decided && lit) nameEl->SetProperty("color", decidedColour);
+            else if (nameEl->GetLocalProperty("color") != nullptr) nameEl->RemoveProperty("color");
         }
         SetSrc("vote-face" + N(k), FaceSrc(p));
         SetClasses("vote-tag" + N(k), "tag p" + N(p + 1));
