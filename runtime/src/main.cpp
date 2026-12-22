@@ -1905,7 +1905,7 @@ int RuntimeMain(int argc, char** argv) {
         RT_LOG(RT_TAG_RUNTIME) << "display: sharper textures (forced 16x anisotropy) "
                                << (forceAnisotropy ? "on" : "off") << std::endl;
         auroraConfig.desiredBackend = BACKEND_AUTO;
-        const float resolutionMultiplier = RuntimeConfigFile::ResolutionMultiplier(1.0f);
+        const float resolutionMultiplier = RuntimeConfigFile::ResolutionMultiplier(); // (missing: Auto, as the template)
         ConfigureMkwDynamicAspect(configWidescreen, forceAspect,
                                   auroraConfig.windowWidth, auroraConfig.windowHeight);
         VISetFrameBufferScale(resolutionMultiplier);

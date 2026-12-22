@@ -373,15 +373,13 @@ inline std::mutex& ConfigWriteMutex() {
     return mutex;
 }
 
-inline void EnsureConfigFile() {
-    std::lock_guard<std::mutex> lock(ConfigWriteMutex());
-    const std::filesystem::path path = ResolveConfigPath();
-    std::error_code ec;
-    std::filesystem::create_directories(path.parent_path(), ec);
-    if (ec || std::filesystem::exists(path, ec)) {
-        return;
-    }
+// A missing key means what the generated Config.toml writes (doc 111): the accessors' fallbacks below and the
+// template's values are these constants (runtime_config_tests checks the template against them).
+inline constexpr float kDefaultResolutionMultiplier = 0.0f; // Auto: the picture at the window's size
+inline constexpr uint32_t kDefaultMsaa = 4;
 
+// The Config.toml a first start writes.
+inline std::string DefaultConfigText() {
     std::ostringstream output;
     output << "# WiiCompiled user configuration\n"
               "# Set paths.dvd_root to an extracted Mario Kart Wii DATA directory.\n\n"
@@ -389,8 +387,8 @@ inline void EnsureConfigFile() {
               "widescreen = true\n"
               "force_aspect = false\n"
               "# 0 = Auto: the picture is drawn at the window's size (doc 55).\n"
-              "resolution_multiplier = 0\n"
-              "msaa = 4\n"
+              "resolution_multiplier = " << kDefaultResolutionMultiplier << "\n"
+              "msaa = " << kDefaultMsaa << "\n"
               "frame_interpolation_fps = 0\n"
               "display_mode = \"windowed\"\n"
               "graphics_api = \"auto\"\n"
@@ -438,7 +436,18 @@ inline void EnsureConfigFile() {
               "# nand_root = \"D:\\\\WiiNand\"\n"
               "# retro_rewind_root = \"D:\\\\RetroRewind\\\\RetroRewind6\"\n"
               "# overlay_roots = [\"D:\\\\RetroRewind\"]\n";
-    RuntimeHostFile::WriteAtomically(path, output.str(), false);
+    return output.str();
+}
+
+inline void EnsureConfigFile() {
+    std::lock_guard<std::mutex> lock(ConfigWriteMutex());
+    const std::filesystem::path path = ResolveConfigPath();
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
+    if (ec || std::filesystem::exists(path, ec)) {
+        return;
+    }
+    RuntimeHostFile::WriteAtomically(path, DefaultConfigText(), false);
 }
 
 template <typename T>
@@ -1288,7 +1297,7 @@ inline uint32_t WindowHeight(uint32_t fallback) {
     return Get().windowHeight.value_or(fallback);
 }
 
-inline float ResolutionMultiplier(float fallback = 1.0f) {
+inline float ResolutionMultiplier(float fallback = kDefaultResolutionMultiplier) {
     // MKW_TEST_RESOLUTION=<multiplier> (testing: high-resolution captures with clean settings)
     if (const char* v = std::getenv("MKW_TEST_RESOLUTION"); v != nullptr && std::atof(v) > 0.0) {
         return static_cast<float>(std::atof(v));
@@ -1460,7 +1469,7 @@ inline bool Vsync(bool fallback = false) {
     return Get().vsync.value_or(fallback);
 }
 
-inline uint32_t Msaa(uint32_t fallback = 1) {
+inline uint32_t Msaa(uint32_t fallback = kDefaultMsaa) {
     return Get().msaa.value_or(fallback);
 }
 
