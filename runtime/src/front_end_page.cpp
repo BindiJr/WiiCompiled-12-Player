@@ -355,6 +355,12 @@ img.model { width: 116dp; height: 116dp; }
 .tag.locked { border: 3dp #ffffff; }
 .tag.more { background-color: #3c3c44; }
 .tag.mini { width: 50dp; height: 26dp; border-radius: 5dp; font-size: 27dp; line-height: 23dp; }
+/* Who is on a card (doc 109 A): the card's frame split among them in their colours, and a numbered tab each on its top
+   edge (half above it); past 4 the first 3 and "+N". */
+.tag.tab { width: 28dp; height: 26dp; border-radius: 5dp; font-size: 25dp; line-height: 22dp; }
+.tag.tab.locked { border: 2dp #ffffff; }
+.tag.tab.more { width: 38dp; }
+.cside { width: 4dp; height: 4dp; }
 /* Arenas (battle's course page): the battle cups (Wii, Retro) as two columns, each its icon and its 5 arenas down it,
    each tile its arena's strip of the cup's movie (thp/battle: a 336 x 250 picture an arena), as the game's course
    buttons show a band; the names the course tiles' size. */
@@ -510,6 +516,9 @@ std::string Hex(const uint8_t* c, double k, const char* alpha) {
     return out;
 }
 
+namespace who {
+std::string Markup(const char* frame, int items, const char* more); // (below: who is on a card or tile)
+}
 std::string Tag(const char* id, int player, int left, int top) {
     char buf[160];
     std::snprintf(buf, sizeof(buf), "<div class=\"tag p%d\" id=\"%s\" style=\"left: %ddp; top: %ddp;\">P%d</div>", player, id, left, top,
@@ -668,6 +677,7 @@ std::string PageRml() {
                       : i == 25 ? "<div class=\"olab t-white\" id=\"olab25\">Outfit B</div>" : "");
         chars += buf;
     }
+    chars += who::Markup("cf", kCardCount, "ctm");
     std::string cols[2], models[2];
     for (int p = 0; p < 12; ++p) {
         const std::string id = "ct" + std::to_string(p);
@@ -1216,6 +1226,87 @@ void SetProp(const std::string& id, const char* name, const std::string& value) 
 }
 // The stripes (w055 borderline: tt_pattern_chek_bokashi, lit 12 of its 32 rows, falling off over 5, dark the rest),
 // scrolled `shift` of a tile; for a box of `scale` (1 the reconnect window's).
+// Who is on a card or tile (doc 109 option A; Characters & Vehicles' cards, and the course page's tiles to come): the
+// item's frame, 4 dp round it (3 dp off it), split from the top left clockwise into equal runs in the colours of the
+// players on it (kColours: the game's four, then ours), and a numbered tab each (.tag.tab, 28 x 26) centred on its top
+// edge, half above it, white-edged for a player who has picked it; past `cap` tabs the first 3 and a grey "+N".
+// CSS: .cside (a frame side), .tag.tab, .tag.tab.locked, .tag.tab.more.
+struct Box4 {
+    int x, y, w, h;
+};
+namespace who {
+constexpr int kTab = 28, kMore = 38; // (4 tabs fit the cards' 114 dp pitch, wider than a card's 106)
+// The markup: 4 sides for each of `items` (ids <frame><i>_<side>) and two "+N" tabs (<more>0, <more>1).
+std::string Markup(const char* frame, int items, const char* more) {
+    std::string m;
+    char buf[96];
+    for (int i = 0; i < items; ++i) {
+        for (int side = 0; side < 4; ++side) {
+            std::snprintf(buf, sizeof(buf), "<div class=\"cside hide\" id=\"%s%d_%d\"></div>", frame, i, side);
+            m += buf;
+        }
+    }
+    for (int k = 0; k < 2; ++k) {
+        std::snprintf(buf, sizeof(buf), "<div class=\"tag tab more hide\" id=\"%s%d\"></div>", more, k);
+        m += buf;
+    }
+    return m;
+}
+// One item: `on` its players (bit p), those of them in `locked` white-edged; `shown` false hides its frame (its players'
+// tags are the caller's to hide). The players' tags are the .tag elements <tag><p>. `mores`: the "+N" tabs used so far
+// this frame (EndMores hides the rest).
+void Draw(const char* frame, uint32_t item, const Box4& cell, uint32_t on, uint32_t locked, bool shown, const char* tag,
+          const char* more, int cap, int& mores) {
+    const std::string base = frame + N(item) + "_";
+    for (int side = 0; side < 4; ++side) SetClass(base + std::to_string(side), "hide", !shown);
+    if (!shown) return;
+    std::array<uint32_t, 12> who{};
+    int n = 0;
+    for (uint32_t p = 0; p < 12; ++p) if ((on >> p & 1u) != 0) who[n++] = p;
+    const int ox = cell.x - 3, oy = cell.y - 3, ow = cell.w + 6, oh = cell.h + 6;
+    const double per = 2.0 * (ow + oh);
+    struct Side { int x, y, w, h, angle; double start, len; };
+    const Side sides[4] = {{ox, oy, ow, 4, 90, 0.0, static_cast<double>(ow)},
+                           {ox + ow - 4, oy + 4, 4, oh - 8, 180, ow + 4.0, oh - 8.0},
+                           {ox, oy + oh - 4, ow, 4, 270, static_cast<double>(ow + oh), static_cast<double>(ow)},
+                           {ox, oy + 4, 4, oh - 8, 0, 2.0 * ow + oh + 4.0, oh - 8.0}};
+    for (int side = 0; side < 4; ++side) {
+        const Side& sd = sides[side];
+        const std::string id = base + std::to_string(side);
+        SetBox(id, sd.x, sd.y, sd.w, sd.h);
+        std::string g = "linear-gradient(" + std::to_string(sd.angle) + "deg";
+        char t[64];
+        for (int k = 0; k < n; ++k) {
+            const double a = std::max(per * k / n - sd.start, 0.0), b = std::min(per * (k + 1) / n - sd.start, sd.len);
+            if (b <= a) continue;
+            const uint8_t* c = kColours[who[k]];
+            std::snprintf(t, sizeof(t), ", #%02x%02x%02x %.1fdp, #%02x%02x%02x %.1fdp", c[0], c[1], c[2], a, c[0], c[1], c[2], b);
+            g += t;
+        }
+        SetProp(id, "decorator", g + ")");
+    }
+    const int tabs = n <= cap ? n : 3, width = tabs * kTab + (n > cap ? kMore : 0);
+    const int x0 = cell.x + (cell.w - width) / 2, y = cell.y - 14;
+    for (int k = 0; k < n; ++k) {
+        const uint32_t p = who[k];
+        const std::string id = tag + N(p);
+        SetClasses(id, std::string("tag tab p") + N(p + 1) + ((locked >> p & 1u) != 0 ? " locked" : "") + (k < tabs ? "" : " hide"));
+        if (k >= tabs) continue;
+        SetText(id, std::to_string(p + 1));
+        SetBox(id, x0 + k * kTab, y);
+    }
+    if (n > cap && mores < 2) {
+        const std::string id = more + std::to_string(mores++);
+        SetClass(id, "hide", false);
+        SetText(id, "+" + std::to_string(n - 3));
+        SetBox(id, x0 + 3 * kTab, y);
+    }
+}
+void EndMores(const char* more, int mores) {
+    for (int k = mores; k < 2; ++k) SetClass(more + std::to_string(k), "hide", true);
+}
+} // namespace who
+
 std::string StripesFor(const int lit[3], double shift) {
     const double tile = 156.0 / 20.0 * 1080.0 / 456.0;
     static const float kFall[] = {1.0f, 238 / 255.0f, 213 / 255.0f, 180 / 255.0f, 131 / 255.0f, 57 / 255.0f, 0.0f};
@@ -1470,9 +1561,6 @@ std::pair<std::string, std::string> TwoLines(const std::string& name, bool narro
 }
 
 // MKW_FRONT_END_CARDS's grid: 2 rows of 12 small cards (the cursor follows: front_end::SetCardColumns).
-struct Box4 {
-    int x, y, w, h;
-};
 constexpr int kGridCols = 12, kMiniPitchX = 112, kMiniPitchY = 120;
 // Doc 106 (layout C): the 6 x 4 grid of 106 x 116 cells, 8 apart, centred between the panels, the Mii outfit cards a
 // fifth row, three cells wide each.
@@ -1603,28 +1691,28 @@ void DrawChars(uint32_t joined) {
             SetSrc("ocf" + N(p), FaceSrc(p));
         }
     }
-    // Cards: lit in the colour of the first player choosing on it, with up to 4 of their tags at its foot.
-    std::array<int, kCardCount> onCard{};
+    // Cards (doc 109 A, the shared who:: look): everyone on a card, choosing on it or having picked it (white-edged);
+    // past 4 tabs the first 3 and "+N" (a wide Mii outfit card: all 12). A card with one player is lit in their colour.
+    std::array<uint32_t, kCardCount> onCard{};
+    uint32_t picked = 0;
+    for (uint32_t p = 0; p < 12; ++p) {
+        if ((own >> p & 1u) != 0) onCard[front_end::CardOf(p) % kCardCount] |= 1u << p;
+        if (front_end::StageOf(p) >= 1) picked |= 1u << p;
+    }
     std::array<int, kCardCount> first{};
     first.fill(-1);
+    int more = 0;
+    for (uint32_t i = 0; i < static_cast<uint32_t>(kCardCount); ++i) {
+        const uint32_t on = onCard[i];
+        if (std::popcount(on) == 1) first[i] = std::countr_zero(on);
+        const bool shown = on != 0 && !((cards && !anyChoosing) || i >= front_end::CardCount());
+        who::Draw("cf", i, CardCell(i, cards, gridLeft), on, picked, shown, "ct", "ctm", !cards && i >= 24 ? 12 : 4, more);
+    }
+    who::EndMores("ctm", more);
     for (uint32_t p = 0; p < 12; ++p) {
         const bool in = (own >> p & 1u) != 0;
-        const uint32_t card = front_end::CardOf(p) % kCardCount;
         const uint32_t stage = front_end::StageOf(p);
-        const bool choosing = in && stage == 0;
-        const int k = choosing ? onCard[card]++ : 99; // (99: no tag)
-        // (A card's tags, small: up to 4 down a card; on a Mii outfit card, 5 a line, up to 10.)
-        const bool wideCard = !cards && card >= 24, tagged = k < (wideCard ? 10 : 4);
-        SetClass("ct" + N(p), "hide", !tagged);
-        SetClass("ct" + N(p), "mini", true);
-        if (tagged) {
-            if (first[card] < 0) first[card] = static_cast<int>(p);
-            const Box4 cell = CardCell(card, cards, gridLeft);
-            // (The user's call: the first player's tag at the card's top left, over the centred picture, the next
-            // ones below it in player order; placed each frame, so one leaving moves the rest up.)
-            if (wideCard) SetBox("ct" + N(p), cell.x + 120 + (k % 4) * 52, cell.y + 3 + (k / 4) * 28);
-            else SetBox("ct" + N(p), cell.x + 3, cell.y + 3 + k * 27);
-        }
+        if (!in || (cards && !anyChoosing)) SetClass("ct" + N(p), "hide", true);
         // The player's panel (doc 106): its place among the shown, in reading order (above).
         const std::string n = N(p);
         const bool far = (sides || shelf) && (others >> p & 1u) != 0;
