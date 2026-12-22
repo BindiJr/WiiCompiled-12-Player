@@ -115,7 +115,12 @@ The user picked B with one change: no big course preview at 32:9, its height goe
   pointers aim by the same table (`front_end_pointer.h` `g_join`), and go back to their places when the window
   changes shape.
 - **The menus' background below 16:9** (`dynamic_aspect.cpp`): menu sections use the game's own 4:3 layout, so the
-  bands reach the top and bottom. Races are as before.
+  bands reach the top and bottom, and set SystemManager's own widescreen flag (+0x58, asked for once at boot) to
+  match, or every pane is drawn 0.73 as wide. Both go back before a race loads.
+- **Name tags:** as at 16:9 where the row or panel has room. A 4:3 vote row shows the player's name until they vote,
+  then their course. The 32:9 Courses panels carry it across the picture's top.
+- **Course names:** white on every tile, someone on it or not (the user, Dec 22), at every shape; only the vote's
+  light dims the others.
 - **The roulette at 32:9:** the light hops from panel to panel, and the winner gets a big picture.
 - **Mouse clicks:** invisible full-page layers covered most cards and tiles, at 16:9 too. Fixed.
 - **The thin line in the white title plate** (every shape): the game's two pieces leave a 0.18 pixel gap; the left one
@@ -125,5 +130,5 @@ The user picked B with one change: no big course preview at 32:9, its height goe
 its text fits its boxes and whether a click reaches each button.
 
 **Not covered:** a real ultrawide or 4:3 TV. Two TVs of different shapes share the first window's shape until per-TV
-resolution (doc 40 row 4v). "Classic/Modern" with 2 players at 16:9 is about 1 pixel past its box, as before;
+resolution (doc 40 row 4v). "Classic/Modern" with 2 players at 16:9 is about 1 pixel too tall for its box, as before:
 16:9 was kept pixel-identical.
