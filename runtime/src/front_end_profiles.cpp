@@ -44,11 +44,22 @@ int Number(const std::string& text, int low, int high, int fallback) {
 bool Allowed(char c) {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == ' ' || c == '-' || c == '.' || c == '!' || c == '?';
 }
+int Width(std::string_view name) {
+    // Each letter's advance in kart_kanji_font.brfnt (CWDH).
+    static constexpr uint8_t kUpper[26] = {28, 23, 25, 25, 21, 20, 26, 24, 10, 17, 26, 20, 29, 25, 27, 22, 27, 24, 23, 23, 24, 26, 33, 24, 25, 22};
+    static constexpr uint8_t kLower[26] = {23, 21, 22, 23, 21, 15, 22, 22, 12, 15, 20, 12, 29, 23, 24, 21, 22, 15, 19, 15, 21, 23, 32, 21, 21, 18};
+    int width = 0;
+    for (const char c : name) {
+        width += c >= 'A' && c <= 'Z' ? kUpper[c - 'A'] : c >= 'a' && c <= 'z' ? kLower[c - 'a'] : c == ' ' || c == '.' ? 12 : c == '-' ? 17 : c == '!' ? 14 : 24;
+    }
+    return width;
+}
+bool Fits(std::string_view name) { return name.size() <= kNameMax && Width(name) <= kWidthMax; }
 std::string Clean(std::string_view name) {
     std::string out;
     for (const char c : name) {
         if (!Allowed(c) || (c == ' ' && (out.empty() || out.back() == ' '))) continue;
-        if (out.size() == kNameMax) break;
+        if (!Fits(out + c)) break;
         out += c;
     }
     while (!out.empty() && out.back() == ' ') out.pop_back();
@@ -62,9 +73,10 @@ void Load(const std::filesystem::path& file) {
     for (std::string line; std::getline(in, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         const std::vector<std::string> f = Fields(line);
-        if (f.size() >= 6 && f[0] == "tag" && Add(f[1])) {
+        const std::string name = f.size() >= 6 && f[0] == "tag" ? Clean(f[1]) : std::string();
+        if (Add(name)) {
             const int card = Number(f[2], 0, 25, -1);
-            SetPicks(f[1], {card >= 0, static_cast<uint32_t>(std::max(card, 0)), static_cast<uint32_t>(Number(f[3], 0, 11, 0)),
+            SetPicks(name, {card >= 0, static_cast<uint32_t>(std::max(card, 0)), static_cast<uint32_t>(Number(f[3], 0, 11, 0)),
                             static_cast<uint32_t>(Number(f[4], 0, 1, 1)), Number(f[5], 0, 999, -1)});
         } else if (f.size() >= 3 && f[0] == "pad" && !f[1].empty()) {
             SetLast(f[1], Clean(f[2]));

@@ -182,7 +182,7 @@ void LettersClose(uint32_t port) {
 }
 void LettersType(char c, uint32_t port) {
     TagState& t = g_tags[port];
-    if (!front_end_profiles::Allowed(c) || t.text.size() >= front_end_profiles::kNameMax || (c == ' ' && (t.text.empty() || t.text.back() == ' '))) {
+    if (!front_end_profiles::Allowed(c) || !front_end_profiles::Fits(t.text + c) || (c == ' ' && (t.text.empty() || t.text.back() == ' '))) {
         Sfx(kSndCant, port);
         return;
     }

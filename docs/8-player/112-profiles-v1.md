@@ -115,8 +115,50 @@ over a name panel. Only player 1's can press Go and Change rules.
 **A tag keeps** the character, vehicle, drift and, on a Mii card, the Mii (by its place in the list), saved as the race
 starts. Characters & Vehicles then starts on them, one A from done. The button layout isn't kept.
 
-**Where it shows:** the box on Join, the pick panels, the vote rows, Screens and Teams, the balloon over the kart, the
-results rows. Without a tag each looks as before.
+**Where it shows.** Ours: the box on Join, the pick panels, the vote rows, Screens and Teams. The game's own, drawn by
+its own text code (`ShowPlayerTag` sets a custom message on the control's name pane, after the game has):
+
+| Place | How | Checked |
+|---|---|---|
+| Balloon over a racer | `CtrlRaceNameBalloon::UpdateInfo`, pane `chara_name` | FETAG12, 12 players on two TVs |
+| Race results, total points (VS and battle rows) | new hook `CtrlRaceResult::FillName` (PAL 807F52F4), `player_name` | FETAG12, VS |
+| Team totals | new hook `CtrlRaceResultTeam::InitSelf` (PAL 807F69E4), `mii_name` | see section 10 |
+| End-of-cup award rows | `AwardDemoResultItem::SetValues`, `mii_name` | see section 10 |
+| TV tower, TV caption | their rows call the same `FillName` | not run |
+| The results files (doc 94) | still `Player N` | a follow-up |
+
+- The tag wins over the character's and the Mii's name. No tag, or a CPU: the game's own text, untouched.
+- A tag goes with its player when seats close up (`SwapTags`), and is dropped when the player leaves.
+- **Length:** 10 letters, and no wider than 265 units of the game's name font (`kart_kanji_font`). The results row
+  squashes a name from 268 on. That is 8 W's or 9 M's; "xXSpeedXx" is 199.
 
 **The file:** `UserData/name-tags.txt`, written beside and moved over. Test runs don't touch it: they need
 `MKW_TEST_FRONT_END_TAGS=<file>`. Checks: `FETAGMAKE`, then `FETAGFIND` (a second run of the game on the same file).
+
+## 9. The keyboard, after the Wii's (mockups, waiting for the pick)
+
+The user: "can we see if we can find what the Wii OS's keyboard looks like and think about how we can adapt that to make it
+feel Mario Kart-esque". The letters in section 8 are built and work, but their look and place wait for this pick.
+
+**The Wii's keyboard** (pictures: https://docs.oscwii.org/wii-shop-channel/js/keyboard; the manual, pp. 62-63:
+https://www.nintendo.com/eu/media/downloads/support_1/wii_21/Wii_Channels_Settings_RVK_MAN_UK_NFRP.pdf):
+- A whole page: the text on top, 5 staggered rows of nearly touching keys, Delete at the top right, Shift at the lower
+  left, a wide Space, then Quit at the bottom left and OK at the bottom right.
+- Letter keys are about 7% of the width by 7% of the height. The special keys are wider and tinted.
+- Minus deletes; holding B is Shift. There is also a phone layout, 3 by 4.
+- Not found: how a key looks under the pointer.
+
+**The game's own keyboard:** its friend code page (`RegisterFriendKeyboard`, `common_w044_id_key` in `Channel.szs`): digits
+3 by 4, Delete and OK in a column on the right.
+- A key is a moving checker edge round a black base, with dim letters, at 0.9 size.
+- Under the pointer it goes to full size and its letters light up, over 3 frames.
+- Pressed, its letter flashes lime, stretched wide, and settles over 30 frames.
+- The box typed into (`FriendCodeEditBox`) has the same edge and a yellow cursor.
+
+**Two adaptations,** both with the game's key and the Wii's order of things (`mock-kb-A.png`, `mock-kb-B.png`):
+- **A:** a small keyboard in each player's own box, A to Z. As built, with the game's keys. Letters about 25 dp.
+- **B (recommended):** one big keyboard with the Wii's rows, over the rules side. Everyone who is naming types on it at
+  once, each with their own pointer, into their own box. Keys 65 by 72 dp, letters 42: readable from a couch. A key
+  takes the colour of whoever is on it. Go waits anyway, so nothing needed is covered. The risk is a crowd of pointers
+  when many people are new at once.
+- Section 3's one keyboard at a time is dropped: with 12 new players it is a queue.

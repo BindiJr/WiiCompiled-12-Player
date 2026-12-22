@@ -10,6 +10,7 @@
 
 namespace front_end_profiles {
 constexpr size_t kNameMax = 10;
+constexpr int kWidthMax = 265; // in the game's name font (kart_kanji_font): past 268 its results row squashes the name
 constexpr size_t kTagsMax = 500;
 
 struct Picks {
@@ -25,8 +26,10 @@ struct Tag {
 };
 // A character a name can have (the game's font has it, and it is plain in the page's markup).
 bool Allowed(char c);
-// The name as it is kept: only allowed characters, no spaces at the ends, no two together, at most kNameMax.
+// The name as it is kept: only allowed characters, no spaces at the ends, no two together, at most kNameMax and kWidthMax.
 std::string Clean(std::string_view name);
+int Width(std::string_view name); // in kWidthMax's units
+bool Fits(std::string_view name); // no longer and no wider than a tag can be
 void Load(const std::filesystem::path& file); // (replaces what was loaded)
 bool Save();                                  // written beside and moved over; false when it couldn't be
 const std::vector<Tag>& All();                // A to Z, whatever the case

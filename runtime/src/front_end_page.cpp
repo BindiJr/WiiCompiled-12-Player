@@ -209,7 +209,7 @@ img.pflag { top: 139dp; width: 78dp; height: 78dp; }
 .pbox.named .pbname { display: block; left: 6dp; top: 154dp; width: 180dp; height: 34dp; text-align: center; font-size: 38dp; line-height: 34dp; background-color: #101014c8; }
 .pbox.s1.named .pbname { top: 119dp; width: 144dp; }
 .pbox.s2.named .pbname { top: 88dp; width: 108dp; height: 28dp; line-height: 28dp; }
-.pbox.named .tag { left: 5dp; top: 5dp; width: 56dp; height: 28dp; font-size: 30dp; line-height: 24dp; }
+.pbox.named .tag, .pbox.s1.named .tag, .pbox.s2.named .tag { left: 5dp; top: 5dp; width: 56dp; height: 28dp; font-size: 30dp; line-height: 24dp; }
 .pbox.s2.named .tag { width: 44dp; height: 24dp; font-size: 25dp; line-height: 20dp; }
 .pbox.s1 { width: 160dp; height: 160dp; }
 .pbox.s1 img.pf { left: 37dp; top: 20dp; width: 86dp; height: 86dp; }
