@@ -24,7 +24,7 @@ $ErrorActionPreference = 'Continue'  # native git writes progress to stderr; fai
 $R = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $A = Join-Path $R 'aurora-main'
 $id = @('-c', 'user.email=30727884+BindiJr@users.noreply.github.com', '-c', 'user.name=BindiJr')
-$trailer = "`n`nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`n"
+$trailer = "`n`nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`n"
 $start = Get-Date
 function Fail([string]$why) { "RESULT: FAILED at $why ($([int]((Get-Date) - $start).TotalMinutes) min)"; exit 1 }
 function GitOk { & git @args 2>&1; if ($LASTEXITCODE -ne 0) { Fail "git $($args -join ' ')" } }
