@@ -19,6 +19,7 @@
 
 #include "hle/input/pad_hle.h"
 #include "env_switches.h"
+#include "settings_scale.h"
 #include "runtime_log.h"
 
 #include <algorithm>
@@ -118,8 +119,9 @@ namespace {
 
 #ifdef AURORA_ENABLE_RMLUI
 // The pages, doc 102's redo mockups (frontend-study/redo/mock2.py; approved Dec 2026). Sizes are the mockups' pixels
-// at 1920x1080, in dp: while the page is up aurora's UI scale is the window's height / 1080, so the page is the
-// mockup at any window size (centred, 16:9). The game's own art from the disc (game://, front_end_art.cpp) and its
+// at 1920x1080, in dp: while the page is up aurora's UI scale is the smaller of width / 1920 and height / 1080
+// (settings_scale.h, shared with F10), so the page is the mockup at any window size (centred, 16:9; a 4:3 window
+// fits it by width). The game's own art from the disc (game://, front_end_art.cpp) and its
 // own font and text styles (front_end_font.cpp). Type: four sizes by role, as the font's cell height (cap * 51 / 27):
 // TITLE 64.2dp (the page title), LARGE 83.1dp (Start, course names), BODY 56.7dp (everything else), SMALL 45.3dp
 // (the player tags). Every cell is sized from the longest text it holds (mock2.py checks it), so text never squeezes.
@@ -2458,10 +2460,10 @@ bool DrawRml(bool active) {
     }
     front_end_movie::Pump();
     FeedMouse(context);
-    // dp = the mockup's pixels: the window's height over 1080.
-    const float height = static_cast<float>(context->GetDimensions().y);
-    if (height > 0.0f) {
-        aurora::rmlui::set_ui_scale(height / 1080.0f);
+    // dp = the mockup's pixels: F10's size step (settings_scale.h), so a 4:3 window fits the page by its width.
+    const Rml::Vector2i size = context->GetDimensions();
+    if (const float dp = ResolutionScale(static_cast<float>(size.x), static_cast<float>(size.y)); dp > 0.0f) {
+        aurora::rmlui::set_ui_scale(dp);
     }
     const uint32_t joined = front_end::Joined();
     const uint32_t count = static_cast<uint32_t>(std::popcount(joined));
