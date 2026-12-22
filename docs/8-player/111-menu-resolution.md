@@ -111,3 +111,14 @@ Not verified here (needs a real display or motion): fixes 2 and 4, and the Look 
    - With one 1.5x larger (960x540 from 640x480) it's readable but softer (`mirror-text-down-vs-up.png`).
    - At an event both TVs run at one resolution with the mirror maximised: 1:1.
    - Worth fixing only if a TV is ever much larger than the players' window.
+5. **Per-TV resolution: queued (user, Dec 22: "Yes, queue it").** Two TVs render one double-wide frame sized from
+   the main window (window.cpp `frame_buffer_size`, `g_dualCanvas`), so TV 2 always gets TV 1's size. The second
+   page context is laid out at the main context's size (rmlui.cpp `record_second_frame`), and Auto looks at TV 1
+   only. A bigger TV 2 therefore gets a stretched, soft picture and soft menu text.
+   - The plan, at today's cost when both TVs are the same size:
+     - render at the larger TV's size, with an area-filtered shrink for the smaller one;
+     - an optional TV 2 resolution cap;
+     - the second page laid out at the mirror window's own size;
+     - Auto counting both TVs;
+     - the separate present thread kept.
+   - Size M. Needs a real two-display test.
