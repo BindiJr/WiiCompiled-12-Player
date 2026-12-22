@@ -26,6 +26,7 @@ Units: the page is 1080 dp tall and as wide as the window: 1440 (4:3), 1920 (16:
 - Everyone reads: roster, courses, preview, votes in, timer. One player reads: their panel. In B a player's vote sits
   in their own panel; in A and at 21:9 the votes are a list everyone reads.
 - For 5-11 players at 32:9 the width should step between 2520 and 3140. Those layouts are not drawn.
+- 4:3 Courses has no large preview: 32 readable tiles and 12 votes take the room.
 - 16:10 is not drawn. Its page is 1728 wide, so it would be the 16:9 layout tightened.
 - Text: capitals at least 16 dp at 4:3 and 19 dp elsewhere. Long course names go on two lines: on one line at a
   shared size, "N64 DK's Jungle Parkway" pushed every name down to 12 dp.
