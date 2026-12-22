@@ -66,6 +66,20 @@ int main() {
         for (int k = 0; k < 4; ++k) all.push_back({r.optX + k * r.pitch, 158, r.optW, 70});
         Check("rules", s, 0, all, 80);
         if (r.pitch - r.optW < r.grow) Fail("rules: the grown pick", width, 0, {});
+        const Join j = JoinFor(s);
+        std::vector<Rect> boxes, page, keys{j.keyboard};
+        for (int k = 0; k < 12; ++k) {
+            const Rect b = JoinBoxRect(j, k), l = JoinListRect(j, k);
+            boxes.push_back({b.x + 4, b.y + 4, b.w - 8, b.h - 8}); // (the picture's clear rim: the game's own rows overlap by it)
+            page.push_back(l);
+            keys.push_back(l);
+            if (b.w < 200 || l.h < 5 * j.rowH + 10) Fail("join: a box or its list too small", width, k, b);
+        }
+        page.insert(page.end(), {j.go, j.rules, {j.sumX, j.sumY, j.sumW, 184}});
+        Check("join boxes", s, 0, boxes, 190);
+        Check("join", s, 0, page, 200);
+        Check("join keyboard", s, 0, keys, 200);
+        if (j.keyTop + 5 * j.keyH + 28 > j.keyboard.h || j.keyW < 60 || j.keyW * (static_cast<float>(kKeysWide) / 66.0f) + 24 > static_cast<float>(j.keyboard.w) + 1) Fail("join: the keys", width, 0, j.keyboard);
         const Panels p = PanelsFor(s);
         Check("teams", s, 0, {{p.left, 178, p.w, 484}, {p.right, 178, p.w, 484}, {p.random, 720, 540, 100}, {p.ok, 720, 540, 100}}, 500);
         Check("team heads", s, 0, {{p.left + p.leftKey, 147, 64, 64}, {p.left + p.flag, 139, 78, 78}, {p.left + p.head, 144, p.headW, 68}, {p.left + p.rightKey, 147, 64, 64}}, 60);

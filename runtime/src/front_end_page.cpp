@@ -680,6 +680,7 @@ std::string PadWindowRml() {
 }
 
 std::string PageRml() {
+    front_end::g_join = {}; // (the page is written as at 16:9; PlaceJoin moves it)
     std::string css = kStyle;
     char buf[1400];
     // Per player: the plate (unlit: a dark tint, the frame the colour dimmed; lit: lighter, the frame the colour),
@@ -716,7 +717,7 @@ std::string PageRml() {
                       "<div class=\"tag\" id=\"jbt%d\">P%d</div></div>\n"
                       "<div class=\"nplate hide\" id=\"np%d\" style=\"left: %ddp; top: %ddp;\"><div id=\"npt%d\" style=\"width: 174dp;\"></div>"
                       "<div class=\"arrow left\" id=\"npl%d\"></div><div class=\"arrow right\" id=\"npr%d\"></div><div class=\"caret hide\" id=\"npc%d\"></div></div>\n",
-                      p, front_end::JoinBoxX(p), front_end::JoinBoxY(p), p, p, kPr, p, kPr, p, kPr, p, kPr, p, kPr, p, p + 1, p, front_end::JoinBoxX(p) + 20, front_end::JoinBoxY(p) + 146, p, p, p, p);
+                      p, static_cast<int>(front_end::JoinBox(p).x), static_cast<int>(front_end::JoinBox(p).y), p, p, kPr, p, kPr, p, kPr, p, kPr, p, kPr, p, p + 1, p, static_cast<int>(front_end::JoinBox(p).x) + 20, static_cast<int>(front_end::JoinBox(p).y) + 146, p, p, p, p);
         lobby += buf;
     }
     lobby += "<div class=\"stack\" id=\"lstack\">";
@@ -768,7 +769,7 @@ std::string PageRml() {
                       "<div class=\"kbin\" style=\"width: %.1fdp; height: %.1fdp;\"></div>"
                       "<div class=\"kbt\" id=\"kbt%d\" style=\"width: %.1fdp; line-height: %.1fdp;\">%s</div>"
                       "<div class=\"kbf\" id=\"kbf%d\" style=\"width: %.1fdp; line-height: %.1fdp;\">%s</div></div>\n",
-                      k < front_end::kKeyLetters ? "" : " wide", k, r.x - front_end::kKeyboard.x - 1, r.y - front_end::kKeyboard.y - 1, w, h, w - 10, h - 10,
+                      k < front_end::kKeyLetters ? "" : " wide", k, r.x - front_end::KeyboardRect().x - 1, r.y - front_end::KeyboardRect().y - 1, w, h, w - 10, h - 10,
                       k, w, h - 4, text.c_str(), k, w, h - 4, text.c_str());
         lobby += buf;
     }
@@ -1653,13 +1654,97 @@ void DrawNames(uint32_t joined) {
             const front_end::TagListView::Row& r = list.rows[static_cast<size_t>(k)];
             if (r.text.empty()) continue;
             std::snprintf(buf, sizeof(buf), "<div class=\"nrow %s%s%s%s\" style=\"top: %.0fdp;\">%s</div>", r.on ? "on t-lit" : "t-white",
-                          r.taken ? " taken" : "", k == front_end::kListRows - 1 ? " new" : "", "", front_end::kListEdge - 3 + static_cast<float>(k) * front_end::kListRowH,
+                          r.taken ? " taken" : "", k == front_end::kListRows - 1 ? " new" : "", "", front_end::kListEdge - 3 + static_cast<float>(k) * front_end::ListRowH(),
                           r.text.c_str());
             rml += buf;
         }
         if (list.above) rml += "<div class=\"more\" style=\"top: 2dp;\">&#x2191;</div>";
-        if (list.below) rml += "<div class=\"more\" style=\"top: 128dp;\">&#x2193;</div>";
+        if (list.below) rml += "<div class=\"more\" style=\"top: " + std::to_string(4 * static_cast<int>(front_end::ListRowH()) - 32) + "dp;\">&#x2193;</div>";
         SetText("nl" + n, rml);
+        // (A narrower list than 16:9's: its rows and arrows by its width.)
+        if (front_end::g_join.listW == 246) continue;
+        Rml::Element* const panel = Find("nl" + n);
+        for (int k = 0; panel != nullptr && k < panel->GetNumChildren(); ++k) {
+            Rml::Element* const e = panel->GetChild(k);
+            if (e->IsClassSet("more")) {
+                e->SetProperty("left", std::to_string(front_end::g_join.listW - 34) + "dp");
+                continue;
+            }
+            e->SetProperty("width", std::to_string(front_end::g_join.listW - 10) + "dp");
+            e->SetProperty("height", std::to_string(front_end::g_join.rowH) + "dp");
+            e->SetProperty("line-height", std::to_string(front_end::g_join.rowH) + "dp");
+            e->SetProperty("font-size", std::to_string(41 * front_end::g_join.listW / 246) + "dp");
+        }
+    }
+}
+// Join's pieces at this window's shape (front_end_layout.h Join): moved once a page and shape. The page is written at
+// 16:9's places, so there nothing moves.
+void PlaceJoin() {
+    front_end::g_join = front_end_layout::JoinFor(g_shape);
+    const front_end_layout::Join& j = front_end::g_join;
+    struct Placed {
+        Rml::ElementDocument* doc = nullptr;
+        int width = 1920;
+    };
+    static std::array<Placed, 2> s_placed{};
+    Placed& placed = s_placed[g_tv % 2];
+    if (placed.doc != g_doc) placed = {g_doc, 1920};
+    if (placed.width == g_shape.width) return;
+    placed.width = g_shape.width;
+    const auto dp = [](float v) {
+        char t[24];
+        std::snprintf(t, sizeof(t), "%.1fdp", v);
+        return std::string(t);
+    };
+    for (int p = 0; p < 12; ++p) {
+        const std::string n = N(static_cast<uint32_t>(p));
+        const front_end_layout::Rect b = front_end_layout::JoinBoxRect(j, p), l = front_end_layout::JoinListRect(j, p);
+        SetBox("jb" + n, b.x, b.y);
+        char t[32];
+        std::snprintf(t, sizeof(t), "scale(%.4f)", 0.516f * static_cast<float>(j.box) / 220.0f);
+        SetProp("jb" + n, "transform", t);
+        SetBox("np" + n, b.x + j.plateX, b.y + j.plateY);
+        SetBox("nl" + n, l.x, l.y, l.w, l.h);
+    }
+    const auto button = [&](const char* id, const front_end_layout::Rect& r) { SetBox(id, r.x, r.y, r.w, r.h); };
+    button("go", j.go);
+    button("rulesbtn", j.rules);
+    SetBox("rsum1", j.sumX, j.sumY, j.sumW, 84);
+    SetBox("rsum2", j.sumX, j.sumY + 84, j.sumW, 50);
+    SetBox("rsum3", j.sumX, j.sumY + 134, j.sumW, 50);
+    // The keyboard: its heading, keys and hint, the letters by a key's height.
+    button("kb", j.keyboard);
+    const float size = static_cast<float>(j.keyH) / 76.0f;
+    const bool low = j.keyH < 76;
+    for (int k = 0; k < front_end::kKeys; ++k) {
+        const std::string n = N(static_cast<uint32_t>(k));
+        const front_end::PointerRect r = front_end::KeyRect(k);
+        const bool checks = !low && (k == front_end::kKeyShift || k == front_end::kKeyDelete); // (as PageRml's)
+        const float w = checks ? std::min(88.0f, r.w - 4) : r.w - 4, h = r.h - 4;
+        SetProp("kb" + n, "left", dp(r.x - static_cast<float>(j.keyboard.x) - 1));
+        SetProp("kb" + n, "top", dp(r.y - static_cast<float>(j.keyboard.y) - 1));
+        SetProp("kb" + n, "width", dp(w));
+        SetProp("kb" + n, "height", dp(h));
+        if (Rml::Element* const key = Find("kb" + n); key != nullptr && key->GetNumChildren() > 0) {
+            key->GetChild(0)->SetProperty("width", dp(w - 10));
+            key->GetChild(0)->SetProperty("height", dp(h - 10));
+        }
+        for (const char* text : {"kbt", "kbf"}) {
+            SetProp(text + n, "width", dp(w));
+            SetProp(text + n, "line-height", dp(h - 4));
+            SetProp(text + n, "font-size", dp(std::max((k < front_end::kKeyLetters ? 50.0f : 42.0f) * size, low ? 33.0f : 0.0f)));
+        }
+    }
+    if (Rml::Element* const kb = Find("kb"); kb != nullptr && kb->GetNumChildren() > 1) {
+        Rml::Element* const head = kb->GetChild(0);
+        Rml::Element* const hint = kb->GetChild(kb->GetNumChildren() - 1);
+        for (Rml::Element* const e : {head, hint}) e->SetProperty("width", std::to_string(j.keyboard.w - 6) + "dp");
+        head->SetProperty("top", low ? "0dp" : "14dp");
+        head->SetProperty("font-size", low ? "40dp" : "58dp");
+        head->SetProperty("line-height", low ? "42dp" : "64dp");
+        hint->SetProperty("top", low ? std::to_string(j.keyTop + 5 * j.keyH - 4) + "dp" : "566dp");
+        hint->SetProperty("font-size", low ? "31dp" : "34dp");
+        hint->SetProperty("line-height", low ? "36dp" : "44dp");
     }
 }
 
@@ -1676,7 +1761,8 @@ void DrawLobby(uint32_t joined, uint32_t count) {
     const bool battle = front_end::Mode() >= 2;
     // The rows shown, packed from the top (battle: no Class; its Courses row the arenas).
     const front_end_layout::Rules at = front_end_layout::RulesFor(g_shape);
-    PlaceFrame(at.reach);
+    PlaceJoin();
+    PlaceFrame(front_end::RulesOpen() ? at.reach : front_end::g_join.reach);
     uint32_t slot = 0;
     for (uint32_t r = 0; r < kRowCount; ++r) {
         const bool shown = !(battle && r == 1);
@@ -1732,9 +1818,9 @@ void DrawLobby(uint32_t joined, uint32_t count) {
         else more += rules[4] == 0 ? ",  courses voted" : rules[4] == 1 ? ",  random courses" : ",  courses in order";
         more += front_end::Tvs() >= 2 ? ",  two TVs" : ",  one TV";
         SetText("rsum3", more);
-        FitText("rsum1", 680, 75.0f);
-        FitText("rsum2", 680, 41.0f);
-        FitText("rsum3", 680, 41.0f);
+        FitText("rsum1", front_end::g_join.sumW, 75.0f);
+        FitText("rsum2", front_end::g_join.sumW, 41.0f);
+        FitText("rsum3", front_end::g_join.sumW, 41.0f);
         // (as the game's OK and Revise: the focused one the lit plate, the other dark with its text dim)
         // Lit while player 1's pointer is on it (Go and Change rules are player 1's).
         const int target = front_end::PointerTarget(front_end::PickerPort());
@@ -1760,7 +1846,7 @@ void DrawLobby(uint32_t joined, uint32_t count) {
             }
         }
         SetText("band", band);
-        FitBand(at.reach);
+        FitBand(front_end::g_join.reach);
         return;
     }
     // The band: what the focused pick does (as the game's Rules page), or why it can't start.
@@ -2991,8 +3077,6 @@ void Watch(uint32_t joined) {
     }
 }
 
-// The pages that place themselves by the window's shape (doc 113): all but Join, still a whole 16:9 page.
-bool Reshapes(uint32_t screen) { return screen != 0 || front_end::RulesOpen(); }
 
 bool DrawRml(bool active) {
     if (!aurora::rmlui::is_initialized()) {
@@ -3048,12 +3132,11 @@ bool DrawRml(bool active) {
     front_end_movie::Pump();
     FeedMouse(context);
     // dp: 1080 to the window's height at every shape, 4:3 the narrowest (doc 113, front_end_layout.h): each page
-    // places itself by the window's width. The lobby (Join) is still a whole 16:9 page, fitted by the smaller of width
-    // and height (settings_scale.h), as at 16:9 itself.
+    // places itself by the window's width. (At 16:9 the scale is the one it always had: settings_scale.h.)
     const Rml::Vector2i size = context->GetDimensions();
     const float sizeX = static_cast<float>(size.x), sizeY = static_cast<float>(size.y);
     const front_end_layout::Shape shape = front_end_layout::ShapeFor(sizeX, sizeY);
-    const bool fitted = shape.exact || !Reshapes(front_end::Screen());
+    const bool fitted = shape.exact;
     if (const float dp = fitted ? ResolutionScale(sizeX, sizeY) : front_end_layout::PageScale(sizeX, sizeY); dp > 0.0f) {
         aurora::rmlui::set_ui_scale(dp);
     }

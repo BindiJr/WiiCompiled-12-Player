@@ -76,6 +76,76 @@ constexpr Frame FrameFor(const Shape& s, int reach) {
     return {l + 22, r - 22, l + 46};
 }
 
+// ---- Join ----------------------------------------------------------------------------------------------------------
+
+// The 12 boxes (a list of names opens over its own box), the rules' summary, Go and Change rules, and the name keyboard,
+// which opens over those. 4:3: the boxes in two rows of six, the rest under them. The pointers aim by these too
+// (front_end_pointer.h).
+struct Join {
+    int columns = 4, boxX = 118, boxY = 168, pitchX = 253, pitchY = 216, box = 220;
+    int plateX = 20, plateY = 146;                  // the name's plate in its box (180 x 50)
+    int listW = 246, listH = 210, listY = 5, rowH = 40; // the list over it
+    Rect keyboard{1122, 168, 776, 632};
+    int keyTop = 92, keyH = 76;                     // the keys' top in it, a key's height
+    float keyW = 66;
+    Rect go{1212, 372, 570, 152}, rules{1242, 562, 512, 134};
+    int sumX = 1160, sumY = 168, sumW = 680;        // three lines: 84, 50, 50
+    int reach = 1810;
+    int left = 0, right = 1920, back = 136;
+};
+constexpr int kKeysWide = 752; // the keys' whole width at 66 a key
+constexpr Join JoinFor(const Shape& s) {
+    Join j;
+    j.left = s.left;
+    j.right = s.right;
+    if (s.kind == Kind::Narrow) {
+        const int in = s.width - 36, l = 960 - in / 2;
+        j.reach = in;
+        j.columns = 6;
+        j.box = 200;
+        j.pitchX = std::min(in / 6, 253);
+        j.pitchY = 206;
+        j.boxX = 960 - 3 * j.pitchX + (j.pitchX - j.box) / 2;
+        j.boxY = 150;
+        j.plateX = 10;
+        j.plateY = 133;
+        j.listW = std::min(j.pitchX - 4, 246);
+        j.listH = 200;
+        j.listY = 0;
+        j.rowH = 38;
+        const int kw = std::min(in, 1160);
+        j.keyboard = {960 - kw / 2, 562, kw, 336};
+        j.keyTop = 42;
+        j.keyH = 52;
+        j.keyW = 66.0f * static_cast<float>(kw - 24) / static_cast<float>(kKeysWide);
+        j.go = {960 + (in / 2 - 600) / 2, 576, 600, 160};
+        j.rules = {960 + (in / 2 - 512) / 2, 752, 512, 134};
+        j.sumX = l + 22;
+        j.sumY = 640;
+        j.sumW = in / 2 - 40;
+    } else if (s.kind == Kind::Normal && !s.exact) {
+        j.reach = std::min(s.width, 1920) - 60;
+        if (s.width < 1890) { // (16:10: the same page, closer together)
+            const int in = s.width - 36, l = 960 - in / 2, kw = 730;
+            j.pitchX = std::min((in - kw - 12) / 4, 253);
+            j.listW = std::min(j.pitchX - 4, 246);
+            j.boxX = l + (j.listW - j.box) / 2;
+            j.keyboard = {l + in - kw, 168, kw, 632};
+            j.keyW = 66.0f * static_cast<float>(kw - 24) / static_cast<float>(kKeysWide);
+            j.go.x = j.keyboard.x + 80;
+            j.rules.x = j.keyboard.x + 109;
+            j.sumX = j.keyboard.x + 38;
+        }
+    }
+    j.back = FrameFor(s, j.reach).back;
+    return j;
+}
+constexpr Rect JoinBoxRect(const Join& j, int p) { return {j.boxX + p % j.columns * j.pitchX, j.boxY + p / j.columns * j.pitchY, j.box, j.box}; }
+constexpr Rect JoinListRect(const Join& j, int p) {
+    const Rect b = JoinBoxRect(j, p);
+    return {b.x + (j.box - j.listW) / 2, b.y + j.listY, j.listW, j.listH};
+}
+
 // ---- Characters & Vehicles -----------------------------------------------------------------------------------------
 
 enum class Panel : uint8_t {

@@ -4,6 +4,8 @@
 // 1920x1080 page.
 #pragma once
 
+#include "front_end_layout.h"
+
 #include <array>
 #include <cstdint>
 #include <string>
@@ -17,37 +19,40 @@ struct PointerRect {
     float x, y, w, h;
     constexpr bool Has(float px, float py) const { return px >= x && px < x + w && py >= y && py < y + h; }
 };
-constexpr float kJoinBoxSize = 220.0f; // (426.3 dp drawn at 0.516)
-constexpr int JoinBoxX(uint32_t port) { return 118 + static_cast<int>(port % 4) * 253; }
-constexpr int JoinBoxY(uint32_t port) { return 168 + static_cast<int>(port / 4) * 216; }
-constexpr PointerRect JoinBox(uint32_t port) {
-    return {static_cast<float>(JoinBoxX(port)), static_cast<float>(JoinBoxY(port)), kJoinBoxSize, kJoinBoxSize};
+// Join's places at this window's shape (doc 113): the page's and the pointers' alike. The page sets them as it draws.
+inline front_end_layout::Join g_join;
+inline PointerRect ToPointer(const front_end_layout::Rect& r) {
+    return {static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.w), static_cast<float>(r.h)};
 }
+inline PointerRect JoinBox(uint32_t port) { return ToPointer(front_end_layout::JoinBoxRect(g_join, static_cast<int>(port))); }
 // The name panel over a player's own box (all 12 can be open at once): the tag list.
-constexpr PointerRect NamePanel(uint32_t port) { return {static_cast<float>(JoinBoxX(port)) - 13, static_cast<float>(JoinBoxY(port)) + 5, 246, 210}; }
+inline PointerRect NamePanel(uint32_t port) { return ToPointer(front_end_layout::JoinListRect(g_join, static_cast<int>(port))); }
 // The list: 5 rows, the last always New tag.
 constexpr int kListRows = 5;
-constexpr float kListRowH = 40, kListEdge = 5;
+constexpr float kListEdge = 5;
+inline float ListRowH() { return static_cast<float>(g_join.rowH); }
 // The name keyboard (doc 112 section 9, the user's pick B, Dec 22): one for everyone who is naming, over the rules side,
 // in the order of the Wii's own: digits and Del; QWERTY's three rows, each further in; Shift before the last; Back, Space
 // and OK. Keys 0-39 type kKeyChars. (KeyRect is a key's whole place, no gaps; it is drawn a little inside.)
 constexpr char kKeyChars[] = "1234567890QWERTYUIOPASDFGHJKL-ZXCVBNM.!?";
 constexpr int kKeyLetters = 40, kKeyDelete = 40, kKeyShift = 41, kKeyBack = 42, kKeySpace = 43, kKeyOk = 44, kKeys = 45;
-constexpr PointerRect kKeyboard{1122, 168, 776, 632};
-constexpr float kKeyW = 66, kKeyH = 76, kKeyRowInset[4] = {0, 0.4f, 0.8f, 1.45f}; // (insets in keys)
-constexpr PointerRect KeyRect(int key) {
-    constexpr float x = kKeyboard.x + 14, y = kKeyboard.y + 92;
+inline PointerRect KeyboardRect() { return ToPointer(g_join.keyboard); }
+constexpr float kKeyRowInset[4] = {0, 0.4f, 0.8f, 1.45f}; // (insets in keys)
+inline PointerRect KeyRect(int key) {
+    const float keyW = g_join.keyW, keyH = static_cast<float>(g_join.keyH);
+    const float x = static_cast<float>(g_join.keyboard.x) + 14, y = static_cast<float>(g_join.keyboard.y + g_join.keyTop);
     if (key < kKeyLetters) {
         const int row = key / 10;
-        return {x + (kKeyRowInset[row] + static_cast<float>(key % 10)) * kKeyW, y + static_cast<float>(row) * kKeyH, kKeyW, kKeyH};
+        return {x + (kKeyRowInset[row] + static_cast<float>(key % 10)) * keyW, y + static_cast<float>(row) * keyH, keyW, keyH};
     }
-    constexpr float at[5] = {660, 0, 0, 156, 536}, w[5] = {92, 95.7f, 156, 380, 220};
+    constexpr float at[5] = {660, 0, 0, 156, 536}, w[5] = {92, 95.7f, 156, 380, 220}; // (at 66 a key)
     const int k = key - kKeyLetters;
-    return {x + at[k], y + (k == 0 ? 0.0f : k == 1 ? 3.0f : 4.0f) * kKeyH, w[k], kKeyH};
+    const float wide = keyW / 66.0f;
+    return {x + at[k] * wide, y + (k == 0 ? 0.0f : k == 1 ? 3.0f : 4.0f) * keyH, w[k] * wide, keyH};
 }
-constexpr PointerRect kGoRect{1212, 372, 570, 152};
-constexpr PointerRect kRulesRect{1242, 562, 512, 134};
-constexpr PointerRect kBackRect{136, 940, 306, 72};
+inline PointerRect GoRect() { return ToPointer(g_join.go); }
+inline PointerRect RulesRect() { return ToPointer(g_join.rules); }
+inline PointerRect BackRect() { return {static_cast<float>(g_join.back), 940, 306, 72}; }
 
 struct PointerView {
     bool shown = false;

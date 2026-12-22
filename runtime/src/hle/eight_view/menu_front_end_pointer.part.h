@@ -38,8 +38,8 @@ void PointerTo(uint32_t port, float x, float y) {
 // Where a pointer rests on a target: beside the controller on their box (the name stays readable, and the pin on their own box), under a key's letter, or
 // on the right part of a button.
 void PointerHop(uint32_t port, int target) {
-    const front_end::PointerRect r = target == front_end::kPointGo      ? front_end::kGoRect
-                                     : target == front_end::kPointRules ? front_end::kRulesRect
+    const front_end::PointerRect r = target == front_end::kPointGo      ? front_end::GoRect()
+                                     : target == front_end::kPointRules ? front_end::RulesRect()
                                      : target >= front_end::kPointKey && target < front_end::kPointKey + front_end::kKeys
                                          ? front_end::KeyRect(target - front_end::kPointKey)
                                                                         : front_end::JoinBox(port);
@@ -57,14 +57,14 @@ int PointerHit(uint32_t port) {
     }
     if (g_tags[port].list) { // (the list: its rows only)
         const front_end::PointerRect r = front_end::NamePanel(port);
-        const int k = std::clamp(static_cast<int>((p.y - r.y - front_end::kListEdge) / front_end::kListRowH), 0, kListRows - 1);
+        const int k = std::clamp(static_cast<int>((p.y - r.y - front_end::kListEdge) / front_end::ListRowH()), 0, kListRows - 1);
         return ListRowAt(port, k) >= 0 ? front_end::kPointRow + k : front_end::kPointNone;
     }
     if (front_end::JoinBox(port).Has(p.x, p.y)) return front_end::kPointBox;
-    if (front_end::kBackRect.Has(p.x, p.y)) return front_end::kPointBack;
+    if (front_end::BackRect().Has(p.x, p.y)) return front_end::kPointBack;
     if (port == Picker() && !KeyboardUp()) { // (the keyboard covers them; Go and Change rules are player 1's: the user, Dec 22)
-        if (front_end::kGoRect.Has(p.x, p.y)) return front_end::kPointGo;
-        if (front_end::kRulesRect.Has(p.x, p.y)) return front_end::kPointRules;
+        if (front_end::GoRect().Has(p.x, p.y)) return front_end::kPointGo;
+        if (front_end::RulesRect().Has(p.x, p.y)) return front_end::kPointRules;
     }
     return front_end::kPointNone;
 }
@@ -101,10 +101,10 @@ void ListPointer(uint32_t port, float stickY) {
     TagState& t = g_tags[port];
     Pointer& p = g_pointers[port];
     const front_end::PointerRect r = front_end::NamePanel(port);
-    const float top = r.y + front_end::kListEdge, bottom = top + (kListRows - 1) * front_end::kListRowH; // (the scrolling rows)
-    const bool up = p.y < top && stickY > kStickDead, down = p.y > bottom + front_end::kListRowH - 2 && stickY < -kStickDead;
+    const float top = r.y + front_end::kListEdge, bottom = top + (kListRows - 1) * front_end::ListRowH(); // (the scrolling rows)
+    const bool up = p.y < top && stickY > kStickDead, down = p.y > bottom + front_end::ListRowH() - 2 && stickY < -kStickDead;
     p.x = std::clamp(p.x, r.x + 8, r.x + r.w - 8);
-    p.y = std::clamp(p.y, top, bottom + front_end::kListRowH - 2);
+    p.y = std::clamp(p.y, top, bottom + front_end::ListRowH() - 2);
     t.push = up || down ? t.push + 1 : 0;
     if (t.push > 0 && t.push % 6 == 1) {
         const int was = t.top;
@@ -120,19 +120,30 @@ void ListHop(uint32_t port) {
     const TagState& t = g_tags[port];
     const int k = t.row == ListCount() - 1 ? kListRows - 1 : t.row - t.top;
     const front_end::PointerRect r = front_end::NamePanel(port);
-    PointerTo(port, r.x + r.w - 40, r.y + front_end::kListEdge + (static_cast<float>(k) + 0.6f) * front_end::kListRowH);
+    PointerTo(port, r.x + r.w - 40, r.y + front_end::kListEdge + (static_cast<float>(k) + 0.6f) * front_end::ListRowH());
     g_pointers[port].target = front_end::kPointRow + k; // (its move has its own sound)
 }
 // The keyboard opened: a pointer it opened under (player 1's on Go) goes back to its own box.
 void PointersOffKeyboard() {
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-        if ((g_fe.joined >> p & 1u) != 0 && g_pointers[p].placed && !g_tags[p].letters && front_end::kKeyboard.Has(g_pointers[p].x, g_pointers[p].y)) PointerPlace(p, front_end::kPointBox);
+        if ((g_fe.joined >> p & 1u) != 0 && g_pointers[p].placed && !g_tags[p].letters && front_end::KeyboardRect().Has(g_pointers[p].x, g_pointers[p].y)) PointerPlace(p, front_end::kPointBox);
     }
 }
 // Each frame on our page, before the presses: the sticks move the pointers.
 void PointersStep(const PADStatus* statuses, bool waiting) {
     const bool up = PointersUp();
     if (g_namingRefused > 0) --g_namingRefused;
+    static int s_width = 0; // (the window reshaped: the page's places moved, so each pointer goes back to its own)
+    const int width = front_end::g_join.right - front_end::g_join.left;
+    if (width != s_width && s_width != 0) {
+        for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+            if (!g_pointers[p].placed) continue;
+            if (g_tags[p].list) ListHop(p);
+            else PointerHop(p, g_pointers[p].target == front_end::kPointNone || g_pointers[p].target == front_end::kPointBack ? front_end::kPointBox : g_pointers[p].target);
+            g_pointers[p].trail.fill({g_pointers[p].x, g_pointers[p].y});
+        }
+    }
+    s_width = width;
     for (TagState& t : g_tags) t.refused -= t.refused > 0 ? 1u : 0u;
     for (uint32_t port = 0; port < PAD_MAX_CONTROLLERS; ++port) {
         Pointer& p = g_pointers[port];
@@ -162,14 +173,14 @@ void PointersStep(const PADStatus* statuses, bool waiting) {
             const float t = std::min((len - kStickDead) / (kStickFull - kStickDead), 1.0f);
             p.ramp = std::min(p.ramp + 1.0f / kRampFrames, 1.0f);
             const float speed = (kPointerSlow + (kPointerFast - kPointerSlow) * t * t) * (kRampStart + (1.0f - kRampStart) * p.ramp) * (g_tags[port].list ? 0.4f : g_tags[port].letters ? 0.7f : 1.0f);
-            p.x = std::clamp(p.x + sx / len * speed, 0.0f, 1919.0f);
+            p.x = std::clamp(p.x + sx / len * speed, static_cast<float>(front_end::g_join.left), static_cast<float>(front_end::g_join.right - 1));
             p.y = std::clamp(p.y - sy / len * speed, 0.0f, 1079.0f);
         } else {
             p.ramp = 0;
         }
         if (g_tags[port].list) ListPointer(port, sy);
         if (g_tags[port].letters) { // (kept on its panel)
-            constexpr front_end::PointerRect r = front_end::kKeyboard, first = front_end::KeyRect(0), last = front_end::KeyRect(front_end::kKeyOk);
+            const front_end::PointerRect r = front_end::KeyboardRect(), first = front_end::KeyRect(0), last = front_end::KeyRect(front_end::kKeyOk);
             p.x = std::clamp(p.x, r.x + 16, r.x + r.w - 16);
             p.y = std::clamp(p.y, first.y + 4, last.y + last.h - 4);
         }

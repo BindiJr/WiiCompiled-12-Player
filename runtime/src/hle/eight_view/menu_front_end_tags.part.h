@@ -291,7 +291,7 @@ int KeyBeside(uint32_t port, int key, uint16_t now) {
     const front_end::PointerRect from = front_end::KeyRect(key);
     const float x = from.x + from.w / 2, top = front_end::KeyRect(0).y;
     const bool along = (now & (PAD_BUTTON_UP | PAD_BUTTON_DOWN)) == 0;
-    const auto rowOf = [&](const front_end::PointerRect& r) { return static_cast<int>((r.y - top) / front_end::kKeyH + 0.5f); };
+    const auto rowOf = [&](const front_end::PointerRect& r) { return static_cast<int>((r.y - top) / static_cast<float>(front_end::g_join.keyH) + 0.5f); };
     const int row = along ? rowOf(from) : (rowOf(from) + ((now & PAD_BUTTON_DOWN) != 0 ? 1 : 4)) % 5;
     int best = key;
     float least = 1e9f;
