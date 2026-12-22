@@ -361,6 +361,7 @@ img.model { width: 116dp; height: 116dp; }
 .tag.tab.locked { border: 2dp #ffffff; }
 .tag.tab.more { width: 38dp; }
 .cside { width: 4dp; height: 4dp; }
+#chars .card.who { border-color: #00000000; } /* (its edge clear while the who frame is on it: one line, not two) */
 /* Arenas (battle's course page): the battle cups (Wii, Retro) as two columns, each its icon and its 5 arenas down it,
    each tile its arena's strip of the cup's movie (thp/battle: a 336 x 250 picture an arena), as the game's course
    buttons show a band; the names the course tiles' size. */
@@ -1709,7 +1710,10 @@ void DrawChars(uint32_t joined) {
         const uint32_t on = onCard[i];
         if (std::popcount(on) == 1) first[i] = std::countr_zero(on);
         const bool shown = on != 0 && !((cards && !anyChoosing) || i >= front_end::CardCount());
-        who::Draw("cf", i, CardCell(i, cards, gridLeft), on, picked, shown, "ct", "ctm", !cards && i >= 24 ? 12 : 4, more);
+        // (The cell inset by 5, as the course tiles: the frame inside the card's own edge, which goes clear while anyone
+        // is on it (.card.who), not a second line outside it: the user, Dec 22.)
+        const Box4 c = CardCell(i, cards, gridLeft);
+        who::Draw("cf", i, {c.x + 5, c.y + 5, c.w - 10, c.h - 10}, on, picked, shown, "ct", "ctm", !cards && i >= 24 ? 12 : 4, more);
     }
     who::EndMores("ctm", more);
     for (uint32_t p = 0; p < 12; ++p) {
@@ -1843,7 +1847,7 @@ void DrawChars(uint32_t joined) {
         const Box4 cell = CardCell(i, cards, gridLeft);
         SetBox("card" + N(i), cell.x, cell.y);
         SetClasses("card" + N(i), (first[i] >= 0 ? "card pl lit p" + N(static_cast<uint32_t>(first[i]) + 1) : std::string("card glass")) +
-                                      (cards ? " mini" : " six") + (!cards && i >= 24 ? " wide" : "") +
+                                      (cards ? " mini" : " six") + (!cards && i >= 24 ? " wide" : "") + (onCard[i] != 0 ? " who" : "") +
                                       ((cards && !anyChoosing) || i >= front_end::CardCount() ? " hide" : ""));
         if (!cards && i >= 24) FitText("olab" + N(i), 186, 52.0f);
     }
