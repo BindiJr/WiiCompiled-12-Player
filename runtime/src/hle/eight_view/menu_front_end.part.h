@@ -1069,6 +1069,11 @@ void DecideStep() {
             g_fe.hops, 10);
 }
 
+// The course page's cup columns (doc 110, the user's pick): Nitro and Retro by turns, each Nitro cup beside the Retro
+// cup of its rank (Mushroom, Shell, Flower, Banana, Star, Leaf, Special, Lightning). A cup's column, a column's cup.
+constexpr uint32_t kCupColumn[8] = {0, 2, 4, 6, 1, 3, 5, 7};
+constexpr uint32_t kColumnCup[8] = {0, 4, 1, 5, 2, 6, 3, 7};
+
 void CoursesStep(uint32_t port, uint16_t now) {
     if (g_fe.roulette) {
         return; // (the vote is in)
@@ -1087,11 +1092,11 @@ void CoursesStep(uint32_t port, uint16_t now) {
         if ((now & (PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT)) != 0) at = (at + 5) % 10;
         if ((now & PAD_BUTTON_UP) != 0) at = at / 5 * 5 + (at + 4) % 5;
         else if ((now & PAD_BUTTON_DOWN) != 0) at = at / 5 * 5 + (at + 1) % 5;
-    } else {
-        if ((now & PAD_BUTTON_LEFT) != 0) at = at / 4 * 4 + (at + 3) % 4;
-        else if ((now & PAD_BUTTON_RIGHT) != 0) at = at / 4 * 4 + (at + 1) % 4;
-        if ((now & PAD_BUTTON_UP) != 0) at = (at + 28) % 32;
-        else if ((now & PAD_BUTTON_DOWN) != 0) at = (at + 4) % 32;
+    } else { // (a cup a column, its 4 courses down it: left/right the next column's cup, the same row)
+        if ((now & PAD_BUTTON_LEFT) != 0) at = kColumnCup[(kCupColumn[at / 4 % 8] + 7) % 8] * 4 + at % 4;
+        else if ((now & PAD_BUTTON_RIGHT) != 0) at = kColumnCup[(kCupColumn[at / 4 % 8] + 1) % 8] * 4 + at % 4;
+        if ((now & PAD_BUTTON_UP) != 0) at = at / 4 * 4 + (at + 3) % 4;
+        else if ((now & PAD_BUTTON_DOWN) != 0) at = at / 4 * 4 + (at + 1) % 4;
     }
     if (at != was) {
         Sfx(kSndMove, port);
@@ -2673,6 +2678,7 @@ int32_t RouletteRow() { // the vote list's row under the light (-1 none)
     return g_fe.roulette && g_fe.voters > 0 ? static_cast<int32_t>(g_fe.hop % g_fe.voters) : -1;
 }
 uint32_t CupCourse(uint32_t cup, uint32_t row) { return kCups[cup % 8][row % 4]; }
+uint32_t CupColumn(uint32_t cup) { return kCupColumn[cup % 8]; }
 int32_t VoteOf(uint32_t port) { return g_fe.vote[port]; }
 uint32_t PickerPort() { return Picker(); }
 uint32_t SeriesRace() { return g_fe.seriesRaces + 1; }
