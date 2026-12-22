@@ -85,3 +85,29 @@ Windows display scaling. The third doesn't hold for `resolution_multiplier` and 
 
 Not verified here (needs a real display or motion): fixes 2 and 4, and the Look options on the page's models
 (by code reading only).
+
+## 5. Results (Dec 22, 2026, branch `w/menu-res-fixes`)
+
+1. **Defaults: done.** A missing `resolution_multiplier` now means Auto and a missing `msaa` means 4x.
+   - Both values are constants in runtime_config.h (`kDefaultResolutionMultiplier`, `kDefaultMsaa`), used by the
+     accessors' fallbacks and by the generated Config.toml (`DefaultConfigText()`).
+   - runtime_config_tests parses the template and checks it against the constants.
+   - main.cpp and the F10 combo's starting value (settings_overlay.cpp:111) no longer pass their own 1x.
+   - Test copies have always run without these keys (1x, no MSAA). `Start-TestGame` now writes
+     `resolution_multiplier = 1` and `msaa = 1` into the copy's `[video]` table unless the case names them, so check
+     results and pictures are unchanged.
+2. **Shimmer: checked, none to fix.** Consecutive frames at the user's settings (4x, 2560x1417, MSAA 4) of
+   Characters (models turning: `luigi-strip.png`, `bowser-strip.png`) and Courses (movies playing:
+   `movie-strip.png`), in `D:\mariokart_8_player\menu-res-fixes-out\mov4x`.
+   - Model edges and wheel spokes hold steady from frame to frame.
+   - The course tiles show the movie near its own size (little shrinking), and the windmill lattice is clean.
+   - Not checked: a 4K window, where the models shrink less and the movies the same.
+3. **One UI scale: waiting** for w/fe-fidelity and w/fe-courses. Found on the way: in a 4:3 window (640x480, the
+   smallest window) the page, sized by height alone, is cut off at both sides. The page needs the F10 menu's
+   fit-to-width as well (`mirror2/fe-chars-mirror.png`).
+4. **Mirror text: checked, no fix.** The second TV's page is laid out at the main window's size and fitted to the
+   mirror.
+   - With a mirror smaller than the main window (960x540 from 1280x720) the text is crisp.
+   - With one 1.5x larger (960x540 from 640x480) it's readable but softer (`mirror-text-down-vs-up.png`).
+   - At an event both TVs run at one resolution with the mirror maximised: 1:1.
+   - Worth fixing only if a TV is ever much larger than the players' window.
