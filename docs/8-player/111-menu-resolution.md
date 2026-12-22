@@ -102,9 +102,13 @@ Not verified here (needs a real display or motion): fixes 2 and 4, and the Look 
    - Model edges and wheel spokes hold steady from frame to frame.
    - The course tiles show the movie near its own size (little shrinking), and the windmill lattice is clean.
    - Not checked: a 4K window, where the models shrink less and the movies the same.
-3. **One UI scale: waiting** for w/fe-fidelity and w/fe-courses. Found on the way: in a 4:3 window (640x480, the
-   smallest window) the page, sized by height alone, is cut off at both sides. The page needs the F10 menu's
-   fit-to-width as well (`mirror2/fe-chars-mirror.png`).
+3. **One UI scale: done.** The page's dp is now `settings_overlay::ResolutionScale` (settings_scale.h), the
+   resolution step F10's `SettingsScale` is built on: the smaller of width / 1920 and height / 1080.
+   - Before, in a 4:3 window (640x480, the smallest window) the page, sized by height alone, was cut off at both
+     sides. Now it fits by width, whole and letterboxed. 16:9 windows are unchanged.
+   - The page doesn't take F10's DPI term or its small-window floor: it is a whole 1920x1080 layout that must fit
+     its window. F10's narrow-window fit (`MenuBarScale`) was already there.
+   - Captures at 640x480, 1280x720, 1920x1080 and 3840x2160: `menu-res-fixes-out/fix3/fix3-sheet.png`.
 4. **Mirror text: checked, no fix.** The second TV's page is laid out at the main window's size and fitted to the
    mirror.
    - With a mirror smaller than the main window (960x540 from 1280x720) the text is crisp.
