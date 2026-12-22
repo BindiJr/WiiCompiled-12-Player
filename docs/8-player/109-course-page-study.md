@@ -53,3 +53,9 @@ Both keep all 32 courses on one screen, every player's cursor shown, and the mov
 
 A is the closer of the two to the game's look for the least: the buttons are what make the game's page look like
 itself, and A gives every tile those. B copies the game's stacking but costs the names and the preview.
+
+## 4. The user's pick (Dec 22, 2026)
+
+**B, with Nitro and Retro cups by turns.** Each Nitro cup sits beside the Retro cup of the same rank: Mushroom,
+Shell, Flower, Banana, Star, Leaf, Special, Lightning. Picture: `mock-B2.png`. The build is to be sequenced after
+`w/fe-fidelity` (doc 108), which owns `front_end_page.cpp` and `menu_front_end.part.h` this round.
