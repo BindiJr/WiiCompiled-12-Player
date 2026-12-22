@@ -1,4 +1,5 @@
-// "Unlock everything" (F10 bar, Config.toml [game] unlock_all; MKW_UNLOCK_ALL=1/0 wins when set).
+// "Unlock everything" (F10 bar, Config.toml [game] unlock_all; MKW_UNLOCK_ALL=1/0 wins when set). On whenever our
+// own front end is (MKW_FRONT_END, the default): title_hand_off.cpp skips the license select.
 //
 // The game asks four functions whether something is unlocked; every menu check goes through them
 // (CtrlMenuCupSelectCup::IsCupUnlocked, SectionParams::IsCupUnlockedInOneCC/IsCourseUnlockedInOneCC,
@@ -24,12 +25,17 @@
 #include <cstring>
 
 bool GameSettingUnlockAll(); // split_screen_experiment.cpp: Config.toml [game] unlock_all
+namespace front_end {
+bool On(); // menu_front_end.part.h: our own front end (MKW_FRONT_END, on by default)
+}
 
 namespace unlock_all {
 namespace {
 bool UnlockAll() {
     const char* v = EnvSwitches::Get("MKW_UNLOCK_ALL");
-    const bool on = v != nullptr && *v != 0 ? std::strcmp(v, "0") != 0 : GameSettingUnlockAll();
+    // With our front end on, everything is unlocked (no license is picked there; user, Dec 22, 2026: "treat it as an
+    // everything unlocked one"); MKW_UNLOCK_ALL=0 still turns it off.
+    const bool on = v != nullptr && *v != 0 ? std::strcmp(v, "0") != 0 : (GameSettingUnlockAll() || front_end::On());
     static int s_logged = -1;
     if (s_logged != static_cast<int>(on)) {
         s_logged = static_cast<int>(on);

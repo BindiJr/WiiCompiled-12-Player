@@ -56,6 +56,13 @@ $cases = @(
        Expect = @("port 6's controller pressed on the title screen; it is player 1",
                   'test pads on ports 1-8: 6 2 3 4 5 1 7 8', 'player 1 is on port 1') }
     # 8 players join in a scrambled order: pad k's press makes it the next player, on that player's port.
+    # Doc 40 row 4r: our front end (on by default) behind the game's title. Port 2 presses A in the opening (skips to
+    # the title), then on the title: it is player 1, and A goes straight to our page (no license select, no main menu).
+    @{ Name = 'FETITLE'; Env = @{ MKW_TEST_PADS = '1500:2:A,1800:2:A,2100:2:A'; MKW_TEST_SECTION_TIMES = '1' }
+       Args = @(); Seconds = 60
+       Expect = @("port 2's controller pressed on the title screen; it is player 1", 'player 1 is on port 1',
+                  'title hand-off: A on the title (page 0x65 next)', 'section 0x54, race stage', 'front end: our page (visit 1)',
+                  'unlock everything on') }
     @{ Name = 'JOIN8'; Env = $joinMenu + @{ MKW_TEST_MENU_PLAYERS = '8'; MKW_TEST_PADS = (Presses @(3, 1, 6, 2, 5, 8, 4, 7)) }
        Args = $menuArgs; Seconds = 60
        Expect = @('test pads on ports 1-8: 3 1 6 2 5 8 4 7', 'player 8 joined', 'player 4 is on port 4') }
