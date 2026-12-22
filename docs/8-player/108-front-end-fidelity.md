@@ -222,7 +222,7 @@ game's numbers come from its code (the USA addresses, in the translated sources)
   it looked like it barely moved. Ours is now the game's code above (FEDEMO, 6 votes: 48 hops, then 70, then the race).
 - `stop_position.brlan` (190 frames) has no keys that move anything: the movement is all in the code.
 - The game's own vote is online only, so there is no capture of the game's roulette. The strip is ours
-  (`fe-feel/roulette-strip.png`, every 20 frames).
+  (`D:\mariokart_8_player\fe-fidelity-out\fe-feel\roulette-strip.png`, every 20 frames: the light runs round the list, the preview following, and stops on the drawn row at about frame 380).
 
 | What | Game | Ours | Mark |
 |---|---|---|---|
