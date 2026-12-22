@@ -1072,8 +1072,8 @@ void DecideStep() {
         --g_fe.hopIn;
         return;
     }
-    // (Test pictures, MKW_TEST_FRONT_END with MKW_CAPTURE_DIR: the roulette every 20 frames, for a strip.)
-    if (g_fe.testStart > 0 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+    // (Test pictures, with MKW_CAPTURE_DIR: the roulette every 20 frames, for a strip.)
+    if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
         static uint32_t s_rouletteFrames = 0;
         if (s_rouletteFrames % 20 == 0 && s_rouletteFrames <= 600) {
             char name[32];
