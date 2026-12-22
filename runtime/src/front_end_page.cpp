@@ -54,6 +54,7 @@ uint32_t Tv(uint32_t port);
 uint32_t Screen();
 uint32_t CardOf(uint32_t port);
 uint32_t StageOf(uint32_t port);
+uint32_t ArrowPress(uint32_t port); // the last arrow press: a count times 2, plus 1 for right
 // Miis (doc 104): card 24 (CardCount() 25 with Miis on), the chooser in the player's box, the Mii's face.
 uint32_t CardCount();
 bool OnMii(uint32_t port);
@@ -186,6 +187,8 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .arrow.right { decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl flip-horizontal); }
 #lobby, #chars, #courses, #panels { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; display: none; }
 #page.on-lobby #lobby, #page.on-chars #chars, #page.on-courses #courses, #page.on-teams #panels, #page.on-tvs #panels { display: block; }
+/* (The page going out, doc 108 fix 2: shown while it slides away.) */
+#page.out-lobby #lobby, #page.out-chars #chars, #page.out-courses #courses, #page.out-panels #panels { display: block; }
 /* Teams and Screens (front-end-2, the user's mockups): two panels, Red / Blue or Screen 1 / 2, each player's box in
    theirs (its plate in the player's colour, lit once picked; the character or the controller; the tag; A until picked). */
 .pnl { top: 178dp; width: 850dp; height: 484dp; background-color: #0000006e; border: 2dp #6e6e6e; }
@@ -257,8 +260,8 @@ img.plr { top: 147dp; width: 64dp; height: 64dp; }
 .jb .jb-light { opacity: 0.5; }
 .jb .jb-flash { left: -8.8dp; top: -43.5dp; width: 443.7dp; height: 443.7dp; opacity: 0; }
 .jb .jb-wflash { opacity: 0; }
-.jb .jb-a { left: 150dp; top: 120dp; width: 126dp; height: 126dp; }
-.jb.in .jb-a { display: none; }
+.jb .jb-a { left: 150dp; top: 120dp; width: 126dp; height: 126dp; display: none; }
+.jb.next .jb-a { display: block; } /* (the A on the next free box only: the user, Dec 22) */
 .jb .tag { left: 119.7dp; top: 283.6dp; width: 187dp; height: 82dp; border-radius: 14dp; border: 5dp #141414; font-size: 86dp; line-height: 72dp; }
 #page.join #lstack { display: none; }
 #page.rules #jstack { display: none; }
@@ -900,7 +903,9 @@ void FeedMouse(Rml::Context* context) {
 }
 
 // Changes only when the value differs (RmlUi lays out again on any change).
+bool TextFrozen(const std::string& id); // below: the title and band keep the old page's words while it goes out
 void SetText(const std::string& id, const std::string& text) {
+    if (TextFrozen(id)) return;
     if (Rml::Element* e = Find(id); e != nullptr && e->GetInnerRML() != text) {
         e->SetInnerRML(text);
     }
@@ -1218,17 +1223,20 @@ std::string StripesFor(const int lit[3], double shift) {
 }
 // Join's 12 boxes: a joined player's lit in their set (the frame, the scrolling stripes, the glow, the controller white,
 // the tag lit; joining flashes white copies of the controller and the frame for 8 frames, the game's entry_light); a
-// free one unlit (grey, the controller dark, the A to press, no tag yet), as the reconnect window's gone box.
+// free one unlit (grey, the controller dark, no tag yet; the first free one the A to press), as the reconnect window's gone box.
 void DrawJoinBoxes(uint32_t joined) {
     static uint32_t s_frame = 0, s_was = 0;
     static std::array<uint32_t, 12> s_joinedAt{};
     ++s_frame;
     const double shift = static_cast<double>(s_frame % 24) / 24.0;
+    int next = 0; // the first free box: the only one with the A to press (the user, Dec 22)
+    while (next < 12 && (joined >> next & 1u) != 0) ++next;
     for (int p = 0; p < 12; ++p) {
         const std::string n = N(static_cast<uint32_t>(p));
         const bool in = (joined >> p & 1u) != 0;
         if (in && (s_was >> p & 1u) == 0) s_joinedAt[p] = s_frame;
         SetClass("jb" + n, "in", in);
+        SetClass("jb" + n, "next", p == next);
         int set[3][3];
         PlayerSet(p, set);
         if (!in) {
@@ -1912,9 +1920,19 @@ void DrawCourses(uint32_t joined, bool two) {
     SetAttr("pvimg", "rect", bt ? ArenaRect(sh, 121) : "0 " + N(sr * front_end_movie::kBandHeight) + " 400 " + N(front_end_movie::kBandHeight));
     SetClass("prev", "gold", decided);
     SetText("pvname", name(sh));
-    // The vote list. The roulette's light: the row gold; decided, the drawn row flashes (the game's decision_color,
-    // 50 frames: bright, dim, bright).
-    const float flash = 0.55f + 0.45f * std::cos(NowFrames() * 6.2831853f / 50.0f);
+    // The vote list. The roulette's light: the row gold, its shine turning as the game's (common_w058_vote_gold_loop:
+    // gold_parts' texture turns 7.2 degrees a frame, a turn every 50 frames); decided, the drawn row's name darkens and
+    // comes back (decision_color, 50 frames, looping: the name's colour 197 197 112, 55 55 55 at 25, 192 192 100 at 50).
+    // (doc 108 fix 4)
+    const float now = NowFrames();
+    char goldShine[160];
+    std::snprintf(goldShine, sizeof(goldShine), "linear-gradient(%.1fdeg, #8a6814f0, #f4d468f0 50%%, #8a6814f0)",
+                  std::fmod(now * 7.2f, 360.0f));
+    const float df = std::fmod(now, 50.0f);
+    const auto lerp = [&](float a, float b, float c) { return df < 25.0f ? a + (b - a) * df / 25.0f : b + (c - b) * (df - 25.0f) / 25.0f; };
+    char decidedColour[48];
+    std::snprintf(decidedColour, sizeof(decidedColour), "rgb(%d, %d, %d)", static_cast<int>(lerp(197, 55, 192)),
+                  static_cast<int>(lerp(197, 55, 192)), static_cast<int>(lerp(112, 55, 100)));
     for (uint32_t k = 0; k < 12; ++k) {
         SetClass("vote" + N(k), "hide", k >= n);
         if (k >= n) continue;
@@ -1923,8 +1941,12 @@ void DrawCourses(uint32_t joined, bool two) {
         const bool lit = static_cast<int32_t>(k) == gold;
         SetClasses("vote" + N(k), v < 0 ? std::string("vrow glass") : lit ? std::string("vrow gold") : "vrow pl p" + N(p + 1));
         if (Rml::Element* row = Find("vote" + N(k))) {
-            const float opacity = decided && lit ? flash : 1.0f;
-            if (std::fabs(row->GetProperty<float>("opacity") - opacity) > 0.01f) row->SetProperty("opacity", std::to_string(opacity));
+            if (lit) row->SetProperty("decorator", goldShine);
+            else if (row->GetLocalProperty("decorator") != nullptr) row->RemoveProperty("decorator");
+        }
+        if (Rml::Element* nameEl = Find("vote-name" + N(k))) {
+            if (decided && lit) nameEl->SetProperty("color", decidedColour);
+            else if (nameEl->GetLocalProperty("color") != nullptr) nameEl->RemoveProperty("color");
         }
         SetSrc("vote-face" + N(k), FaceSrc(p));
         SetClasses("vote-tag" + N(k), "tag p" + N(p + 1));
@@ -1954,7 +1976,10 @@ void DrawCourses(uint32_t joined, bool two) {
 //  - ok (text_light_01_ok, 31 frames): the same grow and light when a button is chosen, and the text's own pulse
 //    (text_light_02_select: 1.054 wide at frame 5, 1.012 at 11, 1 at 30; 0.852 tall at 1, back to 1 at 30);
 //  - the focused button's loop (fuchi_check_loop, 200 frames): the light and the grow again at frame 100;
-//  - the page in (fade_in, 11 frames).
+//  - the page change (doc 108 fix 2, measured from the game's own pages: SNDREF frames every 3rd, Dec 22): the old
+//    page's controls slide off the side in about 11 frames, speeding up (UIControl::SetPositionAnim on the page's
+//    exit), then after about 3 frames the new page's slide in from the other side in about 11, slowing; no fade. The
+//    title and the band's words fade out with the old page and in with the new.
 // Each is a light element (a copy of the button, drawn over it, no plate) and the button's own transform.
 struct Key {
     float frame, value, slope;
@@ -1979,16 +2004,25 @@ constexpr Key kLightH[] = {{0, 1, -0.397f}, {1, 0.603f, -0.397f}, {1, 0.603f, 0.
 constexpr Key kLightAlpha[] = {{0, 255, -10.2f}, {25, 0, 0}};
 constexpr Key kPulseW[] = {{0, 1, 0}, {5, 1.054f, 0}, {11, 1.012f, -0.002f}, {30, 1, 0}};
 constexpr Key kPulseH[] = {{0, 1, -0.148f}, {1, 0.852f, -0.397f}, {1, 0.852f, 0.014f}, {21, 0.993f, 0.001f}, {30, 1, 0}};
-constexpr float kPageInFrames = 11;
+// An arrow pressed (common_w134 / w135_rule_rap_yaji_l / r_chara_light_01_ok, 31 frames: the game's left / right arrow
+// buttons): its light, a bright copy of the arrow, 2.79 wide and 2.244 tall at frame 1, back to 1 at 30, fading from 255
+// to 0 in 28 (doc 108 fix 5).
+constexpr Key kArrowLightW[] = {{0, 1, 0}, {1, 2.79f, 0.441f}, {1, 2.79f, 0.027f}, {30, 1, -0.062f}};
+constexpr Key kArrowLightH[] = {{0, 1, 0}, {1, 2.244f, 0.441f}, {1, 2.244f, 0.027f}, {30, 1, -0.043f}};
+constexpr Key kArrowLightAlpha[] = {{0, 255, -9.107f}, {28, 0, 0}};
+constexpr float kPageOutFrames = 11, kPageGapFrames = 3, kPageInFrames = 11;
+constexpr float kPageSlide = 1920; // dp: a whole screen, off the side (the game's controls leave the screen)
 template <size_t N> float Curve(const Key (&keys)[N], float f) { return Curve(keys, N, f); }
 
-enum AnimKind { kAnimSelect, kAnimOk, kAnimPageIn };
+enum AnimKind { kAnimSelect, kAnimOk, kAnimPageIn, kAnimPageOut, kAnimArrow };
 struct Anim {
     Rml::Element* target = nullptr;
     Rml::Element* light = nullptr;
     AnimKind kind = kAnimSelect;
     float start = 0;
-    float slide = 0; // the page in: from this many dp to the side
+    float slide = 0;      // the page in: from this many dp to the side (out: to it)
+    float wait = 0;       // the page in: frames before it starts (the old page's way out)
+    std::string outClass; // the page out: #page's class that shows it, taken off at the end
 };
 std::vector<Anim> g_anims;
 float NowFrames() { return static_cast<float>(SDL_GetTicks()) * 0.06f; }
@@ -2000,10 +2034,12 @@ void EndAnim(Anim& a) {
     a.light = nullptr;
     if (a.target != nullptr) {
         a.target->RemoveProperty("transform");
-        if (a.kind == kAnimPageIn) a.target->RemoveProperty("opacity");
+    }
+    if (!a.outClass.empty() && g_doc != nullptr) {
+        SetClass("page", a.outClass.c_str(), false);
     }
 }
-void Animate(const std::string& id, AnimKind kind, float slide = 0) {
+void Animate(const std::string& id, AnimKind kind, float slide = 0, float wait = 0, const std::string& outClass = {}) {
     Rml::Element* target = g_doc != nullptr ? Find(id) : nullptr;
     if (target == nullptr) {
         return;
@@ -2015,11 +2051,11 @@ void Animate(const std::string& id, AnimKind kind, float slide = 0) {
         }
     }
     std::erase_if(g_anims, [](const Anim& a) { return a.target == nullptr; });
-    Anim a{target, nullptr, kind, NowFrames(), slide};
+    Anim a{target, nullptr, kind, NowFrames(), slide, wait, outClass};
     // (No light for the focus frame, a plate only, a player's row, whose parts have ids of their own, or a course row:
     // grown as one piece, a light as wide as the row drew its name a second time, well off the first.)
     const bool light = id != "fr" && id.rfind("row", 0) != 0 && id.rfind("course", 0) != 0;
-    if (kind != kAnimPageIn && light && target->GetParentNode() != nullptr) {
+    if (kind != kAnimPageIn && kind != kAnimPageOut && light && target->GetParentNode() != nullptr) {
         // The light: a copy of the button without its plate, over it, letting the mouse through.
         Rml::ElementPtr copy = target->Clone();
         copy->SetId("");
@@ -2040,13 +2076,24 @@ void StepAnims() {
         const float f = now - a.start;
         float sx = 1, sy = 1;
         bool done = false;
-        if (a.kind == kAnimPageIn) {
-            const float t = std::min(f / kPageInFrames, 1.0f);
-            std::snprintf(buf, sizeof(buf), "%.3f", t);
-            a.target->SetProperty("opacity", buf);
+        if (a.kind == kAnimPageIn) { // (waits off the side while the old page goes, then slides in, slowing)
+            const float t = std::clamp((f - a.wait) / kPageInFrames, 0.0f, 1.0f);
             std::snprintf(buf, sizeof(buf), "translateX(%.1fdp)", a.slide * (1.0f - t) * (1.0f - t));
             a.target->SetProperty("transform", buf);
-            done = f >= kPageInFrames;
+            done = f >= a.wait + kPageInFrames;
+        } else if (a.kind == kAnimPageOut) { // (slides off, speeding up)
+            const float t = std::min(f / kPageOutFrames, 1.0f);
+            std::snprintf(buf, sizeof(buf), "translateX(%.1fdp)", a.slide * t * t);
+            a.target->SetProperty("transform", buf);
+            done = f >= kPageOutFrames;
+        } else if (a.kind == kAnimArrow) { // (the arrow stays; its light flashes over it)
+            if (a.light != nullptr) {
+                std::snprintf(buf, sizeof(buf), "scale(%.4f, %.4f)", Curve(kArrowLightW, f), Curve(kArrowLightH, f));
+                a.light->SetProperty("transform", buf);
+                std::snprintf(buf, sizeof(buf), "%.3f", Curve(kArrowLightAlpha, f) / 255.0f);
+                a.light->SetProperty("opacity", buf);
+            }
+            done = f >= 30;
         } else {
             sx = sy = Curve(kGrow, f);
             if (a.kind == kAnimOk) {
@@ -2071,6 +2118,32 @@ void StepAnims() {
     std::erase_if(g_anims, [](const Anim& a) { return a.target == nullptr; });
 }
 
+// The title and the band during a page change: the old page's words stay and fade out with it, the new page's fade in
+// with it (as the game's band texts, measured with the slides above).
+float g_pageChangeAt = -1000;
+bool TextFrozen(const std::string& id) {
+    return (id == "title" || id == "band") && NowFrames() - g_pageChangeAt < kPageOutFrames;
+}
+void StepPageTexts() {
+    const float f = NowFrames() - g_pageChangeAt;
+    const float in = kPageOutFrames + kPageGapFrames;
+    float opacity = 1.0f;
+    if (f < kPageOutFrames) opacity = 1.0f - f / kPageOutFrames;
+    else if (f < in) opacity = 0.0f;
+    else if (f < in + kPageInFrames) opacity = (f - in) / kPageInFrames;
+    for (const char* id : {"title", "band"}) {
+        if (Rml::Element* e = Find(id)) {
+            if (opacity >= 1.0f) {
+                e->RemoveProperty("opacity");
+            } else {
+                char buf[16];
+                std::snprintf(buf, sizeof(buf), "%.3f", opacity);
+                e->SetProperty("opacity", buf);
+            }
+        }
+    }
+}
+
 // What changed since the last frame, and the game's animation for it.
 struct Seen {
     int screen = -1;
@@ -2081,6 +2154,7 @@ struct Seen {
     std::array<int32_t, 12> vote{};
     std::array<uint32_t, 12> cursor{};
     std::array<uint32_t, 12> panel{}, picked{};
+    std::array<uint32_t, 12> arrow{};
 };
 Seen g_seen;
 // The pages in the order they come (lobby, Screens, characters, Teams, courses), for which way a page slides in.
@@ -2100,9 +2174,19 @@ void Watch(uint32_t joined) {
         Animate("back", kAnimOk);
     }
     if (screen != g_seen.screen) {
-        // The page in (also when our page first shows): from the side it comes from (forward: the right; back: the left).
+        // The page change (doc 108 fix 2): the old page slides off one side, then the new one in from the other
+        // (forward: out to the left, in from the right; back: the other way). When our page first shows, only the in.
         static const char* const kScreens[5] = {"lobby", "chars", "courses", "panels", "panels"};
-        Animate(kScreens[screen % 5], kAnimPageIn, g_seen.screen < 0 || PageOrder(screen) > PageOrder(g_seen.screen) ? 120.0f : -120.0f);
+        const float dir = g_seen.screen < 0 || PageOrder(screen) > PageOrder(g_seen.screen) ? 1.0f : -1.0f;
+        float wait = 0;
+        if (g_seen.screen >= 0 && std::strcmp(kScreens[g_seen.screen % 5], kScreens[screen % 5]) != 0) {
+            const std::string old = kScreens[g_seen.screen % 5];
+            SetClass("page", ("out-" + old).c_str(), true);
+            Animate(old, kAnimPageOut, -dir * kPageSlide, 0, "out-" + old);
+            wait = kPageOutFrames + kPageGapFrames;
+            g_pageChangeAt = now;
+        }
+        Animate(kScreens[screen % 5], kAnimPageIn, dir * kPageSlide, wait);
         g_seen.screen = screen;
         g_seen.focusId.clear();
         for (uint32_t p = 0; p < 12; ++p) {
@@ -2114,6 +2198,7 @@ void Watch(uint32_t joined) {
             g_seen.cursor[p] = front_end::CursorOf(p);
             g_seen.panel[p] = screen == 4 ? front_end::TvOf(p) : front_end::TeamOf(p);
             g_seen.picked[p] = front_end::Picked(p) ? 1u : 0u;
+            g_seen.arrow[p] = front_end::ArrowPress(p);
         }
         return;
     }
@@ -2152,6 +2237,10 @@ void Watch(uint32_t joined) {
                 Animate("ride" + n, kAnimSelect);
             } else if (stage == 2 && drift != g_seen.drift[p]) {
                 Animate("dt" + n, kAnimSelect);
+            }
+            if (const uint32_t arrow = front_end::ArrowPress(p); arrow != g_seen.arrow[p]) { // an arrow pressed: its light
+                Animate(((arrow & 1u) != 0 ? "ar" : "al") + n, kAnimArrow);
+                g_seen.arrow[p] = arrow;
             }
             g_seen.card[p] = card;
             g_seen.stage[p] = stage;
@@ -2305,6 +2394,7 @@ bool DrawRml(bool active) {
     g_tv = 0;
     Watch(joined);
     StepAnims();
+    StepPageTexts();
     return true;
 }
 #endif
