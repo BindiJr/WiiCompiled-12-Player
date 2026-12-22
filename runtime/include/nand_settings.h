@@ -159,6 +159,28 @@ inline std::optional<std::filesystem::path> CreateScratchDirectory(
     return std::nullopt;
 }
 
+// Read a setting.txt that exists, allowing for a moment's sharing lock on Windows: a file just published by a
+// competing launch can briefly fail to read in full (an antivirus or indexer scan, the winner's write-through; seen as
+// a short read of a file that opens, under load), so while it exists but does not read, the read is retried for up to
+// half a second. A file that reads but is invalid is returned as read; one that never reads is refused, as before.
+inline std::optional<Settings> ReadSettled(const std::filesystem::path& root) {
+    for (int attempt = 0;; ++attempt) {
+        auto settings = Read(root);
+        if (settings || attempt >= 20) {
+            return settings;
+        }
+        std::error_code ec;
+        if (!std::filesystem::exists(FilePath(root), ec)) {
+            return settings;
+        }
+#ifdef _WIN32
+        Sleep(25);
+#else
+        usleep(25000);
+#endif
+    }
+}
+
 // Never replace an existing file, including an unreadable or damaged one.
 // Publish a complete file atomically so simultaneous launches use one identity.
 inline bool Ensure(const std::filesystem::path& root, std::string& error,
@@ -172,7 +194,7 @@ inline bool Ensure(const std::filesystem::path& root, std::string& error,
         return false;
     }
     if (std::filesystem::exists(status)) {
-        const auto existing = Read(root);
+        const auto existing = ReadSettled(root);
         if (existing && HasIdentity(*existing)) {
             return true;
         }
@@ -225,7 +247,7 @@ inline bool Ensure(const std::filesystem::path& root, std::string& error,
     std::filesystem::remove(*scratch, ec);
     // A competing launcher may have published its settings first. Always read
     // the winner from NAND rather than using our unpersisted candidate serial.
-    const auto persisted = Read(root);
+    const auto persisted = ReadSettled(root);
     if (persisted && HasIdentity(*persisted)) {
         return true;
     }
