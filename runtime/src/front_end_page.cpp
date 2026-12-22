@@ -419,6 +419,9 @@ img.model { width: 116dp; height: 116dp; }
 .own.pl.gold { border: 6dp #fff0a0; }
 .vrow.gold { border: 3dp #ecc046; decorator: vertical-gradient(#c89a28f0 #8a6814f0); }
 .stack { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
+/* The mouse: these pages' layers, frames, tags and models let a click through to the button under them. */
+#chars, #courses { pointer-events: none; }
+.card, .player, .ctile, .cup, .acup { pointer-events: auto; }
 /* The slanted look (MKW_FRONT_END_LOOK=slant, doc 102 section 8.4): as the game's pages, whole stacks of buttons turn
    a few degrees and step over each other on the flag; the buttons themselves stay square. */
 #page.slant #lstack { transform: rotate(-1.5deg); transform-origin: 1000dp 560dp; }
@@ -1047,6 +1050,62 @@ const char* PadArt(uint32_t port) {
     const s32 index = PADGetIndexForPort(port);
     SDL_Gamepad* gamepad = index >= 0 ? PADGetSDLGamepadForIndex(static_cast<u32>(index)) : nullptr;
     return gamepad == nullptr || PAD_HLE_IsGameCubePad(gamepad) ? "tt_gccon_body" : "tt_clacon_body";
+}
+
+// Every shown button, card and tile takes the mouse at its middle: nothing lies over it, wherever this window's shape
+// has it. Logged once a page.
+void CheckTextFits(const char* page); // below
+void CheckClicks(const char* page) {
+    int buttons = 0, covered = 0;
+    std::vector<Rml::Element*> stack{g_doc};
+    while (!stack.empty()) {
+        Rml::Element* e = stack.back();
+        stack.pop_back();
+        for (int i = 0; i < e->GetNumChildren(); ++i) stack.push_back(e->GetChild(i));
+        const Rml::String& id = e->GetId();
+        uint32_t n = 0;
+        bool button = id == "start" || id == "go" || id == "rulesbtn" || id == "back";
+        for (const char* prefix : {"o", "rl", "rr", "vl", "vr", "al", "ar", "dc", "dm", "row", "card", "course", "arena"}) {
+            button = button || IdNumber(id, prefix, n);
+        }
+        if (!button || !e->IsVisible(true)) continue;
+        const Rml::Vector2f size = e->GetBox().GetSize(Rml::BoxArea::Border);
+        if (size.x < 1.0f || size.y < 1.0f) continue;
+        ++buttons;
+        Rml::Element* hit = e->GetContext()->GetElementAtPoint(e->GetAbsoluteOffset(Rml::BoxArea::Border) + size * 0.5f);
+        const Rml::String hitId = hit != nullptr ? hit->GetId() : Rml::String("nothing");
+        while (hit != nullptr && hit != e) hit = hit->GetParentNode();
+        if (hit == nullptr) {
+            ++covered;
+            RT_LOGF("front-end", "front end: page: %s: a click on %s lands on \"%s\"%c", page, id.c_str(), hitId.c_str(), 10);
+        }
+    }
+    RT_LOGF("front-end", "front end: page: %s: %d buttons, %s%c", page, buttons, covered == 0 ? "every click lands" : "CLICKS MISS", 10);
+}
+
+// MKW_TEST_FRONT_END_RESIZE=1440x1080,3840x1080,...: the window takes each size in turn, 60 frames each, on every page
+// after Join; the text and click checks run 40 frames into each.
+void TestResize(uint32_t screen, const char* page) {
+    static const std::vector<std::pair<int, int>> s_sizes = [] {
+        std::vector<std::pair<int, int>> sizes;
+        const char* at = EnvSwitches::Get("MKW_TEST_FRONT_END_RESIZE");
+        for (int w = 0, h = 0, used = 0; at != nullptr && std::sscanf(at, "%dx%d%n", &w, &h, &used) == 2; at += used + (at[used] == ',')) sizes.emplace_back(w, h);
+        return sizes;
+    }();
+    if (s_sizes.empty()) return;
+    static uint32_t s_frame = 0, s_screen = ~0u;
+    if (screen != s_screen) s_frame = 0;
+    s_screen = screen;
+    const uint32_t step = s_frame / 60, in = s_frame % 60;
+    ++s_frame;
+    if (screen == 0 || step >= s_sizes.size()) return;
+    if (in == 0) {
+        RT_LOGF("front-end", "front end: page: %s: window to %d x %d%c", page, s_sizes[step].first, s_sizes[step].second, 10);
+        SDL_SetWindowSize(aurora_get_window(), s_sizes[step].first, s_sizes[step].second);
+    } else if (in == 40) {
+        CheckTextFits(page);
+        CheckClicks(page);
+    }
 }
 
 // Every shown text inside its box (the rule: a text fits its plate by its own size, never by nudging): the band its
@@ -2020,11 +2079,12 @@ CourseLayout PlaceCourses(bool bt, int players) {
         Rml::ElementDocument* doc = nullptr;
         int width = 0, players = 0;
         bool named = false;
+        int wait = 0; // frames until the names are measured: a resized page's boxes are laid out again first
     };
     static std::array<std::array<Placed, 2>, 2> s_placed{};
     Placed& placed = s_placed[g_tv % 2][bt ? 1 : 0];
     if (placed.doc != g_doc || placed.width != g_shape.width || placed.players != players) {
-        placed = {g_doc, g_shape.width, players, false};
+        placed = {g_doc, g_shape.width, players, false, placed.doc == g_doc ? 2 : 0};
         const int total = bt ? 10 : 32;
         for (int i = 0; i < total; ++i) {
             const front_end_layout::Rect r = bt ? front_end_layout::ArenaTile(l.a, i)
@@ -2106,7 +2166,9 @@ CourseLayout PlaceCourses(bool bt, int players) {
     // The names' size. The course buttons at 16:9 and narrower: each name its own fit, from 40 dp; under their pictures
     // and the arenas': one size, the longest name's fit. (Measured once the page has laid them out: hidden, its
     // widths are 0.)
-    if (!placed.named) {
+    if (placed.wait > 0) {
+        --placed.wait;
+    } else if (!placed.named) {
         const uint32_t total = bt ? 10 : 32;
         const float base = bt ? 45.3f : c.under ? 36.0f : 40.0f;
         std::array<float, 32> fit{};
@@ -2846,11 +2908,17 @@ bool DrawRml(bool active) {
             s_screen = screen;
         }
         const uint32_t bit = 1u << (screen * 2 + tv);
+        static const char* const kNames[5] = {"lobby", "characters", "courses", "teams", "screens"};
         if (s_frames == 20 && screen < 5 && (s_checked & bit) == 0) {
             s_checked |= bit;
-            static const char* const kNames[5] = {"lobby", "characters", "courses", "teams", "screens"};
             CheckTextFits(kNames[screen]);
         }
+        static uint32_t s_clicked = 0;
+        if (tv == 0 && s_frames == 40 && screen < 5 && (s_clicked & bit) == 0) { // (the page has slid in: about 25 frames)
+            s_clicked |= bit;
+            CheckClicks(kNames[screen]);
+        }
+        if (tv == 0 && screen < 5) TestResize(screen, kNames[screen]);
     }
     g_doc = main;
     g_tv = 0;
