@@ -391,7 +391,7 @@ img.model { width: 116dp; height: 116dp; }
    its banner (the game's blue-to-teal checker strip, fading at both ends; the cup's name in the buttons' lit style),
    then its 4 course buttons, each its band of the cup's movie dressed as the game's (screen-REFCOURSES-1): dark gold
    rails top and bottom, bright when a player is on it; an olive wash when nobody is; the name big, cream on brown
-   (KartLit) lit, KartDim not. The preview and the vote list (two columns of six) under them. */
+   (KartLit) lit, white not. The preview and the vote list (two columns of six) under them. */
 .cup { width: 46dp; height: 46dp; top: 99dp; }
 .cban { top: 145dp; width: 220dp; height: 36dp; text-align: center; font-size: 30dp; line-height: 36dp;
         decorator: image(game://Scene/UI/MenuMulti.szs/button/timg/tt_pattern_chek_alpha_nasi_32x32.tpl#ink repeat),
@@ -867,7 +867,7 @@ std::string PageRml() {
                           "<div class=\"ctile glass\" id=\"course%d\" style=\"left: %ddp; top: %ddp;\">"
                           "<img class=\"mv\" src=\"movie://%s\" rect=\"0 %u 400 %u\"/><div class=\"dim\"></div>"
                           "<div class=\"rail\"></div><div class=\"rail b\"></div>"
-                          "<div class=\"cname t-dim\" id=\"cn%d\">%s</div></div>\n",
+                          "<div class=\"cname t-white\" id=\"cn%d\">%s</div></div>\n",
                           i, TileX(c), TileY(r), kMovies[c], r * front_end_movie::kBandHeight, front_end_movie::kBandHeight, i,
                           CourseName(front_end::CupCourse(static_cast<uint32_t>(c), static_cast<uint32_t>(r))));
             courses += buf;
@@ -2663,7 +2663,8 @@ void DrawCourses(uint32_t joined, bool two) {
         if (i >= picks) continue;
         const bool lit = in && i == sh && !covered;
         SetClasses(tileId(i), lit ? tileClass + " gold live" : here && !in ? tileClass + " glass lit live who" : tileClass + " glass");
-        if (!bt) SetClasses("cn" + N(i), lit || (here && !in) ? "cname t-lit" : "cname t-dim");
+        // (Every name white, someone on it or not, so all 32 can be read; only the vote's light dims the others.)
+        if (!bt) SetClasses("cn" + N(i), lit || (here && !in) ? "cname t-lit" : in ? "cname t-dim" : "cname t-white");
     }
     who::EndMores("tm", mores);
     front_end_movie::Want(want);
