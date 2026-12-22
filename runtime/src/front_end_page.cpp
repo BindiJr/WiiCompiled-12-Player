@@ -260,8 +260,8 @@ img.plr { top: 147dp; width: 64dp; height: 64dp; }
 .jb .jb-light { opacity: 0.5; }
 .jb .jb-flash { left: -8.8dp; top: -43.5dp; width: 443.7dp; height: 443.7dp; opacity: 0; }
 .jb .jb-wflash { opacity: 0; }
-.jb .jb-a { left: 150dp; top: 120dp; width: 126dp; height: 126dp; }
-.jb.in .jb-a { display: none; }
+.jb .jb-a { left: 150dp; top: 120dp; width: 126dp; height: 126dp; display: none; }
+.jb.next .jb-a { display: block; } /* (the A on the next free box only: the user, Dec 22) */
 .jb .tag { left: 119.7dp; top: 283.6dp; width: 187dp; height: 82dp; border-radius: 14dp; border: 5dp #141414; font-size: 86dp; line-height: 72dp; }
 #page.join #lstack { display: none; }
 #page.rules #jstack { display: none; }
@@ -1223,17 +1223,20 @@ std::string StripesFor(const int lit[3], double shift) {
 }
 // Join's 12 boxes: a joined player's lit in their set (the frame, the scrolling stripes, the glow, the controller white,
 // the tag lit; joining flashes white copies of the controller and the frame for 8 frames, the game's entry_light); a
-// free one unlit (grey, the controller dark, the A to press, no tag yet), as the reconnect window's gone box.
+// free one unlit (grey, the controller dark, no tag yet; the first free one the A to press), as the reconnect window's gone box.
 void DrawJoinBoxes(uint32_t joined) {
     static uint32_t s_frame = 0, s_was = 0;
     static std::array<uint32_t, 12> s_joinedAt{};
     ++s_frame;
     const double shift = static_cast<double>(s_frame % 24) / 24.0;
+    int next = 0; // the first free box: the only one with the A to press (the user, Dec 22)
+    while (next < 12 && (joined >> next & 1u) != 0) ++next;
     for (int p = 0; p < 12; ++p) {
         const std::string n = N(static_cast<uint32_t>(p));
         const bool in = (joined >> p & 1u) != 0;
         if (in && (s_was >> p & 1u) == 0) s_joinedAt[p] = s_frame;
         SetClass("jb" + n, "in", in);
+        SetClass("jb" + n, "next", p == next);
         int set[3][3];
         PlayerSet(p, set);
         if (!in) {
