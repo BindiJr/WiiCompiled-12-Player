@@ -478,7 +478,7 @@ std::string RacerSummary(const Snapshot& s, uint32_t r, const std::string& file)
     if (x.estimated) o += ",\"finishEstimated\":true";
     if (!s.setId.empty()) o += ",\"set\":" + Json(s.setId) + ",\"setRace\":" + std::to_string(s.setRace);
     o += ",\"character\":" + Json(ResultsExportCharacterName(x.character)) + ",\"vehicle\":" + Json(ResultsExportVehicleName(x.vehicle));
-    if (x.team >= 0) o += std::string(",\"team\":") + (x.team == 0 ? "\"blue\"" : "\"red\"");
+    if (x.team >= 0) o += std::string(",\"team\":") + (x.team == 0 ? "\"red\"" : "\"blue\"") /* team 0 is drawn red */;
     o += ",\"place\":" + std::to_string(x.place) + ",\"points\":" + std::to_string(x.points) + ",\"total\":" + std::to_string(x.total);
     if (x.timeMs >= 0) o += ",\"timeMs\":" + std::to_string(x.timeMs);
     const auto sec = [](uint32_t steps) { return Fmt("%.2f", steps / 60.0); };
