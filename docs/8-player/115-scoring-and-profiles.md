@@ -308,8 +308,14 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
 - **Back to Join between cups:** B (or the Back button) on Cup is over. The cup pick there holds, so B on "Last cup" still makes the
   next one the last. Everyone then goes through Characters & Vehicles again.
 - **After a last cup** the page shows the night: cups won, points, the winner. A goes to Join and a new night starts at cup 1.
+  Leaders level on cups and points are a tie: the plate says "Tonight is a tie" with all their faces and names ("6 players" for more than
+  three, "Everyone" when all are level), and the table gives them all 1st. `Night::NightLeaders` counts them. "Cups won" on Cup is over says "Everyone 1" or "6 players: 1" when more are level than it has lines.
+- **Everyone knows it's the last cup** (the user, Dec 23). Before its first race a last cup shows the twist's page with a big "The last cup
+  counts double" between the cards and the twist. With the twist Off, and in battle, the page has that line alone: the same 4 seconds, and
+  player 1's A skips it.
+- **In files:** cups aren't written to any file. The log says "(a tie: both teams)" for a level cup and "the night is a tie:" with who.
 - **Teams:** a row for each team and its players under it, sorted by the team's total. The cup goes to everyone on the winning team;
-  level at the end, both teams win it (the user, Dec 23: a 0-0 battle had gone to player 1's team). Both rows then say 1st, and Tonight "Tie: both teams". A tied last cup counts twice for everyone; the night still goes by cups, then points.
+  level at the end, both teams win it (the user, Dec 23: a 0-0 battle had gone to player 1's team). Both rows then say 1st, and Tonight just "Tie" (the user, Dec 23: a tie is shown and logged as a tie). A tied last cup counts twice for everyone; the night still goes by cups, then points.
   Someone who changes teams takes no old points along. Who can still win isn't worked out for teams or battles.
 - **The game's own last-race button:** the game compares two counters in SectionParams (+96 races done, +100 the set's length), which only its
   own menus set. Battle compares a team's wins with +100 instead. `MarkLastRace` sets them, twice: before the race is asked for (the
@@ -318,7 +324,7 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
   pages. `WatchPoints` reads them each frame after the finish; reading on the way out gives 0.
 - **Team numbers:** racer team 0 is red on screen, 1 is blue.
 - **VR columns** aren't there: the functions for them don't exist yet.
-- Test switches: `MKW_TEST_CUP_COINS=1` makes up coins, for pictures; `MKW_TEST_FRONT_END_TWIST=0..6` picks the twist row.
+- Test switches: `MKW_TEST_CUP_COINS=1` makes up coins, for pictures (2 to 6, with teams: that many of the red team level at the top of the night); `MKW_TEST_FRONT_END_TWIST=0..6` picks the twist row.
 
 The tools: `115-scoring/night.py` and `night_rules.py` (the numbers), `115-scoring/mock.py` (the pictures; needs the local art folders).
 Section 10: `twist_race.py` and `twist_night.py` (the numbers), `mock_twist.py` (the pictures).
