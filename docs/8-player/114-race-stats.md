@@ -238,3 +238,93 @@ Target: too small to measure; never over 0.05 ms a frame at 12 screens.
   normal mode; its laps add up to each finish time to the millisecond. Game thread at race end 26 µs (probe mode logs
   more and takes ~0.9 ms). The trick hooks run per trick, not per step: no new timing.
 - placesGained/Lost with the 1 s rule, 3 laps of a 12-CPU pack: 14-34 gained a racer (it was 34 in 90 s before).
+
+## 7. Cup twist: live coins (feasibility study, Dec 23, 2026)
+
+The idea (doc 40): an optional twist per cup that pays up to 5 coins a race, shown live above your kart and on your own
+screen. Twists: **Bounty** (an item hit on anyone), **Giant killer** (hit someone ahead of you; 2 if they're 1st),
+**Revenge** (hit back the last racer who hit you), **Slipstream** (every 2 s of drafting), **Untouchable** (start with 5,
+lose 1 per hit taken). Study only: the prototype on `w/cup-twist-study` is not to be merged.
+
+**[run]** = confirmed by running; **[code]** = read from the code or the disc files, not run.
+
+### 7.1 Can Coin Runners' coins appear in a VS race?
+
+**The real ones: not without changing what the race loads.**
+- **[code]** The pile over a kart (USA ctor `0x8088395C`) and the per-screen stack beside the count (USA ctor
+  `0x808841F0`) are made only by the coin builder (USA `0x8086ED74`). Its first test returns at once unless the game mode
+  (manager `+17272`) is 3, 9 or 10 (the battle modes), and it is called once per coin object in the course's object list.
+  VS courses have no coin objects, so in VS there is no pile, no stack and no counts in the coin manager.
+- **[code]** Both objects load a model named `coin` (`coin.brres`: models `pile_coin`, `pile_coin_shadow`, `coin`).
+  It is only in the battle arenas' archives (`block_battle`, `venice_battle`, the other arenas, and the three retro arenas
+  `old_CookieLand_gc`, `old_House_ds`, `old_matenro_64`). It is not in `Race/Common.szs` and not in any VS course.
+- **[code]** The count (`CtrlRaceBattlePoint`) has its layout and 2D coin texture in `Scene/UI/Race.szs`
+  (`game_image/blyt/coin.brlyt`, `game_image/timg/tt_coin_type1_000.tpl`), which every race loads, VS too. But the VS
+  HUD page never creates the control, and the control shows the coin manager's counts.
+- So real piles in VS would need all of these: `coin.brres` added to what a VS course loads (an archive or
+  resource-manager change), piles built outside the builder (the battle mode gate), their show/hide driven by our
+  count, and a count control on the VS HUD page. None of it changes how the race runs, but it is four new hooks into
+  object and HUD building, with a heap cost per race. **Not the cheap way.**
+
+**The cheap look-alike: the game's own coin glyph, in the name balloon.** **[run]**
+- The game font has the Coin Runners coin as a character: **U+F068** in `tt_kart_extension_font.brfnt` (sheet 5, next
+  to the balloons U+F069 and the gold, silver and bronze cups). Any text box draws it, and every race has the font.
+- The name balloon over each kart (`CtrlRaceNameBalloon`, name_balloons.part.h) already works on all 12 screens, is
+  shrunk to fit a cell, and its text comes from our custom message slots (the name tags do the same, doc 112).
+- Prototype (`MKW_CUP_TWIST_PROTO=1`, `eight_view/cup_twist_proto.part.h`): every balloon reads "coin glyph ×N"
+  (N = racer % 6 as a stand-in). In a 12-screen VS race on Luigi Circuit the gold coin and count showed in every balloon
+  on every screen, at the balloon's text size (capture `step-001200`, shared notes folder
+  `cup-twist-coin-balloons-12screens.png`).
+- Limits:
+  - A racer's own balloon is never shown on its own screen.
+  - In the compact 8- and 12-screen grids only players' balloons show (CPUs' are hidden, doc 71).
+  - The prototype replaces the name. The real thing would show name and coins together: one message "Name  ●×3",
+    rebuilt when the count changes (the balloon only sets its text when its racer changes, so a count change needs one
+    `SetTextBoxMessage` call from us).
+- **Your own screen: not prototyped.** It needs one text box per screen in the HUD's own layer, e.g. a second
+  balloon-style control or a text control like the TV caption's, placed by the HUD layout code (hud.part.h) next to
+  the lap counter. **[code]**
+
+### 7.2 Cost
+
+- **Look-alike** **[run]**: the same 12-screen VS race (Luigi Circuit, 40 s, 12 players driven by CPU, all balloons
+  shown) with the prototype on and off, `MKW_PERF_STATS=2` (aurora's draw calls per frame, averaged over each window;
+  the race is identical in both, so the windows line up). Off: 3,470-4,046 draws a frame. On: **+20 to +40 in most
+  windows** (the median of 15 windows is +25; two windows read about -25 and -33, which is noise). That is under 1% more
+  draws, about 0.1 ms a frame at about 3 µs a draw. It comes from the glyph's second font texture: a balloon's text
+  takes one more draw where the coin sits. Nothing else is new. The pair was counted, not timed (no timing slot).
+- **Real piles** **[code]**, estimated from the model: `pile_coin` has two materials plus a shadow model, so about
+  3 draws a pile on each screen that shows it. The pile shows on every screen but its own racer's, so 12 piles × 11
+  screens × 3 is about **400 draws**. The 12 stacks (10 coin pieces each, one draw a piece) add about **120**. That is
+  about 520 more draws on top of the ~3,900 above (+13%; doc 25 counts ~2,300 of the game's own), and at about 3 µs a
+  draw **about 1.5 ms a frame** on the game thread, plus the GX worker's share. That is 15 times the look-alike's cost.
+
+### 7.3 Live counting
+
+Counting would read only what the recorder already reads, in the same hooks, and keep its numbers in our memory. The
+display writes one HUD text box. Neither writes to the race. **[run]**: `Test-SimDiff` with `MKW_CUP_TWIST_PROTO=1`
+passes (on = on2 = off over 2,811 ticks). Its racer states also match a SimDiff run without the prototype, tick for tick,
+over the same 2,811 ticks. The one extra random draw in the plain run (object `80864D50`) also differs between that run's
+own two copies, so it is run-to-run noise, not the prototype.
+
+| Twist | When it is known | Live from the existing hooks? |
+|---|---|---|
+| **Bounty** (item hit on anyone) | `SetDamage`: the item that touched the victim in this or the last step and its owner (obj `+0xC`) | **yes**, for every item that touches: shells, bananas, fakes, bombs, blue shell blast, bullet's item hits |
+| **Giant killer** (hit someone ahead; 2 if 1st) | the same moment; both places are read from Raceinfo in the same step | **yes**, same as Bounty |
+| **Revenge** (hit back the last who hit you) | keep "last attacker" per racer; pay when the victim's last attacker is hit by them | **yes**, same as Bounty |
+| **Slipstream** (every 2 s drafting) | the step sample: slipstream charge (KartMove `+240`) rising, 120 rising steps = 2 s | **yes**, already sampled every step |
+| **Untouchable** (5, minus 1 per hit taken) | `SetDamage`, one per run | **yes**. Decide whether course hazards (`other`) and kart contact count |
+
+What the gaps need:
+- **Lightning and POW** (today matched at race end). Both can be matched live with the same rule: a lightning hit goes
+  to whoever used lightning within 3 steps of it, so keep the last lightning use (step, racer) and settle a hit up to
+  3 steps late (50 ms: nobody sees the delay). A POW is used before it hits, so the last POW used in the 4 s before is
+  known at the hit. No new hook. **[code]**
+- **Star, mega and bullet kart contact** (damage type 3, attacker not recorded). Option 1: at the hit, take the racer
+  in star, mega or bullet state nearest to the victim (state bits and positions, which the step sample already reads;
+  the state bits for those three are not probed yet). Option 2: a hook on the kart-against-kart collision, which gets
+  both karts; it runs per colliding pair, not per step for every kart. Option 1 needs a short probe (one race with stars
+  and megas); option 2 needs the function found. **[code]**
+- **Unnamed hits** (`other`: types 1, 6, 13, 17): course hazards. For Bounty, Giant killer and Revenge they never pay
+  (no attacker). For Untouchable it's a rule to pick.
+
