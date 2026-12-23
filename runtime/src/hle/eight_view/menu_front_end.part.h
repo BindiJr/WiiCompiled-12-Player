@@ -281,6 +281,7 @@ bool FrontEndOn() {
                     g_fe.teams ? ", teams" : "", 10);
             LoadRules();
             g_fe.mode = std::min<uint32_t>(EnvU("MKW_TEST_FRONT_END_MODE", g_fe.mode), 3); // (test: 1 team VS, 2 balloon, 3 coin)
+            g_fe.twist = std::min<uint32_t>(EnvU("MKW_TEST_FRONT_END_TWIST", g_fe.twist), 6); // (test: 0 Off, 1 Random, 2-6 the five)
         }
     }
     return g_fe.on == 1;

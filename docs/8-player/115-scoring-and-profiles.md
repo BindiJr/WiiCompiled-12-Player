@@ -311,9 +311,13 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
 - **Teams:** a row for each team and its players under it, sorted by the team's total. The cup goes to everyone on the winning team.
   Someone who changes teams takes no old points along. Who can still win isn't worked out for teams or battles.
 - **The game's own last-race button:** the game compares two counters in SectionParams (+96 races done, +100 the set's length), which only its
-  own menus set. We set them, so its last race shows its own ending. Battle compares a team's wins with +100 instead.
+  own menus set. Battle compares a team's wins with +100 instead. `MarkLastRace` sets them, twice: before the race is asked for (the
+  results' menu picks its layout while the section loads), and each frame of the race (the button's own test when it is pressed).
+- **A race's points** are only in the menu scenario's racers (+0xDA after, +0xD8 before), and the game makes the two equal during its results
+  pages. `WatchPoints` reads them each frame after the finish; reading on the way out gives 0.
+- **Team numbers:** racer team 0 is red on screen, 1 is blue.
 - **VR columns** aren't there: the functions for them don't exist yet.
-- Test switch: `MKW_TEST_CUP_COINS=1` makes up coins, for pictures.
+- Test switches: `MKW_TEST_CUP_COINS=1` makes up coins, for pictures; `MKW_TEST_FRONT_END_TWIST=0..6` picks the twist row.
 
 The tools: `115-scoring/night.py` and `night_rules.py` (the numbers), `115-scoring/mock.py` (the pictures; needs the local art folders).
 Section 10: `twist_race.py` and `twist_night.py` (the numbers), `mock_twist.py` (the pictures).
