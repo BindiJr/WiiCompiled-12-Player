@@ -57,13 +57,6 @@ bool PreparePodium() {
     const cup_score::Cup& cup = g_night.cup;
     g_podium = {};
     for (uint32_t a = 0; a < kScenarioSize; a += 4) g_podium.menu.push_back(Memory::Read32(menu.Address() + a));
-    // The game's points of the CPUs: were the players beaten by three of them (VS)?
-    std::array<int, mkw::kRacerCount> cpu{};
-    for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
-        const mkw::ScenarioPlayer racer = menu.Player(r);
-        const bool races = r >= g_fe.players && racer.PlayerType().Get() != mkw::ScenarioPlayer::kTypeNone;
-        cpu[r] = races ? static_cast<int>(Memory::Read16(racer.Address() + kRacerPoints)) : -1;
-    }
     std::array<uint32_t, mkw::kRacerCount> id{};
     uint32_t ports = g_fe.joined;
     for (uint32_t r = 0; r < g_fe.players && r < mkw::kRacerCount && ports != 0; ++r) { // (racers as RecordRace has them)
@@ -83,14 +76,9 @@ bool PreparePodium() {
     }
     if (place == 0) return false; // (nothing written yet)
     g_podium.team = cup.leadTeam;
-    bool won = true;
-    if (!cup.teams && !cup.battle) {
-        const int best = cup.rows.empty() ? 0 : cup.rows[0].Total();
-        const auto ahead = std::count_if(cpu.begin(), cpu.end(), [best](int p) { return p > best; });
-        won = ahead < 3 && EnvU("MKW_TEST_PODIUM_LOSE", 0) == 0; // (test: the losers' ceremony)
-        RT_LOGF("eight-view", "podium: %d CPUs ahead of the best player (%d); best CPU %d%c", static_cast<int>(ahead), best,
-                *std::max_element(cpu.begin(), cpu.end()), 10);
-    }
+    // Always the winners' ceremony: a cup is between the players, and one of them (or a team of them) has won it, also
+    // with CPUs ahead. The losers' one would say "You got 1st place!" over a sad scene. (Test: MKW_TEST_PODIUM_LOSE=1.)
+    const bool won = EnvU("MKW_TEST_PODIUM_LOSE", 0) == 0;
     const uint32_t kind = cup.battle ? kAwardBattle : cup.teams ? kAwardTeamVs : kAwardVs;
     g_podium.type = won ? kind : kAwardLosers;
     // With teams a place is within the team, as the game has it: team 0's six are the results' left column, team 1's the

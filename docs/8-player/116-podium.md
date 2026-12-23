@@ -31,7 +31,8 @@ the first try crashed in team VS and Balloon Battle this way.
 
 - Coins and players who came late aren't in the game's points.
 - In VS only racer 1 is picked to drive, whoever won.
-- With teams the drivers are picked by the racers' points, not by who won; level goes to team 0.
+- With teams the drivers are picked by the points of the first **six** racers (the ceremony's player count), not by who
+  won: winners who are all players 7-12 lost to the others. Level goes to team 0.
 - A team of more than six (our Teams page allows it) has no rows for the rest.
 - Nothing stops at 8 players: the loops are 12 long.
 
@@ -43,14 +44,15 @@ the stand, the drivers and the rows all read the same numbers, and it happens af
 - `PodiumSection` (from `SetNextSection`'s hook, after `RecordRace`) keeps the whole menu scenario, then writes the
   cup's places, totals, winning team and ceremony into it. Leaving the ceremony puts the scenario back and goes to our
   page. The next race's starting order comes from these place bytes, so this matters.
-- `PodiumInitAwards` has a VS win picked as a Grand Prix's (the first three), and gives only the winning team points
-  while the game looks for it.
+- `PodiumInitAwards` has a VS win picked as a Grand Prix's (the first three), and while the game looks for
+  the winning team gives the losers the points and makes them CPUs, which leaves it only the winners.
 - `PodiumResultRow` puts a team's seventh and later players at the foot of the other column.
 - `PodiumStep` keeps the controllers where the game looks for them.
 
 **Players only**, as on Cup is over: no CPUs on the stand or in the rows. With two players the third step is empty.
-In VS the losers' version plays when three or more CPUs have more points than the best player. In team modes it is always
-the winners' version, since both teams are ours.
+Always the winners' version: a cup is between the players and Cup is over names one of them (or a team) as its winner,
+also with CPUs ahead. The losers' version was run too (12 players on their karts on a hill): places being the players',
+it said "You got 1st place!" over the sad scene.
 
 **Two TVs:** the double-wide picture is off in the ceremony, so it is one picture, mirrored on the second TV like the
 menus. Read from the log, not seen on two real TVs.
@@ -59,7 +61,21 @@ menus. Read from the log, not seen on two real TVs.
 
 Headless, two one-race cups each (`MKW_TEST_FRONT_END_SETS=200`). Pictures: `notes/scoring/build/podium-*.png`, not in git.
 
-RESULTS
+| Case | Result |
+|---|---|
+| VS, 12 and 8 players, two TVs / one | podium, Cup is over, second cup, podium again |
+| VS, 2 players | the same; third step empty |
+| Coins (`MKW_TEST_CUP_COINS=1`), 12 players | player 12 wins on coins, 17 to 15; all 12 rows as on Cup is over |
+| Team VS, 12 players, 6 against 6 | blue's six on the stand, "The blue team wins!" |
+| Team VS, 8 against 4 | the four on the stand; red's seventh and eighth in the right column's last rows, in red |
+| Balloon Battle, 12 players; Coin Runners, 8 | the winning team on the stand |
+| 11 players on one character, with name tags | each has a figure, a tag and a colour |
+| Three Miis among 8 | each has its own face |
+| A from frame 100 | the ceremony is skipped |
+| No A for 40 seconds | the results stay up |
+| `MKW_FRONT_END_PODIUM=0` | straight to Cup is over; the second cup's starting order is the same as with it |
+
+Not run: two real TVs, real controllers, a player leaving or joining between cups, Mark (offline).
 
 Test switches: `MKW_TEST_PODIUM=<frames>` (when player 1's A starts), `MKW_TEST_PODIUM_TEAM=<n>` (racers 1-n on one
 team), `MKW_TEST_PODIUM_LOSE=1` (the losers' version).
@@ -67,6 +83,6 @@ team), `MKW_TEST_PODIUM_LOSE=1` (the losers' version).
 ## 5. Open
 
 - "You got 1st place!" is the game's line for one player at a TV. With 12 people "Mason wins!" would read better.
-- The CPUs' choice above is ours, for the user to confirm.
-- The racers InitAwards picks to drive are loaded, but none was seen in 40 seconds of the ceremony. Whether the
-  original shows them there wasn't checked.
+- Players only, and always the winners' version, are our choices, for the user to confirm.
+- The racers InitAwards picks to drive show in the losers' version. None was seen in 40 seconds of the winners'; whether
+  the original shows them there wasn't checked.
