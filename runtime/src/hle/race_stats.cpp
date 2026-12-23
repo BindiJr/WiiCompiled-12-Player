@@ -78,6 +78,7 @@ constexpr uint32_t kMushroomBoost = 1u << 26; // +0x4: Kinoko MushroomBoost
 constexpr uint32_t kMoveSpeed = 0x20;
 constexpr uint32_t kMoveSurfaceFactor = 184;
 constexpr uint32_t kMoveSlipCharge = 240;
+constexpr uint32_t kObjOwner = 0xC;          // Item::Obj: u8 owner racer, 0-based (Dec 23 probe)
 
 enum Kind : uint8_t {
     kPlace = 1, // racer's place changed: place = new, value = old
@@ -104,6 +105,14 @@ constexpr std::array<const char*, 19> kItems{{
     "mega", "blooper", "pow", "cloud", "bullet", "triple-green", "triple-red", "triple-banana",
 }};
 std::string ItemName(uint32_t id) { return id < kItems.size() ? kItems[id] : "item" + std::to_string(id); }
+// An item object's kind (obj +0x4) is its own numbering, not the held item's: 1 red and 5 blue are known
+// (name_balloons.part.h); 0 green, 3 mushroom and 7 fake box matched their throwers in the Dec 23 probe; the rest
+// follow the same list (the decomp's ItemObjId order).
+constexpr std::array<const char*, 15> kObjs{{
+    "green", "red", "banana", "mushroom", "star", "blue", "lightning", "fake", "mega", "bomb", "blooper", "pow",
+    "golden", "bullet", "cloud",
+}};
+std::string ObjName(uint32_t id) { return id < kObjs.size() ? kObjs[id] : "obj" + std::to_string(id); }
 
 struct Event {
     uint32_t step;
@@ -138,6 +147,9 @@ struct State {
     std::array<uint32_t, kRacers> touchStep{};
     std::array<uint8_t, kRacers> touchOwner{};
     std::array<uint8_t, kRacers> touchItem{};
+    std::array<uint32_t, kRacers> damageStep{};
+    std::array<uint32_t, kRacers> touchObj{};
+    std::array<uint32_t, 32> edges0{}, edges1{}; // probe mode: rising edges per flag bit, all racers
     uint32_t count = 0, overflow = 0;
 };
 State g;
@@ -216,14 +228,10 @@ void Probe(const char* what, const CpuContext* ctx, uint32_t dump = 0, uint32_t 
 }
 
 void Sample() {
-    static uint32_t s_calls = 0;
-    const bool say = Mode() == 2 && s_calls++ < 3;
     const mkw::Raceinfo info = mkw::Raceinfo::Get();
-    if (say) RT_LOGF("race-stats", "probe sample: raceinfo %08X players %08X%c", info.Address(), info.Valid() ? info.PlayersArray() : 0, 10);
     if (!info.Valid() || info.PlayersArray() == 0) return;
     const uint32_t stage = info.RaceStage().Get();
     const uint32_t scenario = mkw::Racedata::Get().Valid() ? mkw::Racedata::Get().Race().Address() : 0;
-    if (say) RT_LOGF("race-stats", "probe sample: stage %u scenario %08X racers %u%c", stage, scenario, scenario ? Memory::Read8(scenario + 4) : 0, 10);
     if (scenario == 0) return;
     // A new race: the first step of one, or the stage going back (a race quit, a restart).
     if (!g.active || stage < g.lastStage) {
@@ -233,18 +241,6 @@ void Sample() {
     if (stage != mkw::Raceinfo::kStageRace) return;
     ++g.step;
     const mkw::KartObjectManager karts = mkw::KartObjectManager::Get();
-    if (Mode() == 2 && g.step % 300 == 1 && karts.Valid() && karts.Move(0).Valid()) { // probe: racer 1's kart, raw
-        const uint32_t mv = karts.Move(0).Address();
-        std::string f;
-        char b[24];
-        for (uint32_t o = 0; o < 0x110; o += 4) {
-            std::snprintf(b, sizeof(b), " %X:%.3g", o, ReadFloat(mv + o));
-            f += b;
-        }
-        const mkw::KartStatus st = karts.Status(0);
-        RT_LOGF("race-stats", "probe kart 1 step %u: f0 %08X f1 %08X air %u | move%s%c", g.step, st.Flags0().Get(),
-                st.Flags1().Get(), st.Airtime().Get(), f.c_str(), 10);
-    }
     const mkw::item::Manager items = mkw::item::Manager::Get();
     for (uint32_t r = 0; r < g.racers; ++r) {
         const mkw::RaceinfoPlayer ip = info.Player(r);
@@ -285,7 +281,7 @@ void Sample() {
             }
             if ((f1 & mkw::KartStatus::kTrickStart) != 0 && (t.prevFlags1 & mkw::KartStatus::kTrickStart) == 0) {
                 ++t.tricks;
-                Add(kTrick, r, 0xFF, 0, 0);
+                if (Mode() == 2) Add(kTrick, r, 0xFF, 0, 0); // unconfirmed bit: probe only (doc 114)
             }
             const mkw::KartMove mv = karts.Move(r);
             if (mv.Valid()) {
@@ -299,6 +295,12 @@ void Sample() {
                 const float slip = ReadFloat(mv.Address() + kMoveSlipCharge);
                 t.draftSteps += slip > t.prevSlip;
                 t.prevSlip = slip;
+            }
+            if (Mode() == 2) {
+                for (uint32_t b = 0; b < 32; ++b) {
+                    g.edges0[b] += ((f0 & ~t.prevFlags0) >> b) & 1;
+                    g.edges1[b] += ((f1 & ~t.prevFlags1) >> b) & 1;
+                }
             }
             t.prevFlags0 = f0;
             t.prevFlags1 = f1;
@@ -342,7 +344,57 @@ struct Snapshot {
     std::string mode, course;
     uint32_t courseId = 0, raceNumber = 0, engine = 0, players = 0;
     std::time_t when = 0;
+    // Filled by Tally() on the writer thread, from the events (so a cut-short race undercounts them).
+    std::array<std::array<uint16_t, kObjs.size()>, kRacers> hitBy{}, hitWith{};
+    std::array<std::array<uint16_t, kRacers>, kRacers> hitsFrom{}; // [victim][attacker]
+    std::array<uint16_t, kRacers> balloonsPopped{}, balloonsLost{};
 };
+
+constexpr uint32_t kByTiming = 0x80000000u; // event extra: the attacker was matched by timing, not by an item touch
+constexpr uint32_t kDamageLightning = 10, kDamagePow = 11; // SetDamage types seen with no touch (Dec 23 probe)
+
+// Area items hit with no item touch: give the hit to the racer who used the item (lightning: the same step +-3;
+// POW: the last POW used in the 4 s before, it shakes first). Then counts hits by item and by attacker.
+void Tally(Snapshot& s) {
+    Event* ev = s.events.get();
+    const uint32_t n = s.state.count;
+    for (uint32_t i = 0; i < n; ++i) {
+        Event& e = ev[i];
+        if (e.kind != kHit || e.other != 0xFF || (e.value != kDamageLightning && e.value != kDamagePow)) continue;
+        const uint8_t want = e.value == kDamageLightning ? 8 : 13; // held-item ids: lightning, pow
+        uint32_t best = 0xFF, bestStep = 0;
+        for (uint32_t j = 0; j < n; ++j) {
+            const Event& u = ev[j];
+            if (u.kind != kUsed || u.item != want || u.racer == e.racer) continue;
+            const bool fits = want == 8 ? (u.step + 3 >= e.step && u.step <= e.step + 3)
+                                        : (u.step <= e.step && e.step - u.step <= 240);
+            if (fits && (best == 0xFF || u.step > bestStep)) {
+                best = u.racer;
+                bestStep = u.step;
+            }
+        }
+        if (best == 0xFF) continue;
+        e.other = static_cast<uint8_t>(best);
+        e.otherPlace = 0;
+        e.item = static_cast<uint8_t>(want == 8 ? 6 : 11); // object kinds: lightning, pow
+        e.extra |= kByTiming;
+        ++s.state.t[best].hitsDealt;
+    }
+    for (uint32_t i = 0; i < n; ++i) {
+        const Event& e = ev[i];
+        if (e.racer >= kRacers) continue;
+        if (e.kind == kHit && e.other < kRacers) {
+            if (e.item < kObjs.size()) {
+                ++s.hitBy[e.racer][e.item];
+                if (e.other != e.racer) ++s.hitWith[e.other][e.item];
+            }
+            if (e.other != e.racer) ++s.hitsFrom[e.racer][e.other];
+        } else if (e.kind == kBattleItem && e.other < kRacers) {
+            ++s.balloonsLost[e.racer];
+            if (e.other != e.racer) ++s.balloonsPopped[e.other];
+        }
+    }
+}
 
 std::string Json(const std::string& s) {
     std::string out = "\"";
@@ -380,7 +432,9 @@ std::string RacerSummary(const Snapshot& s, uint32_t r, const std::string& file)
     o += ",\"distance\":" + Fmt("%.0f", t.distance) + ",\"topSpeed\":" + Fmt("%.1f", t.topSpeed);
     o += ",\"bestPlace\":" + std::to_string(t.bestPlace) + ",\"worstPlace\":" + std::to_string(t.worstPlace);
     o += ",\"placesGained\":" + std::to_string(t.gained) + ",\"placesLost\":" + std::to_string(t.dropped);
-    o += ",\"walls\":" + std::to_string(t.walls) + ",\"tricks\":" + std::to_string(t.tricks) + ",\"miniTurbos\":" + std::to_string(t.miniTurbos);
+    o += ",\"walls\":" + std::to_string(t.walls); // bit 14 rose with bit 6 in 3 probes (0 on Luigi Circuit, 30 on DK Summit)
+    if (Mode() == 2) o += ",\"tricks\":" + std::to_string(t.tricks); // f1 0x20 never rose on DK Summit: wrong bit (doc 114)
+    o += ",\"miniTurbos\":" + std::to_string(t.miniTurbos);
     o += ",\"falls\":" + std::to_string(t.falls) + ",\"itemsGot\":" + std::to_string(t.got) + ",\"itemsUsed\":" + std::to_string(t.used);
     o += ",\"itemsLost\":" + std::to_string(t.lost) + ",\"blueShellsSent\":" + std::to_string(t.blueSent);
     o += ",\"hitsTaken\":" + std::to_string(t.hitsTaken) + ",\"hitsDealt\":" + std::to_string(t.hitsDealt) + ",\"selfHits\":" + std::to_string(t.selfHits);
@@ -391,7 +445,33 @@ std::string RacerSummary(const Snapshot& s, uint32_t r, const std::string& file)
         o += (first ? "" : ",") + Json(kItems[i]) + ":" + std::to_string(t.usedBy[i]);
         first = false;
     }
-    return o + "}}";
+    o += "}";
+    const auto byObj = [&](const char* key, const std::array<uint16_t, kObjs.size()>& a) {
+        o += std::string(",\"") + key + "\":{";
+        bool any = false;
+        for (size_t i = 0; i < a.size(); ++i) {
+            if (a[i] == 0) continue;
+            o += (any ? "," : "") + Json(kObjs[i]) + ":" + std::to_string(a[i]);
+            any = true;
+        }
+        o += "}";
+    };
+    byObj("hitBy", s.hitBy[r]);
+    byObj("hitWith", s.hitWith[r]);
+    uint32_t nemesis = 0xFF, most = 0;
+    for (uint32_t a = 0; a < s.state.racers; ++a) {
+        if (s.hitsFrom[r][a] > most) {
+            most = s.hitsFrom[r][a];
+            nemesis = a;
+        }
+    }
+    if (nemesis != 0xFF) o += ",\"nemesis\":{\"racer\":" + std::to_string(nemesis + 1) + ",\"hits\":" + std::to_string(most) + "}";
+    if (s.mode == "balloon") {
+        o += ",\"balloonsPopped\":" + std::to_string(s.balloonsPopped[r]) + ",\"balloonsLost\":" + std::to_string(s.balloonsLost[r]);
+    } else if (s.mode == "coin") { // a hit that made the victim drop coins (how many is not read)
+        o += ",\"coinHitsDealt\":" + std::to_string(s.balloonsPopped[r]) + ",\"coinHitsTaken\":" + std::to_string(s.balloonsLost[r]);
+    }
+    return o + "}";
 }
 
 std::mutex g_writeLock;
@@ -405,6 +485,7 @@ void AppendLine(const std::filesystem::path& file, const std::string& line) {
 
 void Write(std::shared_ptr<Snapshot> s) {
     const std::lock_guard<std::mutex> lock(g_writeLock);
+    Tally(*s);
     std::tm local{};
 #ifdef _WIN32
     localtime_s(&local, &s->when);
@@ -439,9 +520,10 @@ void Write(std::shared_ptr<Snapshot> s) {
         text += "{\"t\":" + std::to_string(e.step) + ",\"k\":\"" + KindName(e.kind) + "\",\"r\":" + std::to_string(e.racer + 1);
         if (e.other < kRacers) text += ",\"o\":" + std::to_string(e.other + 1) + ",\"op\":" + std::to_string(e.otherPlace);
         if (e.kind == kGot || e.kind == kUsed || e.kind == kLost) text += ",\"item\":" + Json(ItemName(e.item));
-        else if (e.kind == kTouch || e.kind >= kBattleItem) text += ",\"item\":" + std::to_string(e.item);
+        else if ((e.kind == kTouch || e.kind == kHit) && e.item != 0xFF) text += ",\"item\":" + Json(ObjName(e.item));
         text += ",\"p\":" + std::to_string(e.place) + ",\"n\":" + std::to_string(e.value);
-        if (e.extra != 0) text += ",\"x\":" + std::to_string(e.extra);
+        if ((e.extra & kByTiming) != 0) text += ",\"from\":\"timing\"";
+        if ((e.extra & ~kByTiming) != 0) text += ",\"x\":" + std::to_string(e.extra & ~kByTiming);
         text += "}\n";
     }
     const std::filesystem::path file = dir / name, tmp = dir / (name + ".tmp");
@@ -464,6 +546,14 @@ void Finish(uint32_t scenarioAddress) {
     if (!g.active || g.racers == 0) {
         RT_LOGF("race-stats", "race end: nothing recorded (active %d, racers %u)%c", g.active, g.racers, 10);
         return;
+    }
+    if (Mode() == 2) {
+        std::string a, b;
+        for (uint32_t i = 0; i < 32; ++i) {
+            a += " " + std::to_string(g.edges0[i]);
+            b += " " + std::to_string(g.edges1[i]);
+        }
+        RT_LOGF("race-stats", "probe rising edges by bit, f0:%s | f1:%s%c", a.c_str(), b.c_str(), 10);
     }
     const auto start = std::chrono::steady_clock::now();
     auto s = std::make_shared<Snapshot>();
@@ -532,7 +622,7 @@ extern "C" void ItemManager_Update_80799850(CpuContext* ctx) {
     static bool s_said = false;
     if (!s_said && Mode() != 0) {
         s_said = true;
-        RT_LOGF("race-stats", "step hook reached (mode %d)%c", Mode(), 10);
+        RT_LOGF("race-stats", "recorder on (mode %d)%c", Mode(), 10);
     }
     MKW_GUEST_NEXT(80799850)(ctx);
     if (Mode() != 0) race_stats::Sample();
@@ -550,12 +640,16 @@ extern "C" void ItemObj_OnPlayerCollision_807a3790(CpuContext* ctx) {
     if (Mode() != 0 && g.active) {
         const uint32_t victim = race_stats::RacerOfKartPart(ctx->gpr[4]);
         if (victim < race_stats::kRacers) {
-            const uint32_t owner = 0xFF; // (owner offset from the probe, doc 114)
+            uint32_t owner = Memory::Read8(ctx->gpr[3] + race_stats::kObjOwner); // 0-based racer (Dec 23 probe)
+            if (owner >= g.racers) owner = 0xFF;
             const uint32_t kind = Memory::Read32(ctx->gpr[3] + 4);
+            // An object keeps touching every step it overlaps (a blue shell's blast): one event per contact.
+            const bool again = g.touchObj[victim] == ctx->gpr[3] && g.touchStep[victim] != 0 && g.step - g.touchStep[victim] <= 1;
             g.touchStep[victim] = g.step;
+            g.touchObj[victim] = ctx->gpr[3];
             g.touchOwner[victim] = static_cast<uint8_t>(owner);
             g.touchItem[victim] = static_cast<uint8_t>(kind);
-            race_stats::Add(race_stats::kTouch, victim, owner, kind, 0);
+            if (!again) race_stats::Add(race_stats::kTouch, victim, owner, kind, 0);
         }
     }
     MKW_GUEST_NEXT(807A3790)(ctx);
@@ -572,6 +666,10 @@ extern "C" void KartDamage_SetDamage_805675dc(CpuContext* ctx) {
     }
     MKW_GUEST_NEXT(805675DC)(ctx);
     if (Mode() != 0 && g.active && victim < race_stats::kRacers) {
+        // SetDamage repeats every step while the cause lasts (a star or mega kart overlapping): one hit per run.
+        const bool again = g.damageStep[victim] != 0 && g.step - g.damageStep[victim] <= 1;
+        g.damageStep[victim] = g.step;
+        if (again) return;
         const bool touched = g.touchStep[victim] != 0 && g.step - g.touchStep[victim] <= 1;
         const uint32_t owner = touched ? g.touchOwner[victim] : 0xFF;
         ++g.t[victim].hitsTaken;
@@ -632,8 +730,13 @@ namespace race_stats {
 void Battle(CpuContext* ctx, uint8_t kind, const char* what) {
     Probe(what, ctx);
     if (Mode() == 0 || !g.active) return;
-    const uint32_t r = ctx->gpr[4] < kRacers ? ctx->gpr[4] : 0xFF;
-    Add(kind, r, ctx->gpr[5] < kRacers ? ctx->gpr[5] : 0xFF, ctx->gpr[6] & 0xFF, ctx->gpr[7] & 0xFFFF, ctx->gpr[5]);
+    // Confirmed (Dec 23 probes: 21 of 21 balloon and 11 of 11 coin calls matched an item touch and hit): item hits,
+    // r4 = attacker, r5 = victim, both 0-based. The kart and fall hooks fired once each: probe mode only.
+    const bool confirmed = kind == kBattleItem;
+    if (!confirmed && Mode() != 2) return;
+    const uint32_t a = ctx->gpr[4] < g.racers ? ctx->gpr[4] : 0xFF, b = ctx->gpr[5] < g.racers ? ctx->gpr[5] : 0xFF;
+    if (kind == kBattleFall) Add(kind, a, 0xFF, 0, 0, ctx->gpr[5] & ~kByTiming); // r4 the racer? r5 a pointer
+    else Add(kind, b, a, 0, ctx->gpr[6] & 0xFFFF, confirmed ? 0 : ctx->gpr[7] & ~kByTiming);
 }
 } // namespace race_stats
 extern "C" void GMDataBalloonBattle_OnItemCollision_80538770(CpuContext* ctx) {
