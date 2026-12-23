@@ -348,6 +348,9 @@ std::string ResultsExportSetId(uint32_t& race) {
     return results_export::g_set.csv.stem().string();
 }
 void RaceStatsOnPointsUpdated(uint32_t scenario); // race_stats.cpp
+namespace vr {
+void OnRaceEnd(CpuContext* ctx, uint32_t scenario); // vr.h
+}
 
 // RacedataScenario::UpdatePoints(scenario) (USA 0x80529E08, PAL 0x8052E950).
 extern "C" void RacedataScenario_UpdatePoints_8052e950(CpuContext* ctx) {
@@ -358,6 +361,7 @@ extern "C" void RacedataScenario_UpdatePoints_8052e950(CpuContext* ctx) {
     }
     if (mkw::IsGuestPointer(scenario)) {
         RaceStatsOnPointsUpdated(scenario); // (does nothing with MKW_RACE_STATS=0)
+        vr::OnRaceEnd(ctx, scenario);       // name tags' VR (vr.h)
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8052E950, RacedataScenario_UpdatePoints_8052e950, "RacedataScenario_UpdatePoints_8052e950");
