@@ -328,3 +328,46 @@ What the gaps need:
 - **Unnamed hits** (`other`: types 1, 6, 13, 17): course hazards. For Bounty, Giant killer and Revenge they never pay
   (no attacker). For Untouchable it's a rule to pick.
 
+
+### 7.4 As built (`w/cup-twist-race`, Dec 23, 2026)
+
+**The twist.** `runtime/src/hle/cup_twist.h`: `Twist` (Off, Bounty, GiantKiller, Revenge, Slipstream, Untouchable),
+`SetTwist` (the menus call it, after resolving Random), `CurrentTwist`, `TwistName`, `CoinsThisRace(racer)` (the final
+count stays readable after the race until the next one starts). Test switch `MKW_CUP_TWIST=<name>` forces one;
+`MKW_CUP_TWIST_PROBE=1` logs every coin and the HUD placement. VS and team VS only: off in battle.
+
+**Counting** (`runtime/include/cup_twist_rules.h`, pure, unit-tested by `runtime/tests/cup_twist_rules_tests.cpp`).
+Read only: it runs in the race recorder's hooks (`race_stats.cpp`), which now also run with `MKW_RACE_STATS=0` when a
+twist is set. The rules as built:
+- One throw pays once, at the most any of its hits is worth. A pooled item object's address seen again more than
+  3 s (`kThrowSpan`, 180 steps) after its last hit is a new throw.
+- Self-hits never pay. A teammate's hit (team VS) neither pays nor costs. 5 coins at most a race, 0 at least.
+- Bounty 1 an item hit. Giant killer 1 for hitting someone ahead, 2 if they are 1st (places read in the same step).
+  Revenge 2 for hitting anyone who hit you and whom you haven't paid back since (paying back clears it; their hit on
+  you is owed back). Slipstream 1 per 120 steps of rising slipstream charge.
+- Untouchable starts at 5 and loses 1 per item hit taken, a star/mega/bullet bump included and a self-hit included;
+  lightning and course hazards don't cost.
+- Lightning: paid to whoever used lightning within 3 steps of the hit (settled up to 3 steps late). POW: the last POW
+  used in the 4 s before. Star, mega and bullet bumps (damage type 3): the racer who used one of the three in the last
+  11 s and is nearest the victim by race completion, within 0.006 laps. **[run]** In a 12-player Bounty race with the
+  three given to everyone every 5 s, the chosen racer was 0.0001-0.0027 laps from the victim, other candidates
+  usually 0.01 or more: reliable enough to pay.
+- The race file gets `"twist"` in its header and `"twist","coins"` in each racer's summary when a twist is set.
+
+**Display** (`eight_view/cup_twist_hud.part.h`; nothing runs with the twist Off).
+- Your own count is the game's own Coin Runners count (`CtrlRaceBattlePoint`, its digits) and its "+1" pop
+  (`CtrlRaceBattleAddPoint`), built on the VS HUD pages by bit 0x80 of `GetEnabledCtrlRaceBases`, as battle builds them.
+  Both read RaceinfoPlayer `+0x22` (the battle score, unused in VS): during their update each racer's `+0x22` holds
+  its coins and is put back right after. The pop reads it only in a battle game mode (else a leftover register: junk
+  numbers), so its update runs with the mode set to battle and put back. The same bit builds the team score bar:
+  hidden. A fall in the count (Untouchable) pops "-1" by the game's own rule.
+- Placement, opposite the place and lap: in the compact grids (8-12) by the HUD solver's cell and obstacles; at 1-4
+  screens in the bottom inner corner, moved inward along the bottom past the minimap, lap or item window while it stays
+  in its half of the screen, else up. The game sets these controls' root panes again after their update, so they are
+  moved through their inner pane (`race_null`, the pop's `set_p`). The pop rises from just above the count.
+- The name balloon over each kart reads "name <coin>N": the player's tag (doc 112) if they have one, else the
+  character's name (English; a Mii reads "Medium Mii" and so on: its own name isn't read yet), the font's coin U+F068,
+  the count. One custom text entry per racer, rewritten when the count changes. (The balloon's second text box was
+  tried first: its message never lands, the coin seen there is its default glyph.)
+- Pictures: `D:/mariokart_8_player/notes/scoring/build/twist-bounty-*` (2, 4, 8, 12 players, Bounty,
+  `MKW_TEST_HUD_POPUP=1`).
