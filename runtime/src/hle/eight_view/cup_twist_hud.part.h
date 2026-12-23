@@ -348,9 +348,19 @@ void PlaceTwistCoins14(uint32_t ctrl) {
             }
         } else if (mine && (c.name.rfind("CtrlRaceRankNum", 0) == 0 || c.name.rfind("CtrlRaceLap", 0) == 0 ||
                             c.name.rfind("CtrlRaceItemWindow", 0) == 0)) {
-            const InkBox o = Measure14(pane, c.name, true);
+            // (The place as if its slide-in were done; the lap and item window as drawn: once the race runs, their
+            // race_null isn't at rest at 0 (the lap sat ~40 units higher than that at 2 players).)
+            const mkw::Raceinfo info = mkw::Raceinfo::Get();
+            const bool running = info.Valid() && info.RaceStage().Get() >= mkw::Raceinfo::kStageRace;
+            const InkBox o = Measure14(pane, c.name, !running || c.name.rfind("CtrlRaceRankNum", 0) == 0);
             if (o.Empty()) continue;
             Box14 b = InLayer(pane, o, Pane(pane).TransX().Get(), Pane(pane).TransY().Get());
+            static uint32_t s_obsLog = 0;
+            if (TwistProbe() && running && c.name.rfind("CtrlRaceLap", 0) == 0 && owner == 1 && (s_obsLog++ % 600) == 300) {
+                const uint32_t rn = FindChildPane(pane, "race_null");
+                RT_LOGF("cup-twist", "hud14: owner %u lap x %.0f..%.0f y %.0f..%.0f (box %.0f..%.0f, root y %.0f, race_null y %.0f), count bottom at %.0f%c", owner,
+                        b.x0, b.x1, b.y0, b.y1, o.y0, o.y1, Pane(pane).TransY().Get(), rn ? Pane(rn).TransY().Get() : -999.0f, r.top - r.h, 10);
+            }
             if (ProbeOnce(ctrl, 100 + static_cast<uint32_t>(avoid.size()))) {
                 RT_LOGF("cup-twist", "hud14: owner %u obstacle %s x %.0f..%.0f y %.0f..%.0f (root %.0f %.0f s %.2f %.2f, box %.0f..%.0f %.0f..%.0f)%c", owner,
                         c.name.c_str(), b.x0, b.x1, b.y0, b.y1, Pane(pane).TransX().Get(), Pane(pane).TransY().Get(), Pane(pane).ScaleX().Get(),
@@ -416,8 +426,9 @@ void PlaceTwistCoins14(uint32_t ctrl) {
             if (Overlap14(all, a, gap)) hit = &a;
         }
         if (hit == nullptr || hit->y1 + gap <= y) break;
-        // (Only while the number and its stack stay in the cell.)
-        const bool fits = hit->y1 + gap + (b.y1 - b.y0) + stackH <= r.top;
+        // (Only while the number and a full stack stay in the cell, give or take a tenth of it: 2 players' bottom screen
+        // has the lap in that corner and a 5-coin stack above the number just reaches its top.)
+        const bool fits = hit->y1 + gap + (b.y1 - b.y0) + stackH <= r.top + 0.1f * r.h;
         if (ProbeOnce(ctrl, 20 + static_cast<uint32_t>(n))) {
             RT_LOGF("cup-twist", "hud14: owner %u climbs past x %.0f..%.0f y %.0f..%.0f (cell top %.0f)%s%c", owner, hit->x0, hit->x1, hit->y0,
                     hit->y1, r.top, fits ? "" : ": no room, stays", 10);

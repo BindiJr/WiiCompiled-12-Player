@@ -361,25 +361,30 @@ twist is set. The rules as built:
   its coins and is put back right after. The pop reads it only in a battle game mode (else a leftover register: junk
   numbers), so its update runs with the mode set to battle and put back. The same bit builds the team score bar:
   hidden. A fall in the count (Untouchable) pops "-1" by the game's own rule.
-- Placement (the user's rule, Dec 23): the count goes on the side **opposite the place and lap**, in the **bottom**
-  corner of the player's cell; where the **minimap** covers that bottom corner, in the **top** corner on the same side
-  instead (4 players' upper cells, the cells around the map at 5-12, one TV or two). Decided once per cell per race
-  from where the map really sits (the count itself against the map's course outline; the pop-up only flashes), so a
-  count never moves during the race: in the grids at the countdown; at 1-4 screens at the start, since the game's
-  minimap slides in during the countdown (the count stays out of sight until then). `coins: ... corner` in the log
-  names each cell's choice. It sits in the corner itself, as far from the cell's side and end as the place is (no
-  sliding inward). In a top corner it goes directly below the lap or item window when those are there; in a bottom
-  corner directly above them; it moves only while the whole column (count, stack, pop-up) stays in the cell. 1-4
-  screens: the game's own controls, moved through their inner pane (the game sets the root panes again after their
-  update: `race_null`, the pop's `set_p`); 5-12: the HUD solver's cells and obstacles. The pop-up goes with the count
-  (above the stack at the bottom, below the count at the top).
+- Placement (the user's rules, Dec 23): there is **no minimap while a twist is on** (doc 117), so every count goes
+  flush in the **bottom corner opposite the place**, at every player count, one TV or two: as far in from the side
+  and the bottom as the lower of the place and lap is from its own side and the bottom (level with the lap in the
+  small grids). Where a lap or item window is in that corner (2 players' bottom screen: the lap), it goes directly
+  above it, as long as the number and a full 5-coin stack fit in the cell (give or take a tenth of it). The number
+  sits at the same place whatever the coins; the stack rises above it, the "+1" pop-up above the stack. 1-4 screens:
+  the game's own controls, moved through their inner pane (the place measured as if its slide-in were done, the lap
+  and item window as drawn once the race runs); 5-12: the HUD solver's cells and obstacles. Not avoided: the name
+  balloons, which move with the karts. `MKW_TEST_TWIST_COINS=0,1,3,5` shows those counts instead (pictures).
+- **Player colours** (user, Dec 23): the number and its "+1"/"-1" are in that screen's place colours, players 1-12 and
+  Team VS alike. Their text is set in the name balloons' style (the HUD's white outlined font; Coin Runners' red number
+  font has no other colour) and tinted top to bottom with the gradient the game gives the place's "position" picture
+  (its corner vertex colours): no colour of ours. A dark drop shadow under it, as the place's. The game sets its own
+  text again when the count changes, so ours is set before the control draws when it isn't already there. Coins stay
+  gold. `MKW_CUP_TWIST_SHADOW=0` drops the shadow. (A light rim as the place's was tried: the font's outline is dark,
+  so it showed dark.)
 - **Coin stack** (Coin Runners' look): one flat gold coin per coin over the count, at most 5 (none at 0). The game's
   own stack can't be used in VS: a VS race has no coin manager (`CoinMgr_Init` never runs), and the stack is placed and
   drawn by it. So the count's own control is drawn again once per coin (`LayoutUIControl::Draw`, from the draw hook in
   wipe.part.h), its text switched with `SetMessage` to the font's coin U+F068 through the name balloons' tag
   processor (that reaches the extension font), squashed to an ellipse, a dark copy under each for the edge, then the
   number put back. Nothing is loaded and nothing written to race memory; twist Off draws nothing. Draws: two per coin,
-  at most 10 per screen, 120 at 12 players. `MKW_CUP_TWIST_STACK=0` turns it off.
+  at most 10 per screen, 120 at 12 players, plus one shadow draw per count and pop-up (24). `MKW_CUP_TWIST_STACK=0`
+  turns the stack off.
 - **VR on the results page** (doc 115; `vr.h`): after a VS race each row shows the player's VR change in `get_point`,
   the new VR in `total_score` and "VR" for its "pts", as the same row does online; untagged players and CPUs get
   blank fields. Display only: the points are still counted. The game counts its points up in those fields
