@@ -144,17 +144,18 @@ void WriteMapIconLook(uint32_t pane, const MapIconLook& l) {
     p.ScaleY().Set(l.sy);
 }
 bool MapHighlightPerDisplay() { return g_state.active && DisplayOfScreen(0) >= 0; }
-// The 3x3 grid (9 players on one TV) has no minimap (user, Dec 23, 2026; doc 117): the centre is the middle player's
-// kart, and no other place is free. The game still updates it; it is only not drawn, and no obstacle for the HUD.
-// MKW_MINIMAP_9P=1 (test switch) draws it.
-bool MapOffInGrid() {
+// Whether this race has no minimap (user, Dec 23, 2026; doc 117). The one place that decides, for every player count:
+// - the 3x3 grid (9 players on one TV): the centre is the middle player's kart, and no other place is free;
+// - a cup twist is on in this race: the coin counts sit at the bottom instead.
+// The game still updates the map; it is only not drawn, and no obstacle for the HUD. MKW_MINIMAP_9P=1 (test switch)
+// draws it in both cases.
+bool MapOffThisRace() {
     static const bool s_shown = [] {
         const char* v = EnvSwitches::Get("MKW_MINIMAP_9P");
         return v != nullptr && std::strcmp(v, "1") == 0;
     }();
-    return !s_shown && GridUniform() && GridColumns() == 3 && GridRows() == 3;
+    return !s_shown && (g_twistRace || (g_state.active && GridUniform() && GridColumns() == 3 && GridRows() == 3));
 }
-
 
 // The TV timing tower (see BuildTower below): 12 result rows, HudControl owner kTowerOwner.
 constexpr uint32_t kTowerRows = 12;
@@ -366,6 +367,33 @@ void RestoreHud14() {
     g_hud14Saved.clear();
 }
 
+// 1-4 players: the minimap (its icons are its children) hidden for one draw of the HUD page `page`, in a race without
+// one (MapOffThisRace); its Hidden flag goes back when this goes, also if the draw throws. Otherwise nothing is touched.
+struct HideMap14 {
+    std::vector<std::pair<uint32_t, uint8_t>> was; // control, its Hidden flag
+    explicit HideMap14(uint32_t page) {
+        if (g_hudPage != 0 || g_hud14Page == 0 || page != g_hud14Page || !g_inRaceScene || !MapOffThisRace()) {
+            return;
+        }
+        for (const HudControl& c : g_hud14Controls) {
+            if (c.owner < 0 && c.name.rfind("map_", 0) == 0) {
+                was.push_back({c.ctrl, static_cast<uint8_t>(UIControl(c.ctrl).Hidden().Get())});
+                UIControl(c.ctrl).Hidden().Set(1);
+            }
+        }
+    }
+    HideMap14(const HideMap14&) = delete;
+    HideMap14& operator=(const HideMap14&) = delete;
+    ~HideMap14() {
+        try {
+            for (const auto& [ctrl, hidden] : was) {
+                UIControl(ctrl).Hidden().Set(hidden);
+            }
+        } catch (...) {
+        }
+    }
+};
+
 // L3 (doc 40): the game's 2-player race side by side (MKW_TWO_PLAYER_VERTICAL). The 2-player HUD is laid out for a
 // top or bottom half (832 x 228 units at 16:9); each player's controls move into their left or right half (416 x 456,
 // the same area, so the same size, times the HUD size setting): every control keeps its offset from the corner of its
@@ -567,7 +595,7 @@ void DrawSharedHud(CpuContext* ctx) {
     // The minimap's "race_null" parks 360 units from its place; from 300 on (most of the way out, the
     // end of a slide included) the map and its icons aren't drawn.
     constexpr float kMapParkedFrom = 300.0f;
-    bool mapParked = MapOffInGrid();
+    bool mapParked = MapOffThisRace();
     // Layout extent from the current orthographic projection (x_ndc = v1 * x + v2).
     const float halfW = g_projectionVector[1] != 0.0f ? 1.0f / g_projectionVector[1] : 416.0f;
     const float halfH = g_projectionVector[3] != 0.0f ? 1.0f / g_projectionVector[3] : 228.0f;

@@ -999,6 +999,7 @@ void LogRaceEndSettings(const char* when);
 void ClearResultRows();
 void EightViewHeapCheckAtExit(CpuContext* ctx); // heap_check.part.h (MKW_GUEST_HEAP_CHECK)
 bool g_inRaceScene = false; // between RaceScene::OnEnter and OnExit (any race, 8-view or not)
+bool g_twistRace = false;   // a cup twist is on in this race: read once as the race scene starts (MapOffThisRace, hud.part.h)
 void ResetDivider();         // divider.part.h
 namespace {
 void ClearHud14(); // hud.part.h
@@ -1370,6 +1371,9 @@ extern "C" void RaceScene_OnEnter_80553c50(CpuContext* ctx) {
         ResetDivider(); // the 1-4 player race's own divider is looked up again (wide windows, divider.part.h)
     }
     const uint32_t scenario = RaceScenario();
+    // Coins are counted in VS and team VS only (as TwistShown, cup_twist_hud.part.h).
+    g_twistRace = cup_twist::CurrentTwist() != cup_twist::Twist::Off && scenario != 0 &&
+                  mkw::RaceScenario(scenario).Settings().GameMode().Get() == mkw::Settings::kGameModeVs;
     if (!g_state.active || scenario == 0) {
         MKW_GUEST_NEXT(80553C50)(ctx);
         return;
