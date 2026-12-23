@@ -357,7 +357,7 @@ extern "C" void RacedataScenario_UpdatePoints_8052e950(CpuContext* ctx) {
         results_export::OnPointsUpdated(scenario);
     }
     if (mkw::IsGuestPointer(scenario)) {
-        RaceStatsOnPointsUpdated(scenario); // (does nothing unless MKW_RACE_STATS is set)
+        RaceStatsOnPointsUpdated(scenario); // (does nothing with MKW_RACE_STATS=0)
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8052E950, RacedataScenario_UpdatePoints_8052e950, "RacedataScenario_UpdatePoints_8052e950");

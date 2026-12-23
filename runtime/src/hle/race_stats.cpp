@@ -1,5 +1,5 @@
 // Race stats (docs/8-player/114-race-stats.md): what happens in each race, per racer and per name tag, for analytics
-// and for fun. MKW_RACE_STATS=1 turns it on (off by default until its cost is measured); MKW_RACE_STATS=probe also logs
+// and for fun. On by default (Dec 23, 2026); MKW_RACE_STATS=0 turns it off, MKW_RACE_STATS=probe also logs
 // the raw arguments of each hook's first calls (how the offsets in section 1 of the doc were checked).
 //
 // Read only: every hook calls the game's own function and changes nothing in the game.
@@ -164,10 +164,11 @@ struct State {
 State g;
 Event g_events[kEvents]; // the game thread's; copied at race end
 
-int Mode() { // 0 off, 1 on, 2 probe
+int Mode() { // 0 off, 1 on (the default), 2 probe
     static const int mode = [] {
         const char* v = EnvSwitches::Get("MKW_RACE_STATS");
-        if (v == nullptr || *v == 0 || std::strcmp(v, "0") == 0) return 0;
+        if (v == nullptr || *v == 0) return 1;
+        if (std::strcmp(v, "0") == 0) return 0;
         return std::strcmp(v, "probe") == 0 ? 2 : 1;
     }();
     return mode;

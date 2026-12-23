@@ -106,7 +106,7 @@ course makes someone fall, best lap ever per tag and course, head-to-head record
 
 ## 2. The recorder (`runtime/src/hle/race_stats.cpp`)
 
-- `MKW_RACE_STATS=1` turns it on (opt-in, doc 47); off by default. `MKW_RACE_STATS=probe` is the same plus raw dumps of
+- On by default since Dec 23, 2026 (the user's decision); `MKW_RACE_STATS=0` turns it off (kill switch, doc 47). `MKW_RACE_STATS=probe` is the same plus raw dumps of
   the hooks' registers and a count of every kart-state bit's rising edges, for settling an unconfirmed row.
 - **Read only.** Every hook calls the game's function unchanged and only reads guest memory. Test-SimDiff with it on and
   off gives the same race (section 6).
