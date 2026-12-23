@@ -74,7 +74,12 @@ int main() {
                "the winning team's members each win the cup");
         n.Start(1, true, false, true);
         n.Record(Results{{a, 2, 9, 0, 0}, {b, 1, 9, 0, 1}});
-        Expect(n.cup.leadTeam == 1, "teams level: ahead in the last race");
+        Expect(n.cup.leadTeam == 1, "teams level: ahead in the last race is listed first");
+        Expect(n.cup.teamsLevel && n.won[1].team == cup_score::kBothTeams && n.won[1].winners.size() == 2 && n.Find(a)->cups == 1 && n.Find(b)->cups == 2,
+               "teams level: both win the cup");
+        n.Start(1, true, true, false);
+        n.Record(Results{{a, 1, 0, 0, 1}, {b, 2, 0, 0, 1}});
+        Expect(!n.cup.teamsLevel && n.won[2].team == 1 && n.won[2].winners.size() == 2, "nobody on the other team: not level");
     }
     for (uint32_t before = 0; before <= 5; ++before) {
         uint32_t seen = 0;
