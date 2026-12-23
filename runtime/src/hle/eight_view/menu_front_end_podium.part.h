@@ -86,7 +86,10 @@ bool PreparePodium() {
     bool won = true;
     if (!cup.teams && !cup.battle) {
         const int best = cup.rows.empty() ? 0 : cup.rows[0].Total();
-        won = std::count_if(cpu.begin(), cpu.end(), [best](int p) { return p > best; }) < 3;
+        const auto ahead = std::count_if(cpu.begin(), cpu.end(), [best](int p) { return p > best; });
+        won = ahead < 3 && EnvU("MKW_TEST_PODIUM_LOSE", 0) == 0; // (test: the losers' ceremony)
+        RT_LOGF("eight-view", "podium: %d CPUs ahead of the best player (%d); best CPU %d%c", static_cast<int>(ahead), best,
+                *std::max_element(cpu.begin(), cpu.end()), 10);
     }
     const uint32_t kind = cup.battle ? kAwardBattle : cup.teams ? kAwardTeamVs : kAwardVs;
     g_podium.type = won ? kind : kAwardLosers;
