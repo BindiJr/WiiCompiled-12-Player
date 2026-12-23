@@ -30,6 +30,8 @@ struct Podium {
     uint32_t type = 0;    // the ceremony's game type
     int team = 0;         // the winning team (type 9, 10)
     std::array<int, mkw::kRacerCount> points{}, place{}; // by racer: the cup's total, 1 first (0: not in it)
+    std::array<int, mkw::kRacerCount> row{};  // with teams: the racer's row of the results (0 first), -1 none
+    uint32_t firstRow = 0, rowCalls = 0;      // (the results page's rows: PodiumResultRow)
     uint32_t frames = 0;  // in the ceremony's section
     std::vector<uint32_t> menu; // the menu scenario as the last race left it
 };
@@ -88,11 +90,27 @@ bool PreparePodium() {
     }
     const uint32_t kind = cup.battle ? kAwardBattle : cup.teams ? kAwardTeamVs : kAwardVs;
     g_podium.type = won ? kind : kAwardLosers;
+    // With teams a place is within the team, as the game has it: team 0's six are the results' left column, team 1's the
+    // right (AwardResults::PrepareResultItems, USA 0x80622B40: row = place - 1, + 6 for team 1). A team of more than six
+    // (ours can be) has its others at the foot of the other column, which has room for them.
+    const bool teams = cup.teams || cup.battle;
+    std::array<int, mkw::kRacerCount> placeByte = g_podium.place;
+    g_podium.row.fill(-1);
+    if (teams) {
+        std::array<int, 2> size{}, next{};
+        for (uint32_t r = 0; r < mkw::kRacerCount; ++r) size[menu.Player(r).Team().Get() & 1u] += g_podium.place[r] != 0 ? 1 : 0;
+        for (int p = 1; p <= place; ++p) {
+            const uint32_t r = static_cast<uint32_t>(std::find(g_podium.place.begin(), g_podium.place.end(), p) - g_podium.place.begin());
+            const int t = static_cast<int>(menu.Player(r).Team().Get() & 1u), at = next[t]++;
+            placeByte[r] = at + 1;
+            g_podium.row[r] = at < 6 ? t * 6 + at : (1 - t) * 6 + 12 - size[t] + (at - 6);
+        }
+    }
     int last = place;
     for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
         const mkw::ScenarioPlayer racer = menu.Player(r);
         if (g_podium.place[r] == 0) racer.PlayerType().Set(mkw::ScenarioPlayer::kTypeNone);
-        const uint8_t at = static_cast<uint8_t>(g_podium.place[r] != 0 ? g_podium.place[r] : ++last); // (never 0: a row's index)
+        const uint8_t at = static_cast<uint8_t>(g_podium.place[r] != 0 ? placeByte[r] : ++last); // (never 0: a row's index)
         Memory::Write8(racer.Address() + kRacerPrevPlace, at);
         Memory::Write8(racer.Address() + kRacerPlace, at);
         SetPoints(racer.Address(), g_podium.points[r]);
@@ -181,4 +199,14 @@ void PodiumInitAwards(bool before) {
     uint32_t locals = 0;
     for (uint32_t r = 0; r < mkw::kRacerCount; ++r) locals += rows.Player(r).IsLocal() ? 1u : 0u;
     RT_LOGF("eight-view", "podium: driving (character/vehicle):%s; %u local players in the rows%c", log.c_str(), locals, 10);
+}
+
+// AwardDemoResultItem::SetValues' hook (results_music.part.h): the row to fill for this racer. With teams the page first
+// hides all twelve rows in order, then fills one per racer by place and team, which for a seventh in a team is another's
+// row or past the last: ours instead.
+uint32_t PodiumResultRow(uint32_t item, uint32_t racer) {
+    constexpr uint32_t kRowBytes = 372;
+    if (!g_podium.on || racer >= mkw::kRacerCount) return item;
+    if (g_podium.rowCalls++ == 0) g_podium.firstRow = item;
+    return g_podium.rowCalls <= mkw::kRacerCount || g_podium.row[racer] < 0 ? item : g_podium.firstRow + static_cast<uint32_t>(g_podium.row[racer]) * kRowBytes;
 }

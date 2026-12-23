@@ -231,9 +231,10 @@ REGISTER_NATIVE_WRAPPER_AS(0x8063C91C, AnimationGroup_SetAnimation_8063c91c, "An
 // players 5-8 in the award (Racedata_InitAwards) rows 5-8 stayed player 1's orange (playtest, Dec 5
 // 2026). Rows 5-8 are recoloured at draw like the race results rows (wipe.part.h, NoteAwardRow).
 void NoteAwardRow(uint32_t item, uint32_t slot); // wipe.part.h
+uint32_t PodiumResultRow(uint32_t item, uint32_t racer); // menu_front_end_podium.part.h (our cup's teams, any size)
 extern "C" void AwardDemoResultItem_SetValues_805bbbd0(CpuContext* ctx) {
-    const uint32_t item = ctx->gpr[3];
     const uint32_t slot = ctx->gpr[4];
+    const uint32_t item = ctx->gpr[3] = PodiumResultRow(ctx->gpr[3], slot);
     const bool teams = ctx->gpr[5] != 0;
     MKW_GUEST_NEXT(805BBBD0)(ctx);
     ShowPlayerTag(ctx, item, static_cast<int32_t>(slot), "mii_name"); // (an award slot is a racer: the players come first)
