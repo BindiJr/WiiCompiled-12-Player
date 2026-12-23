@@ -10,6 +10,9 @@ names are the community's). **Sure:** *high* = the game's own number or a functi
 and used elsewhere in this repo; *medium* = the function is right by name, its arguments or a field offset still need
 the probe run (section 5); *low* = a guess or a heuristic.
 
+Section 1 is the study as written before building. **Section 5 is what was built and what the probe runs settled**; where
+they differ, section 5 is right.
+
 ## 1. The stats
 
 Three ways to get a stat, cheapest first:
@@ -101,19 +104,25 @@ course makes someone fall, best lap ever per tag and course, head-to-head record
   the cone, read only while drafting, is the guess.
 - Inputs (button presses, drift direction): the race file recorder (doc 29) already exists for that; not here.
 
-## 2. The recorder
+## 2. The recorder (`runtime/src/hle/race_stats.cpp`)
 
-- `MKW_RACE_STATS=1` turns it on; off by default until its cost is measured (section 6).
-- **Read only.** Hooks call the game's function first or last and change nothing: no register, no guest write. Test-SimDiff
-  with it on and off proves the race is identical.
-- **No allocation during a race.** One fixed buffer, set up once: 8192 events of 16 bytes (128 KB), filled by the game
-  thread only (the karts update on the game thread; doc 64). A full buffer stops recording events and counts the overflow;
-  totals keep counting.
-- An event: `step (u32), kind (u8), racer (u8), other (u8: thrower, target, -1), item (u8), place (u8), other place (u8),
-  value (u16)`, padding to 16.
-- **Per racer totals** are a fixed array of counters updated in place (no buffer needed for them).
-- At race end (the doc 94 UpdatePoints hook, or the race scene exit for a race that didn't finish), the buffer and totals
-  are copied (one memcpy) to the writer thread, which formats and writes. The game thread does no formatting.
+- `MKW_RACE_STATS=1` turns it on (opt-in, doc 47); off by default. `MKW_RACE_STATS=probe` is the same plus raw dumps of
+  the hooks' registers and a count of every kart-state bit's rising edges, for settling an unconfirmed row.
+- **Read only.** Every hook calls the game's function unchanged and only reads guest memory. Test-SimDiff with it on and
+  off gives the same race (section 6).
+- **No allocation and no file work on the game thread during a race.** Totals are a fixed array of counters; events go in
+  one fixed buffer of 8192 × 16 bytes (128 KB). A full buffer drops further events and counts them: the race file then says
+  `"cutShort": true` with `"eventsDropped"`. Totals keep counting. Never a wait or a write mid-race.
+- An event: `step (u32), kind, racer, other (thrower / attacker, or none), item, place, other's place (u8 each), value
+  (u16), extra (u32)`.
+- **The step sample** runs after Item::Manager::Update (PAL 80799850), once per race step on the game thread.
+  (Item::Manager::UpdatePlayers, 80799ACC, is not called in an offline race.) It reads, per racer, place, finish, the
+  kart's state bits, speed, surface factor, slipstream charge and the held item: about 12 reads a racer.
+- **At race end** (doc 94's UpdatePoints hook) the state and the used part of the buffer are copied to a snapshot with the
+  names, points and times (about 20-40 µs on the game thread, logged as `race end: ... game thread N us`); a writer thread
+  formats and writes it.
+- **A race left from the pause menu is not kept** (no UpdatePoints, no record: the same rule as doc 94's results). The next
+  race starts a fresh recording.
 
 ## 3. The files
 
@@ -121,19 +130,20 @@ Under `UserData/Stats/` (the portable folder, else `%LOCALAPPDATA%\WiiCompiled12
 
 ```
 Stats/
-  races/2026-12/2026-12-23_21-04-33_vs_luigi-circuit.jsonl   one race: a header line, then one line per event
-  tags/<tag id>.jsonl                                       one line per race the tag played: that race's summary
-  unnamed.jsonl                                             the same for players with no tag (by P#) and CPUs
+  races/2026-12/2026-12-23_01-57-24_vs_dk-summit.jsonl   one race: a header line, one summary line per racer, then events
+  tags/<tag id>.jsonl                                    one line per race the tag played: that racer's summary line
 ```
 
 **JSON Lines** (one JSON object per line), every line with `"v": 1`:
 - Readable by hand, by Python/pandas and by a spreadsheet import; a new field doesn't break old readers.
 - **Raw events are kept** in the race file, so a stat thought of later is worked out from old races.
-- The race header carries course, mode, cc, players, the set's race number, the build version and, per racer, slot, P#,
-  tag id and name at that race, character, vehicle, drift, place, points, time, laps.
-- An event line: `{"v":1,"t":1234,"k":"hit","r":3,"o":7,"item":"green","p":2,"op":5}` (step, kind, racer, other, places).
-- A tag line: that racer's totals for the race and the race file's name, so a profile screen reads one small file per tag
-  and never has to open race files.
+- Header: mode, course, course id, cc, race number, racers, players, steps, events, `eventsDropped`, `cutShort`,
+  `stepsPerSecond` (60).
+- Racer summary: racer, player (P#), `tag {id, name}` or `"guest": "Guest P5"` or `"cpu": true`, character, vehicle,
+  drift, team, place, points, total, time, and the stats of section 5.
+- Event: `{"t":2512,"k":"hit","r":12,"o":6,"op":11,"item":"blue","p":1,"n":7}`: step, kind, racer, other, other's place,
+  item, racer's place, value (here the damage type). `"from":"timing"` marks an attacker matched by timing (section 5).
+- **A guest or a CPU has no tag id**: its summary says so and no tag file is written for it.
 
 **A crash mid-write loses at most the race being written, and never damages older ones:**
 - A race file is written as `.tmp` and renamed over: it is whole or absent.
@@ -141,26 +151,66 @@ Stats/
   doesn't parse. The race is in the race file anyway: a tool can rebuild any tag file from the race files.
 - A game crash during a race loses that race only (the buffer is in memory until the end).
 
-Size: an 12-player race is about 300-1,500 events, 30-150 KB of text. 1,000 races a year is under 150 MB; old months can
-be zipped. A compact binary was considered (5x smaller) and rejected: these files are for people and tools to read.
+Size: a 90-second 12-player race was 400-1,000 events, about 60-120 KB. 1,000 races a year is under 150 MB.
 
-**A deleted tag** keeps its history: `tags/<id>.jsonl` stays, and its lines carry the name it had. Its id is never given to
-a new tag, so a new tag with the same name starts fresh (a merge tool can join them later). The profile screens show only
-live tags; nothing is ever deleted by the game.
+**A deleted tag** keeps its history (proposed; the user decides, doc 115 question 6): `tags/<id>.jsonl` stays, and its
+lines carry the name it had. Its id is never given to a new tag, so a new tag with the same name starts fresh (a merge
+tool can join them later). Nothing is ever deleted by the game.
 
 ## 4. The tag id
 
-Tags are keyed by name today (`name-tags.txt`), so a rename would orphan the history. Proposed to the menu worker (who owns
-`front_end_profiles.*`, Dec 23): each tag gets a permanent id, 16 hex digits (random 64-bit), made once when the tag is made
-and written as a new last field of its `tag` line; a tag read without one gets one on the next save. The recorder asks the
-front end for player N's tag (name and id) at race end through one read-only function. Agreed: *pending*.
+Agreed with the menu worker (doc 115). Each tag gets a permanent id, 16 hex digits (random 64-bit), kept in a **separate
+file beside the tags file**: `name-tag-ids.txt` (a test's `MKW_TEST_FRONT_END_TAGS=<x>.txt` gets `<x>-ids.txt`):
 
-## 5. Step 2: first recorder
+```
+ids	1
+id	55200da09e5be3ba	Alex
+gone	<id>	<name>          (a deleted tag, once deleting is built: its id is never reused)
+```
 
-Cheapest and exact first: the race-end totals (E), then item uses (H), then hits with thrower and target (H), with the step
-sample for places, boost, air time and distance. The probe run (a one-time dump of the item object, damage arguments and
-the battle GMData arguments in a 12-player race, removed after) settles the *medium* rows before they are recorded.
+- Why a separate file: today's builds read `tag` lines with extra fields but their Save drops them, so an id written into
+  `name-tags.txt` would be lost the first time an older build saved. The tags file is not changed at all.
+- At load, each tag gets its live id from the ids file, or a new one; new ids are saved at once (the ids file only), so a
+  crash before the next save can't hand a tag a different id. Log: `name tags: 11 loaded (11 new ids)`.
+- Adding a tag whose name still has a live id reuses it (a tag removed and made again keeps its history). Only a real
+  delete would mark an id `gone`. A rename (not built yet) must carry the id.
+- The recorder reads player N's tag at race end through `front_end_profiles::IdOf(name)`, read only.
 
-## 6. Cost
+## 5. What step 2 records, and what the probes showed
 
-Target: too small to measure; never over 0.05 ms a frame at 12 screens. Measured: *pending* (timing pair, on against off).
+Probe runs, Dec 23 (`MKW_RACE_STATS=probe`): 12-player VS on Luigi Circuit (60 s and 90 s) and DK Summit (90 s, our front
+end, 11 tags), 8-player balloon and coin battle on Block Plaza (90 s). Only rows the probes confirmed are written in
+normal mode; the rest are recorded in probe mode only.
+
+| Stat (summary field) | How | Status |
+|---|---|---|
+| place, points, total, timeMs, finished, character, vehicle, drift, team | race end, as doc 94 | exact; matched the results page (12 of 12) |
+| raceSec, firstSec (time in 1st), bestPlace, worstPlace, placesGained, placesLost | step sample, Raceinfo place | exact |
+| boostSec, mushroomBoostSec, airSec, wheelieSec | state bits 0x100000, 0x4000000; airtime > 0; 0x20000000 | exact |
+| offroadSec | on the ground, not boosting, surface factor (KartMove +184) < 0.95 | exact to the game's factor |
+| draftSec | slipstream charge (KartMove +240) rising | exact; **who** is not recorded (the game doesn't keep it) |
+| distance, topSpeed | sum and max of the engine speed (KartMove +0x20), game units per step | exact to the game's speed |
+| walls | rising edge of state bit 14 (WallCollisionStart) | confirmed: rose with bit 6 (WallCollision) in every probe; 0 on Luigi Circuit, 30 on DK Summit, 25 in the arena |
+| miniTurbos, falls | Kart::Movement::ReleaseMT, Kart::Collision::ActivateOOB | exact |
+| itemsGot, itemsUsed, itemsLost, used {by item}, blueShellsSent | the held item's id and count each step; a drop within a step of LoseItemFromDmg is lost, not used | confirmed: item ids follow the game's list (0 green ... 7 blue ... 18 triple banana), matched in every probe |
+| hitsTaken | Kart::Damage::SetDamage, **one per run**: SetDamage repeats every step while the cause lasts (a star or mega kart overlapping) | confirmed |
+| hitsDealt, selfHits, hitBy {item}, hitWith {item}, nemesis | Item::Obj::OnPlayerCollision in the same or last step: the object's kind (obj +4) and owner (**obj +0xC, u8, 0-based racer**) | confirmed: every item hit's owner used that item (VS and battle, 50+ hits) |
+| lightning and POW hits | no item touch: SetDamage type 10 (lightning) and 11 (POW); the writer gives them to the racer who used lightning within 3 steps, or the last POW in the 4 s before | matched by timing, marked `"from":"timing"` |
+| balloonsPopped / balloonsLost, coinHitsDealt / coinHitsTaken | GMDataBalloonBattle / GMDataCoinBattle::OnItemCollision: r4 attacker, r5 victim (0-based) | confirmed: 21 of 21 balloon and 11 of 11 coin calls matched an item hit |
+
+Not written in normal mode (probe only):
+- **tricks**: KartStatus +0x8 bit 0x20 never rose on DK Summit, so it isn't the trick bit. Needs the trick function (a hook).
+- **battle kart bumps and falls** (OnKartCollision, OnOOBCollision): one call each in the probes, not enough to confirm.
+- Kart bumps in VS, the start boost, boost-pad vs mushroom split, course hazards by kind, lap times: not built yet.
+
+Damage types seen (SetDamage r4, the `n` of a hit event): 0 banana spin, 2 shell hit, 3 kart contact (star, mega), 6, 7
+blue shell blast, 10 lightning, 11 POW, 13, 17. Recorded raw.
+
+## 6. Cost and checks
+
+Target: too small to measure; never over 0.05 ms a frame at 12 screens.
+- Game thread at race end: 15-40 µs once.
+- Timing pair: *pending*.
+- Same race on and off: Test-SimDiff (seeded all-CPU race, 40 s) run twice, with `MKW_RACE_STATS=1` and without. Each
+  passed on its own (8-view on = on2 = off), and the traces of the two runs are identical over all 2811 compared ticks,
+  8-view on and off. The probe and normal runs of the same test race also came out identical (places, walls, hits).
