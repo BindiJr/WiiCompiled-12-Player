@@ -59,15 +59,27 @@ winners' scene, everyone on the stand, both teams' rows and the game's own "Tie"
 team won. `PodiumStand`, after the last row is filled and before `AwardsMgr::Init` runs, rewrites the awards scenario's
 teams as "on the stand" or not, and its places as the order.
 
-**More than six on the stand** (a tie of four or more, a winning team of seven or more): the game has six places
-(`0x807D341C`), all in the middle of a stand 1250 across. `PodiumPlaceStand` sets one row along it, 1200 wide at most, as
-deep as the game's back four, spaced by the game's own three character sizes, the best nearest the middle. A tie has red
-on the left and blue on the right, as the rows. Nobody is scaled or behind another. A winning team of six or fewer, and a tie
-of up to three, is the game's.
+**Seven or more on the stand** (a tie, or one winning team): the game has six places (`0x807D341C`), all in the middle of a
+stand 1250 across. `PodiumPlaceStand` sets one row along it instead, laid out by `runtime/include/podium_stand.h` (no game
+code; `tests/podium_stand_tests.cpp` tries every pair of characters and the longest rows):
+
+- **Real widths.** `podium_reach.h` has how far each of the 24 characters and 12 Miis reaches left and right, by height,
+  over its whole dance, so a small one can stand under a raised arm. The dances start at a random moment, so it has to be
+  the whole dance. To measure again: `MKW_TEST_PODIUM_MEASURE=1` (six of `MKW_TEST_PODIUM_CHARS` at a time, 280 apart, a
+  picture every 6 frames; `=2` for the empty scene to compare with).
+- **Order.** Of all orders, the one with the least sum of squared distances, which puts wide next to narrow. In a tie red
+  stays on the left half and blue on the right; in one team the best stays in the middle. The same players give the same row.
+- **Too long to stand level** (most rows of 12): every second one stands 100 forward, less than the game's own front row.
+  Arms pass in front, two at one depth stay clear, and the one in front stays off the other's face (`FaceOf`: Bowser's goes 85 to the right in his dance). The layout is as the
+  camera sees it, where the front ones look 9% bigger.
+- **Too long even so** (six heavies a side): hands at one depth may meet a little, and then stand 40 apart in depth; a face may be partly covered at moments.
+
+Nobody is scaled. **Six or fewer stand in the game's own places**; in a tie of four to six only who gets which is ours: red's
+players take the places on the left.
 
 **The camera for a long row** (`PodiumPullBack`): the scene's camera is an animation (SCN0, held by the object at
 `0x809BD380`) that stops 1095 from the row and shows 570 to a side at 16:9, 420 at 4:3. When a row needs more, the keys of
-that stop are moved back in the loaded data: to 1240 for 12 at 16:9, 1700 at 4:3. The zoom, and the trophy's shot (its
+that stop are moved back in the loaded data: to 1215 for 12 at 16:9, 1662 at 4:3. The zoom, and the trophy's shot (its
 own animation), are the game's.
 
 A second row behind was tried first and dropped (user, Dec 23: no room, looks bad); so was the game's own tie scene.
@@ -94,7 +106,8 @@ Headless, two one-race cups each (`MKW_TEST_FRONT_END_SETS=200`). Pictures: `not
 | 11 players on one character, with name tags | each has a figure, a tag and a colour |
 | Three Miis among 8 | each has its own face; a Mii winner is named |
 | Winner with the widest tag (8 W) | the line squeezes to fit |
-| Level battle: 12 (also with Bowser, Donkey Kong, Funky Kong, Wario), 8, 5 (3 and 2); 12 and 8 at 4:3 too | all in one row, in the picture, "Tie" |
+| Level battle, a picture every 12 frames of the shot, looked at at its start, middle and end: 12, 12 big ones (4:3 too), 8, 5 (3 and 2) | one row, in the picture, every face clear, nobody through another, "Tie" |
+| The same, six heavies a side (4:3 too) | one row, in the picture; everyone seen, but a face is partly covered at moments: the stand is too short for them |
 | Team VS, the team of eight wins | all eight on the stand |
 | Coin Runners, 8 players and CPUs | only the players in it |
 | A from frame 100 | the ceremony is skipped |
@@ -105,7 +118,7 @@ Not run: a level Team VS cup, or a level cup with points in it (both level battl
 
 Test switches: `MKW_TEST_PODIUM=<frames>` (when player 1's A starts), `MKW_TEST_PODIUM_TEAM=<n>` (racers 1-n on one
 team), `MKW_TEST_PODIUM_LOSE=1` (the losers' version), `MKW_TEST_PODIUM_CHARS=3.9.22...` (racers 1, 2, 3... as these
-characters).
+characters), `MKW_TEST_PODIUM_MEASURE=1` (section 3).
 
 ## 5. Open
 

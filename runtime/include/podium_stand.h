@@ -65,6 +65,7 @@ inline Band FaceOf(uint32_t character) {
     case 3: return {40, 85};
     case 9: return {36, 50};
     case 11: return {40, 40};
+    case 19: return {62, 66}; // (King Boo is all face)
     case 21: return {36, 78};
     case 22: return {40, 38};
     default: return {34, 34};
