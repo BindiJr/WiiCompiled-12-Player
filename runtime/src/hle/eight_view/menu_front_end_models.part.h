@@ -421,6 +421,12 @@ void FrontEndSetsTest() {
         if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed(name);
         RT_LOGF("eight-view", "front end: test: return %u: set %u, %u of %u races, page %u, %u joined%c", g_fe.visits, s_set, g_fe.seriesRaces,
                 SeriesLength(), g_fe.screen, JoinedCount(), 10);
+        // (Battle: the teams' wins so far; a finished set leaves 2 to 1 behind, which the next set must clear.)
+        if (const mkw::SectionParams params = mkw::SectionParams::Get(); Battle() && params.Valid()) {
+            RT_LOGF("eight-view", "front end: test: battle wins: blue %u, red %u, of %u%c", params.BattleWins(0).Get(), params.BattleWins(1).Get(),
+                    params.RaceLimit().Get(), 10);
+            if (g_fe.screen == 0) params.BattleWins(0).Set(2), params.BattleWins(1).Set(1);
+        }
         if (g_fe.screen == 0 && s_set >= s_sets) RT_LOGF("eight-view", "front end: test: all %u sets done%c", s_sets, 10);
     }
     if (f < 90 || f % 30 != 0 || PageChanging()) return;
