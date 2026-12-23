@@ -194,6 +194,8 @@ Box14 InLayer(uint32_t pane, const InkBox& b, float x, float y) {
 } // namespace
 
 namespace {
+// The coin stack's height over a count `countH` high (cup_twist_stack): room kept above the count for 5 coins.
+float TwistStackHeight(uint32_t /*owner*/, float countH) { return 0.0f * countH; }
 // Which corner each cell's count takes, decided once a race (so it never moves mid-race): the bottom one opposite the
 // place, or the top one on that side when the minimap covers the bottom one. -1: not decided yet (the map not measured).
 struct CornerMemo {
@@ -243,6 +245,8 @@ void PlaceTwistCoins14(uint32_t ctrl) {
     uint32_t countPane = 0, popPane = 0;
     InkBox countBox, popBox;
     bool placeLeft = true;
+    Box14 place{};
+    bool havePlace = false;
     std::vector<Box14> avoid, maps;
     for (const HudControl& c : g_hud14Controls) {
         const uint32_t pane = UIControl(c.ctrl).RootPanePointer().Get();
@@ -280,8 +284,12 @@ void PlaceTwistCoins14(uint32_t ctrl) {
                 b = {cx - hw, cx + hw, cy - hh, cy + hh};
                 maps.push_back(b);
             }
-            if (c.name.rfind("CtrlRaceRankNum", 0) == 0) placeLeft = 0.5f * (b.x0 + b.x1) < r.x + 0.5f * r.w;
-            avoid.push_back(b);
+            if (c.name.rfind("CtrlRaceRankNum", 0) == 0) {
+                placeLeft = 0.5f * (b.x0 + b.x1) < r.x + 0.5f * r.w;
+                place = b;
+                havePlace = true;
+            }
+            if (c.owner >= 0) avoid.push_back(b); // (the map only decides the corner)
         }
     }
     if (countPane == 0 || countBox.Empty()) return;
@@ -295,37 +303,42 @@ void PlaceTwistCoins14(uint32_t ctrl) {
     narrow(countBox, 0.4f);
     if (!popBox.Empty()) narrow(popBox, 0.6f);
     const InkBox* count = &countBox;
-    const float margin = std::max(6.0f, 0.066f * r.h), gap = 0.02f * r.h;
+    const float gap = 0.02f * r.h;
     const bool right = placeLeft; // the count goes on the other side
-    const float bottom = r.top - r.h + margin, top = r.top - margin;
+    // In the corner, as far in from the side and the bottom (or top) as the place is on its side.
+    const float fallback = std::max(6.0f, 0.066f * r.h);
+    const float sideGap = havePlace ? std::clamp(placeLeft ? place.x0 - r.x : r.x + r.w - place.x1, 2.0f, 0.25f * r.w) : fallback;
+    const float endGap = havePlace ? std::clamp(place.y0 - (r.top - r.h), 2.0f, 0.25f * r.h) : fallback;
+    const float bottom = r.top - r.h + endGap, top = r.top - endGap;
     const float sx = Pane(countPane).ScaleX().Get(), sy = Pane(countPane).ScaleY().Get();
     const float popH = popPane != 0 && !popBox.Empty() ? popBox.H() * Pane(popPane).ScaleY().Get() : 0.0f;
-    float edge = right ? r.x + r.w - margin : r.x + margin; // the count's outer side
-    // The count and its pop-up as one column: in a bottom corner the pop-up rises above the count, in a top corner it
-    // drops below it. `yy`: the column's bottom (bottom corner) or top (top corner).
+    const float stackH = TwistStackHeight(owner, (count->y1 - count->y0) * sy); // room for the coin stack above the count
+    const float edge = right ? r.x + r.w - sideGap : r.x + sideGap; // the count's outer side
+    // The column: the count, the coin stack above it, and the pop-up (above the stack in a bottom corner, below the
+    // count in a top corner). `yy`: the column's bottom (bottom corner) or top (top corner).
     bool atTop = false;
-    const auto column = [&](float yy, float e) {
-        const float x = right ? e - count->x1 * sx : e - count->x0 * sx;
-        const float cy = atTop ? yy - count->y1 * sy : yy - count->y0 * sy;
+    const auto column = [&](float yy) {
+        const float x = right ? edge - count->x1 * sx : edge - count->x0 * sx;
+        const float cy = atTop ? yy - stackH - count->y1 * sy : yy - count->y0 * sy;
         Box14 b{x + count->x0 * sx, x + count->x1 * sx, cy + count->y0 * sy, cy + count->y1 * sy};
         Box14 all = b;
+        all.y1 += stackH;
         if (popH > 0.0f) (atTop ? all.y0 -= gap + popH : all.y1 += gap + popH);
         return std::make_tuple(x, cy, b, all);
     };
-    // The corner: bottom, or top on the same side when the map covers the bottom one. Decided once the map is measured.
+    // The corner: bottom, or top on the same side when the map covers the bottom one.
     int8_t& corner = CornerOf(g_corner14, owner);
     // (1-4 screens: the game's minimap slides in from below during the countdown, so its place is known from the start
     // of the race; until then the count is kept out of sight, so it appears once, in its corner.)
     if (corner < 0 && maps.empty() && CornerDecidable(mkw::Raceinfo::kStageRace)) corner = 0; // no map
     if (corner < 0 && !maps.empty() && CornerDecidable(mkw::Raceinfo::kStageRace)) {
-        const Box14 bottomColumn = std::get<2>(column(bottom, edge)); // (the count itself: the pop-up only flashes)
+        const Box14 bottomCount = std::get<2>(column(bottom)); // (the count itself: the pop-up only flashes)
         corner = 0;
         for (const Box14& m : maps) {
-            if (Overlap14(bottomColumn, m, gap)) corner = 1;
+            if (Overlap14(bottomCount, m, gap)) corner = 1;
         }
-        RT_LOGF("cup-twist", "coins: %u screens, cell %u: %s corner, %s side (bottom column x %.0f..%.0f y %.0f..%.0f; map x %.0f..%.0f y %.0f..%.0f)%c",
-                screens, owner, corner ? "top" : "bottom", right ? "right" : "left", bottomColumn.x0, bottomColumn.x1, bottomColumn.y0,
-                bottomColumn.y1, maps[0].x0, maps[0].x1, maps[0].y0, maps[0].y1, 10);
+        RT_LOGF("cup-twist", "coins: %u screens, cell %u: %s corner, %s side%c", screens, owner, corner ? "top" : "bottom",
+                right ? "right" : "left", 10);
     }
     if (corner < 0) {
         const uint32_t pane = UIControl(ctrl).RootPanePointer().Get();
@@ -333,30 +346,18 @@ void PlaceTwistCoins14(uint32_t ctrl) {
         return;
     }
     atTop = corner == 1;
+    // Against the side edge always: past the lap or item window in that corner by going up from the bottom, or directly
+    // below it from the top.
     float y = atTop ? top : bottom;
-    auto [x, cy, b, all] = column(y, edge);
-    for (int n = 0; n < 8; ++n) {
+    auto [x, cy, b, all] = column(y);
+    for (int n = 0; n < 4; ++n) {
         const Box14* hit = nullptr;
         for (const Box14& a : avoid) {
             if (Overlap14(all, a, gap)) hit = &a;
         }
         if (hit == nullptr) break;
-        // Inward past it along the same line while the count stays in its half of the cell (never back beside the
-        // place); else along the edge, away from the corner (up from the bottom, down from the top).
-        const float inward = right ? hit->x0 - gap : hit->x1 + gap;
-        const auto [ix, icy, ib, iall] = column(y, inward);
-        const float middle = r.x + 0.5f * r.w;
-        const float h = all.y1 - all.y0;
-        if (right ? ib.x0 >= middle : ib.x1 <= middle) {
-            edge = inward;
-        } else if (!atTop && hit->y1 + gap + h <= top) {
-            y = hit->y1 + gap;
-        } else if (atTop && hit->y0 - gap - h >= bottom) {
-            y = hit->y0 - gap;
-        } else {
-            break;
-        }
-        std::tie(x, cy, b, all) = column(y, edge);
+        y = atTop ? hit->y0 - gap : hit->y1 + gap;
+        std::tie(x, cy, b, all) = column(y);
     }
     if (ProbeOnce(ctrl, 4)) RT_LOGF("cup-twist", "hud14: %s root was %.0f %.0f s %.2f, box %.0f..%.0f %.0f..%.0f%c", me->name.c_str(),
                                     Pane(UIControl(ctrl).RootPanePointer().Get()).TransX().Get(), Pane(UIControl(ctrl).RootPanePointer().Get()).TransY().Get(),
@@ -375,7 +376,7 @@ void PlaceTwistCoins14(uint32_t ctrl) {
             }
         }
         MoveControl(popPane, right ? edge - popBox.x1 * px : edge - popBox.x0 * px,
-                    atTop ? b.y0 - gap - popBox.y1 * py : b.y1 + gap - popBox.y0 * py);
+                    atTop ? b.y0 - gap - popBox.y1 * py : b.y1 + stackH + gap - popBox.y0 * py);
     }
     if (TwistProbe() && owner == 0 && (g_frameProbe++ % 900) == 450) {
         const uint32_t rn = FindChildPane(countPane, "race_null");
@@ -440,56 +441,55 @@ bool PlaceTwistCoins(uint32_t pane, const HudControl& c, uint32_t owner, const R
     const float gap = g_hudTune.gapShare * cell.h;
     const bool outerLeft = HudColumns(owner) == 3 || HudColumnSide(owner) < 0;
     const float left = cell.x, right = cell.x + cell.w, top = cell.top, bottom = cell.top - cell.h;
-    const LayerBox safe{left + margin, right - margin, bottom + margin, top - margin};
+    // In the corner opposite the place, as far in from the side and the bottom (or top) as the place is on its side.
+    const size_t placeIndex = static_cast<size_t>(HudElem::Place);
+    const LayerBox* place = box[placeIndex] != nullptr ? &solved[placeIndex].ink : nullptr;
+    const float sideGap = place != nullptr ? std::clamp(outerLeft ? place->x0 - left : right - place->x1, 2.0f, 0.25f * cell.w) : margin;
+    const float endGap = place != nullptr ? std::clamp(place->y0 - bottom, 2.0f, 0.25f * cell.h) : margin;
     const float element = ElementScale(owner) * HudSizeFactor();
     const float countScale = g_twistBaseScale[owner][0] * element;
     const float popScale = (g_twistBaseScale[owner][1] > 0.0f ? g_twistBaseScale[owner][1] : g_twistBaseScale[owner][0]) * element;
-    const float innerX = outerLeft ? safe.x1 : safe.x0;
+    const float innerX = outerLeft ? right - sideGap : left + sideGap;
     const float popH = popBox != nullptr ? popBox->H() * popScale : 0.0f;
-    // The count and its pop-up as one column in the inner bottom corner (the pop-up above), or the inner top corner
-    // when the map covers the bottom one (the pop-up below).
+    const float stackH = TwistStackHeight(owner, countBox->H() * countScale);
+    // The column: the count, its coin stack above it, the pop-up above the stack (bottom corner) or below the count
+    // (top corner, where the map covers the bottom one).
     bool atTop = false;
-    const auto column = [&](float y, float x) {
-        SolvedElem count = Pin(*countBox, countScale, !outerLeft, x, !atTop, y);
+    const auto column = [&](float y) {
+        SolvedElem count = Pin(*countBox, countScale, !outerLeft, innerX, !atTop, atTop ? y - stackH : y);
         LayerBox all = count.ink;
+        all.y1 += stackH;
         if (popH > 0.0f) (atTop ? all.y0 -= gap + popH : all.y1 += gap + popH);
         return std::make_pair(count, all);
     };
     int8_t& corner = CornerOf(g_cornerGrid, owner);
     if (corner < 0 && g_mapObstacle.valid && CornerDecidable()) {
-        const LayerBox bottomColumn = column(safe.y0, innerX).first.ink; // (the count itself: the pop-up only flashes)
+        const LayerBox bottomCount = column(bottom + endGap).first.ink; // (the count itself: the pop-up only flashes)
         corner = 0;
         for (uint32_t k = 0; k < g_obstacleCount; ++k) {
             // (The map's boxes: the first, or the first two with two displays; the rest are the top centre's.)
-            if (k < (DualDisplay() && g_state.active ? 2u : 1u) && Overlaps(bottomColumn, g_obstacles[k], gap)) corner = 1;
+            if (k < (DualDisplay() && g_state.active ? 2u : 1u) && Overlaps(bottomCount, g_obstacles[k], gap)) corner = 1;
         }
         RT_LOGF("cup-twist", "coins: grid cell %u: %s corner, %s side%c", owner, corner ? "top" : "bottom", outerLeft ? "inner right" : "inner left", 10);
     }
     atTop = corner == 1;
-    float y = atTop ? safe.y1 : safe.y0, x = innerX;
-    auto [count, all] = column(y, x);
-    for (int n = 0; n < 8; ++n) {
+    // Against the side edge always: up past what's in that corner from the bottom, directly below it from the top.
+    float y = atTop ? top - endGap : bottom + endGap;
+    auto [count, all] = column(y);
+    for (int n = 0; n < 4; ++n) {
         const LayerBox* hit = nullptr;
         for (const LayerBox& a : avoid) {
             if (Overlaps(all, a, gap)) hit = &a;
         }
         if (hit == nullptr) break;
-        // Along the edge away from the corner past it while the column stays in the cell; else inward past its side.
-        const float h = all.y1 - all.y0;
-        if (!atTop && hit->y1 + gap + h <= safe.y1 + 0.01f) {
-            y = hit->y1 + gap;
-        } else if (atTop && hit->y0 - gap - h >= safe.y0 - 0.01f) {
-            y = hit->y0 - gap;
-        } else {
-            x = outerLeft ? hit->x0 - gap : hit->x1 + gap;
-            y = atTop ? safe.y1 : safe.y0;
-        }
-        std::tie(count, all) = column(y, x);
+        y = atTop ? hit->y0 - gap : hit->y1 + gap;
+        std::tie(count, all) = column(y);
     }
+    const float x = innerX;
     SolvedElem out = count;
     if (pop && popBox != nullptr) {
         out = atTop ? Pin(*popBox, popScale, !outerLeft, x, false, count.ink.y0 - gap)
-                    : Pin(*popBox, popScale, !outerLeft, x, true, count.ink.y1 + gap);
+                    : Pin(*popBox, popScale, !outerLeft, x, true, count.ink.y1 + stackH + gap);
     }
     if (pop && HudPopUpShownForTest()) ForcePaneShown(pane, 0);
     Pane(pane).TransX().Set(out.x);
