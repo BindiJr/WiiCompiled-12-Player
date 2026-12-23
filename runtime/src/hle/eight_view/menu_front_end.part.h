@@ -283,6 +283,8 @@ bool FrontEndOn() {
             LoadRules();
             g_fe.mode = std::min<uint32_t>(EnvU("MKW_TEST_FRONT_END_MODE", g_fe.mode), 3); // (test: 1 team VS, 2 balloon, 3 coin)
             g_fe.battleCpu = std::min<uint32_t>(EnvU("MKW_TEST_FRONT_END_BATTLE_CPU", g_fe.battleCpu), 1); // (test: 0 On, 1 Off)
+            const uint32_t vs = EnvU("MKW_TEST_FRONT_END_VS_RULES", g_fe.cpu * 10 + g_fe.items); // (test: VS's CPU row, then its Items row)
+            g_fe.cpu = vs / 10 % 4, g_fe.items = vs % 10 % 4;
             g_fe.twist = std::min<uint32_t>(EnvU("MKW_TEST_FRONT_END_TWIST", g_fe.twist), 6); // (test: 0 Off, 1 Random, 2-6 the five)
         }
     }
@@ -896,6 +898,18 @@ void RandomTeams(uint32_t port) {
 // A step of port p on Teams or Screens: L / R (or left / right) moves the box to that panel while not picked (a pick
 // stays put: the user, Dec 19), A picks it (refused, the dull sound, when the panel already has its most), B undoes
 // the pick or goes back a page. A swap: each unpicks (B) and moves, one after the other; a panel one over shows it.
+// Teams with no CPUs and everyone on one side: the game doesn't start that ("All players are on the same team",
+// MultiTeamSelect::OnButtonClick USA 0x80856EFC, IsDifferentTeams), and in battle the race's AI, looking for a rival,
+// would read a racer that isn't there. The last pick is refused until someone switches.
+bool CpusOff();
+bool OneTeam() {
+    if (g_fe.screen != kScreenTeams || !CpusOff()) return false;
+    uint32_t on[2] = {};
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        if ((g_fe.joined >> p & 1u) != 0) ++on[g_fe.team[p] % 2];
+    }
+    return on[0] == 0 || on[1] == 0;
+}
 void PanelStep(uint32_t port, uint16_t now) {
     const bool tvs = g_fe.screen == kScreenTvs;
     const uint32_t bit = 1u << port;
@@ -914,6 +928,9 @@ void PanelStep(uint32_t port, uint16_t now) {
             Sfx(kSndCant, port);
             RT_LOGF("eight-view", "front end: %s: player %u can't join %s: it has %u%c", tvs ? "screens" : "teams", port + 1,
                     tvs ? (panel == 0 ? "TV 1" : "TV 2") : (panel == 0 ? "red" : "blue"), FePanelCap(), 10);
+        } else if (((g_fe.ready | bit) & g_fe.joined) == g_fe.joined && OneTeam()) {
+            Sfx(kSndCant, port);
+            RT_LOGF("eight-view", "front end: teams: player %u's pick refused, everyone is on one team%c", port + 1, 10);
         } else {
             Sfx(kSndOk, port, std::min(std::popcount(g_fe.ready & g_fe.joined), 7)); // (the note: picks before it)
             g_fe.ready |= bit;
@@ -1007,6 +1024,15 @@ void PanelsTest() {
             else EvenTeams();
             for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
                 if ((g_fe.joined >> p & 1u) != 0) PanelStep(p, PAD_BUTTON_A);
+            }
+        } else if (s_pileValue >= 100 && f == hold + 30 && !tvs && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+            FrameCaptureNamed("fe-teams-one");
+        } else if (s_pileValue >= 100 && f == hold + 40) { // (everyone on one team with no CPUs: the last one switches)
+            for (int32_t p = PAD_MAX_CONTROLLERS - 1; p >= 0; --p) {
+                if ((g_fe.joined >> p & 1u) == 0 || (g_fe.ready >> p & 1u) != 0) continue;
+                PanelStep(static_cast<uint32_t>(p), PAD_TRIGGER_L);
+                PanelStep(static_cast<uint32_t>(p), PAD_BUTTON_A);
+                break;
             }
         }
         return;
@@ -2885,6 +2911,7 @@ uint32_t TeamOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_fe.team[p
 uint32_t TvOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_fe.tvOf[port] % 2 : 0u; }
 bool Picked(uint32_t port) { return port < PAD_MAX_CONTROLLERS && (g_fe.ready >> port & 1u) != 0; }
 uint32_t PanelCap() { return FePanelCap(); }
+bool OneTeamOnly() { return OneTeam(); }
 // The name tags (menu_front_end_tags.part.h).
 std::string TagOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS && (g_fe.joined >> port & 1u) != 0 ? g_tags[port].name : std::string(); }
 std::string TagBoxText(uint32_t port) {
