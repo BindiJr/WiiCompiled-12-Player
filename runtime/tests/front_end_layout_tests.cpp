@@ -1,0 +1,108 @@
+// Our front end's layouts (front_end_layout.h, doc 113) at every window width from 4:3 to past 32:9 and 1 to 12
+// players: everything on screen, nothing on top of anything else, 16:9 the numbers it always had.
+#include "front_end_layout.h"
+
+#include <cstdio>
+#include <vector>
+
+using namespace front_end_layout;
+
+namespace {
+int failures = 0;
+void Fail(const char* what, int width, int players, const Rect& a, const Rect& b = {}) {
+    if (++failures <= 20) {
+        std::printf("FAIL %s: width %d, %d players: (%d %d %d %d) (%d %d %d %d)\n", what, width, players, a.x, a.y, a.w, a.h, b.x, b.y, b.w, b.h);
+    }
+}
+void Check(const char* page, const Shape& s, int players, const std::vector<Rect>& all, int smallest) {
+    for (size_t i = 0; i < all.size(); ++i) {
+        const Rect& a = all[i];
+        if (a.x < s.left + 6 || a.Right() > s.right - 6 || a.y < 94 || a.Bottom() > 912) Fail(page, s.width, players, a);
+        if (a.w < smallest || a.h < 30) Fail("too small", s.width, players, a);
+        for (size_t j = i + 1; j < all.size(); ++j) {
+            const Rect& b = all[j];
+            if (a.x < b.Right() && b.x < a.Right() && a.y < b.Bottom() && b.y < a.Bottom()) Fail(page, s.width, players, a, b);
+        }
+    }
+}
+void Expect(bool ok, const char* what) {
+    if (!ok) {
+        ++failures;
+        std::printf("FAIL %s\n", what);
+    }
+}
+} // namespace
+
+int main() {
+    for (int width = 1440; width <= 4100; ++width) {
+        const Shape s = ShapeFor(static_cast<float>(width), 1080.0f);
+        for (int n = 1; n <= 12; ++n) {
+            for (const bool miis : {false, true}) {
+                const Chars c = CharsFor(s, n, miis);
+                std::vector<Rect> all;
+                for (uint32_t i = 0; i < (miis ? 26u : 24u); ++i) all.push_back(CardRect(c, i));
+                for (int p = 0; p < n; ++p) all.push_back(PanelRect(c, n, p));
+                Check("characters", s, n, all, 98);
+            }
+            for (const bool battle : {false, true}) {
+                Courses c = CoursesFor(s, n);
+                std::vector<Rect> all;
+                if (battle) {
+                    const Arenas a = ArenasFor(s, n, c);
+                    for (int i = 0; i < 10; ++i) all.push_back(ArenaTile(a, i));
+                } else {
+                    for (int i = 0; i < 32; ++i) all.push_back(TileRect(c, i / 4, i % 4));
+                }
+                if (c.previewShown) all.push_back(c.preview);
+                for (int p = 0; p < n; ++p) all.push_back(c.ownPanels ? OwnRect(c, n, p) : VoteRect(c, p));
+                Check(battle ? "arenas" : "courses", s, n, all, 180);
+            }
+        }
+    }
+    for (int width = 1440; width <= 4100; ++width) {
+        const Shape s = ShapeFor(static_cast<float>(width), 1080.0f);
+        const Rules r = RulesFor(s);
+        std::vector<Rect> all{{r.labelX, 158, r.labelW, 66}, {r.racesX - r.grow, 588, r.racesW + 2 * r.grow, 70}, {r.arrowL, 598, 90, 50}, {r.arrowR, 598, 90, 50}};
+        for (int k = 0; k < 4; ++k) all.push_back({r.optX + k * r.pitch, 158, r.optW, 70});
+        Check("rules", s, 0, all, 80);
+        if (r.pitch - r.optW < r.grow) Fail("rules: the grown pick", width, 0, {});
+        const Join j = JoinFor(s);
+        std::vector<Rect> boxes, page, keys{j.keyboard};
+        for (int k = 0; k < 12; ++k) {
+            const Rect b = JoinBoxRect(j, k), l = JoinListRect(j, k);
+            boxes.push_back({b.x + 4, b.y + 4, b.w - 8, b.h - 8}); // (the picture's clear rim: the game's own rows overlap by it)
+            page.push_back(l);
+            keys.push_back(l);
+            if (b.w < 200 || l.h < 5 * j.rowH + 10) Fail("join: a box or its list too small", width, k, b);
+        }
+        page.insert(page.end(), {j.go, j.rules, {j.sumX, j.sumY, j.sumW, 184}});
+        Check("join boxes", s, 0, boxes, 190);
+        Check("join", s, 0, page, 200);
+        Check("join keyboard", s, 0, keys, 200);
+        if (j.keyTop + 5 * j.keyH + 28 > j.keyboard.h || j.keyW < 60 || j.keyW * (static_cast<float>(kKeysWide) / 66.0f) + 24 > static_cast<float>(j.keyboard.w) + 1) Fail("join: the keys", width, 0, j.keyboard);
+        const Panels p = PanelsFor(s);
+        Check("teams", s, 0, {{p.left, 178, p.w, 484}, {p.right, 178, p.w, 484}, {p.random, 720, 540, 100}, {p.ok, 720, 540, 100}}, 500);
+        Check("team heads", s, 0, {{p.left + p.leftKey, 147, 64, 64}, {p.left + p.flag, 139, 78, 78}, {p.left + p.head, 144, p.headW, 68}, {p.left + p.rightKey, 147, 64, 64}}, 60);
+        for (int n = 1; n <= 12; ++n) {
+            const Boxes b = BoxesFor(p, n);
+            const int w = b.columns * b.size + (b.columns - 1) * b.gapX, rows = (n + b.columns - 1) / b.columns;
+            if (w > p.w - 16 || b.gapX < 6 || b.top + rows * b.size + (rows - 1) * b.gapY > 660) Fail("team boxes", width, n, {w, b.gapX, b.size, rows});
+        }
+    }
+    // 16:9, at any size: the numbers as they were.
+    for (const auto& [w, h] : {std::pair{1920, 1080}, {1280, 720}, {1366, 768}, {2560, 1440}, {3840, 2160}}) {
+        const Shape s = ShapeFor(static_cast<float>(w), static_cast<float>(h));
+        Expect(s.exact && s.kind == Kind::Normal && s.left == 0 && s.right == 1920, "16:9 is exact");
+        const Chars c = CharsFor(s, 12, true);
+        Expect(c.panelW == 180 && c.panelH == 371 && c.leftX == 30 && c.rightX == 1330, "16:9 panels, 12");
+        Expect(CharsFor(s, 8, true).panelW == 275 && CharsFor(s, 4, true).panelH == 752 && CharsFor(s, 2, true).panelW == 560, "16:9 panels, fewer");
+        const Rect outfit = CardRect(c, 25);
+        Expect(CardRect(c, 7).x == 736 && CardRect(c, 7).y == 341 && outfit.x == 964 && outfit.y == 713 && outfit.w == 334, "16:9 cards");
+        const Courses v = CoursesFor(s, 12);
+        Expect(TileRect(v, 7, 3).x == 38 + 7 * 232 && TileRect(v, 7, 3).y == 491 && VoteRect(v, 11).x == 1182 && VoteRect(v, 11).y == 804, "16:9 courses");
+    }
+    Expect(ShapeFor(1440, 1080).kind == Kind::Narrow && ShapeFor(1920, 1200).kind == Kind::Normal && ShapeFor(2560, 1080).kind == Kind::Wide &&
+               ShapeFor(3440, 1440).kind == Kind::Wide && ShapeFor(5120, 1440).kind == Kind::Ultra, "the usual shapes");
+    std::printf(failures == 0 ? "front end layouts: all clear\n" : "front end layouts: %d failures\n", failures);
+    return failures == 0 ? 0 : 1;
+}

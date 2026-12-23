@@ -64,6 +64,11 @@ target_include_directories(mkw_settings_scale_tests PRIVATE "${MKW_TEST_RUNTIME_
 target_compile_features(mkw_settings_scale_tests PRIVATE cxx_std_17)
 add_test(NAME mkw_settings_scale_tests COMMAND mkw_settings_scale_tests)
 
+add_executable(mkw_front_end_layout_tests "${MKW_TEST_RUNTIME_DIR}/tests/front_end_layout_tests.cpp")
+target_include_directories(mkw_front_end_layout_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
+target_compile_features(mkw_front_end_layout_tests PRIVATE cxx_std_20)
+add_test(NAME mkw_front_end_layout_tests COMMAND mkw_front_end_layout_tests)
+
 add_executable(mkw_controller_mapping_rules_tests
     "${MKW_TEST_RUNTIME_DIR}/tests/controller_mapping_rules_tests.cpp")
 target_include_directories(mkw_controller_mapping_rules_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")

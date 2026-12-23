@@ -457,9 +457,15 @@ void WidenBanner(uint32_t ctrl) {
     if (!IsGuestPointer(root)) {
         return;
     }
+    // The top banner's own slip: its left piece ends 0.18 units (a fifth of a Wii pixel) before its middle one, and the
+    // dark page shows through as a thin line up the white plate at any higher resolution (the user, Dec 22, 2026). Its
+    // other joins, and the bottom banner's, touch or overlap: so does this one now, by 0.17.
+    constexpr float kTopLap = 0.5f; // (in the left piece's own units, 0.7 of the layout's)
+    float lap = 0.0f;
     uint32_t holder = 0; // the pane the left piece and the checkered end hang from
     if (const uint32_t top = FindChildPane(root, "obi_top"); top != 0) {
         holder = FindChildPane(top, "title_null");
+        lap = kTopLap;
     } else if (const uint32_t all = FindChildPane(root, "bottom_all_null"); all != 0) {
         holder = FindChildPane(all, "obi_bottom");
     }
@@ -474,7 +480,7 @@ void WidenBanner(uint32_t ctrl) {
     const float inLeft = scale > 0.0f ? out / scale : 0.0f; // the same in the left piece's own units
     const Pane l(left), r(right), c(curve);
     AddToField(l.TransX(), -out);   // (its origin is its left edge: it moves out ...)
-    AddToField(l.Width(), inLeft);  // (... and widens back to where it ended)
+    AddToField(l.Width(), inLeft + lap); // (... and widens back to where it ended)
     AddToField(c.TransX(), inLeft); // its children stay put
     AddToField(r.TransX(), inLeft);
     AddToField(r.Width(), inLeft); // the right piece reaches out as far on its side

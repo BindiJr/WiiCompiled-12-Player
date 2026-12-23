@@ -191,6 +191,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_TEST_FRONT_END_PILE", Tier::Test},
     {"MKW_TEST_FRONT_END_PILE_PANEL", Tier::Test},
     {"MKW_TEST_FRONT_END_POINTERS", Tier::Test},
+    {"MKW_TEST_FRONT_END_RESIZE", Tier::Test},
     {"MKW_TEST_FRONT_END_TAGS", Tier::Test},
     {"MKW_TEST_HEAP_OVERRUN", Tier::Test},
     {"MKW_TEST_HOLD", Tier::Test},

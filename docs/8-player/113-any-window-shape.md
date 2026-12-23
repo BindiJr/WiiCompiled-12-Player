@@ -1,6 +1,6 @@
 # 113. Our front end at any window shape: research, a rule, mockups
 
-Dec 22, 2026. Backlog row 4y, branch `w/fe-any-shape`. **Nothing is built: the user picks from the mockups first.**
+Dec 22, 2026. Backlog row 4y, branch `w/fe-any-shape`. **Built** (last section): the user picked version B without the big course preview.
 Pictures: `D:\mariokart_8_player\menu-res-fixes-out\shapes2\mock\sheet-1..4` (game art, not committed).
 
 ## Answer
@@ -100,9 +100,35 @@ from the couch.
 **Not found:** an official standard for 32:9 menus, or anything on 8-12 local players. These games are mostly
 single-player at a desk, so "the group justifies more width" is our inference. Only a playtest settles it.
 
-## If picked: what it takes
+## What was built (Dec 22, `w/fe-any-shape`)
 
-- `front_end_page.cpp`: layout from the page's width and player count, not a fixed 1920 box.
-- `dynamic_aspect.cpp`: below 16:9, menus use the game's own 4:3 layout widened, so the bands reach the top and
-  bottom. Menus only; races as today; 16:9 pixel-identical, checked with before and after pictures.
-- Then the other pages by the same rule: lobby, rules, teams, screens.
+The user picked B with one change: no big course preview at 32:9, its height goes to the course tiles.
+
+- **One table for every place:** `runtime/include/front_end_layout.h`. The page stays a 1920 x 1080 dp box in the
+  window's middle, 1080 to the window's height; a wider window has room left of 0 and right of 1920, a narrower one
+  less. Shapes: Narrow (below 1690 dp, 4:3), Normal (16:10, and 16:9 exactly as before), Wide (2200-3000, 21:9),
+  Ultra (from 3000, 32:9). `mkw_front_end_layout_tests` checks every width for overlaps and pieces off the screen.
+- **Pages:** `front_end_page.cpp` places Characters, Courses, Arenas, Rules, Teams, Screens, the reconnect window and
+  Join from that table, again whenever the window's width changes.
+- **Join:** 21:9 and 32:9 keep 16:9's page in the middle. 16:10 is the same page closer together. 4:3 has two rows of
+  six boxes, with the rules, Go and Change rules under them, or the name keyboard over that area. The players'
+  pointers aim by the same table (`front_end_pointer.h` `g_join`), and go back to their places when the window
+  changes shape.
+- **The menus' background below 16:9** (`dynamic_aspect.cpp`): menu sections use the game's own 4:3 layout, so the
+  bands reach the top and bottom, and set SystemManager's own widescreen flag (+0x58, asked for once at boot) to
+  match, or every pane is drawn 0.73 as wide. Both go back before a race loads.
+- **Name tags:** as at 16:9 where the row or panel has room. A 4:3 vote row shows the player's name until they vote,
+  then their course. The 32:9 Courses panels carry it across the picture's top.
+- **Course names:** white on every tile, someone on it or not (the user, Dec 22), at every shape; only the vote's
+  light dims the others.
+- **The roulette at 32:9:** the light hops from panel to panel, and the winner gets a big picture.
+- **Mouse clicks:** invisible full-page layers covered most cards and tiles, at 16:9 too. Fixed.
+- **The thin line in the white title plate** (every shape): the game's two pieces leave a 0.18 pixel gap; the left one
+  now laps under the other by half a pixel (`wipe.part.h` `WidenBanner`).
+
+**Test switches:** `MKW_TEST_FRONT_END_RESIZE=WxH,...` changes the window's size on each page. Every page logs whether
+its text fits its boxes and whether a click reaches each button.
+
+**Not covered:** a real ultrawide or 4:3 TV. Two TVs of different shapes share the first window's shape until per-TV
+resolution (doc 40 row 4v). "Classic/Modern" with 2 players at 16:9 is about 1 pixel too tall for its box, as before:
+16:9 was kept pixel-identical.

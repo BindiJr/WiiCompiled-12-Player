@@ -1,0 +1,537 @@
+// Where our front end's pages put things at each window shape (doc 113): plain numbers, no drawing, so
+// tests/front_end_layout_tests.cpp can check every width and player count.
+//
+// Units: dp, 1080 to the page's height. The page is a 1920 x 1080 box centred in the window: x 0 to 1920 is what a 16:9
+// window shows; a wider one also shows x below 0 and past 1920 (32:9: -960 to 2880), a narrower one less (4:3: 240 to
+// 1680). At 16:9 every number is the page's as it was before doc 113.
+#pragma once
+
+#include <algorithm>
+#include <cstdint>
+
+namespace front_end_layout {
+
+struct Rect {
+    int x = 0, y = 0, w = 0, h = 0;
+    constexpr int Right() const { return x + w; }
+    constexpr int Bottom() const { return y + h; }
+};
+
+enum class Kind : uint8_t {
+    Narrow, // 4:3: the roster across the top, the panels under it; the courses a cup a row
+    Normal, // 16:10 (tightened) and 16:9
+    Wide,   // 21:9: bigger cards and panels; the courses' names under their pictures, the preview and votes at the right
+    Ultra,  // 32:9: the players' own panels go out to the sides, further the more play; what all read in the middle
+};
+
+struct Shape {
+    Kind kind = Kind::Normal;
+    int width = 1920;             // the window's, in dp
+    int left = 0, right = 1920;   // the window's edges on the page
+    bool exact = true;            // 16:9: the page as it always was
+    constexpr bool operator==(const Shape& o) const { return kind == o.kind && width == o.width; }
+};
+
+constexpr int kNarrowBelow = 1690, kWideFrom = 2200, kUltraFrom = 3000;
+constexpr int kMinWidth = 1440; // (narrower than 4:3: the page is fitted by its width)
+
+// The pages' dp at any shape: the height's, down to 4:3.
+inline float PageScale(float width, float height) {
+    if (width <= 0 || height <= 0) return 0.0f;
+    return std::min(width / static_cast<float>(kMinWidth), height / 1080.0f);
+}
+
+inline Shape ShapeFor(float width, float height) {
+    Shape s;
+    const float scale = PageScale(width, height);
+    if (scale <= 0.0f) return s;
+    const int w = static_cast<int>(width / scale + 0.5f);
+    // (1366 x 768 is 1921: a few dp either way is 16:9.)
+    s.exact = w >= 1912 && w <= 1928;
+    s.width = s.exact ? 1920 : w;
+    s.kind = s.width < kNarrowBelow ? Kind::Narrow : s.width < kWideFrom ? Kind::Normal : s.width < kUltraFrom ? Kind::Wide : Kind::Ultra;
+    s.left = 960 - s.width / 2;
+    s.right = s.left + s.width;
+    return s;
+}
+
+// How wide the players' panels may reach (doc 113): 21:9 the window (to 2520); 32:9 2520 with 4 players, 3140 with 12.
+constexpr int Reach(const Shape& s, int players) {
+    if (s.kind == Kind::Ultra) return std::min(s.width - 44, 2520 + 620 * (std::clamp(players, 4, 12) - 4) / 8);
+    if (s.kind == Kind::Wide) return std::min(s.width, 2520) - 44;
+    if (s.kind == Kind::Narrow) return s.width - 36;
+    return std::min(s.width, 1920) - 60;
+}
+
+// The words round the pages: the title's left, the band's right, the Back button's left (its plate; the shadow is 2 dp
+// right of it).
+struct Frame {
+    int title, bandRight, back;
+};
+constexpr Frame FrameFor(const Shape& s, int reach) {
+    if (s.exact) return {94, 1824, 136};
+    const int l = 960 - reach / 2, r = 960 + reach / 2;
+    if (s.kind == Kind::Normal) return {l + 64, r - 66, l + 106};
+    if (s.kind == Kind::Narrow) return {l + 22, r - 22, l + 40};
+    return {l + 22, r - 22, l + 46};
+}
+
+// ---- Join ----------------------------------------------------------------------------------------------------------
+
+// The 12 boxes (a list of names opens over its own box), the rules' summary, Go and Change rules, and the name keyboard,
+// which opens over those. 4:3: the boxes in two rows of six, the rest under them. The pointers aim by these too
+// (front_end_pointer.h).
+struct Join {
+    int columns = 4, boxX = 118, boxY = 168, pitchX = 253, pitchY = 216, box = 220;
+    int plateX = 20, plateY = 146;                  // the name's plate in its box (180 x 50)
+    int listW = 246, listH = 210, listY = 5, rowH = 40; // the list over it
+    Rect keyboard{1122, 168, 776, 632};
+    int keyTop = 92, keyH = 76;                     // the keys' top in it, a key's height
+    float keyW = 66;
+    Rect go{1212, 372, 570, 152}, rules{1242, 562, 512, 134};
+    int sumX = 1160, sumY = 168, sumW = 680;        // three lines: 84, 50, 50
+    int reach = 1810;
+    int left = 0, right = 1920, back = 136;
+};
+constexpr int kKeysWide = 752; // the keys' whole width at 66 a key
+constexpr Join JoinFor(const Shape& s) {
+    Join j;
+    j.left = s.left;
+    j.right = s.right;
+    if (s.kind == Kind::Narrow) {
+        const int in = s.width - 36, l = 960 - in / 2;
+        j.reach = in;
+        j.columns = 6;
+        j.box = 200;
+        j.pitchX = std::min(in / 6, 253);
+        j.pitchY = 206;
+        j.boxX = 960 - 3 * j.pitchX + (j.pitchX - j.box) / 2;
+        j.boxY = 150;
+        j.plateX = 10;
+        j.plateY = 133;
+        j.listW = std::min(j.pitchX - 4, 246);
+        j.listH = 200;
+        j.listY = 0;
+        j.rowH = 38;
+        const int kw = std::min(in, 1160);
+        j.keyboard = {960 - kw / 2, 562, kw, 336};
+        j.keyTop = 42;
+        j.keyH = 52;
+        j.keyW = 66.0f * static_cast<float>(kw - 24) / static_cast<float>(kKeysWide);
+        j.go = {960 + (in / 2 - 600) / 2, 576, 600, 160};
+        j.rules = {960 + (in / 2 - 512) / 2, 752, 512, 134};
+        j.sumX = l + 22;
+        j.sumY = 640;
+        j.sumW = in / 2 - 40;
+    } else if (s.kind == Kind::Normal && !s.exact) {
+        j.reach = std::min(s.width, 1920) - 60;
+        if (s.width < 1890) { // (16:10: the same page, closer together)
+            const int in = s.width - 36, l = 960 - in / 2, kw = 730;
+            j.pitchX = std::min((in - kw - 12) / 4, 253);
+            j.listW = std::min(j.pitchX - 4, 246);
+            j.boxX = l + (j.listW - j.box) / 2;
+            j.keyboard = {l + in - kw, 168, kw, 632};
+            j.keyW = 66.0f * static_cast<float>(kw - 24) / static_cast<float>(kKeysWide);
+            j.go.x = j.keyboard.x + 80;
+            j.rules.x = j.keyboard.x + 109;
+            j.sumX = j.keyboard.x + 38;
+        }
+    }
+    j.back = FrameFor(s, j.reach).back;
+    return j;
+}
+constexpr Rect JoinBoxRect(const Join& j, int p) { return {j.boxX + p % j.columns * j.pitchX, j.boxY + p / j.columns * j.pitchY, j.box, j.box}; }
+constexpr Rect JoinListRect(const Join& j, int p) {
+    const Rect b = JoinBoxRect(j, p);
+    return {b.x + (j.box - j.listW) / 2, b.y + j.listY, j.listW, j.listH};
+}
+
+// ---- Characters & Vehicles -----------------------------------------------------------------------------------------
+
+enum class Panel : uint8_t {
+    Classic, // as at 16:9: the arrows round the model
+    Slim,    // 16:10: the arrows under the vehicle's name, so the kart has the panel's width
+    Tall,    // the same, bigger: the arrows by the vehicle's name, so the kart has the panel's width
+    Short,   // 4:3: one line for the vehicle, the drift side by side
+    Lying,   // 32:9, 9 or more: the model at the left, the words at the right
+};
+
+struct Chars {
+    // The cards: `columns` across; 24 characters, the two Mii outfits (`miiTiles`: ordinary cards at the rows' ends).
+    int columns = 6, cardX = 622, cardY = 217, cardW = 106, cardH = 116, pitchX = 114, pitchY = 124;
+    bool miiTiles = false;
+    int outfitH = 116;
+    // The panels: both sides (half the players each), or `below`: rows across the page.
+    Panel style = Panel::Classic;
+    bool below = false;
+    int panelW = 180, panelH = 371, perRow = 3, gap = 10, top = 147;
+    int sideW = 560, leftX = 30, rightX = 1330;
+};
+
+constexpr Chars CharsFor(const Shape& s, int players, bool miis) {
+    Chars c;
+    const int n = std::max(players, 1);
+    if (s.kind == Kind::Normal) {
+        const int in = std::min(s.width, 1920);
+        c.sideW = s.exact || in == 1920 ? 560 : (in - 32 - 676 - 32) / 2;
+        if (in != 1920) {
+            c.style = n > 2 ? Panel::Slim : Panel::Classic;
+            c.leftX = 960 - in / 2 + 16;
+            c.rightX = 960 + in / 2 - 16 - c.sideW;
+        }
+        c.perRow = n > 8 ? 3 : n > 2 ? 2 : 1;
+        c.panelW = (c.sideW - 10 * (c.perRow - 1)) / c.perRow;
+        c.panelH = n > 4 ? 371 : 752;
+        return c;
+    }
+    if (s.kind == Kind::Narrow) {
+        const int in = s.width - 36, x = 960 - in / 2;
+        c.columns = miis ? 13 : 12;
+        c.miiTiles = miis;
+        c.cardW = 100;
+        c.cardH = 108;
+        c.pitchX = (in - c.cardW) / (c.columns - 1);
+        c.pitchY = 116;
+        c.cardX = x + (in - (c.columns - 1) * c.pitchX - c.cardW) / 2;
+        c.cardY = 150;
+        c.below = true;
+        c.gap = 10;
+        // (Two rows of up to 6; 6 or fewer players one row of tall ones.)
+        const int rows = n > 6 ? 2 : 1;
+        c.perRow = rows == 2 ? (n + 1) / 2 : n;
+        c.panelH = rows == 2 ? 250 : 510;
+        c.panelW = std::min((in - 10 * (c.perRow - 1)) / c.perRow, 420);
+        c.top = 392;
+        c.leftX = x;
+        c.sideW = in;
+        c.style = rows == 2 ? Panel::Short : Panel::Tall;
+        return c;
+    }
+    c.cardW = 132;
+    c.cardH = 142;
+    c.pitchX = 140;
+    c.pitchY = 150;
+    c.cardX = 960 - (5 * c.pitchX + c.cardW) / 2;
+    c.cardY = 156;
+    c.outfitH = 132;
+    const int gridW = 5 * c.pitchX + c.cardW, reach = Reach(s, n);
+    const int between = std::min(40, (reach - gridW) / 30);
+    c.top = 148;
+    c.sideW = (reach - gridW - 2 * between) / 2;
+    c.leftX = 960 - reach / 2;
+    c.rightX = 960 + reach / 2 - c.sideW;
+    c.style = Panel::Tall;
+    if (s.kind == Kind::Ultra && n > 8) {
+        c.style = Panel::Lying;
+        c.perRow = 2;
+        c.panelH = 244;
+    } else {
+        c.perRow = n > 8 ? 3 : n > 2 ? 2 : 1;
+        c.panelH = n > 4 ? 372 : 754;
+    }
+    c.panelW = (c.sideW - c.gap * (c.perRow - 1)) / c.perRow;
+    if (n <= 2 && c.panelW > 640) { // (beside the cards, not out at the sides)
+        c.sideW = c.panelW = 640;
+        c.leftX = c.cardX - between - 640;
+        c.rightX = c.cardX + gridW + between;
+    }
+    return c;
+}
+
+// The card's place: 0-23 the characters, 24-25 the Mii outfits.
+constexpr Rect CardRect(const Chars& c, uint32_t card) {
+    int col = static_cast<int>(card) % c.columns, row = static_cast<int>(card) / c.columns;
+    if (c.miiTiles) { // (two rows of 12 characters, an outfit at each one's end)
+        row = card >= 24 ? static_cast<int>(card) - 24 : static_cast<int>(card) / 12;
+        col = card >= 24 ? 12 : static_cast<int>(card) % 12;
+    } else if (card >= 24) {
+        return {c.cardX + static_cast<int>(card - 24) * 3 * c.pitchX, c.cardY + 4 * c.pitchY, 2 * c.pitchX + c.cardW, c.outfitH};
+    }
+    return {c.cardX + col * c.pitchX, c.cardY + row * c.pitchY, c.cardW, c.cardH};
+}
+
+// Player `index` (of `players` shown, in port order).
+constexpr Rect PanelRect(const Chars& c, int players, int index) {
+    const int half = (players + 1) / 2;
+    int within = index, onSide = players, x0 = c.leftX;
+    if (!c.below) {
+        const bool right = index >= half;
+        within = right ? index - half : index;
+        onSide = right ? players - half : half;
+        x0 = right ? c.rightX : c.leftX;
+    }
+    const int line = within / c.perRow, inLine = std::min(c.perRow, onSide - line * c.perRow);
+    int x = x0 + (c.sideW - (inLine * c.panelW + (inLine - 1) * c.gap)) / 2;
+    // (A side narrower than its room stands by the cards, not in the middle of the gap.)
+    return {x + (within % c.perRow) * (c.panelW + c.gap), c.top + line * (c.panelH + c.gap), c.panelW, c.panelH};
+}
+
+// ---- Courses and Arenas ---------------------------------------------------------------------------------------------
+
+struct Courses {
+    bool rows = false;       // 4:3: a cup a row, its four courses across
+    bool under = false;      // the names under the pictures
+    bool ownPanels = false;  // 32:9: each player's vote in their own panel; no preview until the winner's
+    int gridX = 38, gridY = 191, tileW = 220, tileH = 86, stepX = 232, stepY = 100, nameH = 0;
+    int cupY = 99;
+    Rect preview{38, 604, 400, 150};
+    int previewNameY = 760;
+    bool previewShown = true;
+    int voteX = 458, voteY = 604, voteW = 690, voteH = 38, voteStepX = 724, voteStepY = 40, votePerColumn = 6;
+    Rect winner{};           // where the drawn course's picture goes big (ownPanels)
+    // The own panels: half the players each side, as on Characters & Vehicles.
+    int ownW = 0, ownH = 0, ownPerRow = 1, ownLeft = 0, ownRight = 0, ownTop = 148, ownGap = 10;
+    int factsRight = 1860;
+};
+
+constexpr void VotesBelow(Courses& c, const Shape& s, int y, int players) { // (4:3: three columns, up to four rows)
+    const int in = s.width - 36;
+    c.voteX = 960 - in / 2;
+    c.voteStepX = (in + 8) / 3;
+    c.voteW = c.voteStepX - 8;
+    c.voteY = y;
+    c.votePerColumn = std::max((players + 2) / 3, 1);
+    c.voteStepY = std::min(188 / c.votePerColumn, 64);
+    c.voteH = c.voteStepY - 5;
+}
+constexpr void OwnPanels(Courses& c, int players, int inner, int reach) {
+    const int half = (std::max(players, 1) + 1) / 2, side = (reach - inner) / 2 - 30;
+    c.ownPanels = true;
+    c.ownPerRow = half > 3 ? 2 : 1;
+    const int lines = (half + c.ownPerRow - 1) / c.ownPerRow;
+    c.ownH = lines >= 3 ? 244 : lines == 2 ? 372 : 440;
+    c.ownTop = lines == 1 ? 148 + (754 - 440) / 2 : 148;
+    c.ownW = std::min((side - c.ownGap * (c.ownPerRow - 1)) / c.ownPerRow, 400);
+    const int used = c.ownW * c.ownPerRow + c.ownGap * (c.ownPerRow - 1);
+    c.ownLeft = 960 - inner / 2 - 30 - used;
+    c.ownRight = 960 + inner / 2 + 30;
+    c.previewShown = false;
+}
+
+constexpr Courses CoursesFor(const Shape& s, int players) {
+    Courses c;
+    if (s.kind == Kind::Normal) {
+        const int in = std::min(s.width, 1920);
+        if (in == 1920) return c;
+        const int l = 960 - in / 2 + 16, room = in - 32;
+        c.gridX = l;
+        c.stepX = (room + 12) / 8;
+        c.tileW = c.stepX - 12;
+        c.preview = {l, 604, 380, 143};
+        c.voteX = l + 396;
+        c.voteStepX = (room - 396 + 16) / 2;
+        c.voteW = c.voteStepX - 16;
+        c.factsRight = 960 + in / 2 - 40;
+        return c;
+    }
+    if (s.kind == Kind::Narrow) {
+        const int in = s.width - 36, l = 960 - in / 2;
+        c.rows = true;
+        c.gridX = l + 184; // (the cup's icon and name before its row)
+        c.stepX = (in - 184 + 8) / 4;
+        c.tileW = c.stepX - 8;
+        c.gridY = 150;
+        c.tileH = 62;
+        c.stepY = 70;
+        c.cupY = c.gridY;
+        c.previewShown = false;
+        VotesBelow(c, s, 718, players);
+        c.winner = {960 - 600, 250, 1200, 432};
+        c.factsRight = l + in - 6;
+        return c;
+    }
+    const int reach = Reach(s, players);
+    c.under = true;
+    c.nameH = 64;
+    c.gridY = 204;
+    c.tileH = 164;
+    c.stepY = 174;
+    c.cupY = 148;
+    if (s.kind == Kind::Ultra) {
+        c.stepX = 230;
+        c.tileW = 222;
+        const int inner = 7 * c.stepX + c.tileW;
+        c.gridX = 960 - inner / 2;
+        OwnPanels(c, players, inner, reach);
+        c.winner = {360, 300, 1200, 432};
+        c.factsRight = 960 + reach / 2 - 22;
+        return c;
+    }
+    const int l = 960 - reach / 2, votes = reach * 252 / 1000;
+    c.gridX = l;
+    c.stepX = (reach - votes - 36 + 8) / 8;
+    c.tileW = c.stepX - 8;
+    c.voteX = l + reach - votes;
+    c.voteW = votes;
+    c.preview = {c.voteX, 148, votes, votes * 144 / 400};
+    c.previewNameY = c.preview.Bottom() - 62; // (on the picture)
+    c.voteY = c.preview.Bottom() + 10;
+    c.votePerColumn = 12;
+    c.voteStepX = 0;
+    c.voteStepY = std::min(64, (904 - c.voteY) / std::max(players, 1));
+    c.voteH = c.voteStepY - 4;
+    c.factsRight = l + reach - 22;
+    return c;
+}
+
+// Course `row` (0-3) of the cup in `column` (0-7, the page's order).
+constexpr Rect TileRect(const Courses& c, int column, int row) {
+    if (c.rows) return {c.gridX + row * c.stepX, c.gridY + column * c.stepY, c.tileW, c.tileH};
+    return {c.gridX + column * c.stepX, c.gridY + row * c.stepY, c.tileW, c.tileH};
+}
+constexpr Rect VoteRect(const Courses& c, int k) {
+    return {c.voteX + k / c.votePerColumn * c.voteStepX, c.voteY + k % c.votePerColumn * c.voteStepY, c.voteW, c.voteH};
+}
+constexpr Rect OwnRect(const Courses& c, int players, int index) {
+    const int half = (players + 1) / 2;
+    const bool right = index >= half;
+    const int k = right ? index - half : index;
+    return {(right ? c.ownRight : c.ownLeft) + k % c.ownPerRow * (c.ownW + c.ownGap), c.ownTop + k / c.ownPerRow * (c.ownH + c.ownGap), c.ownW,
+            c.ownH};
+}
+
+// The arenas: the battle cups as two columns of five.
+struct Arenas {
+    int x = 152, y = 236, stepX = 600, stepY = 132, w = 584, h = 124;
+    int cupY = 140, cupSize = 84;
+};
+constexpr Arenas ArenasFor(const Shape& s, int players, Courses& c) {
+    Arenas a;
+    if (s.kind == Kind::Normal) {
+        const int in = std::min(s.width, 1920), r = 960 + in / 2;
+        c.voteW = in == 1920 ? 480 : 440;
+        c.voteX = in == 1920 ? 1380 : r - 20 - c.voteW;
+        c.voteY = 380;
+        c.votePerColumn = 12;
+        c.voteStepX = 0;
+        c.preview = {c.voteX, 136, c.voteW, in == 1920 ? 173 : 158};
+        c.previewNameY = in == 1920 ? 314 : 300;
+        if (in != 1920) {
+            a.x = 960 - in / 2 + 20;
+            a.stepX = (c.voteX - 24 - a.x) / 2;
+            a.w = a.stepX - 16;
+        }
+        return a;
+    }
+    if (s.kind == Kind::Narrow) {
+        const int in = s.width - 36;
+        c = CoursesFor(s, players);
+        a.x = 960 - in / 2;
+        a.stepX = (in + 16) / 2;
+        a.w = a.stepX - 16;
+        a.cupY = 142;
+        a.cupSize = 62;
+        a.y = 212;
+        a.stepY = 98;
+        a.h = 90;
+        return a;
+    }
+    c = CoursesFor(s, players);
+    a.h = 132;
+    a.stepY = 140;
+    a.y = 208;
+    a.cupY = 144;
+    a.cupSize = 58;
+    const int l = s.kind == Kind::Ultra ? c.gridX : 960 - Reach(s, players) / 2, r = s.kind == Kind::Ultra ? c.gridX + 1832 : c.voteX - 36;
+    a.x = l;
+    a.stepX = (r - l + 16) / 2;
+    a.w = a.stepX - 16;
+    return a;
+}
+// ---- Rules, Teams and Screens ---------------------------------------------------------------------------------------
+
+struct Rules {
+    int labelX = 95, labelW = 435, lineW = 1300; // the label's plate, its underline running on past it
+    int optX = 538, optW = 275, pitch = 332;     // the options
+    int grow = 38;                               // how far the focused pick grows each side
+    int racesX = 965, racesW = 415, arrowL = 647, arrowR = 1600;
+    int okX = 442, okW = 1036;
+    int reach = 1860;
+};
+constexpr Rules RulesFor(const Shape& s) {
+    Rules r;
+    if (s.exact) return r;
+    if (s.kind == Kind::Narrow || s.width < 1890) { // (in from the sides, the options closer)
+        const int in = std::min(s.width, 1890) - 36, l = 960 - in / 2, labelW = 320 + (in - 1404) / 6;
+        r.labelX = l;
+        r.labelW = labelW;
+        r.optX = l + labelW + 8;
+        const int room = in - labelW - 8, gap = 18 + (in - 1404) / 12;
+        r.optW = (room - 3 * gap) / 4;
+        r.pitch = r.optW + gap;
+        r.grow = gap - 6;
+        r.reach = in;
+        const int middle = r.optX + room / 2;
+        r.racesX = middle - r.racesW / 2;
+        r.arrowL = r.optX + room / 14;
+        r.arrowR = r.optX + room - room / 14 - 90;
+        r.lineW = room + 8;
+        return r;
+    }
+    if (s.kind == Kind::Normal) return r;
+    r.labelX = -120;
+    r.labelW = 540;
+    r.optX = 430;
+    r.optW = 350;
+    r.pitch = 412;
+    r.lineW = 1620;
+    r.racesX = 1016;
+    r.arrowL = 600;
+    r.arrowR = 1757;
+    r.reach = 2160;
+    return r;
+}
+
+struct Panels {
+    int left = 70, right = 1000, w = 850;     // the two panels (178 to 662 dp down)
+    int head = 195, headW = 460, flag = 96;   // the head's plate and flag, from the panel's left
+    int leftKey = 24, leftKeyAlone = 120, rightKey = 665; // L (beside the flag, or without one), R
+    int random = 330, ok = 1055;              // the two buttons (540 wide)
+    int reach = 1860;
+};
+constexpr Panels PanelsFor(const Shape& s) {
+    Panels p;
+    if (s.exact) return p;
+    if (s.kind == Kind::Narrow || s.width < 1890) {
+        const int in = std::min(s.width, 1890) - 36;
+        p.w = (in - 16) / 2;
+        p.left = 960 - in / 2;
+        p.right = 968;
+        p.head = 166;
+        p.headW = 444;
+        p.flag = 82;
+        p.leftKey = 12;
+        p.leftKeyAlone = 92;
+        p.rightKey = 620;
+        p.random = 410;
+        p.ok = 970;
+        p.reach = in;
+        return p;
+    }
+    if (s.kind == Kind::Normal) return p;
+    p.w = 1040;
+    p.left = -120;
+    p.reach = 2160;
+    p.head = 290;
+    p.flag = 191;
+    p.leftKey = 119;
+    p.leftKeyAlone = 215;
+    p.rightKey = 760;
+    return p;
+}
+// A panel's boxes: how many across, their size (196, 160 or 124 dp), the gaps, the first row's top.
+struct Boxes {
+    int columns, size, gapX, gapY, top;
+};
+constexpr Boxes BoxesFor(const Panels& p, int n) {
+    if (p.w > 1000) { // (wide: two rows whatever the number)
+        const int columns = n > 10 ? 6 : n > 8 ? 5 : n > 6 ? 4 : 3, size = n > 10 ? 160 : 196;
+        return {columns, size, columns > 4 ? 8 : 60, 22, 240};
+    }
+    const int columns = n > 6 ? 4 : 3, size = n > 8 ? 124 : n > 6 ? 160 : 196;
+    return {columns, size, std::min(columns == 3 ? 60 : 30, (p.w - 24 - columns * size) / (columns - 1)), n > 8 ? 14 : 22, n > 8 ? 222 : 240};
+}
+
+constexpr Rect ArenaTile(const Arenas& a, int i) { return {a.x + i / 5 * a.stepX, a.y + i % 5 * a.stepY, a.w, a.h}; }
+
+} // namespace front_end_layout
