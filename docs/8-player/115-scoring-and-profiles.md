@@ -338,3 +338,11 @@ own battle settings page has them. CPU Off is the game's own too: `BattleModeSel
 - **CPU level:** `AI::Manager::SetCCAndDifficulty` (0x8072C374) keeps the picked level in battle (only GP goes by the engine class). The balloon and coin
   CPUs' own item code (0x8073ED1C, called from 0x8073E9F8 and 0x8073F160) uses 1000 for Easy, 2000 for Normal, 3000 for Hard (an angle or a range; which isn't worked out).
   The driving speed table (`AI::Params::Load`) doesn't: courses 0x20 and up, the arenas, always use one level.
+
+**Everyone on one team with no CPUs:** the game refuses it. After the last team pick `MultiTeamSelect::OnButtonClick` (0x80856EFC) looks whether all
+racers share a team (`IsDifferentTeams`), says "All players are on the same team" and goes back to the picks, in Team VS and battle alike. Our Teams page
+had no such check, and a battle started that way crashes: the battle AI, which runs for every racer, reads a rival that isn't there. Now the
+last pick is refused and the page says to switch (`OneTeam`). Uneven teams are fine.
+
+Test switches: `MKW_TEST_FRONT_END_BATTLE_CPU=0|1`, `MKW_TEST_FRONT_END_VS_RULES=<cpu><items>`, `MKW_TEST_FRONT_END_PILE_PANEL=100+n` (the first n players stay on
+one team). Checked headless: Balloon Battle and Coin Runners, CPUs off, with 5 (1 against 4), 7, 8, 9 and 12 players.
