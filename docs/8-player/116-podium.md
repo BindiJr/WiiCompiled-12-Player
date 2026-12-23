@@ -54,10 +54,14 @@ the stand, the drivers and the rows all read the same numbers, and it happens af
 Mii's name or character), for the game's "You got 1st place!". Teams keep the game's "The blue team wins!".
 `PodiumWinnerLine`, from the rows' hook: the page sets its line just before the rows.
 
-**Level team cups:** both teams win (user, Dec 23). The game's own tie (winner 2, the losers' scene on the hill), with
-both teams' players in it and "Both teams win!" for its "Tie". The winners' scene was tried: nobody stands on it.
+**Level team cups** (`g_night.cup.teamsLevel`): both teams win (user, Dec 23). The winners' scene with the best three of
+each team on the stand, the others around it, both teams' rows, and "Both teams win!" for the game's "Tie".
+The game itself leaves the stand empty when no team won. `PodiumStand`, after the last row is filled and before
+`AwardsMgr::Init` runs, rewrites the awards scenario's teams as "on the stand" or not. The stand has six places
+(`0x807D341C`), so a winning team of seven or more has its best six there, as the game already did.
+The game's own tie scene (the losers' hill) worked too and was dropped: it looks like losing.
 
-Otherwise always the winners' version: a cup is between the players and Cup is over names one of them (or a team) as its winner,
+Always the winners' version: a cup is between the players and Cup is over names one of them (or a team) as its winner,
 also with CPUs ahead. The losers' version was run too (12 players on their karts on a hill): places being the players',
 it said "You got 1st place!" over the sad scene.
 
@@ -79,13 +83,14 @@ Headless, two one-race cups each (`MKW_TEST_FRONT_END_SETS=200`). Pictures: `not
 | 11 players on one character, with name tags | each has a figure, a tag and a colour |
 | Three Miis among 8 | each has its own face; a Mii winner is named |
 | Winner with the widest tag (8 W) | the line squeezes to fit |
-| Level battle, 12 players, and 8 without CPUs | both teams on the hill, "Both teams win!", as on Cup is over |
+| Level battle, 12 players, and 8 without CPUs | three of each team on the stand, "Both teams win!", rows as on Cup is over |
+| Team VS, the team of eight wins | its best six on the stand |
 | Coin Runners, 8 players and CPUs | only the players in it |
 | A from frame 100 | the ceremony is skipped |
 | No A for 40 seconds | the results stay up |
 | `MKW_FRONT_END_PODIUM=0` | straight to Cup is over; the second cup's starting order is the same as with it |
 
-Not run: two real TVs, real controllers, a player leaving or joining between cups, Mark (offline).
+Not run: a level Team VS cup, or a level cup with points in it (both level battles were 0-0), two real TVs, real controllers, a player leaving or joining between cups, Mark (offline).
 
 Test switches: `MKW_TEST_PODIUM=<frames>` (when player 1's A starts), `MKW_TEST_PODIUM_TEAM=<n>` (racers 1-n on one
 team), `MKW_TEST_PODIUM_LOSE=1` (the losers' version).
