@@ -1889,8 +1889,8 @@ void FitText(const std::string& id, int room, float base) {
 }
 
 // A player's panel (doc 106, layout C: the user's pick, Dec 21, 2026): W x H, two players a stack, the player's
-// colour plate. Top to bottom: the tag; the model (between the game's arrow panels on the vehicle step and while
-// choosing a Mii); the name on the game's colour strip; the vehicle's name a step under it (smaller, the game's lit
+// colour plate. Top to bottom: the tag; the model (between the game's arrow panels while choosing a Mii; the vehicle
+// step's are under the vehicle's name); the name on the game's colour strip; the vehicle's name a step under it (smaller, the game's lit
 // gold, up to two lines: the user, Dec 21, the two names on one level didn't read); the step's control (Classic /
 // Modern, stacked in a narrow panel; OK! once done). Name, vehicle and control at the same height in every panel.
 // The flat face over the flat vehicle stand in the model's place while it isn't there (loading; models off).
@@ -1905,7 +1905,7 @@ struct RowA {
 // The panels' styles (front_end_layout.h Panel): Classic, 16:9's; Tall, bigger, its arrows by the vehicle's name, so
 // the kart has the panel's width; Short (4:3, two rows): the vehicle on one line, the drift side by side; Lying
 // (32:9, 9 or more): the model at the left, the words at its right.
-RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t stage, bool arrows, front_end_layout::Panel style) {
+RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t stage, bool arrows, front_end_layout::Panel style, uint32_t character, uint32_t vehicle) {
     using front_end_layout::Panel;
     SetBox("row" + n, left, top, W, H);
     RowA r{};
@@ -1956,15 +1956,15 @@ RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t 
     r.okW = tw;
     // The model: the game's texture is a square with wide empty sides; a kart takes about 56% of its width and 51-91%
     // of its height, a standing driver about 30% and 40-91%. Its feet over the name strip.
-    const int areaTop = brief ? 10 : lying ? 12 : 44, feet = lying ? H - 14 : nameY - 6, areaH = feet - areaTop;
+    const int areaTop = brief || lying ? 42 : 44, feet = lying ? H - 14 : nameY - 6, areaH = feet - areaTop;
     const int mw = lying ? modelW - 2 * pad : W - 2 * pad, mx = lying ? modelW / 2 : W / 2;
-    // (The arrows round the figure: always in a 16:9 or short panel; in the others only while choosing a Mii.)
-    const bool round = classic || brief || stage == 0;
+    // (The arrows round the figure: always in a short panel; in the others only while choosing a Mii.)
+    const bool round = brief || stage == 0;
     const int ah = std::min(84, areaH * 6 / 10), room = arrows && round ? mw - 2 * aw - 8 : mw;
     if (round) {
         SetBox("al" + n, pad, areaTop + (areaH - ah) / 2, aw, ah);
         SetBox("ar" + n, pad + mw - aw, areaTop + (areaH - ah) / 2, aw, ah);
-    } else if (slim) { // (under the vehicle's name, where the drift comes next)
+    } else if (slim || classic) { // (under the vehicle's name, where the drift comes next)
         SetBox("al" + n, tx, endY, (tw - gap) / 2, driftH + 16);
         SetBox("ar" + n, tx + tw - (tw - gap) / 2, endY, (tw - gap) / 2, driftH + 16);
     } else {
@@ -1973,17 +1973,20 @@ RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t 
     }
     // (At most 520: the model's texture is drawn no larger than about twice its size in the tallest panels. A kart's
     // wheels and wings pass its 56% on some: 72% kept inside the panel.)
-    // (A kart keeps its vehicle step's size, between the arrows, after them: it grew when they went on OK, the user,
-    // Dec 22: "just looks odd seeing them get bigger").
-    const int kartRoom = classic || brief ? mw - 2 * aw - 8 : mw, most = classic ? 520 : 660;
-    // (Low panels: the height the tallest take, Wario standing and Bowser on a bike, so no head is in the panel above.)
-    const int stand = brief || lying ? 62 : 51, ride = brief ? 48 : lying ? 52 : 40, wide = lying ? 62 : 72;
-    const int s = std::min(most, stage == 0 ? std::min(areaH * 100 / stand, room * 100 / 30) : std::min(kartRoom * 100 / wide, areaH * 100 / ride));
-    // (The figure centred in its area: in a tall panel the room above it shared, its feet no lower than the name.)
-    const int seen = s * (stage == 0 ? 51 : 40) / 100, floor = std::min(feet, areaTop + (areaH + seen) / 2);
+    // (One size on every step (the user, Dec 22 and 23): the kart's, the panel's width or the height the tallest take, so
+    // no head is on the name tag; a standing character as big as they will be on it. A few taller still are drawn smaller
+    // to fit: front_end_layout.h TallPercent.)
+    const int most = classic ? 520 : 660, wide = lying ? 62 : 72;
+    const int kart = std::min({most, mw * 100 / wide, areaH * 100 / front_end_layout::kTallPercent});
+    // (Standing: their size on any vehicle but the Booster Seat, so it is one size whichever they had.)
+    int s = std::min(kart, areaH * 100 / front_end_layout::TallPercent(character, stage == 0 ? vehicle % 3 : vehicle));
+    if (stage == 0) s = s * front_end_layout::StandingPercent(vehicle % 3) / 100;
+    // (The figure centred in its area: in a tall panel the room above it shared, its feet no lower than the name. A
+    // standing character's feet, 82% down their picture, where a kart's wheels are, 91% down its own.)
+    const int floor = std::min(feet, areaTop + (areaH + kart * 48 / 100) / 2);
     r.model = s;
     r.modelLeft = mx - s / 2;
-    r.modelTop = floor - s * 91 / 100;
+    r.modelTop = floor - s * (stage == 0 ? 82 : 91) / 100;
     // The flat pictures: the face, from the vehicle step over the flat vehicle.
     const int rideW = std::min(140, room), rideH = rideW * 46 / 88;
     const int face = std::min({84, room, stage == 0 ? areaH : areaH - rideH + 10});
@@ -2193,7 +2196,7 @@ void DrawChars(uint32_t joined) {
         RowA rowA{};
         // (The arrow panels round the figure on the vehicle step and while choosing a Mii.)
         const bool miiChoosing = stage == 0 && front_end::MiiChoosing(p), arrows = stage == 1 || miiChoosing;
-        if (!(cards && (in || far))) rowA = PlaceStack(n, rowX, rowY, panelW, panelH, stage, arrows, layout.style);
+        if (!(cards && (in || far))) rowA = PlaceStack(n, rowX, rowY, panelW, panelH, stage, arrows, layout.style, front_end::CardOf(p), front_end::VehicleOf(p));
         const bool rowIn = cards ? in || far : (shown >> p & 1u) != 0;
         SetClasses("row" + n, std::string(cards ? "player pl p" : "player own pl p") + N(p + 1) + (stage >= 3 ? " lit" : "") +
                                   (cards ? " card" : "") + (far ? " far" : "") + (rowIn ? "" : " hide"));

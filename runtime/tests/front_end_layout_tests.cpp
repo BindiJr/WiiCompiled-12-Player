@@ -94,6 +94,8 @@ int main() {
         const Shape s = ShapeFor(static_cast<float>(w), static_cast<float>(h));
         Expect(s.exact && s.kind == Kind::Normal && s.left == 0 && s.right == 1920, "16:9 is exact");
         const Chars c = CharsFor(s, 12, true);
+        Expect(StandingPercent(0) == 81 && StandingPercent(1) == 75 && StandingPercent(2) == 69, "standing sizes: 1.3, 1.2, 1.1 of 1.6");
+        Expect(TallPercent(0, kBoosterSeat) > kTallPercent && TallPercent(23, 2) > kTallPercent && TallPercent(16, 2) == kTallPercent, "the tall few");
         Expect(c.panelW == 180 && c.panelH == 371 && c.leftX == 30 && c.rightX == 1330, "16:9 panels, 12");
         Expect(CharsFor(s, 8, true).panelW == 275 && CharsFor(s, 4, true).panelH == 752 && CharsFor(s, 2, true).panelW == 560, "16:9 panels, fewer");
         const Rect outfit = CardRect(c, 25);

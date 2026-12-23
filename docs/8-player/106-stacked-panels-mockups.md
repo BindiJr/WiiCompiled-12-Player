@@ -144,3 +144,22 @@ That's (a) with no up/down.
 
 The panel shows the chosen outfit's icon in its bottom slot while you go through the Miis. Script:
 `tools\c2.py`.
+
+## One size on every step (Dec 23, 2026)
+
+The user, on a 12-player picture: "notice how that wario is way too fucking big, the characters are way bigger than
+the actual karts that are rendered afterward". The character step and the vehicle step each filled the panel on their
+own, so a standing driver was drawn about 3 times as big as the same one on their kart, over their own name tag.
+
+- **The game's sizes.** It draws a standing driver at scale 1.6 (`MenuDriverModel::Update`) and a kart with its driver
+  at 1.3, 1.2 or 1.1 (light, medium, heavy: `MenuKartModel::Update`), into pictures of one size. So a standing
+  character's picture at 81, 75 or 69% of the kart's gives one size; the heads match on all 24.
+- **The kart's size** is the panel's width, or the height the tallest rider takes under the name tag's row (57% of
+  the picture, measured on all 24 characters on their 12 vehicles). At 12 players on 16:9 that is about 1.4 times what
+  it was. The vehicle step's arrows go under the vehicle's name, as at 16:10, to make the room.
+- **Drawn smaller to fit:** the Booster Seat (its canopy: 71%) and Dry Bowser on all his steps (64%).
+- **Feet and wheels** stand on one line.
+- `MKW_TEST_FRONT_END_MODELS=1VVSCC` shows everyone at step S (0 standing, 1 on the vehicle) on vehicle VV of their 12,
+  player p on card CC + p: how the sheets of all 24 were made.
+
+Code: `PlaceStack` (`front_end_page.cpp`), `StandingPercent` and `TallPercent` (`front_end_layout.h`).
