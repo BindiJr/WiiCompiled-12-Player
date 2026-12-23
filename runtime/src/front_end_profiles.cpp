@@ -196,12 +196,16 @@ bool Add(std::string_view name) {
     const std::string clean = Clean(name);
     if (clean.empty() || IndexOf(clean) >= 0 || g_tags.size() >= kTagsMax) return false;
     const auto at = std::find_if(g_tags.begin(), g_tags.end(), [&](const Tag& t) { return Compare(clean, t.name) < 0; });
-    // A tag made now (not read from the file) starts fresh: a name made again after its tag went keeps none of its history.
+    // A tag made now (not read from the file): a live id of that name is its own (only a delete, not built yet, marks an id
+    // gone; a name missing from a lost or unreadable tags file keeps its id). A name made again after a delete starts fresh.
     std::string id;
     if (!g_loading) {
-        if (IdLine* old = LiveId(clean)) old->gone = true;
-        id = NewId();
-        g_ids.push_back({id, clean, false});
+        if (const IdLine* live = LiveId(clean)) {
+            id = live->id;
+        } else {
+            id = NewId();
+            g_ids.push_back({id, clean, false});
+        }
     }
     g_tags.insert(at, Tag{clean, {}, id});
     return true;
