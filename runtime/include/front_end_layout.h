@@ -149,12 +149,25 @@ constexpr Rect JoinListRect(const Join& j, int p) {
 // ---- Characters & Vehicles -----------------------------------------------------------------------------------------
 
 enum class Panel : uint8_t {
-    Classic, // as at 16:9: the arrows round the model
-    Slim,    // 16:10: the arrows under the vehicle's name, so the kart has the panel's width
+    Classic, // 16:9: the arrows by the vehicle's name, or under it at 9 or more, so the kart has the panel's width
+    Slim,    // 16:10: the same, narrower
     Tall,    // the same, bigger: the arrows by the vehicle's name, so the kart has the panel's width
     Short,   // 4:3: one line for the vehicle, the drift side by side
     Lying,   // 32:9, 9 or more: the model at the left, the words at the right
 };
+
+// The model's picture for a standing character, in % of the one for the same character on a kart, so both are drawn at one
+// size. The game draws a standing driver at scale 1.6 and a kart with its driver at 1.3, 1.2 or 1.1 (light, medium,
+// heavy: MenuDriverModel::Update, MenuKartModel::Update) into textures of the same size.
+constexpr int StandingPercent(uint32_t weight) { return weight == 0 ? 81 : weight == 1 ? 75 : 69; }
+
+// How much of its picture's height a figure on its vehicle takes above the ground (measured, all 24 on their 12: 42 to
+// 57%), and the few that take more: the Booster Seat's canopy, Dry Bowser. `card` as on the page (23 Dry Bowser).
+constexpr int kTallPercent = 57;
+constexpr uint32_t kBoosterSeat = 3;
+constexpr int TallPercent(uint32_t card, uint32_t vehicle) {
+    return vehicle == kBoosterSeat ? 71 : card == 23 ? 64 : kTallPercent;
+}
 
 struct Chars {
     // The cards: `columns` across; 24 characters, the two Mii outfits (`miiTiles`: ordinary cards at the rows' ends).

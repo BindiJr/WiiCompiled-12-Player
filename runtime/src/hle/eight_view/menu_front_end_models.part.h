@@ -416,6 +416,16 @@ void FrontEndModelsStep(CpuContext* ctx) {
     if (s_one && g_fe.screen == 1) {
         for (uint32_t p = 1; p < kMaxLocals; ++p) g_fe.card[p] = g_fe.card[0];
     }
+    // MKW_TEST_FRONT_END_MODELS=1VVSCC: everyone at step S (0 standing, 1 vehicle, 3 done) on vehicle VV of their 12, player
+    // p on card CC + p: a sheet of every character's size, for a picture.
+    static const uint32_t s_sheet = EnvU("MKW_TEST_FRONT_END_MODELS", 0);
+    if (s_sheet >= 100000 && g_fe.screen == 1) {
+        for (uint32_t p = 0; p < kMaxLocals; ++p) {
+            g_fe.card[p] = (s_sheet % 100 + p) % 24;
+            g_fe.stage[p] = s_sheet / 100 % 10;
+            g_fe.slot[p] = s_sheet / 1000 % 100 % 12;
+        }
+    }
     for (uint32_t p = 0; p < kMaxLocals; ++p) {
         const int32_t want = ModelCharacter(p);
         const bool onMii = (g_fe.joined >> p & 1u) != 0 && OnMiiCard(p);
