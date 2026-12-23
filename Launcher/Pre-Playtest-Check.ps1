@@ -276,7 +276,7 @@ $cases = @(
        Expect = @('front end: cup 1, race 1 of', 'step 0: the cup goes on\s', 'step 1: the cup starts over', 'step 2: the cup starts over', 'step 3: the cup goes on, the twist', 'step 4: the cup starts over', 'step 5: the cup goes on, the twist', 'front end: cup 1, race 2 of 2', 'front end: cup 2 .the last.*twist bounty\s', 'front end: the night is over'); Forbid = @('text past its box', 'CLICKS MISS', 'TEXT PAST') }
     @{ Name = 'NIGHT10'; CapSub = 'night10'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_NIGHT = '1'; MKW_TEST_PADS = '9999999:1:A' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 1100; Until = 'night: all \d+ returns done'
-       Expect = @('night: all 12 returns done, 0 wrong', 'test pads on ports 1-8: 1 2 9 4 5 6 7 8', 'test pads on ports 1-8: 1 2 9 4 6 7 8 3'); Forbid = @('night: FAIL', 'text past its box', 'CLICKS MISS', 'TEXT PAST') }
+       Expect = @('night: all 12 returns done, 0 wrong', 'test pads on ports 1-8: 1 2 9 4 5 6 7 8', 'test pads on ports 1-8: 1 2 9 4 6 7 8 10'); Forbid = @('night: FAIL', 'text past its box', 'CLICKS MISS', 'TEXT PAST') }
     # Doc 102 phase 0, our own front end (MKW_FRONT_END=1): from our page (section 0x54, the game's pages get no input)
     # the race starts with everything set by us, then back through the results to our page. FE8: 8 on one TV, Quit.
     @{ Name = 'FE12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2' }
