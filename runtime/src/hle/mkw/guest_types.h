@@ -414,6 +414,14 @@ public:
     using GuestObject::GuestObject;
     static constexpr uint32_t kPicksInGame = 4;
 
+    // u32 the set's length (VS: races; battle: a team's wins to end it, shown as that many balls). The rules pages
+    // write it (USA 0x80857FD8 / 0x80821288); RaceMenu::OnButtonClick (USA 0x80838CF8 / 0x80838D14) checks it.
+    GuestRef<uint32_t> RaceLimit() const noexcept { return Field<uint32_t>(100); }
+    // u32 battles won this set by team t (0 blue, 1 red), and the last battle's winner (BattleLeaderboardUpdate::
+    // FillRows USA 0x8083AD40 counts them).
+    static constexpr uint32_t kNoWinner = 2;
+    GuestRef<uint32_t> BattleWins(uint32_t team) const noexcept { return Field<uint32_t>(104 + team * 4); }
+    GuestRef<uint32_t> BattleWinner() const noexcept { return Field<uint32_t>(112); }
     // u32 menu local player count (GetLocalPlayerCount USA 0x8083B9B0), 4 in a 5-8 player game.
     GuestRef<uint32_t> MenuPlayerCount() const noexcept { return Field<uint32_t>(292); }
     // u32 character of menu player p < 4 (CharacterSelect::OnButtonDriverClick USA 0x80823548).

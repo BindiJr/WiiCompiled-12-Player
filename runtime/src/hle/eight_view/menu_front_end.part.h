@@ -1282,6 +1282,17 @@ void WriteScenario() {
             Memory::Write16(racer + 0xDA, 0);
         }
     }
+    // The teams' battle wins (the balls over the standings) are kept in SectionParams, and only the game's own main
+    // menu clears them (MainMenu::OnActivate USA 0x8083179C), which we never pass: a second set began with the first
+    // one's wins. As many balls as the set has battles (+100, the game's own "wins" rule).
+    if (const mkw::SectionParams params = mkw::SectionParams::Get(); battle && params.Valid()) {
+        if (g_fe.seriesRaces == 0) {
+            params.BattleWins(0).Set(0);
+            params.BattleWins(1).Set(0);
+            params.BattleWinner().Set(mkw::SectionParams::kNoWinner);
+        }
+        params.RaceLimit().Set(SeriesLength());
+    }
     settings.LapCount().Set(3);
     settings.ModeFlags().Set((g_fe.teams ? mkw::Settings::kModeFlagTeams : 0u) |
                              (!battle && g_fe.cls == 3 ? mkw::Settings::kModeFlagMirror : 0u));
