@@ -17,6 +17,8 @@
 // MKW_FRONT_END_PODIUM=0: no ceremony, straight to Cup is over. Test switch MKW_TEST_PODIUM=<frames>: with
 // MKW_TEST_FRONT_END, player 1's A every 90 frames once the ceremony has run that long (default 900), and pictures.
 
+std::string ResultsExportCharacterName(uint32_t character); // results_export.cpp
+
 namespace {
 constexpr uint32_t kSectionAwardVs = 0x36, kSectionAwardTeamVs = 0x37, kSectionAwardBattle = 0x38;
 constexpr uint32_t kGameModeAwards = 11, kAwardGp = 7, kAwardVs = 8, kAwardTeamVs = 9, kAwardBattle = 10, kAwardLosers = 12;
@@ -32,6 +34,8 @@ struct Podium {
     std::array<int, mkw::kRacerCount> points{}, place{}; // by racer: the cup's total, 1 first (0: not in it)
     std::array<int, mkw::kRacerCount> row{};  // with teams: the racer's row of the results (0 first), -1 none
     uint32_t firstRow = 0, rowCalls = 0;      // (the results page's rows: PodiumResultRow)
+    std::string winner;   // VS: who won, as Cup is over names them (UTF-8)
+    bool lineSet = false; // (the results' line has them)
     uint32_t frames = 0;  // in the ceremony's section
     std::vector<uint32_t> menu; // the menu scenario as the last race left it
 };
@@ -48,6 +52,13 @@ void SetPoints(uint32_t racer, int points) {
     Memory::Write16(racer + kRacerPoints, static_cast<uint16_t>(points));
 }
 
+// A player as Cup is over names them: their tag, their Mii's name, or their character.
+std::string WinnerName(uint32_t port, uint32_t character) {
+    if (const std::string tag = front_end::TagOf(port); !tag.empty()) return tag;
+    if (!OnMiiCard(port)) return ResultsExportCharacterName(character);
+    return g_mii[port].name.empty() ? std::string("Mii") : g_mii[port].name;
+}
+
 // The cup is over: its order, totals and winning team into the menu scenario. False: nobody to show.
 bool PreparePodium() {
     const mkw::Racedata racedata = mkw::Racedata::Get();
@@ -57,10 +68,11 @@ bool PreparePodium() {
     const cup_score::Cup& cup = g_night.cup;
     g_podium = {};
     for (uint32_t a = 0; a < kScenarioSize; a += 4) g_podium.menu.push_back(Memory::Read32(menu.Address() + a));
-    std::array<uint32_t, mkw::kRacerCount> id{};
+    std::array<uint32_t, mkw::kRacerCount> id{}, port{};
     uint32_t ports = g_fe.joined;
     for (uint32_t r = 0; r < g_fe.players && r < mkw::kRacerCount && ports != 0; ++r) { // (racers as RecordRace has them)
-        id[r] = g_cup.id[static_cast<uint32_t>(std::countr_zero(ports))];
+        port[r] = static_cast<uint32_t>(std::countr_zero(ports));
+        id[r] = g_cup.id[port[r]];
         ports &= ports - 1;
     }
     int place = 0;
@@ -70,6 +82,7 @@ bool PreparePodium() {
             if (id[r] == 0 || id[r] != row.id || g_podium.place[r] != 0) continue;
             g_podium.place[r] = ++place;
             g_podium.points[r] = row.Total();
+            if (place == 1 && !cup.teams && !cup.battle) g_podium.winner = WinnerName(port[r], menu.Player(r).CharacterId().Get());
             log += " " + std::to_string(place) + ":racer " + std::to_string(r + 1) + "/" + std::to_string(row.Total());
             break;
         }
@@ -214,4 +227,42 @@ uint32_t PodiumResultRow(uint32_t item, uint32_t racer) {
     if (!g_podium.on || racer >= mkw::kRacerCount) return item;
     if (g_podium.rowCalls++ == 0) g_podium.firstRow = item;
     return g_podium.rowCalls <= mkw::kRacerCount || g_podium.row[racer] < 0 ? item : g_podium.firstRow + static_cast<uint32_t>(g_podium.row[racer]) * kRowBytes;
+}
+
+// The same hook, the row filled: a VS cup's line names the winner ("Mason wins!", as the game's own "The blue team
+// wins!"), in place of "You got 1st place!", which is for one player at a TV (user, Dec 23, 2026: "Winner's name"). The
+// page set its line just before the rows (PrepareCongratulations, USA 0x806229A0: a control at page +1160).
+void PodiumWinnerLine(CpuContext* ctx, uint32_t item, uint32_t racer) {
+    constexpr uint32_t kLineControl = 1160, kFirstRow = 1532, kRowBytes = 372, kFirstPlaceLine = 1219;
+    static int32_t s_entry = -1; // our custom text, its words replaced each time
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    if (!g_podium.on || g_podium.lineSet || g_podium.winner.empty() || !racedata.Valid() || racer >= mkw::kRacerCount ||
+        g_podium.place[racer] == 0) {
+        return;
+    }
+    g_podium.lineSet = true;
+    if (s_entry < 0) {
+        if (g_customCount >= kCustomSlots) return; // (no text left: the game's line stays)
+        s_entry = static_cast<int32_t>(g_customCount++);
+    }
+    CustomText& entry = g_customTexts[static_cast<size_t>(s_entry)];
+    entry = {kFirstPlaceLine, {}};
+    size_t n = 0;
+    const std::string line = g_podium.winner + " wins!";
+    for (size_t i = 0; i < line.size() && n + 1 < entry.text.size();) { // (UTF-8 to UTF-16: a Mii's name can be any)
+        const uint32_t c = static_cast<uint8_t>(line[i]);
+        const size_t more = c < 0x80 ? 0 : c < 0xE0 ? 1 : 2;
+        uint32_t code = more == 0 ? c : more == 1 ? c & 0x1Fu : c & 0x0Fu;
+        for (size_t k = 1; k <= more && i + k < line.size(); ++k) code = code << 6 | (static_cast<uint8_t>(line[i + k]) & 0x3Fu);
+        i += more + 1;
+        if (code >= 0x20) entry.text[n++] = static_cast<uint16_t>(code);
+    }
+    const uint32_t page = item - kFirstRow - static_cast<uint32_t>(g_podium.place[racer] - 1) * kRowBytes;
+    const CpuContext saved = *ctx;
+    ctx->gpr[3] = page + kLineControl;
+    ctx->gpr[4] = kCustomMessageBase + static_cast<uint32_t>(s_entry) + kPositiveIdFlag;
+    ctx->gpr[5] = 0;
+    MKW_GUEST_FUNC(8063DDB4)(ctx); // LayoutUIControl::SetMessage
+    *ctx = saved;
+    RT_LOGF("eight-view", "podium: the line: %s%c", line.c_str(), 10);
 }
