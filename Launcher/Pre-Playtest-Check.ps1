@@ -19,7 +19,7 @@
 # stops the game and reads that run's console.log:
 #   - "race screens 4 -> N" with the case's N
 #   - "test: ending the race"
-#   - none of "unmapped guest touch", "Runtime error", any "ERROR" line (the guest heap check's included) or
+#   - none of "unmapped guest touch", "guest NULL pointer dereference", "Runtime error", any "ERROR" line (the guest heap check's included) or
 #     an audio guard overrun, and no crash* file in the run's log folder
 # Each case takes a pass/fail test slot (Test-Slot.ps1): at most 2 pass/fail games machine-wide, none while a timing
 # run holds or waits for the PC or a WiiCompiled.exe runs that was not started through the slots (someone playing).
@@ -135,7 +135,7 @@ $cases = @(
     # given player 5's character); the race-setup check has to pick again. Not in -Quick.
     @{ Name = 'CPUPICK'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '23'; MKW_TEST_MENU_PLAYERS = '8'; MKW_TEST_CPU_CLASH = '1' }; Args = $raceArgs; Screens = 8
        Expect = @('cpu picks: test: racer 9 given player 5', 'cpu picks: CPU has a player''s character',
-                  'cpu picks: race setup: no CPU has a character of players 1-8') }
+                  'cpu picks: clashes swapped at race setup', 'cpu picks: race setup: no CPU has a character of players 1-8') }
     # 12 screens in a 4x3 grid (MKW_TWELVE_VIEW, docs/8-player/66 section 7): players 5-8 on CPU-driven pads as in M8,
     # screens 9-12 follow the next four CPUs. First 12-player milestone; not in -Quick.
     # 9-11 players (a 9-12 pick, MKW_TEST_MENU_PLAYERS=N): players 5-N on CPU-driven pads, 3x3 for 9, 4x3 with 2 / 1
@@ -820,6 +820,9 @@ function Complete-Case($s) {
             if ($text -notmatch 'test: ending the race') { $why += 'race never ended' }
         }
         if ($text -match 'unmapped guest touch(?!es)') { $why += 'unmapped guest touch' }
+        # (The runtime logs only a run's first NULL read or write and lets it pass; real hardware stops there.)
+        $nullTouch = [regex]::Match($text, 'guest NULL pointer dereference: \w+ at 0x[0-9A-Fa-f]+ active=0x[0-9A-Fa-f]+')
+        if ($nullTouch.Success) { $why += $nullTouch.Value }
         if ($text -match 'Runtime error') { $why += 'Runtime error' }
         # Lines the runtime marks as errors: heap check, grown-manager misses, [dvd] and others. In the 40 runs
         # before this check was added the only one was a real failure (no DVD root).
