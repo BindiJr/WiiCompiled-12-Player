@@ -69,6 +69,11 @@ target_include_directories(mkw_front_end_layout_tests PRIVATE "${MKW_TEST_RUNTIM
 target_compile_features(mkw_front_end_layout_tests PRIVATE cxx_std_20)
 add_test(NAME mkw_front_end_layout_tests COMMAND mkw_front_end_layout_tests)
 
+add_executable(mkw_cup_score_tests "${MKW_TEST_RUNTIME_DIR}/tests/cup_score_tests.cpp")
+target_include_directories(mkw_cup_score_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
+target_compile_features(mkw_cup_score_tests PRIVATE cxx_std_20)
+add_test(NAME mkw_cup_score_tests COMMAND mkw_cup_score_tests)
+
 add_executable(mkw_controller_mapping_rules_tests
     "${MKW_TEST_RUNTIME_DIR}/tests/controller_mapping_rules_tests.cpp")
 target_include_directories(mkw_controller_mapping_rules_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")

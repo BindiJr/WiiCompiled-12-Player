@@ -1,0 +1,232 @@
+// Cups and the night (doc 115): the points and coins of each player, race by race, who can still win, who won. Plain
+// numbers, no game and no drawing, so tests/cup_score_tests.cpp can check it. Kept in memory only: the night ends when
+// the game closes.
+//
+// A cup is as many races as the Races row says. A player is a name tag, or a guest from joining to leaving (`Entrant`
+// ids). Only players are in the tables: CPU racers take places and points in the race, as in the game, and that's all.
+// Teams (team VS, battle): the team's total is the sum of its members' in each race, so changing teams between races
+// moves nobody's old points; the cup goes to every member of the winning team.
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace cup_score {
+
+constexpr int kWinPoints = 15; // the game's 1st place, whatever the number of racers
+constexpr int kRaceCoins = 5;  // the most coins of a race (cup_twist.h kMaxCoins)
+
+// One player's race, as it ended.
+struct Result {
+    uint32_t id = 0;
+    int place = 0; // 1 first
+    int points = 0, coins = 0;
+    int team = 0;  // 0 red, 1 blue
+};
+struct Row {
+    uint32_t id = 0;
+    int points = 0, coins = 0;         // the cup's
+    int lastPoints = 0, lastCoins = 0; // the last race's
+    int place = 0;                     // in the last race (0: not in it)
+    int team = 0;
+    bool here = true;                  // in the last race (false: left)
+    int Total() const { return points + coins; }
+};
+struct Player { // the night's
+    uint32_t id = 0;
+    std::string tag; // empty: a guest
+    uint32_t port = 0, card = 0; // their colour and face, as last raced
+    int cups = 0, points = 0;    // (the last cup counts twice)
+};
+struct Won {
+    int number = 0;
+    bool last = false;
+    std::vector<uint32_t> winners; // (a team's: each of them)
+    int team = -1;
+};
+
+struct Cup {
+    int number = 0, length = 4, race = 0; // races done
+    bool teams = false, battle = false, coins = false, last = false;
+    std::vector<Row> rows; // best first
+    std::array<int, 2> teamPoints{}, teamCoins{}, teamLastPoints{}, teamLastCoins{};
+    int leadTeam = 0;
+    bool Running() const { return number > 0 && race < length; }
+    bool Over() const { return number > 0 && race >= length; }
+    int TeamTotal(int t) const { return teamPoints[static_cast<size_t>(t)] + teamCoins[static_cast<size_t>(t)]; }
+};
+
+class Night {
+public:
+    Cup cup;
+    std::vector<Player> players;
+    std::vector<Won> won;
+    bool over = false; // its last cup is done
+
+    // The player on a port: their tag's, else the guest `guest` (0: a new one). Returns their id.
+    uint32_t Enter(uint32_t guest, const std::string& tag, uint32_t port, uint32_t card) {
+        Player* p = nullptr;
+        for (Player& x : players) {
+            if (!tag.empty() && x.tag == tag) p = &x;
+        }
+        if (p == nullptr) {
+            for (Player& x : players) {
+                if (guest != 0 && x.id == guest && x.tag.empty()) p = &x; // (a guest who has named themself keeps their points)
+            }
+        }
+        if (p == nullptr) {
+            players.push_back({});
+            p = &players.back();
+            p->id = ++m_lastId;
+        }
+        if (!tag.empty()) p->tag = tag;
+        p->port = port;
+        p->card = card;
+        return p->id;
+    }
+    const Player* Find(uint32_t id) const {
+        for (const Player& p : players) {
+            if (p.id == id) return &p;
+        }
+        return nullptr;
+    }
+    // The cup a race about to start belongs to: the one running, or a new one (other rules: the unfinished cup is dropped
+    // and its number used again).
+    bool Start(int length, bool teams, bool battle, bool coins) {
+        if (cup.Running() && cup.race > 0 && cup.length == length && cup.teams == teams && cup.battle == battle) return false;
+        if (over) NewNight();
+        const int number = cup.Over() || cup.number == 0 ? cup.number + 1 : cup.number;
+        cup = {};
+        cup.number = number;
+        cup.length = std::max(length, 1);
+        cup.teams = teams;
+        cup.battle = battle;
+        cup.coins = coins;
+        cup.last = m_nextIsLast;
+        return true;
+    }
+    void NextIsLast(bool last) { m_nextIsLast = last; }
+    bool IsNextLast() const { return m_nextIsLast; }
+
+    void Record(const std::vector<Result>& results) {
+        if (!cup.Running()) return;
+        ++cup.race;
+        for (Row& r : cup.rows) {
+            r.here = false;
+            r.place = r.lastPoints = r.lastCoins = 0;
+        }
+        cup.teamLastPoints = cup.teamLastCoins = {};
+        int best[2] = {99, 99};
+        for (const Result& x : results) {
+            Row* row = nullptr;
+            for (Row& r : cup.rows) {
+                if (r.id == x.id) row = &r;
+            }
+            if (row == nullptr) {
+                cup.rows.push_back({});
+                row = &cup.rows.back();
+                row->id = x.id;
+            }
+            row->here = true;
+            row->place = x.place;
+            row->team = x.team & 1;
+            row->lastPoints = x.points;
+            row->lastCoins = cup.coins ? std::clamp(x.coins, 0, kRaceCoins) : 0;
+            row->points += row->lastPoints;
+            row->coins += row->lastCoins;
+            const size_t t = static_cast<size_t>(row->team);
+            cup.teamLastPoints[t] += row->lastPoints;
+            cup.teamLastCoins[t] += row->lastCoins;
+            best[t] = std::min(best[t], x.place);
+        }
+        for (size_t t = 0; t < 2; ++t) {
+            cup.teamPoints[t] += cup.teamLastPoints[t];
+            cup.teamCoins[t] += cup.teamLastCoins[t];
+        }
+        cup.leadTeam = cup.TeamTotal(1) != cup.TeamTotal(0) ? (cup.TeamTotal(1) > cup.TeamTotal(0) ? 1 : 0) : (best[1] < best[0] ? 1 : 0);
+        // (Level: who was ahead in the last race; someone who wasn't in it comes after.)
+        std::stable_sort(cup.rows.begin(), cup.rows.end(), [](const Row& a, const Row& b) {
+            if (a.Total() != b.Total()) return a.Total() > b.Total();
+            return (a.place == 0 ? 99 : a.place) < (b.place == 0 ? 99 : b.place);
+        });
+        if (cup.race >= cup.length) End();
+    }
+
+    int RacesLeft() const { return std::max(cup.length - cup.race, 0); }
+    // A row can still win: everything from here on, the leader nothing more. (Players only; teams aren't worked out.)
+    bool CanWin(size_t row) const {
+        if (row >= cup.rows.size() || cup.teams || cup.battle || !cup.rows[row].here) return false;
+        return cup.rows[0].Total() - cup.rows[row].Total() <= RacesLeft() * (kWinPoints + (cup.coins ? kRaceCoins : 0));
+    }
+    int CanWinCount() const {
+        int n = 0;
+        for (size_t i = 0; i < cup.rows.size(); ++i) n += CanWin(i) ? 1 : 0;
+        return n;
+    }
+    // The row with the most coins of the cup (-1 none has any; level: the higher in the cup).
+    int MostCoins() const {
+        int best = -1;
+        for (size_t i = 0; i < cup.rows.size(); ++i) {
+            if (cup.rows[i].coins > (best < 0 ? 0 : cup.rows[static_cast<size_t>(best)].coins)) best = static_cast<int>(i);
+        }
+        return best;
+    }
+    // The night so far, best first: cups won (the last one twice), then points, then the last cup's order.
+    std::vector<Player> Standing() const {
+        std::vector<Player> all = players;
+        const auto at = [this](uint32_t id) {
+            for (size_t i = 0; i < cup.rows.size(); ++i) {
+                if (cup.rows[i].id == id) return i;
+            }
+            return cup.rows.size();
+        };
+        std::stable_sort(all.begin(), all.end(), [&](const Player& a, const Player& b) {
+            if (a.cups != b.cups) return a.cups > b.cups;
+            if (a.points != b.points) return a.points > b.points;
+            return at(a.id) < at(b.id);
+        });
+        return all;
+    }
+    void NewNight() {
+        for (Player& p : players) p.cups = p.points = 0;
+        won.clear();
+        cup = {};
+        over = m_nextIsLast = false;
+    }
+
+private:
+    uint32_t m_lastId = 0;
+    bool m_nextIsLast = false;
+
+    void End() {
+        Won w;
+        w.number = cup.number;
+        w.last = cup.last;
+        for (const Row& r : cup.rows) {
+            if (cup.teams ? r.here && r.team == cup.leadTeam : &r == cup.rows.data()) w.winners.push_back(r.id);
+        }
+        w.team = cup.teams ? cup.leadTeam : -1;
+        for (Player& p : players) {
+            for (const Row& r : cup.rows) {
+                if (r.id == p.id) p.points += r.Total();
+            }
+            if (std::find(w.winners.begin(), w.winners.end(), p.id) != w.winners.end()) p.cups += cup.last ? 2 : 1;
+        }
+        won.push_back(std::move(w));
+        over = cup.last;
+        m_nextIsLast = false;
+    }
+};
+
+// A random twist (1-5), not `before` (0: any).
+constexpr uint32_t PickTwist(uint32_t random, uint32_t before) {
+    if (before < 1 || before > 5) return 1 + random % 5;
+    const uint32_t k = 1 + random % 4;
+    return k >= before ? k + 1 : k;
+}
+
+} // namespace cup_score

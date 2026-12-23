@@ -1,0 +1,86 @@
+// The cup maths (cup_score.h, doc 115).
+#include "cup_score.h"
+
+#include <cstdio>
+
+using namespace cup_score;
+
+namespace {
+int failures = 0;
+void Expect(bool ok, const char* what) {
+    if (!ok) {
+        ++failures;
+        std::printf("FAIL %s\n", what);
+    }
+}
+using Results = std::vector<Result>;
+} // namespace
+
+int main() {
+    { // Points add up; level at the end: the last race decides.
+        Night n;
+        const uint32_t a = n.Enter(0, "Alex", 0, 8), b = n.Enter(0, "", 1, 9);
+        Expect(a != b && n.Enter(b, "", 1, 9) == b && n.Enter(0, "Alex", 5, 8) == a, "ids: a guest's and a tag's stay theirs");
+        Expect(n.Start(2, false, false, false) && n.cup.number == 1, "the first cup");
+        n.Record(Results{{a, 1, 15, 3}, {b, 2, 12, 5}});
+        Expect(!n.Start(2, false, false, false) && n.cup.race == 1, "the cup goes on");
+        Expect(n.cup.rows[0].id == a && n.cup.rows[1].Total() == 12, "no coins with the twist off");
+        n.Record(Results{{a, 2, 12, 0}, {b, 1, 15, 0}});
+        Expect(n.cup.Over() && n.cup.rows[0].id == b && n.won.size() == 1 && n.won[0].winners == std::vector<uint32_t>{b}, "level: ahead in the last race wins");
+        n.Record(Results{{a, 1, 15, 0}});
+        Expect(n.cup.rows[1].Total() == 27, "nothing after the end");
+        // The last cup twice: a wins it, 2 to 1.
+        n.NextIsLast(true);
+        Expect(n.Start(1, false, false, false) && n.cup.number == 2 && n.cup.last && n.cup.rows.empty(), "the last cup");
+        n.Record(Results{{a, 1, 15, 0}, {b, 2, 12, 0}});
+        Expect(n.over && n.Standing()[0].id == a && n.Standing()[0].cups == 2 && n.Standing()[1].cups == 1, "the last cup counts twice");
+        Expect(n.Start(1, false, false, false) && n.cup.number == 1 && !n.over && n.Find(a)->cups == 0 && n.won.empty(), "a new night");
+    }
+    { // The night level on cups: points.
+        Night n;
+        const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 0);
+        n.Start(1, false, false, true);
+        n.Record(Results{{a, 1, 15, 0}, {b, 2, 12, 5}});
+        Expect(n.cup.rows[0].id == b && n.cup.rows[0].Total() == 17 && n.MostCoins() == 0, "coins win a cup");
+        n.Start(1, false, false, true);
+        n.Record(Results{{a, 1, 15, 9}, {b, 4, 8, 0}});
+        Expect(n.cup.rows[0].Total() == 20, "at most 5 coins a race");
+        Expect(n.Standing()[0].cups == 1 && n.Standing()[1].cups == 1 && n.Standing()[0].id == a && n.Standing()[0].points == 35, "level: the night's points");
+    }
+    { // Late arrivals, leavers, who can still win.
+        Night n;
+        const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 0);
+        n.Start(4, false, false, true);
+        n.Record(Results{{a, 1, 15, 5}, {b, 2, 12, 0}});
+        const uint32_t c = n.Enter(0, "", 1, 0); // (b left; c on the same port)
+        Expect(c != b, "someone new on the port is someone new");
+        Expect(!n.Start(4, false, false, true), "the cup goes on without them");
+        n.Record(Results{{a, 1, 15, 5}, {c, 2, 12, 0}});
+        Expect(n.cup.rows.size() == 3 && n.cup.rows[1].id == c && n.cup.rows[2].id == b && !n.cup.rows[2].here && n.cup.rows[2].Total() == 12,
+               "level: who raced comes before who left, whose row stays");
+        Expect(n.CanWin(0) && n.CanWin(1) && !n.CanWin(2) && n.CanWinCount() == 2, "who left can't win");
+        n.Record(Results{{a, 1, 15, 5}, {c, 12, 0, 0}}); // 60 to 12, one race left (20 at most)
+        Expect(n.CanWin(0) && !n.CanWin(1) && n.CanWinCount() == 1, "48 behind with 20 to win");
+        Expect(n.Start(8, false, false, true) && n.cup.number == 1 && n.cup.rows.empty(), "other rules: a fresh cup, the same number");
+    }
+    { // Teams: the coins in the team's total; someone changing teams leaves their points; level: the last race.
+        Night n;
+        const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 0), c = n.Enter(0, "", 2, 0);
+        n.Start(2, true, false, true);
+        n.Record(Results{{a, 1, 15, 0, 0}, {b, 2, 9, 4, 1}, {c, 3, 5, 0, 0}});
+        Expect(n.cup.TeamTotal(0) == 20 && n.cup.TeamTotal(1) == 13 && n.cup.leadTeam == 0 && n.CanWinCount() == 0, "team totals");
+        n.Record(Results{{a, 3, 5, 0, 0}, {b, 1, 15, 0, 1}, {c, 2, 9, 0, 1}});
+        Expect(n.cup.TeamTotal(0) == 25 && n.cup.TeamTotal(1) == 37 && n.won[0].team == 1 && n.won[0].winners.size() == 2 && n.Find(a)->cups == 0 && n.Find(c)->cups == 1,
+               "the winning team's members each win the cup");
+        n.Start(1, true, false, true);
+        n.Record(Results{{a, 2, 9, 0, 0}, {b, 1, 9, 0, 1}});
+        Expect(n.cup.leadTeam == 1, "teams level: ahead in the last race");
+    }
+    for (uint32_t before = 0; before <= 5; ++before) {
+        uint32_t seen = 0;
+        for (uint32_t r = 0; r < 40; ++r) seen |= 1u << PickTwist(r, before);
+        Expect(seen == (before == 0 ? 0x3Eu : 0x3Eu & ~(1u << before)), "a random twist, never the last cup's");
+    }
+    std::printf(failures == 0 ? "cup scores: all clear\n" : "cup scores: %d failures\n", failures);
+    return failures == 0 ? 0 : 1;
+}
