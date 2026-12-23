@@ -984,10 +984,11 @@ void AwardsRacersLocal() {
     g_awardsLocalCount = 0;
 }
 void PodiumInitAwards(bool before); // menu_front_end_podium.part.h (our cup's order and winners)
+bool PodiumLoser(uint32_t racer);
 extern "C" void Racedata_InitAwards_80530864(CpuContext* ctx) {
     g_awardsLocalCount = 0;
     for (uint32_t r = kNativeLocals; r < kPlayerCount && g_awardsLocalCount < g_awardsLocals.size(); ++r) {
-        if (g_lastRaceTable.RacerHas(r, kEvLocalAtBuild)) {
+        if (g_lastRaceTable.RacerHas(r, kEvLocalAtBuild) && !PodiumLoser(r)) {
             g_awardsLocals[g_awardsLocalCount++] = static_cast<uint8_t>(r);
         }
     }

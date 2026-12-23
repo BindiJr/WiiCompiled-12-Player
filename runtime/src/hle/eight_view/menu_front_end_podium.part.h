@@ -178,9 +178,17 @@ bool PodiumStep(CpuContext* ctx, uint32_t section, PADStatus* statuses) {
 } // namespace
 
 // Racedata::InitAwards' hook (screens.part.h), before and after the game's own. It takes the first three by place for the
-// GP's ceremony only (a VS ceremony has racer 0 alone, whoever won), and the winning team by the racers' points rather
-// than by who won: so the VS one is picked as the GP's, and the points are the winning team's while it looks. After: the
-// real points, which the rows show (the third scenario).
+// GP's ceremony only (a VS ceremony has racer 0 alone, whoever won): so the VS one is picked as the GP's. With teams it
+// takes the team with more points among the first SIX racers (the ceremony's player count), or the other one if no local
+// player among those six is on it: winners who are all players 7-12 would lose. So while it looks the losers have the
+// points and aren't local (PodiumLoser): whoever the first six are, that leaves the winners. After: the real points and
+// players, which the rows show (the third scenario).
+bool PodiumLoser(uint32_t racer) {
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    if (!g_podium.on || !racedata.Valid() || racer >= mkw::kRacerCount) return false;
+    return (g_podium.type == kAwardTeamVs || g_podium.type == kAwardBattle) && g_podium.place[racer] != 0 &&
+           static_cast<int>(racedata.Menu().Player(racer).Team().Get()) != g_podium.team;
+}
 void PodiumInitAwards(bool before) {
     const mkw::Racedata racedata = mkw::Racedata::Get();
     if (!g_podium.on || !racedata.Valid()) return;
@@ -189,7 +197,8 @@ void PodiumInitAwards(bool before) {
     if (before) {
         for (uint32_t r = 0; r < mkw::kRacerCount && teams; ++r) {
             const mkw::ScenarioPlayer racer = menu.Player(r);
-            SetPoints(racer.Address(), g_podium.place[r] != 0 && static_cast<int>(racer.Team().Get()) == g_podium.team ? 1 : 0);
+            SetPoints(racer.Address(), PodiumLoser(r) ? 1 : 0);
+            if (PodiumLoser(r)) racer.PlayerType().Set(mkw::ScenarioPlayer::kTypeCpu);
         }
         if (g_podium.type == kAwardVs) menu.Settings().GameType().Set(kAwardGp);
         return;
@@ -197,6 +206,7 @@ void PodiumInitAwards(bool before) {
     std::string log;
     for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
         SetPoints(rows.Player(r).Address(), g_podium.points[r]);
+        if (g_podium.place[r] != 0) rows.Player(r).PlayerType().Set(mkw::ScenarioPlayer::kTypeLocal);
         const mkw::ScenarioPlayer racer = racedata.Race().Player(r);
         if (racer.PlayerType().Get() != mkw::ScenarioPlayer::kTypeNone) {
             log += " " + std::to_string(racer.CharacterId().Get()) + "/" + std::to_string(racer.KartId().Get());
