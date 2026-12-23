@@ -224,7 +224,7 @@ from behind also uses the bottom edge.
 | Looks like | A coin and a number before the name over the kart | A stack of coins floating over the kart, growing |
 | At 12 players | A readable number | Far karts' piles are a few pixels high; 3 and 4 look the same |
 | When you see it | Whenever the game shows that kart's name | On every kart in view |
-| Cost (race stats worker, doc 114 section 7 on `w/cup-twist-study`) | Next to nothing: the game's font has the coin, and a prototype ran on 12 screens | An estimated 1.5 ms a frame at 12 players. VS races don't load the coin model, so it needs new loading and four new hooks |
+| Cost (race stats worker, doc 114 section 7 on `w/cup-twist-study`) | 20 to 40 more draws a frame out of about 3,900, measured on 12 screens with a prototype: the game's font has the coin | An estimated 1.5 ms a frame at 12 players. VS races don't load the coin model, so it needs new loading and four new hooks |
 
 The own-screen count isn't prototyped. The prototype showed the count *instead of* the name; name and coins together is
 still to build. In the 8- and 12-player grids only players' names show, so CPUs' coins would not.
@@ -260,6 +260,10 @@ CPUs don't aim for coins**, so this shows rough sizes, not how people will play.
 - **One throw pays once.** One lightning hit nine racers and was worth the full 5 coins in Bounty and in Giant killer. One
   blue shell hit four. One lightning or one blast should be 1 coin, however many it hits.
 - Bounty and Slipstream stay as they are. Giant killer keeps 1, and 2 for hitting 1st place.
+
+**What can't pay yet:** running into someone with a star, mega mushroom or Bullet Bill. The recorder doesn't know who did it, so
+Bounty, Giant killer and Revenge would miss those hits until it does (doc 114 section 7). Shells, bananas, fake boxes, bombs and the
+blue shell are known at the moment of the hit; lightning and POW can be matched live too.
 
 ### Does it stay fair?
 
