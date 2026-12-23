@@ -121,6 +121,8 @@ course makes someone fall, best lap ever per tag and course, head-to-head record
 - **At race end** (doc 94's UpdatePoints hook) the state and the used part of the buffer are copied to a snapshot with the
   names, points and times (about 20-40 µs on the game thread, logged as `race end: ... game thread N us`); a writer thread
   formats and writes it.
+- **After the line nothing counts:** a finished racer's kart is driven on by the game; the step sample and every hook
+  skip a racer from the step it finished (checked: no event but place changes after any racer's line in a full race).
 - **A race left from the pause menu is not kept** (no UpdatePoints, no record: the same rule as doc 94's results). The next
   race starts a fresh recording.
 
@@ -137,8 +139,12 @@ Stats/
 **JSON Lines** (one JSON object per line), every line with `"v": 1`:
 - Readable by hand, by Python/pandas and by a spreadsheet import; a new field doesn't break old readers.
 - **Raw events are kept** in the race file, so a stat thought of later is worked out from old races.
-- Header: mode, course, course id, cc, race number, racers, players, steps, events, `eventsDropped`, `cutShort`,
-  `stepsPerSecond` (60).
+- Header: mode, course, course id, cc, race number, `set`, `setRace`, `laps`, racers, players, steps, events,
+  `eventsDropped`, `cutShort`, `stepsPerSecond` (60).
+- **Set id**: the results export's set (its files' name, `<set start>_<mode>`, e.g. `2026-12-23_02-53-59_vs`), the same
+  for every race of one set, with `setRace` its number in the set. A set starts at the game's race number 0, a change of
+  mode or a race number that doesn't follow (doc 94); the same rule is kept here when the results export is off. A cup id
+  waits for the user's picks (doc 115).
 - Racer summary: racer, player (P#), `tag {id, name}` or `"guest": "Guest P5"` or `"cpu": true`, character, vehicle,
   drift, team, place, points, total, time, and the stats of section 5.
 - Event: `{"t":2512,"k":"hit","r":12,"o":6,"op":11,"item":"blue","p":1,"n":7}`: step, kind, racer, other, other's place,
@@ -170,6 +176,11 @@ gone	<id>	<name>          (a deleted tag, once deleting is built: its id is neve
 
 - Why a separate file: today's builds read `tag` lines with extra fields but their Save drops them, so an id written into
   `name-tags.txt` would be lost the first time an older build saved. The tags file is not changed at all.
+- **An ids file that exists but doesn't read cleanly** (can't be opened, a bad line, cut short: every line SaveIds writes
+  ends in a newline) is never written over that session. It is copied aside to `name-tag-ids.txt.unreadable-<unix
+  time>` and the log says so; the ids that did read are used and no new ids are given, so a tag whose id was lost records
+  `"tag": {"id": null, "name": ...}` and no tag file until someone repairs the file. A missing file is a first run.
+  Checked Dec 23 with the last line cut: the file was left byte for byte, 10 of 11 ids kept.
 - At load, each tag gets its live id from the ids file, or a new one; new ids are saved at once (the ids file only), so a
   crash before the next save can't hand a tag a different id. Log: `name tags: 11 loaded (11 new ids)`.
 - Adding a tag whose name still has a live id reuses it (a tag removed and made again keeps its history). Only a real
@@ -184,8 +195,11 @@ normal mode; the rest are recorded in probe mode only.
 
 | Stat (summary field) | How | Status |
 |---|---|---|
-| place, points, total, timeMs, finished, character, vehicle, drift, team | race end, as doc 94 | exact; matched the results page (12 of 12) |
-| raceSec, firstSec (time in 1st), bestPlace, worstPlace, placesGained, placesLost | step sample, Raceinfo place | exact |
+| place, points, total, timeMs, character, vehicle, drift, team | race end, as doc 94 | exact; matched the results page (12 of 12) |
+| finished, finishEstimated | the game marks every racer finished when the race ends; one who really crossed has race completion ≥ laps + 1. Below that the time is the game's estimate (or MKW_TEST_END_RACE's): `"finished": false, "finishEstimated": true` | checked: natural 3-lap race (11 of 12 crossed, 1 estimated at 3.01) and a cut race (all estimated) |
+| lapsMs | the game's lap splits (RaceinfoPlayer +0x3C, a Timer per lap: race time at each line), laps completed only | exact: the last split equals the finish time |
+| raceSec, firstSec (time in 1st) | step sample, Raceinfo place, up to the racer's line | exact |
+| bestPlace, worstPlace, placesGained, placesLost | a place counts once **held for 1 s (60 steps)**; the start and close fights change places every step. The raw `place` events keep every change | rule, not a game number |
 | boostSec, mushroomBoostSec, airSec, wheelieSec | state bits 0x100000, 0x4000000; airtime > 0; 0x20000000 | exact |
 | offroadSec | on the ground, not boosting, surface factor (KartMove +184) < 0.95 | exact to the game's factor |
 | draftSec | slipstream charge (KartMove +240) rising | exact; **who** is not recorded (the game doesn't keep it) |
@@ -194,14 +208,16 @@ normal mode; the rest are recorded in probe mode only.
 | miniTurbos, falls | Kart::Movement::ReleaseMT, Kart::Collision::ActivateOOB | exact |
 | itemsGot, itemsUsed, itemsLost, used {by item}, blueShellsSent | the held item's id and count each step; a drop within a step of LoseItemFromDmg is lost, not used | confirmed: item ids follow the game's list (0 green ... 7 blue ... 18 triple banana), matched in every probe |
 | hitsTaken | Kart::Damage::SetDamage, **one per run**: SetDamage repeats every step while the cause lasts (a star or mega kart overlapping) | confirmed |
+| hitBy {what} | adds up to hitsTaken: the item (as below), `kart` (damage type 3, a star, mega or bullet kart's contact; who isn't recorded), or `other` with `otherHitTypes` {damage type: count} (types 1, 6, 13, 17 seen; not named yet) | exact count; `other` not named |
 | hitsDealt, selfHits, hitBy {item}, hitWith {item}, nemesis | Item::Obj::OnPlayerCollision in the same or last step: the object's kind (obj +4) and owner (**obj +0xC, u8, 0-based racer**) | confirmed: every item hit's owner used that item (VS and battle, 50+ hits) |
 | lightning and POW hits | no item touch: SetDamage type 10 (lightning) and 11 (POW); the writer gives them to the racer who used lightning within 3 steps, or the last POW in the 4 s before | matched by timing, marked `"from":"timing"` |
 | balloonsPopped / balloonsLost, coinHitsDealt / coinHitsTaken | GMDataBalloonBattle / GMDataCoinBattle::OnItemCollision: r4 attacker, r5 victim (0-based) | confirmed: 21 of 21 balloon and 11 of 11 coin calls matched an item hit |
 
+| tricks | Kart::Trick::Start (80575EE8) and Kart::TrickBike::Start (80576758), one per racer per step | confirmed: 0 a racer on Luigi Circuit, 5-15 a racer over 3 laps of DK Summit (karts and bikes) |
+
 Not written in normal mode (probe only):
-- **tricks**: KartStatus +0x8 bit 0x20 never rose on DK Summit, so it isn't the trick bit. Needs the trick function (a hook).
 - **battle kart bumps and falls** (OnKartCollision, OnOOBCollision): one call each in the probes, not enough to confirm.
-- Kart bumps in VS, the start boost, boost-pad vs mushroom split, course hazards by kind, lap times: not built yet.
+- Kart bumps in VS, the start boost, boost-pad vs mushroom split, course hazards by kind (in `other`): not built yet.
 
 Damage types seen (SetDamage r4, the `n` of a hit event): 0 banana spin, 2 shell hit, 3 kart contact (star, mega), 6, 7
 blue shell blast, 10 lightning, 11 POW, 13, 17. Recorded raw.
@@ -217,3 +233,8 @@ Target: too small to measure; never over 0.05 ms a frame at 12 screens.
 - Same race on and off: Test-SimDiff (seeded all-CPU race, 40 s) run twice, with `MKW_RACE_STATS=1` and without. Each
   passed on its own (8-view on = on2 = off), and the traces of the two runs are identical over all 2811 compared ticks,
   8-view on and off. The probe and normal runs of the same test race also came out identical (places, walls, hits).
+- Again after the review fixes (609af11): both SimDiffs pass and their traces are identical over 2811 ticks; M8, B8, M12,
+  FETAGMAKE then FETAGFIND pass with the switch on. A full 3-lap 12-player race on DK Summit came out the same in probe and
+  normal mode; its laps add up to each finish time to the millisecond. Game thread at race end 26 µs (probe mode logs
+  more and takes ~0.9 ms). The trick hooks run per trick, not per step: no new timing.
+- placesGained/Lost with the 1 s rule, 3 laps of a 12-CPU pack: 14-34 gained a racer (it was 34 in 90 s before).
