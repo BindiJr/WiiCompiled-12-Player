@@ -635,6 +635,7 @@ extern "C" void LayoutUIControl_Draw_8063db84(CpuContext* ctx) {
     const SavedRegs regs = SaveRegisters(ctx);
     MKW_GUEST_NEXT(8063DB84)(ctx);
     EightViewMenuAfterControlDraw(ctrl);
+    CupTwistAfterControlDraw(ctx, ctrl, regs); // the cup twist's coin stack over a count (cup_twist_hud.part.h)
     if (g_wipeRedrawing || !HudForSpectators() || g_state.nativeScreens < 3) {
         return;
     }

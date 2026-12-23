@@ -278,3 +278,4 @@ void PlaceGrid(uint32_t page) {
 #include "eight_view/menu_screen_panels.part.h"
 #include "eight_view/menu_front_end.part.h"
 #include "eight_view/menu_front_end_models.part.h"
+#include "eight_view/cup_twist_texts.part.h"

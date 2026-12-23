@@ -48,6 +48,9 @@ extern "C" void RaceHUD_UpdateRaceBalloons_80858ae4(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80858AE4, RaceHUD_UpdateRaceBalloons_80858ae4, "RaceHUD_UpdateRaceBalloons_80858ae4");
 
+void CupTwistBalloonNamed(uint32_t balloon, uint32_t racer); // cup_twist_hud.part.h (end of this file)
+void CupTwistBalloonCoins(CpuContext* ctx, uint32_t balloon);
+
 // CtrlRaceNameBalloon::UpdatePosition places the balloon's pane (+0x180) at the racer's projected
 // position each frame. Balloons are sized for a 4-player quadrant and long names ran past the
 // edge of a cell, so shrink the pane around that anchor point (the grid table's balloon scale,
@@ -66,6 +69,7 @@ bool IsPlayerRacer(uint32_t racer) {
 extern "C" void CtrlRaceNameBalloon_UpdatePosition_807f1094(CpuContext* ctx) {
     const uint32_t balloon = ctx->gpr[3];
     MKW_GUEST_NEXT(807F1094)(ctx);
+    CupTwistBalloonCoins(ctx, balloon); // (nothing with the twist off)
     if (g_hudPage == 0) {
         return;
     }
@@ -148,6 +152,7 @@ extern "C" void CtrlRaceNameBalloon_UpdateInfo_807f0044(CpuContext* ctx) {
     if (screen < 0) {
         MKW_GUEST_NEXT(807F0044)(ctx);
         if (changed) ShowNameTag(ctx, balloon, racer, "chara_name");
+        if (changed) CupTwistBalloonNamed(balloon, racer);
         return;
     }
     const mkw::ScopedGuestWrite<uint32_t> local(mkw::RaceScenario(scenario).Player(racer).PlayerType(),
@@ -156,6 +161,7 @@ extern "C" void CtrlRaceNameBalloon_UpdateInfo_807f0044(CpuContext* ctx) {
     MKW_GUEST_NEXT(807F0044)(ctx);
     g_colourSlotOverride = -1;
     if (changed) ShowNameTag(ctx, balloon, racer, "chara_name");
+    if (changed) CupTwistBalloonNamed(balloon, racer);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807F0044, CtrlRaceNameBalloon_UpdateInfo_807f0044, "CtrlRaceNameBalloon_UpdateInfo_807f0044");
 
@@ -465,3 +471,5 @@ extern "C" void RaceHUD_OnItemObjTargeting_80858a50(CpuContext* ctx) {
     TargetSpectatorBalloons(ctx, obj);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80858A50, RaceHUD_OnItemObjTargeting_80858a50, "RaceHUD_OnItemObjTargeting_80858a50");
+
+#include "cup_twist_hud.part.h" // the cup twist's coins on the HUD

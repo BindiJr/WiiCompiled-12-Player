@@ -573,10 +573,20 @@ void ForcePaneShown(uint32_t pane, int depth) {
     }
 }
 
+} // namespace
+// The cup twist's coin count and its pop-up in a VS race (cup_twist_hud.part.h): placed by their own rule, not as
+// battle's count. False for every control when no twist is shown.
+bool TwistCoinsControl(const std::string& name);
+bool PlaceTwistCoins(uint32_t pane, const HudControl& c, uint32_t owner, const Rect& cell, float baseScale);
+namespace {
+
 // From DrawSharedHud, after today's placement of a control (hud.part.h): with the solver on, the place, lap and item
 // window of a compact grid go where SolveCell puts their boxes. `baseScale`: the control's root scale before
 // placement (its 4-player variant scale). True when it placed the control.
 bool ApplyHudSolver(uint32_t pane, const HudControl& c, uint32_t owner, const Rect& cell, float baseScale) {
+    if (HudSolverOn() && owner < kMaxScreens && TwistCoinsControl(c.name)) {
+        return PlaceTwistCoins(pane, c, owner, cell, baseScale);
+    }
     const int elem = ElemOf(c.name);
     if (!HudSolverOn() || elem < 0 || owner >= kMaxScreens) {
         return false;
@@ -586,7 +596,7 @@ bool ApplyHudSolver(uint32_t pane, const HudControl& c, uint32_t owner, const Re
     std::array<float, 3> base{};
     bool battle = false;
     for (const HudControl& o : g_hudControls) {
-        const int e = o.owner == static_cast<int32_t>(owner) ? ElemOf(o.name) : -1;
+        const int e = o.owner == static_cast<int32_t>(owner) && !TwistCoinsControl(o.name) ? ElemOf(o.name) : -1;
         battle |= e >= 0 && (o.name.rfind("CtrlRacePoint", 0) == 0 || o.name.rfind("BattleAddPoint", 0) == 0);
         const MeasuredControl* m = e >= 0 ? MeasuredOf(o.ctrl) : nullptr;
         if (m != nullptr && g_baseScale[owner][static_cast<size_t>(e)] > 0.0f) {
