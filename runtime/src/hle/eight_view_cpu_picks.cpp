@@ -144,7 +144,7 @@ void SwapClashes(CpuContext* ctx, const mkw::RaceScenario& menu, uint32_t player
             return;
         }
         racer.CharacterId().Set(pick);
-        RT_LOGF("eight-view", "cpu picks: racer %u's character %u -> %u (still a player's after the game's pickers)%c", cpu + 1,
+        RT_LOGF("eight-view", "cpu picks: racer %u's character %u -> %u (it was a player's)%c", cpu + 1,
                 old, pick, 10);
     }
 }
@@ -182,6 +182,14 @@ bool AfterExtraPicks(uint32_t racedata, CpuContext* given) {
     LogRacers(menu, "CPU has a player's character");
     CpuContext* ctx = given != nullptr ? given : TryGetCpuContext();
     if (ctx == nullptr) {
+        return true;
+    }
+    if (!mkw::SectionMgr::Get().Section().Valid()) {
+        // Race setup: the menus' section is gone, the race's not made yet. The game's vehicle picker asks the section
+        // which menus it is in (for the room's vehicle rule), read through NULL here until Dec 22, 2026. So no
+        // game pickers: only the clashing CPUs change, keeping their vehicles.
+        SwapClashes(ctx, menu, players);
+        LogRacers(menu, "clashes swapped at race setup");
         return true;
     }
     {
