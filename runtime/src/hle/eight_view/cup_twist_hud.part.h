@@ -396,10 +396,25 @@ void PlaceTwistCoins14(uint32_t ctrl) {
     // side and the bottom as the lower of the place and lap is from its own side and the bottom.
     const float fallback = std::max(6.0f, 0.066f * r.h);
     float sideGap = fallback, endGap = fallback;
-    if (havePlace || haveLap) {
+    // Kept once the race runs with the place drawn: the place hides and pops (a hit, a place change, a blooper), and
+    // measured from the lap alone the count jumped ~35 units in and ~25 up (3 players, Dec 23). Per screen, per layout.
+    struct Gaps {
+        uint32_t screens = 0;
+        float region = 0.0f, side = 0.0f, end = 0.0f;
+    };
+    static std::array<Gaps, kNativeLocals> s_gaps{};
+    Gaps& kept = s_gaps[owner];
+    const mkw::Raceinfo raceInfo = mkw::Raceinfo::Get();
+    const bool raceRuns = raceInfo.Valid() && raceInfo.RaceStage().Get() >= mkw::Raceinfo::kStageRace;
+    if (kept.screens == screens && kept.region == r.w * 10000.0f + r.h && raceRuns) {
+        sideGap = kept.side;
+        endGap = kept.end;
+    } else if (havePlace || haveLap) {
         const Box14& ref = havePlace && (!haveLap || place.y0 <= lap.y0) ? place : lap;
         sideGap = std::clamp(std::min(ref.x0 - r.x, r.x + r.w - ref.x1), 2.0f, 0.25f * r.w);
         endGap = std::clamp(ref.y0 - (r.top - r.h), 2.0f, 0.25f * r.h);
+        if (raceRuns && havePlace) kept = {screens, r.w * 10000.0f + r.h, sideGap, endGap};
+        else if (!raceRuns) kept.screens = 0; // (a new race measures again)
     }
     const float bottom = r.top - r.h + endGap;
     const float sx = Pane(countPane).ScaleX().Get(), sy = Pane(countPane).ScaleY().Get();
