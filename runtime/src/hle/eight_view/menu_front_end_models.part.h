@@ -407,7 +407,9 @@ void DropMiiModel(CpuContext* ctx, uint32_t p) {
 // presses A on Go, everyone picks (TVs, character, vehicle, drift, teams), until n sets are done. With MKW_CAPTURE_DIR a
 // picture of each return (fe-return-NN).
 void FrontEndSetsTest() {
-    static const uint32_t s_sets = EnvU("MKW_TEST_FRONT_END_SETS", 0);
+    // N sets as the rules have them, or NRR: N sets of 1 << RR races (201: two sets of 2; 103: one of 8).
+    static const uint32_t s_value = EnvU("MKW_TEST_FRONT_END_SETS", 0), s_sets = s_value >= 100 ? s_value / 100 : s_value;
+    if (s_value >= 100 && g_fe.testStart > 0) g_fe.races = s_value % 100 % static_cast<uint32_t>(kRaceCounts.size());
     if (s_sets == 0 || g_fe.testStart == 0 || g_fe.visits <= 1) return;
     static uint32_t s_visit = 0, s_set = 1;
     if (g_fe.screen != 0) g_fe.rulesOpen = false; // (as Go does: the test's first set starts without it, off the Rules page)
