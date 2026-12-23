@@ -50,7 +50,14 @@ the stand, the drivers and the rows all read the same numbers, and it happens af
 - `PodiumStep` keeps the controllers where the game looks for them.
 
 **Players only**, as on Cup is over: no CPUs on the stand or in the rows. With two players the third step is empty.
-Always the winners' version: a cup is between the players and Cup is over names one of them (or a team) as its winner,
+**The line over the rows** (user, Dec 23: "Winner's name"): in VS "Mason wins!", the winner named as on Cup is over (tag,
+Mii's name or character), for the game's "You got 1st place!". Teams keep the game's "The blue team wins!".
+`PodiumWinnerLine`, from the rows' hook: the page sets its line just before the rows.
+
+**Level team cups:** both teams win (user, Dec 23). The game's own tie (winner 2, the losers' scene on the hill), with
+both teams' players in it and "Both teams win!" for its "Tie". The winners' scene was tried: nobody stands on it.
+
+Otherwise always the winners' version: a cup is between the players and Cup is over names one of them (or a team) as its winner,
 also with CPUs ahead. The losers' version was run too (12 players on their karts on a hill): places being the players',
 it said "You got 1st place!" over the sad scene.
 
@@ -70,7 +77,10 @@ Headless, two one-race cups each (`MKW_TEST_FRONT_END_SETS=200`). Pictures: `not
 | Team VS, 8 against 4 | the four on the stand; red's seventh and eighth in the right column's last rows, in red |
 | Balloon Battle, 12 players; Coin Runners, 8 | the winning team on the stand |
 | 11 players on one character, with name tags | each has a figure, a tag and a colour |
-| Three Miis among 8 | each has its own face |
+| Three Miis among 8 | each has its own face; a Mii winner is named |
+| Winner with the widest tag (8 W) | the line squeezes to fit |
+| Level battle, 12 players, and 8 without CPUs | both teams on the hill, "Both teams win!", as on Cup is over |
+| Coin Runners, 8 players and CPUs | only the players in it |
 | A from frame 100 | the ceremony is skipped |
 | No A for 40 seconds | the results stay up |
 | `MKW_FRONT_END_PODIUM=0` | straight to Cup is over; the second cup's starting order is the same as with it |
@@ -82,7 +92,6 @@ team), `MKW_TEST_PODIUM_LOSE=1` (the losers' version).
 
 ## 5. Open
 
-- "You got 1st place!" is the game's line for one player at a TV. With 12 people "Mason wins!" would read better.
 - Players only, and always the winners' version, are our choices, for the user to confirm.
 - The racers InitAwards picks to drive show in the losers' version. None was seen in 40 seconds of the winners'; whether
   the original shows them there wasn't checked.

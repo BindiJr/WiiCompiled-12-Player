@@ -23,6 +23,7 @@ namespace {
 constexpr uint32_t kSectionAwardVs = 0x36, kSectionAwardTeamVs = 0x37, kSectionAwardBattle = 0x38;
 constexpr uint32_t kGameModeAwards = 11, kAwardGp = 7, kAwardVs = 8, kAwardTeamVs = 9, kAwardBattle = 10, kAwardLosers = 12;
 constexpr uint32_t kCourseWinners = 55, kCourseLosers = 56;
+constexpr int kNeitherTeam = 2; // (SectionParams' winner: a draw)
 constexpr uint32_t kScenarioSize = 0xBF0;
 constexpr uint32_t kAwardsScenarioOffset = 0x1800;                                 // (Racedata's third scenario: the rows')
 constexpr uint32_t kRacerPrevPoints = 0xD8, kRacerPoints = 0xDA, kRacerPrevPlace = 0xE0, kRacerPlace = 0xE1;
@@ -32,10 +33,11 @@ struct Podium {
     uint32_t type = 0;    // the ceremony's game type
     int team = 0;         // the winning team (type 9, 10)
     std::array<int, mkw::kRacerCount> points{}, place{}; // by racer: the cup's total, 1 first (0: not in it)
+    std::array<uint32_t, mkw::kRacerCount> racerTeam{};
     std::array<int, mkw::kRacerCount> row{};  // with teams: the racer's row of the results (0 first), -1 none
     uint32_t firstRow = 0, rowCalls = 0;      // (the results page's rows: PodiumResultRow)
-    std::string winner;   // VS: who won, as Cup is over names them (UTF-8)
-    bool lineSet = false; // (the results' line has them)
+    std::string line;     // our words for the results' line (UTF-8), empty: the game's
+    bool lineSet = false; // (they are on it)
     uint32_t frames = 0;  // in the ceremony's section
     std::vector<uint32_t> menu; // the menu scenario as the last race left it
 };
@@ -82,16 +84,19 @@ bool PreparePodium() {
             if (id[r] == 0 || id[r] != row.id || g_podium.place[r] != 0) continue;
             g_podium.place[r] = ++place;
             g_podium.points[r] = row.Total();
-            if (place == 1 && !cup.teams && !cup.battle) g_podium.winner = WinnerName(port[r], menu.Player(r).CharacterId().Get());
+            if (place == 1 && !cup.teams && !cup.battle) g_podium.line = WinnerName(port[r], menu.Player(r).CharacterId().Get()) + " wins!";
             log += " " + std::to_string(place) + ":racer " + std::to_string(r + 1) + "/" + std::to_string(row.Total());
             break;
         }
     }
     if (place == 0) return false; // (nothing written yet)
-    g_podium.team = cup.leadTeam;
+    g_podium.team = cup.teamsLevel ? kNeitherTeam : cup.leadTeam;
     // Always the winners' ceremony: a cup is between the players, and one of them (or a team of them) has won it, also
     // with CPUs ahead. The losers' one would say "You got 1st place!" over a sad scene. (Test: MKW_TEST_PODIUM_LOSE=1.)
-    const bool won = EnvU("MKW_TEST_PODIUM_LOSE", 0) == 0;
+    // Level teams both win the cup (user, Dec 23): the game's own tie, the losers' scene with no winner, but with both
+    // teams in it (PodiumInitAwards) and our words for "Tie". (The winners' scene has nobody on the stand then.)
+    if (cup.teamsLevel) g_podium.line = "Both teams win!";
+    const bool won = EnvU("MKW_TEST_PODIUM_LOSE", 0) == 0 && !cup.teamsLevel;
     const uint32_t kind = cup.battle ? kAwardBattle : cup.teams ? kAwardTeamVs : kAwardVs;
     g_podium.type = won ? kind : kAwardLosers;
     // With teams a place is within the team, as the game has it: team 0's six are the results' left column, team 1's the
@@ -114,6 +119,7 @@ bool PreparePodium() {
             g_podium.row[r] = at < 6 ? t * 6 + at : (1 - t) * 6 + 12 - size[t] + (at - 6);
         }
     }
+    for (uint32_t r = 0; r < mkw::kRacerCount; ++r) g_podium.racerTeam[r] = menu.Player(r).Team().Get();
     int last = place;
     for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
         const mkw::ScenarioPlayer racer = menu.Player(r);
@@ -130,7 +136,7 @@ bool PreparePodium() {
     settings.GameType().Set(g_podium.type);
     g_podium.on = true;
     RT_LOGF("eight-view", "podium: cup %d, type %u%s, places:%s%c", cup.number, g_podium.type,
-            kind == kAwardVs ? "" : g_podium.team == 0 ? ", team 0 won" : ", team 1 won", log.c_str(), 10);
+            kind == kAwardVs ? "" : g_podium.team == kNeitherTeam ? ", level" : g_podium.team == 0 ? ", team 0 won" : ", team 1 won", log.c_str(), 10);
     return true;
 }
 
@@ -201,12 +207,15 @@ void PodiumInitAwards(bool before) {
             SetPoints(racer.Address(), PodiumLoser(r) ? 1 : 0);
             if (PodiumLoser(r)) racer.PlayerType().Set(mkw::ScenarioPlayer::kTypeCpu);
         }
+        // Level: everyone on one team while it looks, so both teams drive.
+        for (uint32_t r = 0; r < mkw::kRacerCount && g_podium.team == kNeitherTeam; ++r) menu.Player(r).Team().Set(0u);
         if (g_podium.type == kAwardVs) menu.Settings().GameType().Set(kAwardGp);
         return;
     }
     std::string log;
     for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
         SetPoints(rows.Player(r).Address(), g_podium.points[r]);
+        rows.Player(r).Team().Set(g_podium.racerTeam[r]);
         if (g_podium.place[r] != 0) rows.Player(r).PlayerType().Set(mkw::ScenarioPlayer::kTypeLocal);
         const mkw::ScenarioPlayer racer = racedata.Race().Player(r);
         if (racer.PlayerType().Get() != mkw::ScenarioPlayer::kTypeNone) {
@@ -231,12 +240,14 @@ uint32_t PodiumResultRow(uint32_t item, uint32_t racer) {
 
 // The same hook, the row filled: a VS cup's line names the winner ("Mason wins!", as the game's own "The blue team
 // wins!"), in place of "You got 1st place!", which is for one player at a TV (user, Dec 23, 2026: "Winner's name"). The
-// page set its line just before the rows (PrepareCongratulations, USA 0x806229A0: a control at page +1160).
+// page set its line just before the rows (PrepareCongratulations, USA 0x806229A0: a control at page +1160). A level team
+// cup's says "Both teams win!" for the game's "Tie".
 void PodiumWinnerLine(CpuContext* ctx, uint32_t item, uint32_t racer) {
-    constexpr uint32_t kLineControl = 1160, kFirstRow = 1532, kRowBytes = 372, kFirstPlaceLine = 1219;
+    constexpr uint32_t kLineControl = 1160, kFirstRow = 1532, kRowBytes = 372, kFirstPlaceLine = 1219, kTieLine = 1218;
+    constexpr uint32_t kTiePane = 0x80892A80 + 601; // (the pane's name, as PrepareCongratulations gives it)
     static int32_t s_entry = -1; // our custom text, its words replaced each time
     const mkw::Racedata racedata = mkw::Racedata::Get();
-    if (!g_podium.on || g_podium.lineSet || g_podium.winner.empty() || !racedata.Valid() || racer >= mkw::kRacerCount ||
+    if (!g_podium.on || g_podium.lineSet || g_podium.line.empty() || !racedata.Valid() || racer >= mkw::kRacerCount ||
         g_podium.place[racer] == 0) {
         return;
     }
@@ -246,9 +257,10 @@ void PodiumWinnerLine(CpuContext* ctx, uint32_t item, uint32_t racer) {
         s_entry = static_cast<int32_t>(g_customCount++);
     }
     CustomText& entry = g_customTexts[static_cast<size_t>(s_entry)];
-    entry = {kFirstPlaceLine, {}};
+    const bool level = g_podium.team == kNeitherTeam;
+    entry = {level ? kTieLine : kFirstPlaceLine, {}};
     size_t n = 0;
-    const std::string line = g_podium.winner + " wins!";
+    const std::string& line = g_podium.line;
     for (size_t i = 0; i < line.size() && n + 1 < entry.text.size();) { // (UTF-8 to UTF-16: a Mii's name can be any)
         const uint32_t c = static_cast<uint8_t>(line[i]);
         const size_t more = c < 0x80 ? 0 : c < 0xE0 ? 1 : 2;
@@ -257,12 +269,20 @@ void PodiumWinnerLine(CpuContext* ctx, uint32_t item, uint32_t racer) {
         i += more + 1;
         if (code >= 0x20) entry.text[n++] = static_cast<uint16_t>(code);
     }
-    const uint32_t page = item - kFirstRow - static_cast<uint32_t>(g_podium.place[racer] - 1) * kRowBytes;
+    const uint32_t page = level ? g_podium.firstRow - kFirstRow : item - kFirstRow - static_cast<uint32_t>(g_podium.place[racer] - 1) * kRowBytes;
     const CpuContext saved = *ctx;
     ctx->gpr[3] = page + kLineControl;
-    ctx->gpr[4] = kCustomMessageBase + static_cast<uint32_t>(s_entry) + kPositiveIdFlag;
-    ctx->gpr[5] = 0;
-    MKW_GUEST_FUNC(8063DDB4)(ctx); // LayoutUIControl::SetMessage
+    const uint32_t message = kCustomMessageBase + static_cast<uint32_t>(s_entry) + kPositiveIdFlag;
+    if (level) { // (the team line has two text panes, "Tie" in the first)
+        ctx->gpr[4] = kTiePane;
+        ctx->gpr[5] = message;
+        ctx->gpr[6] = 0;
+        MKW_GUEST_FUNC(8063DCBC)(ctx); // LayoutUIControl::SetTextBoxMessage
+    } else {
+        ctx->gpr[4] = message;
+        ctx->gpr[5] = 0;
+        MKW_GUEST_FUNC(8063DDB4)(ctx); // LayoutUIControl::SetMessage
+    }
     *ctx = saved;
     RT_LOGF("eight-view", "podium: the line: %s%c", line.c_str(), 10);
 }
