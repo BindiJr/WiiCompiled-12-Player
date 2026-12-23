@@ -93,7 +93,22 @@ int main() {
         n.Record(Results{{a, 1, 5, 0, 1}, {b, 2, 2, 0, 0}, {c, 3, 3, 0, 0}});
         Expect(n.over && n.won[1].team == cup_score::kBothTeams && n.Find(a)->cups == 3 && n.Find(b)->cups == 3 && n.Find(c)->cups == 3,
                "a tied last cup counts twice for both teams");
+        Expect(n.NightLeaders() == 1, "level on cups, not on points: one winner");
         Expect(n.Standing()[0].id == a && n.Standing()[1].id == c && n.Find(a)->points == 5, "the night: level on cups, then points");
+    }
+    { // A night level on cups and points is a tie: everyone, then only the two in front.
+        Night n;
+        const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 0), c = n.Enter(0, "", 2, 0);
+        Expect(Night().NightLeaders() == 0, "no players, no leader");
+        n.NextIsLast(true);
+        n.Start(1, true, true, false);
+        n.Record(Results{{a, 1, 0, 0, 1}, {b, 2, 0, 0, 0}, {c, 3, 0, 0, 0}});
+        Expect(n.over && n.NightLeaders() == 3, "every battle 0-0: a tie between all");
+        n.NextIsLast(true);
+        n.Start(1, true, true, false);
+        Expect(!n.over && !n.IsNextLast() && !n.cup.last, "a new night has its last cup still to pick");
+        n.Record(Results{{a, 1, 4, 0, 1}, {b, 2, 4, 0, 1}, {c, 3, 1, 0, 0}});
+        Expect(n.NightLeaders() == 2 && n.Standing()[2].id == c, "two level in front, the third not");
     }
     for (uint32_t before = 0; before <= 5; ++before) {
         uint32_t seen = 0;

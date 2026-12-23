@@ -2848,7 +2848,7 @@ cup_score::Night NightNow() {
 }
 uint32_t CupTwist() { return g_cup.twist; }
 uint32_t CupTwistLit() { return TwistLit(); }
-bool CupTwistPicked() { return g_cup.twistRule != kTwistRandom || g_fe.screenFrames >= HopFrame(kTwistHops); }
+bool CupTwistPicked() { return !TwistRuns() || g_fe.screenFrames >= HopFrame(kTwistHops); }
 uint32_t CupOverPick() { return g_cup.pick; }
 // Join's words on what Go starts, once a cup has been played or is under way.
 std::string CupHint() {

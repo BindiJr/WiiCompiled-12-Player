@@ -1,12 +1,14 @@
 // Part of our front end (menu_front_end.part.h includes it): cups (doc 115). A cup is the Races row's races; its points
 // and coins, the night's cups won (cup_score.h) and its twist (cup_twist.h). The pages, drawn by front_end_page.cpp:
-//   - the twist, before a cup's first race (kTwistFrames; not with the twist off, nor in battle);
+//   - the twist, before a cup's first race (kTwistFrames). With the twist off, and in battle, only before a last cup: the
+//     same page then just says that it counts double;
 //   - the standings after every race but the last (kStandingsFrames);
 //   - Cup is over after the last: player 1 picks Next cup or Last cup (counts twice), or B: to Join first, so people can
 //     join, leave or change characters (the pick holds). After the last cup: who won the night, and A to Join.
 // The first two go on by themselves; player 1's A skips them.
 // Quit from pause: that race doesn't count and the cup goes on from Join, unless Mode or Races is changed there.
 // Test switch MKW_TEST_CUP_COINS=1: made-up coins (the page's pictures while the race counts none).
+// 2 to 6, with teams: made-up points instead, that many of the red team level at the top (a night that ends in a tie).
 
 constexpr uint32_t kTwistOff = 0, kTwistRandom = 1, kTwistRules = 7; // the row's values; 2-6: the twists 1-5 by name
 constexpr uint32_t kTwistFrames = 240, kStandingsFrames = 385;       // (with the 25 the page takes to slide in)
@@ -37,14 +39,15 @@ void ToCupScreen(uint32_t screen) {
     g_fe.screenFrames = 0;
     g_fe.allDone = 0;
     RT_LOGF("eight-view", "front end: %s (cup %d, race %d of %d done)%c",
-            screen == kScreenTwist ? "the twist" : screen == kScreenStandings ? "standings" : g_night.over ? "the night is over" : "cup is over",
+            screen == kScreenTwist ? (g_cup.twist != 0 ? "the twist" : "the last cup counts double") : screen == kScreenStandings ? "standings" : g_night.over ? "the night is over" : "cup is over",
             g_night.cup.number, g_night.cup.race, g_night.cup.length, 10);
 }
 
 // The twist page's lit card (1-5): with Random the light runs over the cards, slowing, onto the pick.
 uint32_t HopFrame(uint32_t hop) { return kTwistFirstHop + hop * 4 + hop * hop / 2; } // (the last, 11: frame 132)
+bool TwistRuns() { return g_cup.twistRule == kTwistRandom && g_cup.twist != 0; } // (battle has the row's pick but no twist)
 uint32_t TwistLit() {
-    if (g_cup.twistRule != kTwistRandom || g_cup.twist == 0) return g_cup.twist;
+    if (!TwistRuns()) return g_cup.twist;
     uint32_t left = 0;
     for (uint32_t h = 1; h <= kTwistHops; ++h) left += g_fe.screenFrames < HopFrame(h) ? 1u : 0u;
     return 1 + (g_cup.twist - 1 + 5 * kTwistHops - left) % 5;
@@ -70,7 +73,7 @@ void NextRace() {
                 g_night.cup.length, cup_twist::TwistName(static_cast<cup_twist::Twist>(g_cup.twist)), g_fe.twist == kTwistRandom ? " (random)" : "", 10);
     }
     g_fe.seriesRaces = static_cast<uint32_t>(g_night.cup.race);
-    if (g_cup.twist != 0 && !g_cup.shown) {
+    if ((g_cup.twist != 0 || g_night.cup.last) && !g_cup.shown) {
         g_cup.shown = true;
         ToCupScreen(kScreenTwist);
         return;
@@ -108,7 +111,8 @@ void RecordRace() {
     const mkw::Racedata racedata = mkw::Racedata::Get();
     const mkw::Raceinfo info = mkw::Raceinfo::Get();
     if (!racedata.Valid() || !g_night.cup.Running()) return;
-    static const bool s_testCoins = EnvSwitches::Get("MKW_TEST_CUP_COINS") != nullptr;
+    static const uint32_t s_testCoins = EnvU("MKW_TEST_CUP_COINS", 0);
+    uint32_t level = s_testCoins;
     g_cup.recorded = true;
     std::vector<cup_score::Result> results;
     std::string log;
@@ -122,8 +126,13 @@ void RecordRace() {
         x.id = g_cup.id[port];
         x.place = in.Valid() ? static_cast<int>(in.Position().Get()) : 0;
         x.points = g_cup.points[r];
-        x.coins = g_cup.twist == 0 ? 0 : s_testCoins ? static_cast<int>((r * 7 + static_cast<uint32_t>(g_night.cup.race) * 3) % 6) : static_cast<int>(cup_twist::CoinsThisRace(r));
+        x.coins = g_cup.twist == 0 ? 0 : s_testCoins != 0 ? static_cast<int>((r * 7 + static_cast<uint32_t>(g_night.cup.race) * 3) % 6) : static_cast<int>(cup_twist::CoinsThisRace(r));
         x.team = g_fe.teams ? static_cast<int>(racer.Team().Get() & 1u) : 0;
+        if (s_testCoins > 1 && g_fe.teams) { // (the test's tie)
+            x.coins = 0;
+            x.points = x.team == 0 && level > 0 ? 10 : 1;
+            if (x.points == 10) --level;
+        }
         log += " P" + std::to_string(port + 1) + ":" + std::to_string(x.place) + "/" + std::to_string(x.points) + "+" + std::to_string(x.coins);
         results.push_back(x);
     }
@@ -141,7 +150,15 @@ void RecordRace() {
         g_cup.before = g_cup.twist;
         std::string winners;
         for (const uint32_t id : g_night.won.back().winners) winners += " " + std::to_string(id);
-        RT_LOGF("eight-view", "front end: cup %d won by%s%s%c", g_night.cup.number, winners.c_str(), g_night.over ? "; the night is over" : "", 10);
+        RT_LOGF("eight-view", "front end: cup %d won by%s%s%s%c", g_night.cup.number, winners.c_str(),
+                g_night.won.back().team == cup_score::kBothTeams ? " (a tie: both teams)" : "", g_night.over ? "; the night is over" : "", 10);
+        if (g_night.over) {
+            const int leaders = g_night.NightLeaders();
+            const std::vector<cup_score::Player> standing = g_night.Standing();
+            winners.clear();
+            for (int i = 0; i < leaders; ++i) winners += " " + std::to_string(standing[static_cast<size_t>(i)].id);
+            RT_LOGF("eight-view", "front end: the night %s%s%c", leaders > 1 ? "is a tie:" : "won by", winners.c_str(), 10);
+        }
     }
 }
 
@@ -254,11 +271,11 @@ void CupClick(uint32_t button) { // (the mouse: 0 Next cup or the night's OK, 1 
 // Each frame on our page (g_fe.screenFrames already counted).
 void CupPagesStep() {
     if (g_fe.screen == kScreenTwist) {
-        for (uint32_t h = 1; h <= kTwistHops && g_cup.twistRule == kTwistRandom; ++h) {
+        for (uint32_t h = 1; h <= kTwistHops && TwistRuns(); ++h) {
             if (g_fe.screenFrames == HopFrame(h)) Sfx(h == kTwistHops ? kSndDecide : kSndHop, Picker() % PAD_MAX_CONTROLLERS);
         }
         if (g_fe.testStart > 0 && g_fe.screenFrames == 200 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed("fe-twist");
-        if (g_fe.screenFrames >= kTwistFrames + (g_cup.twistRule == kTwistRandom ? 45u : 0u)) CupPageDone();
+        if (g_fe.screenFrames >= kTwistFrames + (TwistRuns() ? 45u : 0u)) CupPageDone();
     } else if (g_fe.screen == kScreenStandings && g_fe.screenFrames >= kStandingsFrames) {
         CupPageDone();
     }

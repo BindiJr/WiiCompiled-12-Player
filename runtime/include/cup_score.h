@@ -194,6 +194,13 @@ public:
         });
         return all;
     }
+    // How many lead the night, level on cups and points: 1 is its winner, more is a tie (the user, Dec 23).
+    int NightLeaders() const {
+        const std::vector<Player> all = Standing();
+        int n = 0;
+        for (const Player& p : all) n += p.cups == all[0].cups && p.points == all[0].points ? 1 : 0;
+        return n;
+    }
     void NewNight() {
         for (Player& p : players) p.cups = p.points = 0;
         won.clear();
