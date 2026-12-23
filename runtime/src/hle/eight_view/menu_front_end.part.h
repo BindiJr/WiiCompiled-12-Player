@@ -668,6 +668,7 @@ void SwapTags(uint32_t a, uint32_t b);
 void SwapCupIds(uint32_t a, uint32_t b); // menu_front_end_cups.part.h, as the two below
 void WriteCupTotals(const mkw::RaceScenario& menu);
 uint32_t CupTwist();
+bool RaceEnded();
 void ToCharacters() {
     g_fe.screen = 1;
     g_fe.stage = {};

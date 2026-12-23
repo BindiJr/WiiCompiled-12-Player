@@ -295,5 +295,25 @@ can't say how coins and skill go together, so it was run three ways:
 Not checked: any of this with people playing, 4-player races, teams and battle. For teams, coins would go into the
 team's total; battles would have no twist (Coin Runners already uses these coins).
 
+### The menu half, as built (branch `w/cup-pages`)
+
+The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `tests/cup_score_tests.cpp`), `menu_front_end_cups.part.h`
+(the flow), `front_end_page.cpp` `DrawTwist` and `DrawTable` (the pages), `front_end_layout.h` `CupFor` (their places at every window shape).
+
+- **Who is who:** a name tag, or a guest from joining to leaving. Someone with a tag who leaves and comes back gets their row back;
+  a guest who does starts on 0. CPUs take places and points in the race but have no row.
+- **A cup** is the Races row's number of races. Changing Mode or Races on Join in the middle of a cup drops it and starts that cup again.
+- **Quit from pause:** that race doesn't count. Join shows, and Go carries on with the same race of the same cup ("A: join. Go: cup 2,
+  race 3 of 4."). The game's own totals on its results pages are rewritten to match, since people may sit in other slots.
+- **Back to Join between cups:** B (or the Back button) on Cup is over. The cup pick there holds, so B on "Last cup" still makes the
+  next one the last. Everyone then goes through Characters & Vehicles again.
+- **After a last cup** the page shows the night: cups won, points, the winner. A goes to Join and a new night starts at cup 1.
+- **Teams:** a row for each team and its players under it, sorted by the team's total. The cup goes to everyone on the winning team.
+  Someone who changes teams takes no old points along. Who can still win isn't worked out for teams or battles.
+- **The game's own last-race button:** the game compares two counters in SectionParams (+96 races done, +100 the set's length), which only its
+  own menus set. We set them, so its last race shows its own ending. Battle compares a team's wins with +100 instead.
+- **VR columns** aren't there: the functions for them don't exist yet.
+- Test switch: `MKW_TEST_CUP_COINS=1` makes up coins, for pictures.
+
 The tools: `115-scoring/night.py` and `night_rules.py` (the numbers), `115-scoring/mock.py` (the pictures; needs the local art folders).
 Section 10: `twist_race.py` and `twist_night.py` (the numbers), `mock_twist.py` (the pictures).
