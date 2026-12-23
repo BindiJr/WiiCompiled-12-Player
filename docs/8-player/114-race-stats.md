@@ -210,7 +210,10 @@ blue shell blast, 10 lightning, 11 POW, 13, 17. Recorded raw.
 
 Target: too small to measure; never over 0.05 ms a frame at 12 screens.
 - Game thread at race end: 15-40 µs once.
-- Timing pair: *pending*.
+- Timing, Dec 23, alone on the machine (Test-Slot timing slot), Bench-Race interleaved, 12 screens (boot section 27,
+  `MKW_TWELVE_VIEW=1`), 4 runs × 75 s each, all undisturbed. Game-thread busy ms per frame (mean / median frame):
+  base (MergePlay b3466be, no race-stats hooks) 5.20 / 5.17; this build, switch off 5.20 / 5.18; switch on 5.20 / 5.18.
+  The differences (≤ 0.01 ms) are inside the run-to-run spread (5.15-5.20): **too small to measure**, hooks in or on.
 - Same race on and off: Test-SimDiff (seeded all-CPU race, 40 s) run twice, with `MKW_RACE_STATS=1` and without. Each
   passed on its own (8-view on = on2 = off), and the traces of the two runs are identical over all 2811 compared ticks,
   8-view on and off. The probe and normal runs of the same test race also came out identical (places, walls, hits).
