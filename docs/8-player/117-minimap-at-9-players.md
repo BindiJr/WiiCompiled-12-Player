@@ -1,6 +1,33 @@
 # 117. The minimap at 9 players
 
-Dec 23, 2026, branch `w/minimap-9p`. Pictures only, nothing built. Status: **waiting for the user's pick**.
+Dec 23, 2026, branch `w/minimap-9p`. **Decided and built: no minimap at 9 players on one TV.** The mockups below are
+how it was decided.
+
+## The decision, and what is built
+
+The user (Dec 23, through the conductor): take the minimap off the screen for 9 players, since there is no graceful spot
+for it. So neither A nor B.
+
+- **The 3x3 grid draws no minimap:** course outline, heads, cones and finish line. VS, Team VS, Balloon Battle and Coin
+  Runners. Every other player count and layout keeps its map. (8 players in 3x3, the test switch
+  `MKW_EIGHT_VIEW_EIGHT_3X3`, is the same grid, so no map there either.)
+- **How:** `MapOffInGrid()` (`hud.part.h`) hides the map control for the draw, the same way `DrawSharedHud` already
+  hides a map parked off screen before the start; it is put back after. The game goes on updating the map. The HUD
+  solver gets no map obstacle (`NoteMapForSolver`), so the coin count has nothing to move away from.
+- **`MKW_MINIMAP_9P=1`** (test switch) draws it again.
+- **Left as it is:** a TV with a single player (an 8 + 1 split on two TVs) has its map in the middle of that screen.
+
+**Checks** (Dec 23, build of `d0892a5`):
+
+- 9 players, 16 pictures each from the opening to 10 s into the race: VS, Team VS, Balloon Battle and Coin Runners. No
+  map in any, the countdown included. VS and Balloon Battle also at 16 steps from before FINISH! to the results: none.
+- 8 and 10 players: 16 pictures each, byte-identical to MergePlay (the same code without this change); the map is there.
+- `MKW_MINIMAP_9P=1` at 9 players: the map is back.
+- M8, M9 and M12 pass; the 46 platform tests pass.
+- Not tested: the pause menu at 9 players; together with the cup twist's coin count (by reading `w/cup-twist-race`, with
+  no map all nine counts take the bottom corner).
+
+## The study
 
 The user: with 9 players the minimap in the middle is a problem, since it sits on the middle player's screen; maybe
 two smaller maps, one on each side.
@@ -43,7 +70,7 @@ Pictures: `D:/mariokart_8_player/notes/minimap-9p/`, 1920 x 1080, `daisy-*` (Dai
 | Today | player 5, on the kart | about 39 px | yes | up to about 47 |
 | A0: two, centred on the column lines (two thirds size) | 4, 5 and 6 at the edges | about 26 px | **no**: places of 5 and 6 | twice |
 | A: two, where screens 1/2/4/5 and 2/3/5/6 meet | 1, 2, 4 and 5, right-hand edges | as today (34 px on the tallest) | yes | twice |
-| **B: one, where screens 2/3/5/6 meet** (recommended) | 2 and 5, right-hand edges | as today (34 px on the tallest) | yes | as today |
+| **B: one, where screens 2/3/5/6 meet** (recommended then) | 2 and 5, right-hand edges | as today (34 px on the tallest) | yes | as today |
 
 B keeps today's cost and puts the map in fewer views. A gives the left column a nearer map.
 
