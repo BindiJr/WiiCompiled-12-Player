@@ -1,0 +1,170 @@
+// Part of our front end (eight_view_menu.cpp includes it after menu_front_end.part.h): the game's award ceremony at the
+// end of a cup (docs/8-player/116). Last race -> the game's results -> the ceremony -> Cup is over.
+//
+// The game's own way there (RaceMenu::OnButtonClick, USA 0x80838D58): it writes the ceremony (course 55 the winners' or
+// 56 the losers', game mode 11, game type 7 GP / 8 VS / 9 team VS / 10 battle / 12 the losers') into the menu scenario
+// and asks for section 0x36 (VS), 0x37 (team VS) or 0x38 (battle). There Racedata::InitAwards (USA 0x8052BD1C) picks who
+// drives and AwardsMgr::Init (USA 0x807D07D4) who stands where, both by the menu scenario's places (racer +0xE0) and
+// points (+0xD8), which know nothing of a cup's coins, late arrivals or CPUs that aren't in our tables. So as the last
+// race is left we write the cup's own order and totals there (PodiumSection), before the scene is made. The next race
+// writes the whole scenario again (WriteScenario), and the points of a race are read before this, so nothing keeps them.
+//
+// In the ceremony, as on Cup is over: only players, in the cup's order (level: the last race's), the winning team the
+// cup's. A racer who isn't a player is taken out (type none).
+//
+// MKW_FRONT_END_PODIUM=0: no ceremony, straight to Cup is over. Test switch MKW_TEST_PODIUM=<frames>: with
+// MKW_TEST_FRONT_END, player 1's A every 90 frames once the ceremony has run that long (default 900), and pictures.
+
+namespace {
+constexpr uint32_t kSectionAwardVs = 0x36, kSectionAwardTeamVs = 0x37, kSectionAwardBattle = 0x38;
+constexpr uint32_t kGameModeAwards = 11, kAwardGp = 7, kAwardVs = 8, kAwardTeamVs = 9, kAwardBattle = 10, kAwardLosers = 12;
+constexpr uint32_t kCourseWinners = 55, kCourseLosers = 56;
+constexpr uint32_t kAwardsScenarioOffset = 0x1800;                                 // (Racedata's third scenario: the rows')
+constexpr uint32_t kRacerPrevPoints = 0xD8, kRacerPoints = 0xDA, kRacerPrevPlace = 0xE0, kRacerPlace = 0xE1;
+
+struct Podium {
+    bool on = false;      // from the last race's way out until our page
+    uint32_t type = 0;    // the ceremony's game type
+    int team = 0;         // the winning team (type 9, 10)
+    std::array<int, mkw::kRacerCount> points{}, place{}; // by racer: the cup's total, 1 first (0: not in it)
+    uint32_t frames = 0;  // in the ceremony's section
+};
+Podium g_podium;
+
+bool PodiumOn() {
+    static const bool s_on = EnvU("MKW_FRONT_END_PODIUM", 1) != 0;
+    return s_on;
+}
+bool IsAwardSection(uint32_t section) { return section >= kSectionAwardVs && section <= kSectionAwardBattle; }
+
+void SetPoints(uint32_t racer, int points) {
+    Memory::Write16(racer + kRacerPrevPoints, static_cast<uint16_t>(points));
+    Memory::Write16(racer + kRacerPoints, static_cast<uint16_t>(points));
+}
+
+// The cup is over: its order, totals and winning team into the menu scenario. False: nobody to show.
+bool PreparePodium() {
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    const mkw::SectionParams params = mkw::SectionParams::Get();
+    if (!racedata.Valid() || !params.Valid()) return false;
+    const mkw::RaceScenario menu = racedata.Menu();
+    const cup_score::Cup& cup = g_night.cup;
+    g_podium = {};
+    // The game's points of the CPUs: were the players beaten by three of them (VS)?
+    std::array<int, mkw::kRacerCount> cpu{};
+    for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+        const mkw::ScenarioPlayer racer = menu.Player(r);
+        const bool races = r >= g_fe.players && racer.PlayerType().Get() != mkw::ScenarioPlayer::kTypeNone;
+        cpu[r] = races ? static_cast<int>(Memory::Read16(racer.Address() + kRacerPoints)) : -1;
+    }
+    std::array<uint32_t, mkw::kRacerCount> id{};
+    uint32_t ports = g_fe.joined;
+    for (uint32_t r = 0; r < g_fe.players && r < mkw::kRacerCount && ports != 0; ++r) { // (racers as RecordRace has them)
+        id[r] = g_cup.id[static_cast<uint32_t>(std::countr_zero(ports))];
+        ports &= ports - 1;
+    }
+    int place = 0;
+    std::string log;
+    for (const cup_score::Row& row : cup.rows) {
+        for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+            if (id[r] == 0 || id[r] != row.id || g_podium.place[r] != 0) continue;
+            g_podium.place[r] = ++place;
+            g_podium.points[r] = row.Total();
+            log += " " + std::to_string(place) + ":racer " + std::to_string(r + 1) + "/" + std::to_string(row.Total());
+            break;
+        }
+    }
+    if (place == 0) return false;
+    g_podium.team = cup.leadTeam;
+    bool won = true;
+    if (!cup.teams && !cup.battle) {
+        const int best = cup.rows.empty() ? 0 : cup.rows[0].Total();
+        won = std::count_if(cpu.begin(), cpu.end(), [best](int p) { return p > best; }) < 3;
+    }
+    const uint32_t kind = cup.battle ? kAwardBattle : cup.teams ? kAwardTeamVs : kAwardVs;
+    g_podium.type = won ? kind : kAwardLosers;
+    int last = place;
+    for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+        const mkw::ScenarioPlayer racer = menu.Player(r);
+        if (g_podium.place[r] == 0) racer.PlayerType().Set(mkw::ScenarioPlayer::kTypeNone);
+        const uint8_t at = static_cast<uint8_t>(g_podium.place[r] != 0 ? g_podium.place[r] : ++last); // (never 0: a row's index)
+        Memory::Write8(racer.Address() + kRacerPrevPlace, at);
+        Memory::Write8(racer.Address() + kRacerPlace, at);
+        SetPoints(racer.Address(), g_podium.points[r]);
+    }
+    params.BattleWinner().Set(static_cast<uint32_t>(g_podium.team));
+    const mkw::Settings settings = menu.Settings();
+    settings.CourseId().Set(won ? kCourseWinners : kCourseLosers);
+    settings.GameMode().Set(kGameModeAwards);
+    settings.GameType().Set(g_podium.type);
+    g_podium.on = true;
+    RT_LOGF("eight-view", "podium: cup %d, type %u%s, places:%s%c", cup.number, g_podium.type,
+            kind == kAwardVs ? "" : g_podium.team == 0 ? ", team 0 won" : ", team 1 won", log.c_str(), 10);
+    return true;
+}
+
+// SectionMgr::SetNextSection's hook: the section to go to instead of our page as the last race of a cup is left (its
+// race already in the cup), our page from the ceremony; 0: not ours.
+uint32_t PodiumSection(uint32_t from, uint32_t to) {
+    if (g_podium.on && IsAwardSection(from)) {
+        g_podium.on = false;
+        RT_LOGF("eight-view", "podium: section 0x%02X -> 0x%02X asked; our page (0x%02X)%c", from, to, kSectionMultiMenus, 10);
+        return kSectionMultiMenus;
+    }
+    if (!PodiumOn() || g_fe.backReason != 1 || !IsRaceSection(from) || !g_night.cup.Over() || !PreparePodium()) return 0;
+    const uint32_t section = g_night.cup.battle ? kSectionAwardBattle : g_night.cup.teams ? kSectionAwardTeamVs : kSectionAwardVs;
+    RT_LOGF("eight-view", "podium: section 0x%02X (the game asked for 0x%02X)%c", section, to, 10);
+    return section;
+}
+
+// Each frame of the ceremony: the controllers where the game looks for them, as in our race. False: not in it.
+bool PodiumStep(CpuContext* ctx, uint32_t section, PADStatus* statuses) {
+    if (!g_podium.on || !IsAwardSection(section)) return false;
+    ++g_podium.frames;
+    if (ctx != nullptr) SetPadSlots(ctx);
+    if (g_fe.testStart == 0) return true;
+    static const uint32_t s_hold = EnvU("MKW_TEST_PODIUM", 900);
+    const uint32_t f = g_podium.frames;
+    if (f % 60 == 0 && f <= s_hold + 1200 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+        char name[32];
+        std::snprintf(name, sizeof(name), "fe-podium-c%d-%04u", g_night.cup.number, f);
+        FrameCaptureNamed(name);
+    }
+    if (f > s_hold && f % 90 == 0) {
+        statuses[0].err = PAD_ERR_NONE;
+        statuses[0].button |= PAD_BUTTON_A;
+    }
+    return true;
+}
+} // namespace
+
+// Racedata::InitAwards' hook (screens.part.h), before and after the game's own. It takes the first three by place for the
+// GP's ceremony only (a VS ceremony has racer 0 alone, whoever won), and the winning team by the racers' points rather
+// than by who won: so the VS one is picked as the GP's, and the points are the winning team's while it looks. After: the
+// real points, which the rows show (the third scenario).
+void PodiumInitAwards(bool before) {
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    if (!g_podium.on || !racedata.Valid()) return;
+    const mkw::RaceScenario menu = racedata.Menu(), rows(racedata.Address() + kAwardsScenarioOffset);
+    const bool teams = g_podium.type == kAwardTeamVs || g_podium.type == kAwardBattle;
+    if (before) {
+        for (uint32_t r = 0; r < mkw::kRacerCount && teams; ++r) {
+            const mkw::ScenarioPlayer racer = menu.Player(r);
+            SetPoints(racer.Address(), g_podium.place[r] != 0 && static_cast<int>(racer.Team().Get()) == g_podium.team ? 1 : 0);
+        }
+        if (g_podium.type == kAwardVs) menu.Settings().GameType().Set(kAwardGp);
+        return;
+    }
+    std::string log;
+    for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+        SetPoints(rows.Player(r).Address(), g_podium.points[r]);
+        const mkw::ScenarioPlayer racer = racedata.Race().Player(r);
+        if (racer.PlayerType().Get() != mkw::ScenarioPlayer::kTypeNone) {
+            log += " " + std::to_string(racer.CharacterId().Get()) + "/" + std::to_string(racer.KartId().Get());
+        }
+    }
+    for (const mkw::RaceScenario& s : {menu, racedata.Race(), rows}) s.Settings().GameType().Set(g_podium.type);
+    uint32_t locals = 0;
+    for (uint32_t r = 0; r < mkw::kRacerCount; ++r) locals += rows.Player(r).IsLocal() ? 1u : 0u;
+    RT_LOGF("eight-view", "podium: driving (character/vehicle):%s; %u local players in the rows%c", log.c_str(), locals, 10);
+}

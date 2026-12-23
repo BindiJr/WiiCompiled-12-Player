@@ -671,6 +671,8 @@ void TagsKeepPicks();
 void SwapTags(uint32_t a, uint32_t b);
 void SwapCupIds(uint32_t a, uint32_t b); // menu_front_end_cups.part.h, as the two below
 void MarkLastRace(bool loading = false);
+uint32_t PodiumSection(uint32_t from, uint32_t to);                          // menu_front_end_podium.part.h
+bool PodiumStep(CpuContext* ctx, uint32_t section, PADStatus* statuses); // (the award ceremony after a cup)
 void WriteCupTotals(const mkw::RaceScenario& menu);
 uint32_t CupTwist();
 bool RaceEnded();
@@ -2684,7 +2686,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         PadWindowLetGo("left the page");
     }
     g_fe.onPage = false;
-    if (!g_fe.racing || !IsRaceSection(section)) {
+    if (PodiumStep(ctx, section, statuses) || !g_fe.racing || !IsRaceSection(section)) {
         return;
     }
     ++g_fe.raceFrames;
@@ -2768,9 +2770,13 @@ extern "C" void SectionMgr_SetNextSection_80635a3c(CpuContext* ctx) {
         if (g_fe.racing && IsRaceSection(from) && to != kSectionMultiMenus && (!IsRaceSection(to) || RaceEnded())) {
             g_fe.backReason = RaceEnded() ? 1 : 2;
             if (g_fe.backReason == 1) RecordRace();
-            RT_LOGF("eight-view", "front end: section 0x%02X -> 0x%02X asked (%s); our page (0x%02X) instead%c", from, to,
-                    g_fe.backReason == 1 ? "race over" : "left mid-race", kSectionMultiMenus, 10);
-            ctx->gpr[4] = kSectionMultiMenus;
+            const uint32_t podium = PodiumSection(from, to); // (a cup's last race: the ceremony first)
+            RT_LOGF("eight-view", "front end: section 0x%02X -> 0x%02X asked (%s); %s (0x%02X) instead%c", from, to,
+                    g_fe.backReason == 1 ? "race over" : "left mid-race", podium != 0 ? "the ceremony" : "our page",
+                    podium != 0 ? podium : kSectionMultiMenus, 10);
+            ctx->gpr[4] = podium != 0 ? podium : kSectionMultiMenus;
+        } else if (const uint32_t back = PodiumSection(from, to); back != 0) {
+            ctx->gpr[4] = back;
         } else {
             RT_LOGF("eight-view", "front end: section 0x%02X -> 0x%02X%c", from, to, 10);
         }

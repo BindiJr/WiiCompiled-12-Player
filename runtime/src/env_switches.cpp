@@ -114,6 +114,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_FRONT_END_MODEL_LAYOUT", Tier::OptIn},
     {"MKW_FRONT_END_PADWAIT", Tier::OptIn},
     {"MKW_FRONT_END_PLAYERS", Tier::OptIn},
+    {"MKW_FRONT_END_PODIUM", Tier::Kill}, // (on by default: 0 no award ceremony after a cup, doc 116)
     {"MKW_FRONT_END_TEAMS", Tier::OptIn},
     {"MKW_FRONT_END_TVS", Tier::OptIn},
     {"MKW_FRONT_END_TV_LAYOUT", Tier::OptIn},
@@ -212,6 +213,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_TEST_PADS", Tier::Test},
     {"MKW_TEST_PAD_DROP", Tier::Test},
     {"MKW_TEST_PAD_START", Tier::Test},
+    {"MKW_TEST_PODIUM", Tier::Test},
     {"MKW_TEST_POW", Tier::Test},
     {"MKW_TEST_RESOLUTION", Tier::Test},
     {"MKW_TEST_RESULTS_PAGES", Tier::Test},

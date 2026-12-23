@@ -983,6 +983,7 @@ void AwardsRacersLocal() {
     }
     g_awardsLocalCount = 0;
 }
+void PodiumInitAwards(bool before); // menu_front_end_podium.part.h (our cup's order and winners)
 extern "C" void Racedata_InitAwards_80530864(CpuContext* ctx) {
     g_awardsLocalCount = 0;
     for (uint32_t r = kNativeLocals; r < kPlayerCount && g_awardsLocalCount < g_awardsLocals.size(); ++r) {
@@ -990,7 +991,9 @@ extern "C" void Racedata_InitAwards_80530864(CpuContext* ctx) {
             g_awardsLocals[g_awardsLocalCount++] = static_cast<uint8_t>(r);
         }
     }
+    PodiumInitAwards(true);
     MKW_GUEST_NEXT(80530864)(ctx);
+    PodiumInitAwards(false);
     g_awardsLocalCount = 0;
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80530864, Racedata_InitAwards_80530864, "Racedata_InitAwards_80530864");
