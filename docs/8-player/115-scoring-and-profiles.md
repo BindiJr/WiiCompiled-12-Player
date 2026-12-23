@@ -309,7 +309,7 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
   next one the last. Everyone then goes through Characters & Vehicles again.
 - **After a last cup** the page shows the night: cups won, points, the winner. A goes to Join and a new night starts at cup 1.
 - **Teams:** a row for each team and its players under it, sorted by the team's total. The cup goes to everyone on the winning team;
-  level at the end, both teams win it (the user, Dec 23: a 0-0 battle had gone to player 1's team). Both rows then say 1st, and Tonight "Both teams".
+  level at the end, both teams win it (the user, Dec 23: a 0-0 battle had gone to player 1's team). Both rows then say 1st, and Tonight "Tie: both teams". A tied last cup counts twice for everyone; the night still goes by cups, then points.
   Someone who changes teams takes no old points along. Who can still win isn't worked out for teams or battles.
 - **The game's own last-race button:** the game compares two counters in SectionParams (+96 races done, +100 the set's length), which only its
   own menus set. Battle compares a team's wins with +100 instead. `MarkLastRace` sets them, twice: before the race is asked for (the

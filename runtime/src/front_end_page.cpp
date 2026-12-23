@@ -2888,7 +2888,7 @@ void DrawTable(bool over) {
         FitText("cuV" + n, at.sideW - value - 28, 54.0f);
     };
     const auto wonBy = [&](const cup_score::Won& w2, std::string& face) -> std::string {
-        if (w2.team == cup_score::kBothTeams) return "Both teams";
+        if (w2.team == cup_score::kBothTeams) return "Tie: both teams";
         if (w2.team >= 0) return w2.team == 0 ? "Red Team" : "Blue Team";
         const cup_score::Player* p = w2.winners.empty() ? nullptr : night.Find(w2.winners[0]);
         if (p == nullptr) return "";
