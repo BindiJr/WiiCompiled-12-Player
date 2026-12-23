@@ -149,7 +149,7 @@ constexpr Rect JoinListRect(const Join& j, int p) {
 // ---- Characters & Vehicles -----------------------------------------------------------------------------------------
 
 enum class Panel : uint8_t {
-    Classic, // 16:9: the arrows under the vehicle's name, so the kart has the panel's width
+    Classic, // 16:9: the arrows by the vehicle's name, or under it at 9 or more, so the kart has the panel's width
     Slim,    // 16:10: the same, narrower
     Tall,    // the same, bigger: the arrows by the vehicle's name, so the kart has the panel's width
     Short,   // 4:3: one line for the vehicle, the drift side by side

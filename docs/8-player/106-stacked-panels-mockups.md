@@ -156,7 +156,7 @@ own, so a standing driver was drawn about 3 times as big as the same one on thei
   character's picture at 81, 75 or 69% of the kart's gives one size; the heads match on all 24.
 - **The kart's size** is the panel's width, or the height the tallest rider takes under the name tag's row (57% of
   the picture, measured on all 24 characters on their 12 vehicles). At 12 players on 16:9 that is about 1.4 times what
-  it was. The vehicle step's arrows go under the vehicle's name, as at 16:10, to make the room.
+  it was. The vehicle step's arrows go beside the vehicle's name, or under it in the narrow 12-player panels, to make the room.
 - **Drawn smaller to fit:** the Booster Seat (its canopy: 71%) and Dry Bowser on all his steps (64%).
 - **Feet and wheels** stand on one line.
 - `MKW_TEST_FRONT_END_MODELS=1VVSCC` shows everyone at step S (0 standing, 1 on the vehicle) on vehicle VV of their 12,

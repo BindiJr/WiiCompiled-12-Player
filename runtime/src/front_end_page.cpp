@@ -1890,7 +1890,7 @@ void FitText(const std::string& id, int room, float base) {
 
 // A player's panel (doc 106, layout C: the user's pick, Dec 21, 2026): W x H, two players a stack, the player's
 // colour plate. Top to bottom: the tag; the model (between the game's arrow panels while choosing a Mii; the vehicle
-// step's are under the vehicle's name); the name on the game's colour strip; the vehicle's name a step under it (smaller, the game's lit
+// step's are beside the vehicle's name, or under it in a narrow panel); the name on the game's colour strip; the vehicle's name a step under it (smaller, the game's lit
 // gold, up to two lines: the user, Dec 21, the two names on one level didn't read); the step's control (Classic /
 // Modern, stacked in a narrow panel; OK! once done). Name, vehicle and control at the same height in every panel.
 // The flat face over the flat vehicle stand in the model's place while it isn't there (loading; models off).
@@ -1909,8 +1909,7 @@ RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t 
     using front_end_layout::Panel;
     SetBox("row" + n, left, top, W, H);
     RowA r{};
-    const bool classic = style == Panel::Classic, tall = style == Panel::Tall, brief = style == Panel::Short, lying = style == Panel::Lying,
-               slim = style == Panel::Slim;
+    const bool classic = style == Panel::Classic, tall = style == Panel::Tall, brief = style == Panel::Short, lying = style == Panel::Lying;
     const bool narrow = lying || (W < 250 && !brief), big = tall && W >= 340;
     const int pad = brief ? 6 : lying ? 10 : 8, gap = brief ? 4 : 6, nameH = brief ? 38 : big ? 58 : 46, lineH = big ? 40 : lying ? 36 : 32, driftH = brief ? 36 : big ? 48 : 40;
     const int lines = brief ? 1 : 2;
@@ -1933,7 +1932,7 @@ RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t 
     SetProp("who" + n, "line-height", std::to_string(nameH) + "dp");
     r.nameRoom = tw - 16;
     // (The arrows by the vehicle's name: its room is what they leave, on every step, so it keeps its size.)
-    const int aw = brief ? 24 : 30, beside = tall || lying ? aw + 4 : 0;
+    const int aw = brief ? 24 : 30, beside = lying || (!narrow && !brief) ? aw + 4 : 0;
     r.vehicleX = tx + beside;
     r.vehicleW = tw - 2 * beside;
     r.vehicleRoom = tw - 8 - 2 * beside;
@@ -1964,10 +1963,10 @@ RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t 
     if (round) {
         SetBox("al" + n, pad, areaTop + (areaH - ah) / 2, aw, ah);
         SetBox("ar" + n, pad + mw - aw, areaTop + (areaH - ah) / 2, aw, ah);
-    } else if (slim || classic) { // (under the vehicle's name, where the drift comes next)
-        const int high = std::min(driftH + 16, endH); // (inside the panel where the drift is one row)
-        SetBox("al" + n, tx, endY, (tw - gap) / 2, high);
-        SetBox("ar" + n, tx + tw - (tw - gap) / 2, endY, (tw - gap) / 2, high);
+    } else if (narrow && !lying) { // (under the vehicle's name, where the drift comes next: no room beside it)
+        const int plate = std::min((tw - gap) / 2, 46);
+        SetBox("al" + n, tx, endY, plate, driftH + 16);
+        SetBox("ar" + n, tx + tw - plate, endY, plate, driftH + 16);
     } else {
         SetBox("al" + n, tx, vehY, aw, 2 * lineH);
         SetBox("ar" + n, tx + tw - aw, vehY, aw, 2 * lineH);
