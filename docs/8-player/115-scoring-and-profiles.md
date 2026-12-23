@@ -209,7 +209,10 @@ No page here asks for a button. A from player 1 can skip either one.
 
 ### Where the count sits in the race
 
-**Your own:** on the bottom line of the cell, on the inner side of the lap counter: a coin, the number, and "+1" for about a
+**Your own, as decided Dec 23:** on the opposite side of the cell from the place and the laps (the user's change; the
+pictures still show the first idea, described next).
+
+**First idea, as drawn:** on the bottom line of the cell, on the inner side of the lap counter: a coin, the number, and "+1" for about a
 second. With 4 players the lap counter sits above the place, so the count goes beside the place number instead. This is
 the one strip the item box, place, lap counter, names and map all leave free. The digits and the "+1" are the game's own
 Coin Runners ones, 44 pixels high in a 12-player cell on a 1080p TV (the lap digit is about 36). Coin Runners puts its
@@ -284,7 +287,7 @@ can't say how coins and skill go together, so it was run three ways:
 - **The risk is the last row:** if good players also collect the most, coins make them stronger. Look at the real race files
   after the first evening with people. If it happens, Giant killer is the twist to favour: you can only earn it from behind someone.
 
-### Open choices for the user
+### Choices (both picks taken by the user, Dec 23: the balloon, and the three rule changes)
 
 1. **Over the other karts: a count in the name balloon, or piles?** Pick: the balloon.
 2. **The changed twist rules** (Revenge 2 coins for anyone who hit you, Untouchable counts only item hits, one throw pays once)? Pick: yes.
