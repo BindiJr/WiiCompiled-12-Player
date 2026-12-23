@@ -2776,12 +2776,12 @@ void DrawTable(bool over) {
                 const size_t i = static_cast<size_t>(team);
                 TableRow t;
                 t.team = team;
-                t.rank = k + 1;
+                t.rank = cup.teamsLevel ? 1 : k + 1; // (level: both first, and at the end both win)
                 t.gained = cup.teamLastPoints[i];
                 t.coins = over ? cup.teamCoins[i] : cup.teamLastCoins[i];
                 t.total = cup.TeamTotal(team);
                 t.gap = cup.TeamTotal(cup.leadTeam) - t.total;
-                t.live = t.lit = k == 0;
+                t.live = t.lit = t.rank == 1;
                 rows.push_back(t);
                 for (const cup_score::Row& x : cup.rows) {
                     if (x.team == team) add(x, 0, 0, false);
@@ -2888,6 +2888,7 @@ void DrawTable(bool over) {
         FitText("cuV" + n, at.sideW - value - 28, 54.0f);
     };
     const auto wonBy = [&](const cup_score::Won& w2, std::string& face) -> std::string {
+        if (w2.team == cup_score::kBothTeams) return "Both teams";
         if (w2.team >= 0) return w2.team == 0 ? "Red Team" : "Blue Team";
         const cup_score::Player* p = w2.winners.empty() ? nullptr : night.Find(w2.winners[0]);
         if (p == nullptr) return "";

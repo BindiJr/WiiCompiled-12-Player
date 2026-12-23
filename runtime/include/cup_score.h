@@ -46,15 +46,17 @@ struct Won {
     int number = 0;
     bool last = false;
     std::vector<uint32_t> winners; // (a team's: each of them)
-    int team = -1;
+    int team = -1; // 0, 1; kBothTeams: they ended level; -1: no teams
 };
+constexpr int kBothTeams = 2;
 
 struct Cup {
     int number = 0, length = 4, race = 0; // races done
     bool teams = false, battle = false, coins = false, last = false;
     std::vector<Row> rows; // best first
     std::array<int, 2> teamPoints{}, teamCoins{}, teamLastPoints{}, teamLastCoins{};
-    int leadTeam = 0;
+    int leadTeam = 0;       // (level: the one listed first)
+    bool teamsLevel = false; // both have players here and the same total
     bool Running() const { return number > 0 && race < length; }
     bool Over() const { return number > 0 && race >= length; }
     int TeamTotal(int t) const { return teamPoints[static_cast<size_t>(t)] + teamCoins[static_cast<size_t>(t)]; }
@@ -148,6 +150,7 @@ public:
             cup.teamCoins[t] += cup.teamLastCoins[t];
         }
         cup.leadTeam = cup.TeamTotal(1) != cup.TeamTotal(0) ? (cup.TeamTotal(1) > cup.TeamTotal(0) ? 1 : 0) : (best[1] < best[0] ? 1 : 0);
+        cup.teamsLevel = cup.teams && best[0] < 99 && best[1] < 99 && cup.TeamTotal(0) == cup.TeamTotal(1);
         // (Level: who was ahead in the last race; someone who wasn't in it comes after.)
         std::stable_sort(cup.rows.begin(), cup.rows.end(), [](const Row& a, const Row& b) {
             if (a.Total() != b.Total()) return a.Total() > b.Total();
@@ -207,9 +210,9 @@ private:
         w.number = cup.number;
         w.last = cup.last;
         for (const Row& r : cup.rows) {
-            if (cup.teams ? r.here && r.team == cup.leadTeam : &r == cup.rows.data()) w.winners.push_back(r.id);
+            if (cup.teams ? r.here && (cup.teamsLevel || r.team == cup.leadTeam) : &r == cup.rows.data()) w.winners.push_back(r.id);
         }
-        w.team = cup.teams ? cup.leadTeam : -1;
+        w.team = !cup.teams ? -1 : cup.teamsLevel ? kBothTeams : cup.leadTeam; // (level: both win it; the user, Dec 23)
         for (Player& p : players) {
             for (const Row& r : cup.rows) {
                 if (r.id == p.id) p.points += r.Total();
