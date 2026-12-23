@@ -21,7 +21,9 @@ struct CupFlow {
     uint32_t before = 0;                            // the last cup's
     bool shown = false;                             // its page has been
     bool resumed = false;                           // the game's own totals need writing (the cup goes on after a Quit)
+    bool recorded = false;                          // this race is in the cup (its way out has begun)
     uint32_t winsBefore = 0;                        // battle: both teams' wins before this battle's
+    std::array<int, mkw::kRacerCount> points{};     // this race's, by racer, once the game has given them (WatchPoints)
     uint32_t pick = 0;                              // Cup is over: 0 Next cup, 1 Last cup
 };
 CupFlow g_cup;
@@ -76,12 +78,38 @@ void NextRace() {
     NextCourse();
 }
 
+// The race's points: the game adds them to every racer's total at the race's end (RacedataScenario::UpdatePoints: +0xD8 the
+// total before, +0xDA after) and levels the two on its results pages, before the way out. Each frame of our race once it
+// has ended: the last time they differed.
+void WatchPoints() {
+    if (!RaceEnded()) {
+        g_cup.points = {};
+        return;
+    }
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    if (!racedata.Valid()) return;
+    for (const bool menu : {false, true}) {
+        std::array<int, mkw::kRacerCount> points{};
+        int sum = 0;
+        for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+            const uint32_t racer = (menu ? racedata.Menu() : racedata.Race()).Player(r).Address();
+            points[r] = std::max(static_cast<int>(Memory::Read16(racer + 0xDA)) - static_cast<int>(Memory::Read16(racer + 0xD8)), 0);
+            sum += points[r];
+        }
+        if (sum == 0) continue;
+        if (g_cup.points != points) RT_LOGF("eight-view", "front end: the race's points are in (%s scenario, %d in all)%c", menu ? "the menus'" : "the race's", sum, 10);
+        g_cup.points = points;
+        return;
+    }
+}
+
 // The race's way out (SectionMgr::SetNextSection's hook, the results done): its points and coins into the cup.
 void RecordRace() {
     const mkw::Racedata racedata = mkw::Racedata::Get();
     const mkw::Raceinfo info = mkw::Raceinfo::Get();
     if (!racedata.Valid() || !g_night.cup.Running()) return;
     static const bool s_testCoins = EnvSwitches::Get("MKW_TEST_CUP_COINS") != nullptr;
+    g_cup.recorded = true;
     std::vector<cup_score::Result> results;
     std::string log;
     uint32_t ports = g_fe.joined;
@@ -89,12 +117,11 @@ void RecordRace() {
         const uint32_t port = static_cast<uint32_t>(std::countr_zero(ports)); // (racer r: the r-th joined port's player)
         ports &= ports - 1;
         const mkw::ScenarioPlayer racer = racedata.Race().Player(r);
-        const int before = Memory::Read16(racer.Address() + 0xD8), after = Memory::Read16(racer.Address() + 0xDA);
         const mkw::RaceinfoPlayer in = info.Valid() ? info.Player(r) : mkw::RaceinfoPlayer();
         cup_score::Result x;
         x.id = g_cup.id[port];
         x.place = in.Valid() ? static_cast<int>(in.Position().Get()) : 0;
-        x.points = std::max(after - before, 0);
+        x.points = g_cup.points[r];
         x.coins = g_cup.twist == 0 ? 0 : s_testCoins ? static_cast<int>((r * 7 + static_cast<uint32_t>(g_night.cup.race) * 3) % 6) : static_cast<int>(cup_twist::CoinsThisRace(r));
         x.team = g_fe.teams ? static_cast<int>(racer.Team().Get() & 1u) : 0;
         log += " P" + std::to_string(port + 1) + ":" + std::to_string(x.place) + "/" + std::to_string(x.points) + "+" + std::to_string(x.coins);
@@ -136,7 +163,13 @@ void BackFromRace(bool finished) {
 // The game's own totals (menu racers +0xD8 / +0xDA) when a cup goes on with other racers in the slots: the players' from
 // the cup, a CPU's from 0.
 void WriteCupTotals(const mkw::RaceScenario& menu) {
-    if (!g_cup.resumed) return;
+    if (!g_cup.resumed) { // (the total before the race: what it is now, so WatchPoints sees only this race's)
+        for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+            const uint32_t racer = menu.Player(r).Address();
+            Memory::Write16(racer + 0xD8, Memory::Read16(racer + 0xDA));
+        }
+        return;
+    }
     g_cup.resumed = false;
     for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
         uint16_t points = 0;
@@ -152,13 +185,21 @@ void WriteCupTotals(const mkw::RaceScenario& menu) {
 // The game asks whether a race is the set's last (RaceMenu::IsFinalRace USA 0x8083A180, OnButtonClick) from SectionParams:
 // VS, +96 the race's number against +100 the set's length; battle, a team's wins at +100. Only its own menus set them, so
 // its last race still offered "Next Race". Each frame of our race.
-void MarkLastRace() {
+// The results' menu picks its layout (Next Race and Quit, or the last race's one button) while the race's section loads,
+// so also as the race is asked for (`loading`): there a cup's last battle passes for won, until the battle runs.
+void MarkLastRace(bool loading) {
     const mkw::SectionParams params = mkw::SectionParams::Get();
-    if (!params.Valid() || !g_night.cup.Running()) return;
+    if (loading || !RaceEnded()) g_cup.recorded = false;
+    if (!params.Valid() || !g_night.cup.Running() || g_cup.recorded) return; // (recorded: the cup is a race further)
     const uint32_t wins = params.BattleWins(0).Get() + params.BattleWins(1).Get();
     if (g_fe.mode >= 2) { // (once the last battle's win is counted: no more balls to win than the most won)
-        if (!RaceEnded()) g_cup.winsBefore = wins;
-        else if (g_night.cup.race + 1 >= g_night.cup.length && wins > g_cup.winsBefore) {
+        const bool last = g_night.cup.race + 1 >= g_night.cup.length;
+        if (loading) {
+            if (last) params.RaceLimit().Set(std::max(params.BattleWins(0).Get(), params.BattleWins(1).Get()));
+        } else if (!RaceEnded()) {
+            g_cup.winsBefore = wins;
+            if (g_fe.raceFrames > 60) params.RaceLimit().Set(static_cast<uint32_t>(g_night.cup.length));
+        } else if (last && wins > g_cup.winsBefore) {
             params.RaceLimit().Set(std::max(params.BattleWins(0).Get(), params.BattleWins(1).Get()));
         }
     } else {
@@ -178,6 +219,7 @@ void LeaveCupOver(bool toJoin) {
         if (toJoin || over) {
             g_fe.screen = kScreenLobby;
             g_fe.rulesOpen = false;
+            if (Picker() < PAD_MAX_CONTROLLERS) PointerPlace(Picker(), front_end::kPointGo);
         } else {
             NextRace();
         }

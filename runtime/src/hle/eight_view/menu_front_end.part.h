@@ -666,6 +666,7 @@ void TagsStartPicks(); // menu_front_end_tags.part.h, as the two below
 void TagsKeepPicks();
 void SwapTags(uint32_t a, uint32_t b);
 void SwapCupIds(uint32_t a, uint32_t b); // menu_front_end_cups.part.h, as the two below
+void MarkLastRace(bool loading = false);
 void WriteCupTotals(const mkw::RaceScenario& menu);
 uint32_t CupTwist();
 bool RaceEnded();
@@ -1306,6 +1307,7 @@ void WriteScenario() {
         }
         params.RaceLimit().Set(SeriesLength());
     }
+    MarkLastRace(true);
     settings.LapCount().Set(3);
     settings.ModeFlags().Set((g_fe.teams ? mkw::Settings::kModeFlagTeams : 0u) |
                              (!battle && g_fe.cls == 3 ? mkw::Settings::kModeFlagMirror : 0u));
@@ -2713,10 +2715,18 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         SetPadSlots(ctx);
     }
     MarkLastRace();
+    WatchPoints();
     if (RaceEnded()) {
         if (g_fe.endFrames++ == 0) {
             g_fe.endAt = NowSeconds();
         }
+    }
+    // (Pictures of the results and their buttons after a cup's last race, just before each of the test's presses.)
+    if (g_fe.testBack == 1 && g_fe.endFrames > 90 && g_fe.endFrames % 90 == 84 && g_night.cup.race + 1 == g_night.cup.length && !g_cup.recorded &&
+        EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+        char name[24];
+        std::snprintf(name, sizeof(name), "fe-last-%02u", g_fe.endFrames / 90);
+        FrameCaptureNamed(name);
     }
     // Test: through the results with A (the game's own way out), or Quit as the pause page's Quit.
     if (g_fe.testBack == 1 && g_fe.endFrames > 0 && g_fe.endFrames % 90 == 0) {

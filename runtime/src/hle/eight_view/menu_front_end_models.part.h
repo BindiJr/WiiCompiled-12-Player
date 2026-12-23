@@ -424,7 +424,7 @@ void FrontEndSetsTest() {
                 SeriesLength(), g_fe.screen, JoinedCount(), 10);
         // (Battle: the teams' wins so far; a finished set leaves 2 to 1 behind, which the next set must clear.)
         if (const mkw::SectionParams params = mkw::SectionParams::Get(); Battle() && params.Valid()) {
-            RT_LOGF("eight-view", "front end: test: battle wins: blue %u, red %u, of %u%c", params.BattleWins(0).Get(), params.BattleWins(1).Get(),
+            RT_LOGF("eight-view", "front end: test: battle wins: red %u, blue %u, of %u%c", params.BattleWins(0).Get(), params.BattleWins(1).Get(),
                     params.RaceLimit().Get(), 10);
             if (g_fe.screen == kScreenCupOver) params.BattleWins(0).Set(2), params.BattleWins(1).Set(1);
         }
