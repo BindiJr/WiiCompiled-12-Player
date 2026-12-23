@@ -361,10 +361,18 @@ twist is set. The rules as built:
   its coins and is put back right after. The pop reads it only in a battle game mode (else a leftover register: junk
   numbers), so its update runs with the mode set to battle and put back. The same bit builds the team score bar:
   hidden. A fall in the count (Untouchable) pops "-1" by the game's own rule.
-- Placement, opposite the place and lap: in the compact grids (8-12) by the HUD solver's cell and obstacles; at 1-4
-  screens in the bottom inner corner, moved inward along the bottom past the minimap, lap or item window while it stays
-  in its half of the screen, else up. The game sets these controls' root panes again after their update, so they are
-  moved through their inner pane (`race_null`, the pop's `set_p`). The pop rises from just above the count.
+- Placement (the user's rule, Dec 23): the count goes on the side **opposite the place and lap**, in the **bottom**
+  corner of the player's cell; where the **minimap** covers that bottom corner, in the **top** corner on the same side
+  instead (4 players' upper cells, the cells around the map at 5-12, one TV or two). Decided once per cell per race
+  from where the map really sits (the count itself against the map's course outline; the pop-up only flashes), so a
+  count never moves during the race: in the grids at the countdown; at 1-4 screens at the start, since the game's
+  minimap slides in during the countdown (the count stays out of sight until then). `coins: ... corner` in the log
+  names each cell's choice. From that corner it steps clear of the place, lap, item window and the top-centre
+  controls: inward along its edge while it stays in its half of the cell (never back beside the place), else along
+  the side away from the corner. 1-4 screens: the game's own controls, moved through their inner pane (the game sets
+  the root panes again after their update: `race_null`, the pop's `set_p`); 5-12: the HUD solver's cells and
+  obstacles. The pop-up sits on the count's far side from the corner (above it at the bottom, below it at the top).
+  Not avoided: the name balloons, which move with the karts.
 - The name balloon over each kart reads "name <coin>N": the player's tag (doc 112) if they have one, else the
   character's name (English; a Mii reads "Medium Mii" and so on: its own name isn't read yet), the font's coin U+F068,
   the count. One custom text entry per racer, rewritten when the count changes. (The balloon's second text box was

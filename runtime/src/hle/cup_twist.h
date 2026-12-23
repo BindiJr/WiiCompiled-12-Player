@@ -35,6 +35,7 @@ uint32_t Changes(uint32_t racer);
 // team[r]: 0 or 1 in team VS, else -1. battle: no twist this race.
 void RaceBegin(uint32_t racers, bool battle, const std::array<int8_t, cup_twist_rules::kRacers>& team);
 void RaceEnd(); // the coins stay readable until the next RaceBegin
+uint32_t RaceSerial(); // counts RaceBegin calls: tells one race from the next
 void OnItemUsed(uint32_t racer, uint32_t heldItemId, uint32_t step);
 // A hit (one per damage run). touchedObj: the item object that touched the victim this step or the last (0 none), owner
 // its thrower. places: every racer's place now (1 = first).

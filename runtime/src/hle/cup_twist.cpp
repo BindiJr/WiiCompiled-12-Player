@@ -140,7 +140,13 @@ bool Counting() { return g.counting; }
 int32_t LastChange(uint32_t racer) { return g.rules.LastChange(racer); }
 uint32_t Changes(uint32_t racer) { return g.rules.Changes(racer); }
 
+namespace {
+uint32_t g_raceSerial = 0;
+}
+uint32_t RaceSerial() { return g_raceSerial; }
+
 void RaceBegin(uint32_t racers, bool battle, const std::array<int8_t, kRacers>& team) {
+    ++g_raceSerial;
     const Twist twist = battle ? Twist::Off : CurrentTwist();
     g = RaceState{};
     g.rules.Begin(twist, racers, team);
