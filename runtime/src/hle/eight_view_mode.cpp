@@ -11,6 +11,7 @@
 #include "hle/input/pad_hle.h"
 #include "env_switches.h"
 #include "eight_view_pads.h"
+#include "cup_twist.h"
 #include "eight_view_hud_tune.h"
 #include "eight_view_race_table.h"
 #include "eight_view_tv_board.h"

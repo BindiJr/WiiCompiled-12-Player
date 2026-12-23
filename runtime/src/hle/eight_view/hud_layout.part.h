@@ -335,7 +335,7 @@ void GatherObstacles() {
 
 void NoteMapForSolver(uint32_t ctrl, float x, float y, float scale, float mapScale, float mapY) {
     const MeasuredControl* m = MeasuredOf(ctrl);
-    if (m == nullptr || m->box.Empty()) {
+    if (m == nullptr || m->box.Empty() || MapOffThisRace()) {
         g_mapObstacle.valid = false;
         return;
     }

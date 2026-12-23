@@ -8,6 +8,10 @@ there should be a screen to look at players and delete them.
 **cup of 4 races**, its standings on Courses while people vote. A "cup is over" page ends each cup and starts the next.
 The night's winner is whoever won the most cups, and the last cup counts double. VR is the all-time number. A Players screen opens from Join.
 
+**Decided by the user, Dec 23, 2026:** all six picks in section 9 as recommended. New, the user's own idea: every cup has
+a **twist** that pays coins (section 10), and a standings page of ours after every race. That page is now the cup's main
+home: it replaces the standings on Courses (picture 2, section 3) and works with every Courses setting.
+
 ## 1. The pictures
 
 In `D:/mariokart_8_player/notes/scoring/` (game art, so not in the repo), all 1920x1080:
@@ -20,6 +24,7 @@ In `D:/mariokart_8_player/notes/scoring/` (game art, so not in the repo), all 19
 | `4-players.png` | New page: every saved name |
 | `5-player.png` | One player's page |
 | `6-delete.png` | The delete question |
+| `7` to `14` | The cup twist, section 10 |
 
 1 and 2 are drawn over real captures, the rest over the game's empty page with its own font. The scores come from an
 invented 12-player night worked out by `115-scoring/night.py` (seed 1); 4-6 use ten invented nights. The best time, the
@@ -67,8 +72,8 @@ fifth simulated night the same player averages -14 a race instead of -60, and on
 night is the rough one. If it feels bad, the in-between is to show only gains after the race and the full change at the
 end of the cup.
 
-**If Courses is set to In order or Random**, nobody visits our Courses page between races. Then the cup needs another
-home: keep the game's second standings page for those settings.
+**If Courses is set to In order or Random**, nobody visits our Courses page between races. The standings page after each
+race (section 10) covers those settings too.
 
 ## 4. The short goal: a cup of 4, and the night
 
@@ -164,7 +169,7 @@ A deleted name's id is marked `gone` and never given to a new player. Bringing t
 ## 8. Order to build
 
 1. The permanent id per name, before many races are recorded.
-2. The cup on Courses and the Cup is over page. Useful without VR.
+2. The standings page after each race and the Cup is over page. Useful without VR. The cup twist (section 10) comes after it.
 3. VR: worked out after each race from doc 114's race files, so it can be recalculated if a rule changes. Those files
    don't say yet which night or cup a race belonged to (only its number in the set); cups won and the night need that.
 4. VR on the results page.
@@ -173,7 +178,7 @@ A deleted name's id is marked `gone` and never given to a new player. Bringing t
 Not checked: whether the results page's two number fields take a minus sign and four digits without work, and what the
 game's trophy scene does when a cup ends on our page.
 
-## 9. Questions for the user
+## 9. Questions for the user (all answered Dec 23: every pick below stands)
 
 1. **Does everyone see VR losses after each race?** Pick: yes, as you described. Fallback: only gains there, the full
    change at the end of the cup.
@@ -184,4 +189,111 @@ game's trophy scene does when a cup ends on our page.
 6. **When a name is deleted, does its race history stay on the PC?** Pick: yes. It's hidden from the screens and never
    given to someone else, and it's what makes undo possible. The other choice is to delete it along with the name.
 
+## 10. The cup twist (the user's idea, Dec 23; mockups, nothing built)
+
+Each cup rewards one thing. Do it and you gain a coin: it pops up on your screen, and everyone else sees the
+count over your kart go up. **1 coin = 1 cup point, at most 5 a race. Coins never touch VR.** The rules page can turn it off.
+
+### The flow
+
+1. **Twist page** (`11-twist.png`), before a cup's first race: after Characters & Vehicles for the first cup, after Cup is
+   over for the next ones, always just before Courses (or before the race when Courses is In order or Random). With
+   Random, the highlight runs over the five cards and stops. It moves on by itself after about 4 seconds.
+2. **The race** (`7-race-12.png`, `8-one-cell-of-12.png`, `9-race-4.png`; `14-race-12-piles.png` is the alternative).
+3. The game's results page, with the VR change.
+4. **Standings page** (`10-standings.png`): race points, coins, cup total, how far behind. The yellow line sits under the
+   last player who can still win. It moves on by itself after about 6 seconds. After race 4 the Cup is over page comes instead.
+5. Courses, then the next race.
+
+No page here asks for a button. A from player 1 can skip either one.
+
+### Where the count sits in the race
+
+**Your own, as decided Dec 23:** on the opposite side of the cell from the place and the laps (the user's change; the
+pictures still show the first idea, described next).
+
+**First idea, as drawn:** on the bottom line of the cell, on the inner side of the lap counter: a coin, the number, and "+1" for about a
+second. With 4 players the lap counter sits above the place, so the count goes beside the place number instead. This is
+the one strip the item box, place, lap counter, names and map all leave free. The digits and the "+1" are the game's own
+Coin Runners ones, 44 pixels high in a 12-player cell on a 1080p TV (the lap digit is about 36). Coin Runners puts its
+count where VS has the place number, so it has to move here. One thing can cross it: the warning icon for an item coming
+from behind also uses the bottom edge.
+
+**Everyone else's:** two ways, one to pick.
+
+| | Count in the name balloon (my pick) | Coin Runners' piles |
+|---|---|---|
+| Picture | `7-race-12.png` | `14-race-12-piles.png` |
+| Looks like | A coin and a number before the name over the kart | A stack of coins floating over the kart, growing |
+| At 12 players | A readable number | Far karts' piles are a few pixels high; 3 and 4 look the same |
+| When you see it | Whenever the game shows that kart's name | On every kart in view |
+| Cost (race stats worker, doc 114 section 7 on `w/cup-twist-study`) | 20 to 40 more draws a frame out of about 3,900, measured on 12 screens with a prototype: the game's font has the coin | An estimated 1.5 ms a frame at 12 players. VS races don't load the coin model, so it needs new loading and four new hooks |
+
+The own-screen count isn't prototyped. The prototype showed the count *instead of* the name; name and coins together is
+still to build. In the 8- and 12-player grids only players' names show, so CPUs' coins would not.
+
+The race pictures are real captures with the coins drawn on. The balloon would grow to fit the coin; here it's drawn in front of
+the existing name. The piles are drawn by hand to look like Coin Runners'.
+
+### The other pages
+
+- **Rules page** (`12-rules.png`): the row "Cup twist" under Races, with arrows like Races, because it has seven values: Off,
+  Random, Bounty, Giant killer, Revenge, Slipstream, Untouchable. Eight rows fit if they move 8 pixels closer together
+  and OK gets 14 pixels shorter.
+- **Cup is over** (`13-cup-over-coins.png`): the cup's coins beside each total, and one line for who took the most coins. It's
+  a thing a weaker player can win.
+
+### What the twists pay
+
+One recorded race: DK Summit, 3 laps, 12 CPUs (doc 114's `2026-12-23_02-53-59_vs_dk-summit.jsonl`). **It is one race, and
+CPUs don't aim for coins**, so this shows rough sizes, not how people will play. `115-scoring/twist_race.py`.
+
+| Coins a race, average (after the cap of 5) | As designed | With the changes below | By place, changed: 1-4 / 5-8 / 9-12 |
+|---|---|---|---|
+| Bounty | 2.7 | 2.2 | 2.2 / 2.5 / 2.0 |
+| Giant killer | 2.1 | 1.6 | 1.2 / 2.0 / 1.5 |
+| Revenge | **0.2** | 0.5 | 0.5 / 1.0 / 0.0 |
+| Slipstream | 2.3 | 2.3 | 2.2 / 2.5 / 2.2 |
+| Untouchable | **1.0** | 2.4 | 2.5 / 2.5 / 2.2 |
+
+**Proposed changes:**
+- **Revenge pays far too little** (2 coins in the whole race). Pay 2 coins, for hitting back *anyone* who has hit you this
+  race and whom you haven't paid back yet, not only the last one. Still the lowest; people will hunt for it, CPUs don't.
+- **Untouchable pays too little:** 7 of 12 racers ended on 0. Count only item hits, and not lightning, which nobody can dodge.
+- **One throw pays once.** One lightning hit nine racers and was worth the full 5 coins in Bounty and in Giant killer. One
+  blue shell hit four. One lightning or one blast should be 1 coin, however many it hits.
+- Bounty and Slipstream stay as they are. Giant killer keeps 1, and 2 for hitting 1st place.
+
+**What can't pay yet:** running into someone with a star, mega mushroom or Bullet Bill. The recorder doesn't know who did it, so
+Bounty, Giant killer and Revenge would miss those hits until it does (doc 114 section 7). Shells, bananas, fake boxes, bombs and the
+blue shell are known at the moment of the hit; lightning and POW can be matched live too.
+
+### Does it stay fair?
+
+The example night again (12 people, 5 cups of 4, 1000 nights) with coins added, `115-scoring/twist_night.py`. One race
+can't say how coins and skill go together, so it was run three ways:
+
+| Random twist, with the changes | Best racer wins the night | Coins change a cup's winner | Coins a race: best / weakest racer | One of the bottom four has the most coins |
+|---|---|---|---|---|
+| No twist | 76% | - | - | - |
+| Coins follow the finishing place, as in the recorded race | 74% | 12% of cups | 2.0 / 1.6 | 25% of cups |
+| Coins are pure luck | 73% | 14% | 1.8 / 1.8 | 33% |
+| The best racer always gets the most coins | 87% | 18% | 4.0 / 0.2 | 0% |
+
+- **The best racer still usually wins**, about as often as without coins.
+- **Last place gains points, not cups.** The weakest player gets about 1.6 more points a race, where last place gives 0. Their
+  cup place barely moves (10.7 to 10.5), and the bottom four still win under 1% of cups. The Most coins line is the thing they can win.
+- **About one cup in eight changes winner**, so coins matter without deciding everything.
+- **The risk is the last row:** if good players also collect the most, coins make them stronger. Look at the real race files
+  after the first evening with people. If it happens, Giant killer is the twist to favour: you can only earn it from behind someone.
+
+### Choices (both picks taken by the user, Dec 23: the balloon, and the three rule changes)
+
+1. **Over the other karts: a count in the name balloon, or piles?** Pick: the balloon.
+2. **The changed twist rules** (Revenge 2 coins for anyone who hit you, Untouchable counts only item hits, one throw pays once)? Pick: yes.
+
+Not checked: any of this with people playing, 4-player races, teams and battle. For teams, coins would go into the
+team's total; battles would have no twist (Coin Runners already uses these coins).
+
 The tools: `115-scoring/night.py` and `night_rules.py` (the numbers), `115-scoring/mock.py` (the pictures; needs the local art folders).
+Section 10: `twist_race.py` and `twist_night.py` (the numbers), `mock_twist.py` (the pictures).

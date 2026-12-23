@@ -935,6 +935,7 @@ uint32_t RemapModelScreen(uint32_t modelDirector, uint32_t screen) {
 } // namespace
 
 void AwardsRacersLocal(); // below
+bool g_twistRace = false; // a cup twist is on in this race: read once, as the race is set up (MapOffThisRace, hud.part.h)
 // Racedata::InitRace copies the menu scenario into the race scenario; the race is set up from
 // that copy, so this is the last point before RaceScene loads anything.
 void EightViewPicksBeforeInitRace(CpuContext* ctx, uint32_t racedata); // eight_view_picks.cpp
@@ -947,6 +948,14 @@ extern "C" void Racedata_InitRace_805302c4(CpuContext* ctx) {
     MKW_GUEST_NEXT(805302C4)(ctx);
     EightViewCpuPicksAfterInitRace(racedata); // (logs a CPU with a player's character in the race's copy)
     AwardsRacersLocal();
+    // Coins are counted in VS and team VS only (as TwistShown, cup_twist_hud.part.h). (At RaceScene::OnEnter's start the
+    // race scenario does not have this race's game mode yet.)
+    const uint32_t raceNow = RaceScenario();
+    g_twistRace = cup_twist::CurrentTwist() != cup_twist::Twist::Off && raceNow != 0 &&
+                  mkw::RaceScenario(raceNow).Settings().GameMode().Get() == mkw::Settings::kGameModeVs;
+    if (g_twistRace) {
+        RT_LOGF("cup-twist", "race set up with a twist: no minimap%c", 10);
+    }
     if (Enabled()) {
         Activate();
     }

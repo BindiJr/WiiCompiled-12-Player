@@ -406,6 +406,7 @@ bool DrawTwoVerticalDivider(CpuContext* ctx) {
 // is being drawn: its controls are drawn once per display (wipe.part.h, DrawResultRowPerDisplay).
 bool g_perDisplayPage = false;
 extern "C" void Page_Draw_8060235c(CpuContext* ctx) {
+    const HideMap14 hideMap(ctx->gpr[3]); // hud.part.h: 1-4 players, a race without a minimap
     // L3: the 2-player race side by side (hud.part.h LayoutTwoVertical, the divider above).
     if (g_hudPage == 0 && g_inRaceScene && !g_state.active && TwoPlayerVertical()) {
         const uint32_t scenario = RaceScenario();
