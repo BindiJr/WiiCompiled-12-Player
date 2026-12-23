@@ -232,6 +232,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x8063C91C, AnimationGroup_SetAnimation_8063c91c, "An
 // 2026). Rows 5-8 are recoloured at draw like the race results rows (wipe.part.h, NoteAwardRow).
 void NoteAwardRow(uint32_t item, uint32_t slot); // wipe.part.h
 void PodiumWinnerLine(CpuContext* ctx, uint32_t item, uint32_t racer);
+void PodiumStand();
 uint32_t PodiumResultRow(uint32_t item, uint32_t racer); // menu_front_end_podium.part.h (our cup's teams, any size)
 extern "C" void AwardDemoResultItem_SetValues_805bbbd0(CpuContext* ctx) {
     const uint32_t slot = ctx->gpr[4];
@@ -239,6 +240,7 @@ extern "C" void AwardDemoResultItem_SetValues_805bbbd0(CpuContext* ctx) {
     const bool teams = ctx->gpr[5] != 0;
     MKW_GUEST_NEXT(805BBBD0)(ctx);
     PodiumWinnerLine(ctx, item, slot);
+    PodiumStand();
     ShowPlayerTag(ctx, item, static_cast<int32_t>(slot), "mii_name"); // (an award slot is a racer: the players come first)
     if (slot < kMaxLocals && !teams) {
         NoteAwardRow(item, slot);

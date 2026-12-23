@@ -33,7 +33,6 @@ struct Podium {
     uint32_t type = 0;    // the ceremony's game type
     int team = 0;         // the winning team (type 9, 10)
     std::array<int, mkw::kRacerCount> points{}, place{}; // by racer: the cup's total, 1 first (0: not in it)
-    std::array<uint32_t, mkw::kRacerCount> racerTeam{};
     std::array<int, mkw::kRacerCount> row{};  // with teams: the racer's row of the results (0 first), -1 none
     uint32_t firstRow = 0, rowCalls = 0;      // (the results page's rows: PodiumResultRow)
     std::string line;     // our words for the results' line (UTF-8), empty: the game's
@@ -93,10 +92,10 @@ bool PreparePodium() {
     g_podium.team = cup.teamsLevel ? kNeitherTeam : cup.leadTeam;
     // Always the winners' ceremony: a cup is between the players, and one of them (or a team of them) has won it, also
     // with CPUs ahead. The losers' one would say "You got 1st place!" over a sad scene. (Test: MKW_TEST_PODIUM_LOSE=1.)
-    // Level teams both win the cup (user, Dec 23): the game's own tie, the losers' scene with no winner, but with both
-    // teams in it (PodiumInitAwards) and our words for "Tie". (The winners' scene has nobody on the stand then.)
+    // Level teams both win the cup (user, Dec 23): the winners' ceremony with the best of both on the stand (PodiumStand)
+    // and our words for the game's "Tie".
     if (cup.teamsLevel) g_podium.line = "Both teams win!";
-    const bool won = EnvU("MKW_TEST_PODIUM_LOSE", 0) == 0 && !cup.teamsLevel;
+    const bool won = EnvU("MKW_TEST_PODIUM_LOSE", 0) == 0;
     const uint32_t kind = cup.battle ? kAwardBattle : cup.teams ? kAwardTeamVs : kAwardVs;
     g_podium.type = won ? kind : kAwardLosers;
     // With teams a place is within the team, as the game has it: team 0's six are the results' left column, team 1's the
@@ -119,7 +118,6 @@ bool PreparePodium() {
             g_podium.row[r] = at < 6 ? t * 6 + at : (1 - t) * 6 + 12 - size[t] + (at - 6);
         }
     }
-    for (uint32_t r = 0; r < mkw::kRacerCount; ++r) g_podium.racerTeam[r] = menu.Player(r).Team().Get();
     int last = place;
     for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
         const mkw::ScenarioPlayer racer = menu.Player(r);
@@ -207,15 +205,12 @@ void PodiumInitAwards(bool before) {
             SetPoints(racer.Address(), PodiumLoser(r) ? 1 : 0);
             if (PodiumLoser(r)) racer.PlayerType().Set(mkw::ScenarioPlayer::kTypeCpu);
         }
-        // Level: everyone on one team while it looks, so both teams drive.
-        for (uint32_t r = 0; r < mkw::kRacerCount && g_podium.team == kNeitherTeam; ++r) menu.Player(r).Team().Set(0u);
         if (g_podium.type == kAwardVs) menu.Settings().GameType().Set(kAwardGp);
         return;
     }
     std::string log;
     for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
         SetPoints(rows.Player(r).Address(), g_podium.points[r]);
-        rows.Player(r).Team().Set(g_podium.racerTeam[r]);
         if (g_podium.place[r] != 0) rows.Player(r).PlayerType().Set(mkw::ScenarioPlayer::kTypeLocal);
         const mkw::ScenarioPlayer racer = racedata.Race().Player(r);
         if (racer.PlayerType().Get() != mkw::ScenarioPlayer::kTypeNone) {
@@ -285,4 +280,36 @@ void PodiumWinnerLine(CpuContext* ctx, uint32_t item, uint32_t racer) {
     }
     *ctx = saved;
     RT_LOGF("eight-view", "podium: the line: %s%c", line.c_str(), 10);
+}
+
+// The same hook, a row filled: after the last one, who stands on a team ceremony's stand. The game puts the winning
+// team's racers there (AwardsMgr::Init, USA 0x807D07D4, run after the pages are made: RaceScene::OnEnterEnd), but has
+// places for six (0x807D341C), and for nobody when no team won. So the third scenario's teams, which nothing reads after
+// it, become "on the stand" (the winner's number) and "around it": the winners' best six, or, level, the best of both
+// teams in turn.
+void PodiumStand() {
+    constexpr uint32_t kStandPlaces = 6;
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    const mkw::SectionParams params = mkw::SectionParams::Get();
+    if (!g_podium.on || !racedata.Valid() || !params.Valid() || (g_podium.type != kAwardTeamVs && g_podium.type != kAwardBattle)) return;
+    const auto racers = static_cast<uint32_t>(std::count_if(g_podium.place.begin(), g_podium.place.end(), [](int p) { return p != 0; }));
+    if (g_podium.rowCalls != mkw::kRacerCount + racers) return; // (twelve hidden, then one a racer)
+    const mkw::RaceScenario rows(racedata.Address() + kAwardsScenarioOffset);
+    const bool level = g_podium.team == kNeitherTeam;
+    const uint32_t stand = level ? 0u : static_cast<uint32_t>(g_podium.team);
+    std::vector<std::pair<uint32_t, uint32_t>> best; // (place in the team, racer)
+    for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+        const mkw::ScenarioPlayer racer = rows.Player(r);
+        if (g_podium.place[r] != 0 && (level || racer.Team().Get() == stand)) best.push_back({Memory::Read8(racer.Address() + kRacerPrevPlace), r});
+        racer.Team().Set(1u - stand);
+    }
+    std::sort(best.begin(), best.end());
+    if (best.size() > kStandPlaces) best.resize(kStandPlaces);
+    std::string log;
+    for (const auto& [place, r] : best) {
+        rows.Player(r).Team().Set(stand);
+        log += " " + std::to_string(r + 1);
+    }
+    params.BattleWinner().Set(stand);
+    RT_LOGF("eight-view", "podium: on the stand: racers%s%c", log.c_str(), 10);
 }
