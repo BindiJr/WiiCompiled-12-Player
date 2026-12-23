@@ -787,10 +787,23 @@ void PlaySelectAnim(CpuContext* ctx, uint32_t button, uint32_t anim) { PlayGroup
 
 // A picked character's "OK" on its button: pane "ok_null" (CtrlMenuCharacterSelect::OnUpdate shows it
 // for players 1-4 with LayoutUIControl::SetPaneVisibility, after OnButtonClick set message 2555 + p).
-void ShowPickedOk(CpuContext* ctx, uint32_t button, bool shown) {
+// A multiplayer menu's Mii button (+596 set; "CharacterSelect%d_%d_Mii") has no such pane: several players can pick a
+// Mii there, so it has one a player, "ok_null_1p" to "ok_null_4p", and OnUpdate shows player p's. Player 5+i (`i`) uses their
+// partner's, as for the message. (Asked for "ok_null" there, SetPaneVisibility wrote to the pane it didn't find: the
+// NULL read at 0xBB until Dec 22, 2026, and a Mii pick showed no OK.)
+constexpr uint32_t kButtonIsMii = 596;
+bool HasPlayerOks(uint32_t button) {
+    const mkw::SectionParams params = mkw::SectionParams::Get();
+    return Memory::Read8(button + kButtonIsMii) != 0 && params.Valid() && (params.MenuPlayerCount().Get() & 0xFFu) != 1;
+}
+void ShowPickedOk(CpuContext* ctx, uint32_t button, uint32_t i, bool shown) {
     const CpuContext saved = *ctx;
     const uint32_t name = (ctx->gpr[1] - 0x100u) & ~0xFu;
-    PutGuestString(name, "ok_null");
+    char pane[16] = "ok_null";
+    if (HasPlayerOks(button)) {
+        std::snprintf(pane, sizeof(pane), "ok_null_%up", (i & 3u) + 1u);
+    }
+    PutGuestString(name, pane);
     ctx->gpr[1] = name - 0x100u;
     ctx->gpr[3] = button;
     ctx->gpr[4] = name;
@@ -1427,7 +1440,21 @@ void UpdateExtraCursors(CpuContext* ctx) {
             if (!onMii) {
                 SwitchExtraModel(ctx, i, 1);
             }
-            {
+            if (HasPlayerOks(GridButton(c.button))) {
+                // (A Mii button's OK, as OnMultiplayerMiiSelected (USA 0x807DDAC8) sets player p's.)
+                const CpuContext saved = *ctx;
+                const uint32_t name = (ctx->gpr[1] - 0x100u) & ~0xFu;
+                char pane[16];
+                std::snprintf(pane, sizeof(pane), "ok_text_%up", (i & 3u) + 1u);
+                PutGuestString(name, pane);
+                ctx->gpr[1] = name - 0x100u;
+                ctx->gpr[3] = GridButton(c.button);
+                ctx->gpr[4] = name;
+                ctx->gpr[5] = 2555 + (i & 3u);
+                ctx->gpr[6] = 0;
+                MKW_GUEST_FUNC(8063DCBC)(ctx); // LayoutUIControl::SetMessage(pane, message, info)
+                *ctx = saved;
+            } else {
                 const CpuContext saved = *ctx;
                 ctx->gpr[3] = GridButton(c.button);
                 // "OK": the game's own (2555 + p, in player 1-4's colour; the partner's for now: this
@@ -1449,7 +1476,7 @@ void UpdateExtraCursors(CpuContext* ctx) {
             if (!onMii) {
                 SwitchExtraModel(ctx, i, 0);
             }
-            ShowPickedOk(ctx, GridButton(c.button), false);
+            ShowPickedOk(ctx, GridButton(c.button), i, false);
         }
         // (B with nothing picked does nothing, as for players 2-4: only player 1's goes back a page,
         // CharacterSelect::OnBackPress.)
@@ -1461,7 +1488,7 @@ void UpdateExtraCursors(CpuContext* ctx) {
             // As CtrlMenuCharacterSelect::OnUpdate: the OK only once the click's group 3 animation has
             // moved on to its anim 1 (the flash first); each update, as the page's OnUpdate may hide it.
             const uint32_t clickAnim = IsGuestPointer(groups) ? Memory::Read32(groups + 3 * kAnimGroupSize + 56) : 1u;
-            ShowPickedOk(ctx, GridButton(c.button), clickAnim == 1);
+            ShowPickedOk(ctx, GridButton(c.button), i, clickAnim == 1);
         }
         c.shown = c.button;
         if (onMii) {

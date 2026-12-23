@@ -23,6 +23,7 @@ struct Picks {
 struct Tag {
     std::string name;
     Picks picks;
+    std::string id; // permanent: 16 hex digits, never shown, never reused (race stats, doc 114)
 };
 // A character a name can have (the game's font has it, and it is plain in the page's markup).
 bool Allowed(char c);
@@ -36,6 +37,11 @@ const std::vector<Tag>& All();                // A to Z, whatever the case
 int IndexOf(std::string_view name);           // whatever the case; -1 none
 bool Add(std::string_view name);              // false: empty, there already, or full
 void SetPicks(std::string_view name, const Picks& picks);
+// A tag's permanent id (16 hex digits), or empty for no such tag. The ids are in their own file beside the tags'
+// (<tags file stem>-ids.txt, "id <hex> <name>" or "gone <hex> <name>"), so a build that doesn't know them keeps the tags
+// file as it was and they survive it. A rename or delete (not built yet) must go through the ids file too: a rename edits
+// the live row's name and keeps the id; a delete marks the row gone (its id is never given again).
+std::string IdOf(std::string_view name);
 // The tag a controller last played with (by its serial number or port), or empty.
 std::string LastOf(std::string_view pad);
 void SetLast(std::string_view pad, std::string_view name); // (empty: it played with no tag)
