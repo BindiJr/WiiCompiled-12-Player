@@ -127,6 +127,12 @@ uint32_t PodiumSection(uint32_t from, uint32_t to) {
 
 // Each frame of the ceremony: the controllers where the game looks for them, as in our race. False: not in it.
 bool PodiumStep(CpuContext* ctx, uint32_t section, PADStatus* statuses) {
+    // Test: each race's starting order (a ceremony before it must not change it).
+    if (const mkw::Racedata racedata = mkw::Racedata::Get(); g_fe.testStart > 0 && g_fe.racing && IsRaceSection(section) && g_fe.raceFrames == 60 && racedata.Valid()) {
+        std::string grid;
+        for (uint32_t r = 0; r < mkw::kRacerCount; ++r) grid += " " + std::to_string(Memory::Read8(racedata.Race().Player(r).Address() + kRacerPlace));
+        RT_LOGF("eight-view", "podium: test: cup %d, race %d: starting places by racer:%s%c", g_night.cup.number, g_night.cup.race + 1, grid.c_str(), 10);
+    }
     if (!g_podium.on || !IsAwardSection(section)) return false;
     ++g_podium.frames;
     if (ctx != nullptr) SetPadSlots(ctx);
