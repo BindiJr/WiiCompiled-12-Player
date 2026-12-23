@@ -399,6 +399,23 @@ void CallModelVirtual(CpuContext* ctx, uint32_t model, uint32_t offset, uint32_t
     *ctx = saved;
 }
 
+// A driver model (MenuDriverModel) off its kart's animations, before the kart archive they are files of goes: standing
+// on its own transformator (+12) and the on-kart one (+16) forgotten, until MenuKartModelMgr::Load prepares another.
+// Through SwitchState, whose ModelDirector::ChangeTransformator(director, own, 1) stops the five kinds of animation the
+// old transformator plays, taking them off the drawn model. With 0 there (what we passed until Dec 22, 2026) only
+// the director's pointer changes: the model keeps playing the freed archive's animation in ScnRoot::CalcWorld (the bad
+// reads as a 12-player battle started). State -1 first: SwitchState does nothing when asked for the state it is in; slot
+// -1: no kart shown or hidden.
+void DriverOffKartAnims(CpuContext* ctx, uint32_t model) {
+    const uint32_t director = Memory::Read32(model + 4);
+    const uint32_t own = Memory::Read32(model + 12);
+    if (IsGuestPointer(director) && IsGuestPointer(own) && Memory::Read32(director + 40) != own) {
+        Memory::Write32(model + 8, 0xFFFFFFFFu);
+        CallGuest1(ctx, MKW_GUEST_FUNC(8082FB78), model, 0xFFFFFFFFu, 0); // MenuDriverModel::SwitchState
+    }
+    Memory::Write32(model + 16, 0);
+}
+
 // From MenuModelMgr::Init, on our front end's section (after the kart heaps): a heap for each player's copy.
 bool FrontEndModelCopiesWanted(); // menu_front_end_models.part.h
 uint32_t FrontEndModelCopyPlayers();
