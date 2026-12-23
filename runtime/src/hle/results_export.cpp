@@ -329,12 +329,28 @@ void OnPointsUpdated(uint32_t scenarioAddress) {
 } // namespace
 } // namespace results_export
 
+// For race_stats.cpp (doc 114): the same names and player numbers as the results files.
+std::string ResultsExportCourseName(uint32_t course) { return results_export::NameOf(results_export::kCourses, course); }
+std::string ResultsExportCharacterName(uint32_t c) { return results_export::NameOf(results_export::kCharacters, c); }
+std::string ResultsExportVehicleName(uint32_t v) { return results_export::NameOf(results_export::kVehicles, v); }
+std::string ResultsExportModeName(uint32_t scenario) {
+    const mkw::Settings settings = mkw::RaceScenario(scenario).Settings();
+    return results_export::ModeName(settings, (settings.ModeFlags().Get() & mkw::Settings::kModeFlagTeams) != 0);
+}
+uint32_t ResultsExportPlayerNumber(uint32_t scenario, uint32_t racer) {
+    return results_export::PlayerNumber(mkw::RaceScenario(scenario).Player(racer), racer);
+}
+void RaceStatsOnPointsUpdated(uint32_t scenario); // race_stats.cpp
+
 // RacedataScenario::UpdatePoints(scenario) (USA 0x80529E08, PAL 0x8052E950).
 extern "C" void RacedataScenario_UpdatePoints_8052e950(CpuContext* ctx) {
     const uint32_t scenario = ctx->gpr[3];
     MKW_GUEST_NEXT(8052E950)(ctx);
     if (results_export::Enabled() && mkw::IsGuestPointer(scenario)) {
         results_export::OnPointsUpdated(scenario);
+    }
+    if (mkw::IsGuestPointer(scenario)) {
+        RaceStatsOnPointsUpdated(scenario); // (does nothing unless MKW_RACE_STATS is set)
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8052E950, RacedataScenario_UpdatePoints_8052e950, "RacedataScenario_UpdatePoints_8052e950");
