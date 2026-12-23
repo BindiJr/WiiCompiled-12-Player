@@ -380,7 +380,11 @@ void ShowPlayerSlot(CpuContext* ctx, uint32_t p) {
 }
 // A Mii player's own model gone (choosing another, or a new Mii): their slot back on a character model of the game's
 // (Mario's, entry 0, standing in till their next build: the page shows their face meanwhile), the model freed.
+// Nothing of theirs is left to stand up: their pose is kStand from here. (Unknown, the next character's "off the kart
+// first" stood up the stand-in, the model whoever is Mario rides: that player fell back to the flat picture, the face on
+// the vehicle's, till their next step. Doc 40 row 4z++, part 3.)
 void DropMiiModel(CpuContext* ctx, uint32_t p) {
+    const bool own = HasModelCopy(p);
     const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
     const uint32_t drivers = IsGuestPointer(mgr) ? Memory::Read32(mgr + 20) : 0u;
     const uint32_t array = IsGuestPointer(drivers) ? Memory::Read32(drivers + 4) : 0u;
@@ -395,6 +399,7 @@ void DropMiiModel(CpuContext* ctx, uint32_t p) {
     g_fePose[p] = kPoseUnknown;
     g_feModelPtr[p] = 0;
     ReloadPlayerKarts(p);
+    if (own) g_fePose[p] = kStand;
 }
 
 // Each frame on our page: each joined player's model is their card's character (MenuDriverModel::SetPlayerCharacter,
@@ -509,6 +514,7 @@ void FrontEndModelsStep(CpuContext* ctx) {
         }
         FrontEndModelCopy(ctx, p, character);
         g_feModel[p] = static_cast<int32_t>(character);
+        g_feModelMii[p] = -1; // (off the Mii card: kept, the next frame took the new model for another Mii's and rebuilt it)
         g_fePose[p] = kPoseUnknown;
         g_feModelPtr[p] = 0;
         RT_LOGF("eight-view", "front end: model %u: character %u%s%c", p + 1, character, HasModelCopy(p) ? " (own model)" : "", 10);
