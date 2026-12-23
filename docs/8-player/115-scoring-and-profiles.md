@@ -332,6 +332,8 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
   quits, people leaving, joining and coming back, a character changed, VS, Team VS and Balloon Battle, a last cup and a new night. At each return
   it checks the cup, its race, everyone's points, cups and controller; in each race the racers, teams, mode and twist; and logs the free memory.
 - A new player takes the first empty place (their controller goes there); an empty place nobody takes closes up at Go.
+- Someone who left keeps their name, cups and points on the tables, but no P-tag and no player colour: their number may be another's by
+  then (`Night::Playing`: in the last race).
 - Test switches: `MKW_TEST_CUP_RULES=1` changes and puts back the rules in the middle of a cup, through the pages; `MKW_TEST_CUP_COINS=1` makes up coins, for pictures (2 to 6, with teams: that many of the red team level at the top of the night); `MKW_TEST_FRONT_END_TWIST=0..6` picks the twist row.
 
 The tools: `115-scoring/night.py` and `night_rules.py` (the numbers), `115-scoring/mock.py` (the pictures; needs the local art folders).

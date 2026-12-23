@@ -96,6 +96,13 @@ public:
         }
         return nullptr;
     }
+    // In the last race: their number is still theirs. Someone who left may have had it taken by another.
+    bool Playing(uint32_t id) const {
+        for (const Row& r : cup.rows) {
+            if (r.id == id) return r.here;
+        }
+        return false;
+    }
     // A cup with a race done goes on under these rules; if not, it starts over (its points are lost: Join and the Rules
     // page say so while the picks stand).
     bool UnderWay() const { return cup.Running() && cup.race > 0; }

@@ -126,6 +126,25 @@ int main() {
         n.Record(Results{{a, 1, 15, 0}});
         Expect(!n.UnderWay(), "a cup that is over has nothing to lose");
     }
+    { // Someone leaves and another takes their number: only the one playing has it (the tables' P-tags).
+        Night n;
+        const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "Ann", 1, 1), c = n.Enter(0, "", 2, 2);
+        n.Start(2, false, false, false);
+        n.Record(Results{{a, 1, 15, 0}, {b, 2, 12, 0}, {c, 3, 10, 0}});
+        Expect(n.Playing(a) && n.Playing(b) && n.Playing(c), "everyone has their number");
+        n.Enter(c, "", 1, 2); // (Ann left: player 3 is player 2 now)
+        n.Record(Results{{a, 1, 15, 0}, {c, 2, 12, 0}});
+        Expect(n.cup.Over() && n.Playing(c) && !n.Playing(b) && n.Find(b)->port == n.Find(c)->port, "left in the middle of a cup: no number at its end");
+        n.NextIsLast(true);
+        n.Start(1, false, false, false);
+        Expect(!n.Playing(a), "nobody has raced in this cup");
+        n.Record(Results{{a, 1, 15, 0}, {c, 2, 12, 0}});
+        Expect(n.over && n.Playing(a) && !n.Playing(b) && n.Find(b)->points == 12 && n.Find(b)->tag == "Ann", "not in the last cup at all: no number, their name and points stay");
+        const uint32_t back = n.Enter(0, "Ann", 2, 1);
+        n.Start(1, false, false, false);
+        n.Record(Results{{a, 1, 15, 0}, {c, 2, 12, 0}, {back, 3, 10, 0}});
+        Expect(back == b && n.Playing(b), "back: a number again");
+    }
     for (uint32_t before = 0; before <= 5; ++before) {
         uint32_t seen = 0;
         for (uint32_t r = 0; r < 40; ++r) seen |= 1u << PickTwist(r, before);
