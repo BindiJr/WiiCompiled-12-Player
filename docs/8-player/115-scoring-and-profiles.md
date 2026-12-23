@@ -157,8 +157,9 @@ name then leaves the lists, and player 1 can bring it back under Deleted names.
 - A new player with the same name starts from zero.
 - For someone who wants their data really gone, that's a job outside the game: deleting their files by hand.
 
-**Rename keeps everything.** That needs a hidden permanent id per name, which doc 114 also proposes (16 hex digits, a new
-last field in `name-tags.txt`). Agreed with the race stats worker on Dec 23; not built. Names saved before it get an id the next time they're saved.
+**Rename keeps everything.** That needs a hidden permanent id per name. The race stats worker is building it on
+`w/race-stats`: the ids sit in their own file, `name-tag-ids.txt`, beside the names, so an older build can't drop them.
+A deleted name's id is marked `gone` and never given to a new player. Bringing the name back takes the same id again.
 
 ## 8. Order to build
 
@@ -180,5 +181,7 @@ game's trophy scene does when a cup ends on our page.
 3. **What wins the night?** Pick: most cups won, the last cup counts double, ties split by points.
 4. **Do guests count for VR?** Pick: no. They can win cups, and wanting a VR is a reason to make a name.
 5. **Who can delete a name nobody is using?** Pick: player 1 only.
+6. **When a name is deleted, does its race history stay on the PC?** Pick: yes. It's hidden from the screens and never
+   given to someone else, and it's what makes undo possible. The other choice is to delete it along with the name.
 
 The tools: `115-scoring/night.py` and `night_rules.py` (the numbers), `115-scoring/mock.py` (the pictures; needs the local art folders).
