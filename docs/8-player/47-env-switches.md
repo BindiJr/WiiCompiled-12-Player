@@ -87,7 +87,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | --- | --- |
 | setting | 10 |
 | kill | 29 |
-| opt-in | 9 |
+| opt-in | 10 |
 | test | 42 |
 | diagnostic | 31 |
 
@@ -141,6 +141,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_TWELVE_BATTLE` | kill | yes | `runtime/src/hle/eight_view/screens.part.h` (`TwelveBattleCapped`). Since Dec 11, 2026 a 9-12 player battle has 12 screens; `=0` puts the 8-screen cap back (players 9-12 sit out). Before that it was a test switch and `=1` meant 12 screens |
 | `MKW_RESULTS_EXPORT` | kill |  | `runtime/src/hle/results_export.cpp` (0 = no Results folder files after each race; doc 94) |
 | `MKW_PAD_WIRELESS_FRIENDLY` | opt-in |  | `runtime/src/hle/input/pad_health.cpp` |
+| `MKW_RACE_STATS` | opt-in |  | `runtime/src/hle/race_stats.cpp` (1 = race stats files under `UserData/Stats` after each race; `probe` also logs raw hook arguments; doc 114) |
 | `MKW_SND_NATIVE_VOICE` | opt-in |  | `runtime/src/hle/audio/snd_voice_native.cpp:54` |
 | `MKW_BOOT_SECTION` | test | yes | `runtime/src/hle/boot_race.cpp:80` |
 | `MKW_EIGHT_VIEW_PADS_CPU` | test | yes | `runtime/src/hle/eight_view/pads.part.h:78` |

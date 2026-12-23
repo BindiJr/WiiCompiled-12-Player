@@ -9,7 +9,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <cstdio>
 #include <fstream>
+#include <iterator>
+#include <random>
 #include <sstream>
 #include <system_error>
 #include <utility>
@@ -19,6 +23,104 @@ namespace {
 std::filesystem::path g_file;
 std::vector<Tag> g_tags;
 std::vector<std::pair<std::string, std::string>> g_pads; // controller, tag
+int Compare(std::string_view a, std::string_view b);
+std::vector<std::string> Fields(const std::string& line);
+struct IdLine {
+    std::string id, name;
+    bool gone = false; // a tag that was made again after this one: its id stays retired
+};
+std::vector<IdLine> g_ids; // every id ever given, live or not (never dropped)
+bool g_loading = false;
+// The ids file exists but didn't read cleanly (couldn't be opened, a bad line, cut short): it is copied aside and never
+// written over this session; ids that did read are used, nothing new is given (a tag without one records no history).
+bool g_idsBroken = false;
+
+std::filesystem::path IdsFile() {
+    if (g_file.empty()) return {};
+    return g_file.parent_path() / (g_file.stem().string() + "-ids.txt");
+}
+std::string NewId() {
+    static std::mt19937_64 s_random{[] {
+        std::random_device device;
+        return (static_cast<uint64_t>(device()) << 32) ^ device() ^
+               static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+    }()};
+    for (;;) {
+        char text[20];
+        std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(s_random()));
+        if (std::none_of(g_ids.begin(), g_ids.end(), [&](const IdLine& l) { return l.id == text; })) return text;
+    }
+}
+bool IsId(const std::string& text) {
+    return text.size() == 16 && std::all_of(text.begin(), text.end(), [](char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; });
+}
+void LoadIds() {
+    g_ids.clear();
+    g_idsBroken = false;
+    const std::filesystem::path file = IdsFile();
+    std::error_code ec;
+    if (file.empty() || !std::filesystem::exists(file, ec)) return; // no file yet: a first run
+    std::string text;
+    bool clean = false;
+    {
+        std::ifstream in(file, std::ios::binary);
+        if (in) {
+            text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            clean = !in.bad();
+        }
+    }
+    // Written whole by SaveIds: a header, then lines that all end in a newline.
+    clean = clean && text.rfind("ids\t1\n", 0) == 0 && text.back() == '\n';
+    size_t start = 0;
+    for (size_t end; clean && (end = text.find('\n', start)) != std::string::npos; start = end + 1) {
+        std::string line = text.substr(start, end - start);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (start == 0 || line.empty()) continue;
+        const std::vector<std::string> f = Fields(line);
+        if (f.size() >= 3 && (f[0] == "id" || f[0] == "gone") && IsId(f[1])) g_ids.push_back({f[1], f[2], f[0] == "gone"});
+        else clean = false;
+    }
+    if (clean) return;
+    // Keep what did read, keep the file, copy it aside for whoever repairs it.
+    g_idsBroken = true;
+    g_ids.clear();
+    start = text.find('\n');
+    for (size_t end; start != std::string::npos && (end = text.find('\n', start + 1)) != std::string::npos; start = end) {
+        std::string line = text.substr(start + 1, end - start - 1);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const std::vector<std::string> f = Fields(line);
+        if (f.size() >= 3 && (f[0] == "id" || f[0] == "gone") && IsId(f[1])) g_ids.push_back({f[1], f[2], f[0] == "gone"});
+    }
+    std::filesystem::path aside = file;
+    aside += ".unreadable-" + std::to_string(std::chrono::duration_cast<std::chrono::seconds>(
+                                  std::chrono::system_clock::now().time_since_epoch()).count());
+    std::filesystem::copy_file(file, aside, std::filesystem::copy_options::overwrite_existing, ec);
+    RT_LOGF("front-end", "front end: name tag ids file %s did not read cleanly (%zu bytes, %zu ids kept): not written over this session; %s%c",
+            file.string().c_str(), text.size(), g_ids.size(), ec ? "could NOT copy it aside" : ("copied to " + aside.string()).c_str(), 10);
+}
+// The live id line of a name, or null.
+IdLine* LiveId(std::string_view name) {
+    for (IdLine& l : g_ids) {
+        if (!l.gone && Compare(l.name, name) == 0) return &l;
+    }
+    return nullptr;
+}
+bool SaveIds() {
+    const std::filesystem::path file = IdsFile();
+    if (file.empty() || g_idsBroken) return false;
+    std::error_code ec;
+    std::filesystem::path part = file;
+    part += ".new";
+    {
+        std::ofstream out(part, std::ios::trunc | std::ios::binary);
+        out << "ids\t1\n";
+        for (const IdLine& l : g_ids) out << (l.gone ? "gone\t" : "id\t") << l.id << '\t' << l.name << '\n';
+        out.flush();
+        if (!out) ec = std::make_error_code(std::errc::io_error);
+    }
+    if (!ec) std::filesystem::rename(part, file, ec);
+    return !ec;
+}
 
 int Compare(std::string_view a, std::string_view b) {
     const size_t n = std::min(a.size(), b.size());
@@ -69,6 +171,8 @@ void Load(const std::filesystem::path& file) {
     g_file = file;
     g_tags.clear();
     g_pads.clear();
+    LoadIds();
+    g_loading = true;
     std::ifstream in(file, std::ios::binary);
     for (std::string line; std::getline(in, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -82,7 +186,21 @@ void Load(const std::filesystem::path& file) {
             SetLast(f[1], Clean(f[2]));
         }
     }
-    RT_LOGF("front-end", "front end: name tags: %zu loaded%c", g_tags.size(), 10);
+    g_loading = false;
+    size_t given = 0;
+    for (Tag& t : g_tags) { // a tag from before ids: one now, saved with the next save
+        if (const IdLine* l = LiveId(t.name)) {
+            t.id = l->id;
+        } else if (!g_idsBroken) {
+            t.id = NewId();
+            g_ids.push_back({t.id, t.name, false});
+            ++given;
+        }
+    }
+    // New ids are kept at once (only the ids file is written; the tags file stays as it was), or they would change at every
+    // start until something saved.
+    const bool kept = given == 0 || SaveIds();
+    RT_LOGF("front-end", "front end: name tags: %zu loaded (%zu new ids%s)%c", g_tags.size(), given, kept ? "" : ", NOT saved", 10);
 }
 bool Save() {
     if (g_file.empty()) return false;
@@ -102,6 +220,7 @@ bool Save() {
         if (!out) ec = std::make_error_code(std::errc::io_error);
     }
     if (!ec) std::filesystem::rename(part, g_file, ec);
+    if (!ec && !g_idsBroken && !SaveIds()) ec = std::make_error_code(std::errc::io_error); // (a broken ids file stays as it is)
     RT_LOGF("front-end", "front end: name tags: %zu %s%c", g_tags.size(), ec ? "NOT saved" : "saved", 10);
     return !ec;
 }
@@ -116,8 +235,23 @@ bool Add(std::string_view name) {
     const std::string clean = Clean(name);
     if (clean.empty() || IndexOf(clean) >= 0 || g_tags.size() >= kTagsMax) return false;
     const auto at = std::find_if(g_tags.begin(), g_tags.end(), [&](const Tag& t) { return Compare(clean, t.name) < 0; });
-    g_tags.insert(at, Tag{clean, {}});
+    // A tag made now (not read from the file): a live id of that name is its own (only a delete, not built yet, marks an id
+    // gone; a name missing from a lost or unreadable tags file keeps its id). A name made again after a delete starts fresh.
+    std::string id;
+    if (!g_loading) {
+        if (const IdLine* live = LiveId(clean)) {
+            id = live->id;
+        } else if (!g_idsBroken) {
+            id = NewId();
+            g_ids.push_back({id, clean, false});
+        }
+    }
+    g_tags.insert(at, Tag{clean, {}, id});
     return true;
+}
+std::string IdOf(std::string_view name) {
+    const int i = IndexOf(name);
+    return i >= 0 ? g_tags[static_cast<size_t>(i)].id : std::string();
 }
 void SetPicks(std::string_view name, const Picks& picks) {
     if (const int i = IndexOf(name); i >= 0) g_tags[static_cast<size_t>(i)].picks = picks;
