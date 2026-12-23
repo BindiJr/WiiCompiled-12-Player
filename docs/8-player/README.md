@@ -130,7 +130,7 @@ not reused or renumbered.
 | [113](113-any-window-shape.md) | Our front end at any window shape (4:3, 21:9, 32:9): research, rule, mockups | What everyone reads stays in the middle; at 32:9 player panels go out as players join (2520 of 3840 with 4, 3140 with 12). Recommends version B. Not built | user's pick, Dec 22, 2026 |
 | [114](114-race-stats.md) | Race stats recorder | What is recorded per race and per name tag, the hooks, file format, checks; on by default, `MKW_RACE_STATS=0` turns it off | merged Dec 23, 2026 |
 | [115](115-scoring-and-profiles.md) | Scoring and the Players screen (study, mockups) | The game's results page shows the VR change; cups of 4 with a standings page after each race; the cup twist (coins for one thing per cup, what each pays); most cups won takes the night, the last cup double; the game's VR formula; the list of names, one player's page, who may delete |
-| [117](117-minimap-at-9-players.md) | The minimap at 9 players | Where the map sits at every count; 9 is the only one-TV grid with it wholly on one player; the mockups; no map is drawn in the 3x3 grid, `MKW_MINIMAP_9P=1` brings it back | built (w/minimap-9p) |
+| [117](117-minimap-at-9-players.md) | The minimap at 9 players | Where the map sits at every count; 9 is the only one-TV grid with it wholly on one player; the mockups; no map is drawn in the 3x3 grid or while a cup twist is on, `MKW_MINIMAP_9P=1` brings it back | built (w/minimap-9p) |
 
 Other files here: `aurora-buffer-sizes.patch` and `aurora-render-worker-busy.patch` (aurora patches kept for
 reference), `51-mod-support-poc/` (proof-of-concept scripts for doc 51), no `images/` folder: game screenshots are kept out of the repo since Dec 10, 2026 (docs name the picture that was there).

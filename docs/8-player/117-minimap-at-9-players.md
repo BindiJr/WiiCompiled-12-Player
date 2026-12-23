@@ -1,7 +1,7 @@
 # 117. The minimap at 9 players
 
-Dec 23, 2026, branch `w/minimap-9p`. **Decided and built: no minimap at 9 players on one TV.** The mockups below are
-how it was decided.
+Dec 23, 2026, branch `w/minimap-9p`. **Decided and built: no minimap at 9 players on one TV, and none
+at any player count while a cup twist is on.** The mockups below are how the first was decided.
 
 ## The decision, and what is built
 
@@ -9,12 +9,18 @@ The user (Dec 23, through the conductor): take the minimap off the screen for 9 
 for it. So neither A nor B.
 
 - **The 3x3 grid draws no minimap:** course outline, heads, cones and finish line. VS, Team VS, Balloon Battle and Coin
-  Runners. Every other player count and layout keeps its map. (8 players in 3x3, the test switch
+  Runners. Without a twist, every other player count and layout keeps its map. (8 players in 3x3, the test switch
   `MKW_EIGHT_VIEW_EIGHT_3X3`, is the same grid, so no map there either.)
-- **How:** `MapOffInGrid()` (`hud.part.h`) hides the map control for the draw, the same way `DrawSharedHud` already
-  hides a map parked off screen before the start; it is put back after. The game goes on updating the map. The HUD
+- **A race with a cup twist (docs 114, 115) draws no minimap**, at every player count and on both TVs (the user, later on
+  Dec 23), so the coin counts can sit at the bottom. VS and Team VS only: battle has no twist and keeps its map.
+- **One place decides:** `MapOffThisRace()` (`hud.part.h`), true for the 3x3 grid or a twist. The twist is read once,
+  into `g_twistRace`, right after `Racedata::InitRace` copies the game mode into the race, so it can't change mid-race.
+  (At the start of `RaceScene::OnEnter` that is too early: the first try there never hid the map.)
+- **How:** at 5-12 players `DrawSharedHud` hides the map control for the draw, the same way it already
+  hides a map parked off screen before the start; it is put back after. At 1-4 players, the game's own HUD, `HideMap14`
+  does the same around the HUD page's draw (`Page_Draw`, `divider.part.h`) and touches nothing when the map is on. The game goes on updating the map. The HUD
   solver gets no map obstacle (`NoteMapForSolver`), so the coin count has nothing to move away from.
-- **`MKW_MINIMAP_9P=1`** (test switch) draws it again.
+- **`MKW_MINIMAP_9P=1`** (test switch) draws it again, in both cases.
 - **Left as it is:** a TV with a single player (an 8 + 1 split on two TVs) has its map in the middle of that screen.
 
 **Checks** (Dec 23, build of `d0892a5`):
@@ -24,8 +30,18 @@ for it. So neither A nor B.
 - 8 and 10 players: 16 pictures each, byte-identical to MergePlay (the same code without this change); the map is there.
 - `MKW_MINIMAP_9P=1` at 9 players: the map is back.
 - M8, M9 and M12 pass; the 46 platform tests pass.
-- Not tested: the pause menu at 9 players; together with the cup twist's coin count (by reading `w/cup-twist-race`, with
-  no map all nine counts take the bottom corner).
+
+**Checks of the cup twist's part** (Dec 23, build of `eb03cbb`; 16 pictures each, opening to about 13 s into the race):
+
+- `MKW_CUP_TWIST=bounty` at 1, 2 (stacked and side by side), 4 and 12 players, and 12 on two TVs (both TVs): no map in
+  any, the countdown included.
+- Twist off at 1, 4 and 12 players: byte-identical to MergePlay (48 of 48 pictures), the map is there.
+- Balloon Battle at 8 players with the twist switch set: the map is there. `MKW_MINIMAP_9P=1` with a twist at 4: it is
+  back.
+- M8, M9 and M12 pass; the 47 platform tests pass.
+- Not tested: a twist picked in the menus (only the test switch); the pause menu, the finish and the results with a
+  twist on; a twist at 9 players; Team VS with a twist. At 1-4 players the coin count still picks its corner as if the
+  map were there, until `w/cup-twist-race` drops its map test.
 
 ## The study
 
