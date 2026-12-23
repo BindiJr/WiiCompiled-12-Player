@@ -139,6 +139,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_MENU_INTERPOLATION", Tier::Test},
     {"MKW_MENU_LAYOUT_DATA", Tier::OptIn},
     {"MKW_MENU_RULES", Tier::Test},
+    {"MKW_MINIMAP_9P", Tier::Test},
     {"MKW_MIRROR_WINDOW", Tier::OptIn},
     {"MKW_MODS_DIR", Tier::OptIn},
     {"MKW_NIGHT_RACER_LIGHTING", Tier::Test},

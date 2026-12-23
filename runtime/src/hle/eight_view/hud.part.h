@@ -144,6 +144,16 @@ void WriteMapIconLook(uint32_t pane, const MapIconLook& l) {
     p.ScaleY().Set(l.sy);
 }
 bool MapHighlightPerDisplay() { return g_state.active && DisplayOfScreen(0) >= 0; }
+// The 3x3 grid (9 players on one TV) has no minimap (user, Dec 23, 2026; doc 117): the centre is the middle player's
+// kart, and no other place is free. The game still updates it; it is only not drawn, and no obstacle for the HUD.
+// MKW_MINIMAP_9P=1 (test switch) draws it.
+bool MapOffInGrid() {
+    static const bool s_shown = [] {
+        const char* v = EnvSwitches::Get("MKW_MINIMAP_9P");
+        return v != nullptr && std::strcmp(v, "1") == 0;
+    }();
+    return !s_shown && GridUniform() && GridColumns() == 3 && GridRows() == 3;
+}
 
 
 // The TV timing tower (see BuildTower below): 12 result rows, HudControl owner kTowerOwner.
@@ -557,7 +567,7 @@ void DrawSharedHud(CpuContext* ctx) {
     // The minimap's "race_null" parks 360 units from its place; from 300 on (most of the way out, the
     // end of a slide included) the map and its icons aren't drawn.
     constexpr float kMapParkedFrom = 300.0f;
-    bool mapParked = false;
+    bool mapParked = MapOffInGrid();
     // Layout extent from the current orthographic projection (x_ndc = v1 * x + v2).
     const float halfW = g_projectionVector[1] != 0.0f ? 1.0f / g_projectionVector[1] : 416.0f;
     const float halfH = g_projectionVector[3] != 0.0f ? 1.0f / g_projectionVector[3] : 228.0f;
