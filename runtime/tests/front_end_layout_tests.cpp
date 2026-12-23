@@ -77,7 +77,7 @@ int main() {
                 for (int k = 0; k < 4; ++k) all.push_back({r.optX + k * r.pitch, y, r.optW, kRowH});
             }
         }
-        if (slot != (battle ? 5 : 8)) Fail("rules: the rows shown", width, slot, {});
+        if (slot != (battle ? 6 : 8)) Fail("rules: the rows shown", width, slot, {});
         Check(battle ? "battle rules" : "rules", s, 0, all, 80);
         }
         if (r.pitch - r.optW < r.grow) Fail("rules: the grown pick", width, 0, {});

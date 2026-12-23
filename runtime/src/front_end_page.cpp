@@ -562,8 +562,9 @@ const char* const kRowOptions[8][4] = {{"VS", "Team VS", "Balloon Battle", "Coin
                                        {},
                                        {"One TV", "Two TVs"}};
 // Battle's CPU row: only whether there are any.
-constexpr const char* kBattleCpu[2] = {"On", "Off"};
-constexpr const char* kBattleCpuHelp[2] = {"CPU racers fill the empty places.", "No CPU racers: only the players."};
+// (the arenas have one driving speed for every CPU level, doc 115 section 11)
+constexpr const char* kBattleCpuHelp[4] = {"Easy CPUs.  They drive as fast at every level.", "Normal CPUs.  They drive as fast at every level.",
+                                           "Hard CPUs.  They drive as fast at every level.", "No CPU racers: only the players."};
 constexpr uint32_t kRowCpu = 2;
 constexpr uint32_t kRowCount = 8, kRowRaces = 5, kRowTwist = 6, kRowScreens = 7, kRowStart = 8;
 using front_end_layout::kRowY, front_end_layout::kRowPitch, front_end_layout::kRowH, front_end_layout::kRowGrownH, front_end_layout::kOkH;
@@ -1856,14 +1857,13 @@ void DrawLobby(uint32_t joined, uint32_t count) {
     const uint32_t picked[8] = {front_end::Mode(), rules[0], rules[1], rules[2], rules[4], 0, 0, front_end::Tvs() >= 2 ? 1u : 0u};
     const uint32_t focus = front_end::Focus();
     const bool battle = front_end::Mode() >= 2;
-    // The rows shown, packed from the top (battle: no Class, Items or Cup twist; CPU On or Off; its Courses row the arenas).
+    // The rows shown, packed from the top (battle: no Class or Cup twist; its Courses row the arenas).
     const front_end_layout::Rules at = front_end_layout::RulesFor(g_shape);
     PlaceJoin();
     PlaceFrame(front_end::RulesOpen() ? at.reach : front_end::g_join.reach);
     uint32_t slot = 0;
     for (uint32_t r = 0; r < kRowCount; ++r) {
         const bool shown = front_end_layout::RuleRowShown(static_cast<int>(r), battle);
-        const bool onOff = battle && r == kRowCpu;
         const int y = kRowY + static_cast<int>(slot) * kRowPitch;
         SetClass("lp" + N(r), "hide", !shown);
         SetBox("lp" + N(r), at.labelX, y, at.labelW, kRowH);
@@ -1874,12 +1874,10 @@ void DrawLobby(uint32_t joined, uint32_t count) {
         uint32_t column = 0;
         for (uint32_t k = 0; k < 4 && kRowOptions[r][k] != nullptr; ++k) {
             const std::string id = "o" + N(r * 8 + k);
-            const bool on = shown && (!onOff || k < 2);
-            if (r == kRowCpu && k < 2) SetText(id, onOff ? kBattleCpu[k] : kRowOptions[r][k]);
-            const bool grown = on && r == focus && k == picked[r];
+            const bool grown = shown && r == focus && k == picked[r];
             SetClasses(id, std::string(k == picked[r] ? "row-opt opt picked t-white" : "row-opt opt t-grey") + (grown ? " grown" : "") +
-                               (on ? "" : " hide"));
-            if (!on) continue;
+                               (shown ? "" : " hide"));
+            if (!shown) continue;
             const int x = at.optX + static_cast<int>(column++) * at.pitch;
             // (the focused pick grown about its centre as the game's)
             if (grown) SetBox(id, x - at.grow, y - 8, at.optW + 2 * at.grow, kRowGrownH);
@@ -1913,8 +1911,8 @@ void DrawLobby(uint32_t joined, uint32_t count) {
         if (battle) std::snprintf(text, sizeof(text), "%s", kRowOptions[0][front_end::Mode() % 4]);
         else std::snprintf(text, sizeof(text), "%s,  %s", kRowOptions[0][front_end::Mode() % 4], kRowOptions[1][rules[0] % 4]);
         SetText("rsum1", text);
-        std::string more = battle ? std::string(rules[1] == 1 ? "No CPUs" : "With CPUs") : rules[1] == 3 ? std::string("No CPUs") : std::string(kRowOptions[2][rules[1] % 4]) + " CPUs";
-        if (!battle) more += rules[2] == 3 ? ",  no items" : std::string(",  ") + kRowOptions[3][rules[2] % 4] + " items";
+        std::string more = rules[1] == 3 ? std::string("No CPUs") : std::string(kRowOptions[2][rules[1] % 4]) + " CPUs";
+        more += rules[2] == 3 ? ",  no items" : std::string(",  ") + kRowOptions[3][rules[2] % 4] + " items";
         if (const uint32_t t = front_end::TwistRule(); !battle && t != 0) more += t == 1 ? std::string(",  random twist") : std::string(",  ") + TwistRowName(t);
         SetText("rsum2", more);
         more = std::to_string(races) + (battle ? (races == 1 ? " battle" : " battles") : (races == 1 ? " race" : " races"));
@@ -1959,7 +1957,7 @@ void DrawLobby(uint32_t joined, uint32_t count) {
     if (focus == kRowRaces) help = battle ? "How many battles make a cup." : "How many races make a cup.";
     else if (focus == kRowTwist) help = front_end::TwistRule() == 0 ? "No coins: only the race points count." : front_end::TwistRule() == 1 ? "Each cup pays coins for one thing, picked at random." : kTwists[(front_end::TwistRule() - 2) % 5].rule;
     else if (focus < kRowCount && kRowHelp[focus][picked[focus] % 4] != nullptr) help = kRowHelp[focus][picked[focus] % 4];
-    if (battle && focus == kRowCpu) help = kBattleCpuHelp[picked[kRowCpu] % 2];
+    if (battle && focus == kRowCpu) help = kBattleCpuHelp[picked[kRowCpu] % 4];
     if (battle && focus == 4) help = picked[4] == 0 ? "Everyone votes for each arena." : picked[4] == 2 ? "The arenas, in order." : "A random arena each battle.";
     if (battle && focus == 0 && picked[0] < 2) help = kRowHelp[0][picked[0]];
     SetText("band", front_end::Refused() ? "2 players or more to start." : help);
