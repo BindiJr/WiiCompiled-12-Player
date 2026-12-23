@@ -20,6 +20,7 @@
 #include "gx_worker.h"
 #include "memory.h"
 #include "mkw/guest_types.h"
+#include "podium_stand.h"
 #include "runtime_config.h"
 #include "runtime_log.h"
 

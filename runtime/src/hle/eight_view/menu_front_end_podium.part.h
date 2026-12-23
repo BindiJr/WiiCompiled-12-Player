@@ -28,12 +28,6 @@ constexpr uint32_t kScenarioSize = 0xBF0;
 constexpr uint32_t kAwardsScenarioOffset = 0x1800;                                 // (Racedata's third scenario: the rows')
 constexpr uint32_t kRacerPrevPoints = 0xD8, kRacerPoints = 0xDA, kRacerPrevPlace = 0xE0, kRacerPlace = 0xE1;
 
-uint32_t FigureSize(uint32_t character);
-struct StandFigure { // (PodiumStand)
-    uint32_t order = 0; // on the stand, 0 the best
-    uint32_t size = 0;  // 0 light, 1 medium, 2 heavy
-    float x = 0.0f;     // from the middle
-};
 struct Podium {
     bool on = false;      // from the last race's way out until our page
     uint32_t type = 0;    // the ceremony's game type
@@ -44,7 +38,7 @@ struct Podium {
     std::string line;     // our words for the results' line (UTF-8), empty: the game's
     bool lineSet = false; // (they are on it)
     uint32_t frames = 0;  // in the ceremony's section
-    std::vector<StandFigure> stand; // who stands where, where the game's six places aren't enough
+    podium_stand::Row stand; // who stands where, where the game's six places aren't enough
     bool standPlaced = false, pulledBack = false;
     std::vector<uint32_t> menu; // the menu scenario as the last race left it
 };
@@ -59,6 +53,11 @@ bool IsAwardSection(uint32_t section) { return section >= kSectionAwardVs && sec
 void SetPoints(uint32_t racer, int points) {
     Memory::Write16(racer + kRacerPrevPoints, static_cast<uint16_t>(points));
     Memory::Write16(racer + kRacerPoints, static_cast<uint16_t>(points));
+}
+
+uint32_t FigureSize(uint32_t character) { // 0 light, 1 medium, 2 heavy (GetCharacterWeightClass, USA 0x80809F90)
+    constexpr std::array<uint8_t, 24> kSize{1, 0, 2, 2, 0, 0, 0, 1, 0, 2, 1, 2, 0, 0, 0, 1, 1, 1, 1, 2, 1, 2, 2, 2};
+    return character < kSize.size() ? kSize[character] : std::min((character - 24u) / 6u, 2u); // (Miis: six outfits a size)
 }
 
 // A player as Cup is over names them: their tag, their Mii's name, or their character.
@@ -173,39 +172,22 @@ uint32_t PodiumSection(uint32_t from, uint32_t to) {
 }
 
 // ---- Up to twelve on the stand -------------------------------------------------------------------------------------
-// The game's stand for four to six (v_stand4) is far wider than the six need, who stand in the middle by the character's
-// size (light, medium, heavy: a radius of 60, 80, 100; USA 0x808A2A4C). For more, one row along it, as deep as the
-// game's back four: spaced by the same sizes, the best nearest the middle, centred for any number, nobody behind anyone.
-constexpr std::array<float, 3> kFigureRadius{60.0f, 80.0f, 100.0f}, kFigureShadow{0.4f, 0.5f, 0.75f};
-
-uint32_t FigureSize(uint32_t character) { // (GetCharacterWeightClass, USA 0x80809F90)
-    constexpr std::array<uint8_t, 24> kSize{1, 0, 2, 2, 0, 0, 0, 1, 0, 2, 1, 2, 0, 0, 0, 1, 1, 1, 1, 2, 1, 2, 2, 2};
-    return character < kSize.size() ? kSize[character] : std::min((character - 24u) / 6u, 2u); // (Miis: six outfits a size)
-}
-
-std::vector<StandFigure> StandPlaces(const std::array<std::vector<StandFigure>, 2>& sides) {
-    constexpr float kWidth = 1200.0f; // (the row's, at most: the stand is 1250 across)
-    constexpr float kApart = 0.8f; // (of the radii's sum, with room for it: the game's middle two are at 0.6 or so)
-    std::vector<StandFigure> row(sides[0].rbegin(), sides[0].rend()); // left to right
-    row.insert(row.end(), sides[1].begin(), sides[1].end());
-    float width = 0.0f;
-    for (const StandFigure& f : row) width += 2.0f * kFigureRadius[f.size];
-    const float apart = std::min(kApart, kWidth / std::max(width, 1.0f));
-    float x = -width * 0.5f;
-    for (StandFigure& f : row) {
-        f.x = (x + kFigureRadius[f.size]) * apart;
-        x += 2.0f * kFigureRadius[f.size];
-    }
-    return row;
-}
+// The game's stand for four to six (v_stand4) is far wider than the six need, who stand in the middle. For more, one row
+// along it, where the game's back four stand, spaced and ordered by how wide each character is in its pose, and too long
+// a row with every second one a step forward: podium_stand.h.
+constexpr std::array<float, 3> kFigureShadow{0.4f, 0.5f, 0.75f}; // (light, medium, heavy)
 
 // The ceremony's camera (a scene animation, SCN0: the demo camera at 0x809BD380 holds it) glides in to the stand, stops
 // for its shot (frames 399-450, at z 28800) and goes up; the cup's shot after it is another animation. It shows 570 to a
 // side at 16:9 and 420 at 4:3, so for a longer row it stops further back, by just as much as the picture's shape needs:
 // the keys of its way in (z) that are nearer, and the next one, as far back.
+uint32_t PodiumMeasure() {
+    static const uint32_t s_measure = EnvU("MKW_TEST_PODIUM_MEASURE", 0);
+    return s_measure;
+}
 void PodiumPullBack(float rowZ) {
     constexpr uint32_t kDemoCamera = 0x809BD380, kScn0 = 0x53434E30, kPosZ = 0x28, kFovY = 0x54, kKeyBytes = 12;
-    constexpr float kShotFirst = 390.0f, kShotLast = 450.0f, kMargin = 45.0f;
+    constexpr float kShotFirst = 390.0f, kShotLast = 450.0f, kMargin = 40.0f;
     const uint32_t demo = Memory::Read32(kDemoCamera), holder = demo != 0 ? Memory::Read32(demo + 28) : 0u, scene = holder != 0 ? Memory::Read32(holder) : 0u;
     const uint32_t cameras = mkw::RaceCameraMgr::Get().CameraArray();
     if (g_podium.pulledBack || scene == 0 || cameras == 0 || Memory::Read32(scene) != kScn0) return;
@@ -220,12 +202,12 @@ void PodiumPullBack(float rowZ) {
     const uint32_t keys = keysOf(kPosZ), count = Memory::Read16(keys), lens = Memory::Read32(Memory::Read32(cameras) + 140);
     if ((Memory::Read16(camera + 0x18) & (kZConstant | kFovConstant)) != 0 || count < 4 || count > 32 || lens == 0) return;
     g_podium.pulledBack = true;
-    float reach = 0.0f;
-    for (const StandFigure& f : g_podium.stand) reach = std::max(reach, std::abs(f.x) + 0.9f * kFigureRadius[f.size]);
+    const float reach = std::max(g_podium.stand.left, g_podium.stand.right);
     const uint32_t zooms = keysOf(kFovY);
     const float fovy = value(zooms + 8 + (Memory::Read16(zooms) - 1u) * kKeyBytes + 4); // (it has settled by the shot)
     const float aspect = value(lens + 8) / value(lens + 12);
-    const float stop = rowZ + (reach + kMargin) / (std::tan(fovy * 0.5f * 3.14159265f / 180.0f) * aspect);
+    float stop = rowZ + (reach + kMargin) / (std::tan(fovy * 0.5f * 3.14159265f / 180.0f) * aspect);
+    if (PodiumMeasure() != 0) stop = rowZ + 2800.0f;
     float was = 1.0e9f;
     for (uint32_t k = 0; k < count; ++k) {
         const uint32_t key = keys + 8 + k * kKeyBytes;
@@ -253,7 +235,7 @@ void PodiumPlaceStand() {
     constexpr uint32_t kAwardsMgr = 0x809BF758, kOrigin = 0x809BF768, kStandAt = 0x809BF780, kModels = 132, kShadows = 468, kVariant = 1140,
                        kOnStand = 1184, kStandCount = 1340, kSlots = 42;
     const uint32_t mgr = Memory::Read32(kAwardsMgr);
-    if (mgr == 0 || g_podium.stand.empty() || Memory::Read32(mgr + kStandCount) != g_podium.stand.size()) return;
+    if (mgr == 0 || g_podium.stand.figures.empty() || Memory::Read32(mgr + kStandCount) != g_podium.stand.figures.size()) return;
     const auto value = [](uint32_t a) { return std::bit_cast<float>(Memory::Read32(a)); };
     const auto put = [](uint32_t director, float scale, const std::array<float, 3>& at) {
         for (uint32_t m = 0; m < 2 && director != 0; ++m) {
@@ -268,18 +250,21 @@ void PodiumPlaceStand() {
         }
     };
     std::string log;
-    for (const StandFigure& f : g_podium.stand) {
+    for (const podium_stand::Figure& f : g_podium.stand.figures) {
         const uint32_t slot = Memory::Read32(mgr + kOnStand + f.order * 4);
         if (slot >= kSlots) return;
-        const std::array<float, 3> at{value(kOrigin) + value(kStandAt) + f.x, value(kOrigin + 4) + value(kStandAt + 4) + 100.0f,
-                                      value(kOrigin + 8) + value(kStandAt + 8) - 145.0f};
+        // Test: MKW_TEST_PODIUM_MEASURE=1: the first six well apart, seen from afar, the rest gone; 2: all gone.
+        const bool gone = PodiumMeasure() == 2 || (PodiumMeasure() == 1 && f.order >= 6);
+        const float x = gone ? 90000.0f : PodiumMeasure() != 0 ? (static_cast<float>(f.order) - 2.5f) * 280.0f : f.Place();
+        const std::array<float, 3> at{value(kOrigin) + value(kStandAt) + x, value(kOrigin + 4) + value(kStandAt + 4) + 100.0f,
+                                      value(kOrigin + 8) + value(kStandAt + 8) - 145.0f + f.forward};
         const uint32_t models = mgr + slot * 8 + Memory::Read8(mgr + kVariant + slot) * 4;
         put(Memory::Read32(models + kModels), 1.0f, at);
-        put(Memory::Read32(models + kShadows), kFigureShadow[f.size], at);
-        log += " " + std::to_string(slot) + ":" + std::to_string(static_cast<int>(f.x));
+        put(Memory::Read32(models + kShadows), kFigureShadow[FigureSize(f.character)], at);
+        log += " " + std::to_string(f.character) + (f.front ? "f" : ":") + std::to_string(static_cast<int>(f.x));
     }
     PodiumPullBack(value(kOrigin + 8) + value(kStandAt + 8) - 145.0f);
-    if (!g_podium.standPlaced) RT_LOGF("eight-view", "podium: the stand (model:from the middle):%s%c", log.c_str(), 10);
+    if (!g_podium.standPlaced) RT_LOGF("eight-view", "podium: the stand (character:from the middle, f: a step forward):%s; %.0f across, pass %.2f, squeeze %.2f%c", log.c_str(), g_podium.stand.left + g_podium.stand.right, g_podium.stand.pass, g_podium.stand.squeeze, 10);
     g_podium.standPlaced = true;
 }
 
@@ -298,7 +283,14 @@ bool PodiumStep(CpuContext* ctx, uint32_t section, PADStatus* statuses) {
     if (g_fe.testStart == 0) return true;
     static const uint32_t s_hold = EnvU("MKW_TEST_PODIUM", 900);
     const uint32_t f = g_podium.frames;
-    if (f % 60 == 0 && f <= s_hold + 1200 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+    if (PodiumMeasure() != 0) { // (the shot held, and a picture every 6 frames)
+        const uint32_t demo = Memory::Read32(0x809BD380);
+        if (demo != 0 && f > 435) Memory::Write32(demo + 32, std::bit_cast<uint32_t>(435.0f));
+        if (f >= 450 && f < 930 && f % 6 == 0) FrameCaptureNamed(("measure-" + std::to_string(f)).c_str());
+        if (f == 940) RT_LOGF("eight-view", "podium: test: measured%c", 10);
+        return true;
+    }
+    if ((f % 60 == 0 || (f > 380 && f <= 480 && f % 12 == 0)) && f <= s_hold + 1200 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
         char name[32];
         std::snprintf(name, sizeof(name), "fe-podium-c%d-%04u", g_night.cup.number, f);
         FrameCaptureNamed(name);
@@ -422,21 +414,31 @@ void PodiumStand() {
     std::stable_sort(stand.begin(), stand.end(), [&](uint32_t a, uint32_t b) {
         return Memory::Read8(rows.Player(a).Address() + kRacerPrevPlace) < Memory::Read8(rows.Player(b).Address() + kRacerPrevPlace);
     });
-    std::array<std::vector<StandFigure>, 2> sides; // left, right
+    if (level && stand.size() > kSmallStand && stand.size() <= kStandPlaces) {
+        // The game's own places, red's players in the leftmost: from the left they are its 6th, 2nd, 4th, 3rd, 1st, 5th.
+        std::vector<uint32_t> placed(stand.size()), sorted = stand;
+        std::stable_partition(sorted.begin(), sorted.end(), [&](uint32_t r) { return (rows.Player(r).Team().Get() & 1u) == 0; });
+        uint32_t next = 0;
+        for (const uint32_t place : {5u, 1u, 3u, 2u, 0u, 4u}) {
+            if (place < placed.size()) placed[place] = sorted[next++];
+        }
+        stand = placed;
+    }
+    std::array<std::vector<podium_stand::Figure>, 2> sides; // left, right
     std::string log;
     for (uint32_t i = 0; i < stand.size(); ++i) {
         const mkw::ScenarioPlayer racer = rows.Player(stand[i]);
-        // Level: the red team left, the blue one right, as in the rows. One team: the best in the middle, turn about.
-        const uint32_t side = level ? racer.Team().Get() & 1u : (i + 1) & 1u;
-        sides[side].push_back({i, FigureSize(racer.CharacterId().Get())});
+        // Level: the red team left, the blue one right, as in the rows. One team: the best in the middle.
+        const uint32_t side = level ? racer.Team().Get() & 1u : 0u;
+        sides[side].push_back({i, racer.CharacterId().Get()});
         Memory::Write8(racer.Address() + kRacerPrevPlace, static_cast<uint8_t>(i + 1));
-        log += " " + std::to_string(stand[i] + 1) + (side == 0 ? "L" : "R");
+        log += " " + std::to_string(stand[i] + 1) + (!level ? "" : side == 0 ? "L" : "R");
     }
     const uint32_t team = level ? 0u : static_cast<uint32_t>(g_podium.team);
     for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
         rows.Player(r).Team().Set(std::find(stand.begin(), stand.end(), r) != stand.end() ? team : 1u - team);
     }
     params.BattleWinner().Set(team);
-    if (stand.size() > kSmallStand) g_podium.stand = StandPlaces(sides);
+    if (stand.size() > kStandPlaces) g_podium.stand = podium_stand::Place(sides[0], sides[1]);
     RT_LOGF("eight-view", "podium: on the stand: racers%s%c", log.c_str(), 10);
 }

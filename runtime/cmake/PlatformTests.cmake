@@ -78,6 +78,11 @@ target_include_directories(mkw_team_counts_tests PRIVATE "${MKW_TEST_RUNTIME_DIR
 target_compile_features(mkw_team_counts_tests PRIVATE cxx_std_20)
 add_test(NAME mkw_team_counts_tests COMMAND mkw_team_counts_tests)
 
+add_executable(mkw_podium_stand_tests "${MKW_TEST_RUNTIME_DIR}/tests/podium_stand_tests.cpp")
+target_include_directories(mkw_podium_stand_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
+target_compile_features(mkw_podium_stand_tests PRIVATE cxx_std_20)
+add_test(NAME mkw_podium_stand_tests COMMAND mkw_podium_stand_tests)
+
 add_executable(mkw_controller_mapping_rules_tests
     "${MKW_TEST_RUNTIME_DIR}/tests/controller_mapping_rules_tests.cpp")
 target_include_directories(mkw_controller_mapping_rules_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
