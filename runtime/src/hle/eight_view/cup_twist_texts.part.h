@@ -32,3 +32,17 @@ uint32_t EightViewTwistNameMessage(uint32_t racer, int32_t player, uint32_t char
     g_customTexts[static_cast<size_t>(s_entry[racer])] = {styleMessage, t};
     return kCustomMessageBase + static_cast<uint32_t>(s_entry[racer]) + kPositiveIdFlag;
 }
+
+// The Coin Runners coin alone (U+F068): the coin stack's discs (cup_twist_hud.part.h), drawn with the count's message
+// style `styleMessage`. One entry, made once.
+uint32_t EightViewTwistCoinMessage(uint32_t styleMessage) {
+    static int32_t s_entry = -1;
+    if (s_entry < 0) {
+        if (g_customCount >= kCustomSlots) return 0;
+        s_entry = static_cast<int32_t>(g_customCount++);
+    }
+    std::array<uint16_t, 120> t{};
+    t[0] = 0xF068;
+    g_customTexts[static_cast<size_t>(s_entry)] = {styleMessage, t};
+    return kCustomMessageBase + static_cast<uint32_t>(s_entry) + kPositiveIdFlag;
+}

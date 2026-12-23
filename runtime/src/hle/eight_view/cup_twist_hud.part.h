@@ -77,6 +77,7 @@ std::vector<BalloonCoins> g_balloonCoins;
 
 } // namespace
 
+uint32_t EightViewTwistCoinMessage(uint32_t styleMessage); // cup_twist_texts.part.h: the coin alone
 uint32_t EightViewTwistNameMessage(uint32_t racer, int32_t player, uint32_t character, uint32_t coins,
                                    uint32_t styleMessage); // cup_twist_texts.part.h
 
@@ -93,10 +94,43 @@ void CupTwistBalloonNamed(uint32_t balloon, uint32_t racer) {
     g_balloonCoins.push_back({balloon, racer, -1});
 }
 
+namespace {
+// A pane anywhere under `pane` by name.
+uint32_t FindPaneDeep(uint32_t pane, const char* name, int depth = 0) {
+    if (!IsGuestPointer(pane) || depth > 6) return 0;
+    if (const uint32_t direct = FindChildPane(pane, name); direct != 0) return direct;
+    const uint32_t count = Pane(pane).ChildCount().Get();
+    const uint32_t head = Pane(pane).ChildListHead();
+    uint32_t node = Memory::Read32(head);
+    for (uint32_t i = 0; i < count && i < 64 && node != head && IsGuestPointer(node); ++i) {
+        if (const uint32_t found = FindPaneDeep(node - Pane::kLinkOffset, name, depth + 1); found != 0) return found;
+        node = Memory::Read32(node);
+    }
+    return 0;
+}
+// The game font that has the coin character U+F068 (tt_kart_extension_font, the balloons' "chara_name").
+uint32_t g_twistCoinFont = 0;
+uint32_t g_twistTagProcessor = 0; // the balloons' tag processor: it reaches U+F068 in the extension font
+constexpr uint32_t kTextBoxTagProcessor = 0xF8;
+constexpr uint32_t kTextBoxBuffer = 0xD8;   // TextBox: wchar_t*
+constexpr uint32_t kTextBoxColorTop = 0xDC; // RGBA
+constexpr uint32_t kTextBoxColorBottom = 0xE0;
+constexpr uint32_t kTextBoxFont = 0xE4;     // const ut::Font*
+constexpr uint32_t kTextBoxFontH = 0xEC;    // font size: height
+constexpr uint32_t kTextBoxLength = 0xFE;   // u16
+} // namespace
+
 // Each frame (CtrlRaceNameBalloon::UpdatePosition): the balloon's name text becomes "name <coin>N" (the player's tag,
 // else the character's name; ShowNameTag's player rule), set again when the count changes.
 void CupTwistBalloonCoins(CpuContext* ctx, uint32_t balloon) {
     if (!TwistShown()) return;
+    if (g_twistCoinFont == 0) {
+        const uint32_t text = FindPaneDeep(UIControl(balloon).RootPanePointer().Get(), "chara_name");
+        if (text != 0 && IsGuestPointer(Memory::Read32(text + kTextBoxFont))) {
+            g_twistCoinFont = Memory::Read32(text + kTextBoxFont);
+            g_twistTagProcessor = Memory::Read32(text + kTextBoxTagProcessor);
+        }
+    }
     BalloonCoins* b = nullptr;
     for (BalloonCoins& e : g_balloonCoins) {
         if (e.ctrl == balloon) b = &e;
@@ -195,7 +229,23 @@ Box14 InLayer(uint32_t pane, const InkBox& b, float x, float y) {
 
 namespace {
 // The coin stack's height over a count `countH` high (cup_twist_stack): room kept above the count for 5 coins.
-float TwistStackHeight(uint32_t /*owner*/, float countH) { return 0.0f * countH; }
+// The stack's shape, in digit heights (the count's own text, measured from Coin Runners' stacks in coin-3600.png): each coin
+// an ellipse kCoinW wide and kCoinE high, the next kCoinStep higher, the first kCoinGap above the digit; a darker copy
+// kCoinThick lower gives each its edge.
+constexpr float kCoinW = 1.15f, kCoinE = 0.36f, kCoinStep = 0.2f, kCoinGap = 0.08f, kCoinThick = 0.07f;
+constexpr uint32_t kCoinStackMax = 5;
+// Kill switch MKW_CUP_TWIST_STACK=0: the count alone, no stack.
+bool TwistStackOn() {
+    static const bool on = [] {
+        const char* v = EnvSwitches::Get("MKW_CUP_TWIST_STACK");
+        return v == nullptr || v[0] != '0';
+    }();
+    return on;
+}
+float TwistStackHeight(uint32_t /*owner*/, float countH) {
+    if (!TwistStackOn()) return 0.0f;
+    return (kCoinGap + kCoinE + kCoinThick + kCoinStep * (kCoinStackMax - 1)) * countH;
+}
 // Which corner each cell's count takes, decided once a race (so it never moves mid-race): the bottom one opposite the
 // place, or the top one on that side when the minimap covers the bottom one. -1: not decided yet (the map not measured).
 struct CornerMemo {
@@ -356,7 +406,10 @@ void PlaceTwistCoins14(uint32_t ctrl) {
             if (Overlap14(all, a, gap)) hit = &a;
         }
         if (hit == nullptr) break;
-        y = atTop ? hit->y0 - gap : hit->y1 + gap;
+        // (Only while the whole column stays in the cell; else it stays where it is.)
+        const float next = atTop ? hit->y0 - gap : hit->y1 + gap, h = all.y1 - all.y0;
+        if (atTop ? next - h < r.top - r.h : next + h > r.top) break;
+        y = next;
         std::tie(x, cy, b, all) = column(y);
     }
     if (ProbeOnce(ctrl, 4)) RT_LOGF("cup-twist", "hud14: %s root was %.0f %.0f s %.2f, box %.0f..%.0f %.0f..%.0f%c", me->name.c_str(),
@@ -482,7 +535,10 @@ bool PlaceTwistCoins(uint32_t pane, const HudControl& c, uint32_t owner, const R
             if (Overlaps(all, a, gap)) hit = &a;
         }
         if (hit == nullptr) break;
-        y = atTop ? hit->y0 - gap : hit->y1 + gap;
+        // (Only while the whole column stays in the cell; else it stays where it is.)
+        const float next = atTop ? hit->y0 - gap : hit->y1 + gap, h = all.y1 - all.y0;
+        if (atTop ? next - h < bottom : next + h > top) break;
+        y = next;
         std::tie(count, all) = column(y);
     }
     const float x = innerX;
@@ -557,3 +613,88 @@ extern "C" void CtrlRaceBattleTotalPoint_OnUpdate_807ed364(CpuContext* ctx) {
     if (TwistShown() && IsGuestPointer(ctrl)) UIControl(ctrl).Hidden().Set(1);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807ED364, CtrlRaceBattleTotalPoint_OnUpdate_807ed364, "CtrlRaceBattleTotalPoint_OnUpdate_807ed364");
+
+// ---- The coin stack over your own count (Coin Runners' look) ----
+namespace {
+constexpr uint32_t kPointShown = 408; // CtrlRaceBattlePoint: the value it shows (it sets its text when this changes)
+// The message the count sets its number with (CtrlRaceBattlePoint::OnUpdate, USA 0x807E3888): 1900 (red digits) when
+// its racer's team (RacedataPlayer +0xCC) is 0, else 1901 (blue).
+uint32_t TwistCountMessage(int32_t owner) {
+    const uint32_t scenario = RaceScenario();
+    if (scenario == 0 || owner < 0) return 1900;
+    const mkw::RaceScenario race(scenario);
+    const uint32_t screen = static_cast<uint32_t>(owner);
+    const int32_t racer = screen < mkw::Settings::kHudPlayerIdsWithOverlap ? race.Settings().HudPlayerId(screen).Get()
+                                                                           : static_cast<int32_t>(ScreenRacerAt(screen));
+    if (racer < 0 || racer >= static_cast<int32_t>(kPlayerCount)) return 1900;
+    return race.Player(static_cast<uint32_t>(racer)).Team().Get() == 0 ? 1900u : 1901u;
+}
+} // namespace
+// After a count control draws (LayoutUIControl::Draw's hook, wipe.part.h), it is drawn again once per coin with its text
+// changed to the game font's coin (U+F068, the balloons' font), squashed into a tilted disc and stepped up, each with a
+// darker copy just under it for its edge; then put back as it was. Nothing when the twist is Off or the count is 0.
+void CupTwistAfterControlDraw(CpuContext* ctx, uint32_t ctrl, const ev::SavedRegs& before) {
+    if (!TwistShown() || g_twistCoinFont == 0 || !TwistStackOn()) return;
+    bool count = false;
+    int32_t owner = -1;
+    for (const HudControl& c : g_hud14Controls) {
+        if (c.ctrl == ctrl && c.name.rfind("CtrlRacePoint", 0) == 0) count = true, owner = c.owner;
+    }
+    for (const HudControl& c : g_hudControls) {
+        if (c.ctrl == ctrl && c.name.rfind("CtrlRacePoint", 0) == 0) count = true, owner = c.owner;
+    }
+    if (!count) return;
+    const uint32_t text = FindPaneDeep(UIControl(ctrl).RootPanePointer().Get(), "mario_text_red");
+    if (text == 0) return;
+    const uint32_t shown = Memory::Read32(ctrl + kPointShown); // what the count shows (its last value)
+    const uint32_t coins = std::min<uint32_t>(shown, kCoinStackMax);
+    if (coins == 0) return;
+    const Pane t(text);
+    const float sx = t.ScaleX().Get(), sy = t.ScaleY().Get(), tx = t.TransX().Get(), ty = t.TransY().Get();
+    const float fontH = Memory::ReadFloat32(text + kTextBoxFontH);
+    const uint32_t top = Memory::Read32(text + kTextBoxColorTop), bottom = Memory::Read32(text + kTextBoxColorBottom);
+    const uint32_t coinMessage = EightViewTwistCoinMessage(9501);
+    if (coinMessage == 0) return;
+    const ev::SavedRegs after = ev::SaveRegisters(ctx);
+    // LayoutUIControl::SetMessage(control, message, MessageInfo*) (USA 0x8060C994): the count's own way to set its text.
+    const auto setMessage = [&](uint32_t message, int32_t value) {
+        ev::RestoreRegisters(ctx, before);
+        const uint32_t info = (ctx->gpr[1] - 0x400u) & ~0xFu;
+        for (uint32_t k = 0; k < 0x100; k += 4) Memory::Write32(info + k, 0);
+        Memory::Write32(info, static_cast<uint32_t>(value)); // intVals[0]
+        ctx->gpr[1] = info - 0x100u;
+        ctx->gpr[3] = ctrl;
+        ctx->gpr[4] = message;
+        ctx->gpr[5] = info;
+        MKW_GUEST_FUNC(8063DDB4)(ctx);
+    };
+    const uint32_t tags = Memory::Read32(text + kTextBoxTagProcessor), font = Memory::Read32(text + kTextBoxFont);
+    setMessage(coinMessage, 0);
+    Memory::Write32(text + kTextBoxTagProcessor, g_twistTagProcessor);
+    Memory::Write32(text + kTextBoxFont, g_twistCoinFont);
+    const float d = fontH * sy; // the digit's height in the text pane's parent units
+    t.ScaleX().Set(sx * kCoinW);
+    t.ScaleY().Set(sy * kCoinE);
+    const auto draw = [&](float y, uint32_t color) {
+        t.TransY().Set(y);
+        Memory::Write32(text + kTextBoxColorTop, color);
+        Memory::Write32(text + kTextBoxColorBottom, color);
+        ev::RestoreRegisters(ctx, before);
+        MKW_GUEST_FUNC(8063DB84)(ctx); // LayoutUIControl::Draw(control, pass), the game's own (not this hook)
+    };
+    for (uint32_t i = 0; i < coins; ++i) {
+        const float y = ty + d * (0.5f + kCoinGap + 0.5f * kCoinE + kCoinThick + kCoinStep * static_cast<float>(i));
+        draw(y - d * kCoinThick, 0x8A4A08FFu); // the edge
+        draw(y, 0xFFFFFFFFu);                  // the face
+    }
+    t.ScaleX().Set(sx);
+    t.ScaleY().Set(sy);
+    t.TransX().Set(tx);
+    t.TransY().Set(ty);
+    Memory::Write32(text + kTextBoxTagProcessor, tags);
+    Memory::Write32(text + kTextBoxFont, font);
+    Memory::Write32(text + kTextBoxColorTop, top);
+    Memory::Write32(text + kTextBoxColorBottom, bottom);
+    setMessage(TwistCountMessage(owner), static_cast<int32_t>(shown));
+    ev::RestoreRegisters(ctx, after);
+}

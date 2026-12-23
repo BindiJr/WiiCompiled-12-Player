@@ -367,11 +367,19 @@ twist is set. The rules as built:
   from where the map really sits (the count itself against the map's course outline; the pop-up only flashes), so a
   count never moves during the race: in the grids at the countdown; at 1-4 screens at the start, since the game's
   minimap slides in during the countdown (the count stays out of sight until then). `coins: ... corner` in the log
-  names each cell's choice. From that corner it steps clear of the place, lap, item window and the top-centre
-  controls: inward along its edge while it stays in its half of the cell (never back beside the place), else along
-  the side away from the corner. 1-4 screens: the game's own controls, moved through their inner pane (the game sets
-  the root panes again after their update: `race_null`, the pop's `set_p`); 5-12: the HUD solver's cells and
-  obstacles. The pop-up sits on the count's far side from the corner (above it at the bottom, below it at the top).
+  names each cell's choice. It sits in the corner itself, as far from the cell's side and end as the place is (no
+  sliding inward). In a top corner it goes directly below the lap or item window when those are there; in a bottom
+  corner directly above them; it moves only while the whole column (count, stack, pop-up) stays in the cell. 1-4
+  screens: the game's own controls, moved through their inner pane (the game sets the root panes again after their
+  update: `race_null`, the pop's `set_p`); 5-12: the HUD solver's cells and obstacles. The pop-up goes with the count
+  (above the stack at the bottom, below the count at the top).
+- **Coin stack** (Coin Runners' look): one flat gold coin per coin over the count, at most 5 (none at 0). The game's
+  own stack can't be used in VS: a VS race has no coin manager (`CoinMgr_Init` never runs), and the stack is placed and
+  drawn by it. So the count's own control is drawn again once per coin (`LayoutUIControl::Draw`, from the draw hook in
+  wipe.part.h), its text switched with `SetMessage` to the font's coin U+F068 through the name balloons' tag
+  processor (that reaches the extension font), squashed to an ellipse, a dark copy under each for the edge, then the
+  number put back. Nothing is loaded and nothing written to race memory; twist Off draws nothing. Draws: two per coin,
+  at most 10 per screen, 120 at 12 players. `MKW_CUP_TWIST_STACK=0` turns it off.
   Not avoided: the name balloons, which move with the karts.
 - The name balloon over each kart reads "name <coin>N": the player's tag (doc 112) if they have one, else the
   character's name (English; a Mii reads "Medium Mii" and so on: its own name isn't read yet), the font's coin U+F068,
