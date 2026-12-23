@@ -81,6 +81,20 @@ int main() {
         n.Record(Results{{a, 1, 0, 0, 1}, {b, 2, 0, 0, 1}});
         Expect(!n.cup.teamsLevel && n.won[2].team == 1 && n.won[2].winners.size() == 2, "nobody on the other team: not level");
     }
+    { // A 0-0 battle, then a tied last cup: a win for all, the last one twice; the night by cups, then points.
+        Night n;
+        const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 0), c = n.Enter(0, "", 2, 0);
+        n.Start(1, true, true, false);
+        n.Record(Results{{a, 1, 0, 0, 1}, {b, 2, 0, 0, 0}, {c, 3, 0, 0, 0}});
+        Expect(n.cup.teamsLevel && n.won[0].team == cup_score::kBothTeams && n.won[0].winners.size() == 3 && n.Find(a)->cups == 1 && n.Find(b)->cups == 1 &&
+                   n.Find(c)->cups == 1, "a 0-0 battle: both teams win");
+        n.NextIsLast(true);
+        n.Start(1, true, true, false);
+        n.Record(Results{{a, 1, 5, 0, 1}, {b, 2, 2, 0, 0}, {c, 3, 3, 0, 0}});
+        Expect(n.over && n.won[1].team == cup_score::kBothTeams && n.Find(a)->cups == 3 && n.Find(b)->cups == 3 && n.Find(c)->cups == 3,
+               "a tied last cup counts twice for both teams");
+        Expect(n.Standing()[0].id == a && n.Standing()[1].id == c && n.Find(a)->points == 5, "the night: level on cups, then points");
+    }
     for (uint32_t before = 0; before <= 5; ++before) {
         uint32_t seen = 0;
         for (uint32_t r = 0; r < 40; ++r) seen |= 1u << PickTwist(r, before);
