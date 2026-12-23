@@ -380,6 +380,13 @@ twist is set. The rules as built:
   processor (that reaches the extension font), squashed to an ellipse, a dark copy under each for the edge, then the
   number put back. Nothing is loaded and nothing written to race memory; twist Off draws nothing. Draws: two per coin,
   at most 10 per screen, 120 at 12 players. `MKW_CUP_TWIST_STACK=0` turns it off.
+- **VR on the results page** (doc 115; `vr.h`): after a VS race each row shows the player's VR change in `get_point`,
+  the new VR in `total_score` and "VR" for its "pts", as the same row does online; untagged players and CPUs get
+  blank fields. Display only: the points are still counted. The game counts its points up in those fields
+  (CtrlRaceResult::OnUpdate), so the texts are set again with `SetTextBoxMessage` just before each row draws (the
+  draw hook in wipe.part.h), for rows filled by `CtrlRaceResult::Fill` while the race scene is live: not the TV
+  tower's rows, not battle, not the standings after the scene. Three shared custom text entries. Twist on or off.
+  `MKW_VR_RESULTS=0` turns it off.
   Not avoided: the name balloons, which move with the karts.
 - The name balloon over each kart reads "name <coin>N": the player's tag (doc 112) if they have one, else the
   character's name (English; a Mii reads "Medium Mii" and so on: its own name isn't read yet), the font's coin U+F068,

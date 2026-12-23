@@ -46,3 +46,22 @@ uint32_t EightViewTwistCoinMessage(uint32_t styleMessage) {
     g_customTexts[static_cast<size_t>(s_entry)] = {styleMessage, t};
     return kCustomMessageBase + static_cast<uint32_t>(s_entry) + kPositiveIdFlag;
 }
+
+// A text of the results page's VR fields (results_music.part.h): entry `key` (0 the change, 1 the VR, 2 its "VR" label), set to `text`
+// (ASCII) in the style of message `styleMessage`. Its own entry per key, replaced in place.
+uint32_t EightViewVrMessage(uint32_t key, const char* text, uint32_t styleMessage) {
+    static std::array<int32_t, 3> s_entry = [] {
+        std::array<int32_t, 3> none{};
+        none.fill(-1);
+        return none;
+    }();
+    if (key >= s_entry.size()) return 0;
+    if (s_entry[key] < 0) {
+        if (g_customCount >= kCustomSlots) return 0;
+        s_entry[key] = static_cast<int32_t>(g_customCount++);
+    }
+    std::array<uint16_t, 120> t{};
+    for (size_t i = 0; text[i] != 0 && i + 1 < t.size(); ++i) t[i] = static_cast<uint8_t>(text[i]);
+    g_customTexts[static_cast<size_t>(s_entry[key])] = {styleMessage, t};
+    return kCustomMessageBase + static_cast<uint32_t>(s_entry[key]) + kPositiveIdFlag;
+}
