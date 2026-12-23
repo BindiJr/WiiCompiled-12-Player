@@ -13,7 +13,7 @@
 // The race file is written as .tmp and renamed over (whole or absent); tag lines are appended with one write each.
 //
 // Sources (PAL addresses; USA in the doc):
-//   step sample   Item::Manager::UpdatePlayers (80799ACC), once per race step: place, kart state bits, speed, the
+//   step sample   Item::Manager::Update (80799850), once per race step: place, kart state bits, speed, the
 //                 drafting charge, the offroad factor, the held item.
 //   hits          Kart::Damage::SetDamage (805675DC), Item::Obj::OnPlayerCollision (807A3790)
 //   items lost    Item::Player::LoseItemFromDmg (80798A30)
@@ -216,10 +216,14 @@ void Probe(const char* what, const CpuContext* ctx, uint32_t dump = 0, uint32_t 
 }
 
 void Sample() {
+    static uint32_t s_calls = 0;
+    const bool say = Mode() == 2 && s_calls++ < 3;
     const mkw::Raceinfo info = mkw::Raceinfo::Get();
+    if (say) RT_LOGF("race-stats", "probe sample: raceinfo %08X players %08X%c", info.Address(), info.Valid() ? info.PlayersArray() : 0, 10);
     if (!info.Valid() || info.PlayersArray() == 0) return;
     const uint32_t stage = info.RaceStage().Get();
     const uint32_t scenario = mkw::Racedata::Get().Valid() ? mkw::Racedata::Get().Race().Address() : 0;
+    if (say) RT_LOGF("race-stats", "probe sample: stage %u scenario %08X racers %u%c", stage, scenario, scenario ? Memory::Read8(scenario + 4) : 0, 10);
     if (scenario == 0) return;
     // A new race: the first step of one, or the stage going back (a race quit, a restart).
     if (!g.active || stage < g.lastStage) {
@@ -457,7 +461,10 @@ void Write(std::shared_ptr<Snapshot> s) {
 }
 
 void Finish(uint32_t scenarioAddress) {
-    if (!g.active || g.racers == 0) return;
+    if (!g.active || g.racers == 0) {
+        RT_LOGF("race-stats", "race end: nothing recorded (active %d, racers %u)%c", g.active, g.racers, 10);
+        return;
+    }
     const auto start = std::chrono::steady_clock::now();
     auto s = std::make_shared<Snapshot>();
     s->state = g;
@@ -519,18 +526,28 @@ void RaceStatsOnPointsUpdated(uint32_t scenario) { // results_export.cpp's Updat
 using race_stats::g;
 using race_stats::Mode;
 
-// Item::Manager::UpdatePlayers (USA 0x80790AC0 region; PAL 0x80799ACC): once per race step, after the items.
-extern "C" void ItemManager_UpdatePlayers_80799acc(CpuContext* ctx) {
-    MKW_GUEST_NEXT(80799ACC)(ctx);
+// Item::Manager::Update (USA 0x80790844, PAL 0x80799850): once per race step, items and item players. (UpdatePlayers,
+// PAL 0x80799ACC, is not called in an offline race: checked Dec 23, 2026.)
+extern "C" void ItemManager_Update_80799850(CpuContext* ctx) {
+    static bool s_said = false;
+    if (!s_said && Mode() != 0) {
+        s_said = true;
+        RT_LOGF("race-stats", "step hook reached (mode %d)%c", Mode(), 10);
+    }
+    MKW_GUEST_NEXT(80799850)(ctx);
     if (Mode() != 0) race_stats::Sample();
 }
-REGISTER_NATIVE_WRAPPER_AS(0x80799ACC, ItemManager_UpdatePlayers_80799acc, "ItemManager_UpdatePlayers_80799acc");
+REGISTER_NATIVE_WRAPPER_AS(0x80799850, ItemManager_Update_80799850, "ItemManager_Update_80799850");
 
 // Item::Obj::OnPlayerCollision(obj, ?): an item object meets a kart (USA 0x8079A784).
 extern "C" void ItemObj_OnPlayerCollision_807a3790(CpuContext* ctx) {
+    race_stats::Probe("item-touch", ctx, ctx->gpr[3], 0x40);
+    race_stats::Probe("item-touch-r4", ctx, ctx->gpr[4], 0x60);
+    if (static int s_n = 0; Mode() == 2 && s_n++ < 24) {
+        RT_LOGF("race-stats", "probe item-touch r4-racer %u (r5 racer %u) step %u%c", race_stats::RacerOfKartPart(ctx->gpr[4]) + 1,
+                race_stats::RacerOfKartPart(ctx->gpr[5]) + 1, g.step, 10);
+    }
     if (Mode() != 0 && g.active) {
-        race_stats::Probe("item-touch", ctx, ctx->gpr[3], 0x40);
-        race_stats::Probe("item-touch-r4", ctx, ctx->gpr[4], 0x60);
         const uint32_t victim = race_stats::RacerOfKartPart(ctx->gpr[4]);
         if (victim < race_stats::kRacers) {
             const uint32_t owner = 0xFF; // (owner offset from the probe, doc 114)
@@ -549,7 +566,10 @@ REGISTER_NATIVE_WRAPPER_AS(0x807A3790, ItemObj_OnPlayerCollision_807a3790, "Item
 extern "C" void KartDamage_SetDamage_805675dc(CpuContext* ctx) {
     const uint32_t victim = race_stats::RacerOfKartPart(ctx->gpr[3]);
     const uint32_t type = ctx->gpr[4];
-    if (Mode() != 0 && g.active) race_stats::Probe("set-damage", ctx);
+    race_stats::Probe("set-damage", ctx);
+    if (static int s_n = 0; Mode() == 2 && s_n++ < 24) {
+        RT_LOGF("race-stats", "probe set-damage victim racer %u type %u step %u%c", victim + 1, type, g.step, 10);
+    }
     MKW_GUEST_NEXT(805675DC)(ctx);
     if (Mode() != 0 && g.active && victim < race_stats::kRacers) {
         const bool touched = g.touchStep[victim] != 0 && g.step - g.touchStep[victim] <= 1;
@@ -566,8 +586,8 @@ REGISTER_NATIVE_WRAPPER_AS(0x805675DC, KartDamage_SetDamage_805675dc, "KartDamag
 
 // Item::Player::LoseItemFromDmg(player) (USA 0x8078FA24): the held item goes with a hit.
 extern "C" void ItemPlayer_LoseItemFromDmg_80798a30(CpuContext* ctx) {
+    race_stats::Probe("lose-item", ctx, ctx->gpr[3], 0x20);
     if (Mode() != 0 && g.active) {
-        race_stats::Probe("lose-item", ctx, ctx->gpr[3], 0x20);
         const mkw::item::Manager items = mkw::item::Manager::Get();
         const uint32_t base = items.Valid() ? items.PlayerFor(0).Address() : 0;
         if (base != 0 && ctx->gpr[3] >= base) {
@@ -581,8 +601,8 @@ REGISTER_NATIVE_WRAPPER_AS(0x80798A30, ItemPlayer_LoseItemFromDmg_80798a30, "Ite
 
 // Kart::Collision::ActivateOOB(collision, ...) (USA 0x8056ECB0): off the course.
 extern "C" void KartCollision_ActivateOOB_80573b00(CpuContext* ctx) {
+    race_stats::Probe("oob", ctx);
     if (Mode() != 0 && g.active) {
-        race_stats::Probe("oob", ctx);
         const uint32_t r = race_stats::RacerOfKartPart(ctx->gpr[3]);
         if (r < race_stats::kRacers) {
             ++g.t[r].falls;
@@ -595,8 +615,8 @@ REGISTER_NATIVE_WRAPPER_AS(0x80573B00, KartCollision_ActivateOOB_80573b00, "Kart
 
 // Kart::Movement::ReleaseMT(move) (USA 0x8057C738): a mini-turbo let go.
 extern "C" void KartMovement_ReleaseMT_80582f9c(CpuContext* ctx) {
+    race_stats::Probe("release-mt", ctx);
     if (Mode() != 0 && g.active) {
-        race_stats::Probe("release-mt", ctx);
         const uint32_t r = race_stats::RacerOfKartPart(ctx->gpr[3]);
         if (r < race_stats::kRacers) {
             ++g.t[r].miniTurbos;
@@ -610,8 +630,8 @@ REGISTER_NATIVE_WRAPPER_AS(0x80582F9C, KartMovement_ReleaseMT_80582f9c, "KartMov
 // Battle (GMDataBalloonBattle / GMDataCoinBattle): recorded raw (r4 = racer, r5/r6 as the probe settles; doc 114).
 namespace race_stats {
 void Battle(CpuContext* ctx, uint8_t kind, const char* what) {
-    if (Mode() == 0 || !g.active) return;
     Probe(what, ctx);
+    if (Mode() == 0 || !g.active) return;
     const uint32_t r = ctx->gpr[4] < kRacers ? ctx->gpr[4] : 0xFF;
     Add(kind, r, ctx->gpr[5] < kRacers ? ctx->gpr[5] : 0xFF, ctx->gpr[6] & 0xFF, ctx->gpr[7] & 0xFFFF, ctx->gpr[5]);
 }
