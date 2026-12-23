@@ -457,6 +457,14 @@ constexpr Arenas ArenasFor(const Shape& s, int players, Courses& c) {
 constexpr int kRowY = 150, kRowPitch = 78, kRowH = 66, kRowGrownH = 82, kOkH = 104;
 constexpr int RowTop(int slot) { return kRowY + slot * kRowPitch; }
 constexpr int OkTop(int rows) { return RowTop(rows) + 6; }
+// The rows a mode uses, packed from the top: battle has no Class, Items or Cup twist (the user, Dec 23, 2026).
+constexpr int kRuleRows = 8, kRuleClass = 1, kRuleItems = 3, kRuleTwist = 6;
+constexpr bool RuleRowShown(int row, bool battle) { return !battle || (row != kRuleClass && row != kRuleItems && row != kRuleTwist); }
+constexpr int RuleRowsShown(bool battle) {
+    int n = 0;
+    for (int r = 0; r < kRuleRows; ++r) n += RuleRowShown(r, battle) ? 1 : 0;
+    return n;
+}
 struct Rules {
     int labelX = 95, labelW = 435, lineW = 1300; // the label's plate, its underline running on past it
     int optX = 538, optW = 275, pitch = 332;     // the options

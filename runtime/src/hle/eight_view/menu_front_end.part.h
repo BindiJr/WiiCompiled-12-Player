@@ -126,6 +126,7 @@ struct FrontEnd {
     uint32_t races = 2;  // index into kRaceCounts
     uint32_t courses = 0; // 0 Choose, 1 Random, 2 In order (the game's order)
     uint32_t twist = 1;   // the cup twist (doc 115): 0 Off, 1 Random, 2-6 the five by name
+    uint32_t battleCpu = 0; // battle's own CPU row: 0 On, 1 Off (VS keeps `cpu`)
     std::array<uint16_t, PAD_MAX_CONTROLLERS> last{};
     uint32_t refused = 0; // frames left of the "2 players or more" flash
     // Quick start (doc 40 row 4c, the user's mockup): the lobby opens on Join (A to be in, last time's rules shown,
@@ -281,6 +282,7 @@ bool FrontEndOn() {
                     g_fe.teams ? ", teams" : "", 10);
             LoadRules();
             g_fe.mode = std::min<uint32_t>(EnvU("MKW_TEST_FRONT_END_MODE", g_fe.mode), 3); // (test: 1 team VS, 2 balloon, 3 coin)
+            g_fe.battleCpu = std::min<uint32_t>(EnvU("MKW_TEST_FRONT_END_BATTLE_CPU", g_fe.battleCpu), 1); // (test: 0 On, 1 Off)
             g_fe.twist = std::min<uint32_t>(EnvU("MKW_TEST_FRONT_END_TWIST", g_fe.twist), 6); // (test: 0 Off, 1 Random, 2-6 the five)
         }
     }
@@ -625,8 +627,8 @@ constexpr std::array<std::array<uint32_t, 4>, 8> kCups{{{0x08, 0x01, 0x02, 0x04}
                                                        {0x15, 0x1E, 0x1D, 0x11},
                                                        {0x18, 0x16, 0x13, 0x1C}}};
 constexpr std::array<uint32_t, 6> kRaceCounts{1, 2, 4, 8, 16, 32};
-// "mode class cpu items races courses twist", each a number (a row's pick); a bad or missing file keeps the defaults (a
-// file from before the twist: that one's).
+// "mode class cpu items races courses twist battle-cpu", each a number (a row's pick); a bad or missing file keeps the
+// defaults (an older file, without the last one or two: theirs).
 void LoadRules() {
     if (!RulesFileUsed()) return;
     std::ifstream file(RulesFile());
@@ -635,6 +637,7 @@ void LoadRules() {
     if (v[0] > 3 || v[1] > 3 || v[2] > 3 || v[3] > 3 || v[4] >= kRaceCounts.size() || v[5] > 2) return;
     g_fe.mode = v[0], g_fe.cls = v[1], g_fe.cpu = v[2], g_fe.items = v[3], g_fe.races = v[4], g_fe.courses = v[5];
     if (uint32_t twist = 0; file >> twist && twist < 7) g_fe.twist = twist;
+    if (uint32_t off = 0; file >> off && off < 2) g_fe.battleCpu = off;
     RT_LOGF("eight-view", "front end: last time's rules (%s)%c", RulesFile().string().c_str(), 10);
 }
 void SaveRules() {
@@ -642,7 +645,7 @@ void SaveRules() {
     std::error_code ec;
     std::filesystem::create_directories(RulesFile().parent_path(), ec);
     std::ofstream file(RulesFile(), std::ios::trunc);
-    file << g_fe.mode << ' ' << g_fe.cls << ' ' << g_fe.cpu << ' ' << g_fe.items << ' ' << g_fe.races << ' ' << g_fe.courses << ' ' << g_fe.twist << '\n';
+    file << g_fe.mode << ' ' << g_fe.cls << ' ' << g_fe.cpu << ' ' << g_fe.items << ' ' << g_fe.races << ' ' << g_fe.courses << ' ' << g_fe.twist << ' ' << g_fe.battleCpu << '\n';
 }
 uint32_t SeriesLength() { return kRaceCounts[g_fe.races % kRaceCounts.size()]; }
 uint32_t VehicleId(uint32_t weight, uint32_t slot) { return slot < 6 ? slot * 3 + weight : 0x12 + (slot - 6) * 3 + weight; }
@@ -799,14 +802,18 @@ void ToCourses() {
     g_fe.hop = g_fe.hops = g_fe.hopIn = g_fe.decideIn = 0;
     RT_LOGF("eight-view", "front end: %s (race %u of %u)%c", Battle() ? "arenas" : "courses", g_fe.seriesRaces + 1, SeriesLength(), 10);
 }
-// Battle (Balloon Battle, Coin Runners): no Class row (always 50cc, as BattleModeSelect), and the Courses row is the
+// Battle (Balloon Battle, Coin Runners): only the rows it uses (front_end_layout::RuleRowShown; always 50cc, as
+// BattleModeSelect), its CPU row On or Off, and the Courses row is the
 // arenas: the vote on the arena page (the battle cups, Wii and Retro, 5 arenas each), Random or In Order.
 bool Battle() { return g_fe.mode >= 2; }
 uint32_t CoursesRule() { return g_fe.courses; }
 // The course page's picks: the 32 courses (8 cups of 4), or in battle the 10 arenas (2 cups of 5, ids 0x20-0x29).
 uint32_t Picks() { return Battle() ? 10u : 32u; }
 uint32_t CourseAt(uint32_t i) { return Battle() ? kFirstArena + i % 10 : kCups[i % 32 / 4][i % 4]; }
-bool RowShown(uint32_t row) { return !(Battle() && (row == kRowClass || row == kRowTwist)); }
+static_assert(kRowClass == front_end_layout::kRuleClass && kRowItems == front_end_layout::kRuleItems && kRowTwist == front_end_layout::kRuleTwist);
+bool RowShown(uint32_t row) { return front_end_layout::RuleRowShown(static_cast<int>(row), Battle()); }
+// No CPUs: the racers after the players are none.
+bool CpusOff() { return Battle() ? g_fe.battleCpu == 1 : g_fe.cpu == kCpuNone; }
 // The next race's course when the Courses row isn't Choose: in the cups' order, or at random (battle: the arenas).
 uint32_t AutoCourse() {
     if (Battle()) {
@@ -986,15 +993,17 @@ void PanelsTest() {
     if (mover >= PAD_MAX_CONTROLLERS) return;
     const auto Picked = [](uint32_t p) { return (g_fe.ready >> p & 1u) != 0; };
     // MKW_TEST_FRONT_END_PILE_PANEL=<n>: the first n players on the right panel (one too many there: how the page
-    // shows it), for a picture; then the even split again and everyone picks.
-    static const uint32_t s_pile = EnvU("MKW_TEST_FRONT_END_PILE_PANEL", 0);
+    // shows it), for a picture; then the even split again and everyone picks. 100 + n: they stay there (an empty or an
+    // uneven team).
+    static const uint32_t s_pileValue = EnvU("MKW_TEST_FRONT_END_PILE_PANEL", 0), s_pile = s_pileValue % 100;
     if (s_pile > 0) {
         if (f == 1) {
             for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) PanelOf(p) = JoinRank(p) < s_pile ? 1u : 0u;
         } else if (f == hold - 5 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
             FrameCaptureNamed(tvs ? "fe-screens-pile" : "fe-teams-pile");
         } else if (f == hold) {
-            if (tvs) EvenTvs();
+            if (s_pileValue >= 100) {} // (kept)
+            else if (tvs) EvenTvs();
             else EvenTeams();
             for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
                 if ((g_fe.joined >> p & 1u) != 0) PanelStep(p, PAD_BUTTON_A);
@@ -1271,7 +1280,7 @@ void WriteScenario() {
         // Players 1-4 local; players 5-N race as CPU entries their pads take over (as the pick pages leave them);
         // the CPUs after them none with CPU: None (as the game's rules page leaves them).
         racer.PlayerType().Set(r < locals                                  ? mkw::ScenarioPlayer::kTypeLocal
-                               : r >= g_fe.players && g_fe.cpu == kCpuNone ? mkw::ScenarioPlayer::kTypeNone
+                               : r >= g_fe.players && CpusOff()          ? mkw::ScenarioPlayer::kTypeNone
                                                                            : mkw::ScenarioPlayer::kTypeCpu);
         racer.Team().Set(!g_fe.teams ? 0u : player ? g_fe.team[port] : CpuTeam());
     }
@@ -1283,8 +1292,13 @@ void WriteScenario() {
     settings.GameMode().Set(battle ? mkw::Settings::kGameModeBattle : mkw::Settings::kGameModeVs);
     settings.GameType().Set(0);
     settings.BattleType().Set(battle ? g_fe.mode - 2 : 0);
-    settings.CpuMode().Set(g_fe.cpu == kCpuNone ? 1u : g_fe.cpu);
-    settings.ItemMode().Set(g_fe.items);
+    // (Battle: Normal CPUs and Balanced items whatever VS has picked, its rows for them hidden. Both do work in battle: the
+    // game's own battle settings write them, doc 115 section 11.)
+    const uint32_t cpuMode = battle || g_fe.cpu == kCpuNone ? 1u : g_fe.cpu, itemMode = battle ? 0u : g_fe.items;
+    settings.CpuMode().Set(cpuMode);
+    settings.ItemMode().Set(itemMode);
+    RT_LOGF("eight-view", "front end: rules: mode %u, %u players, CPUs %s, CPU level %u, items %u%c", g_fe.mode, g_fe.players, CpusOff() ? "off" : "on", cpuMode,
+            itemMode, 10);
     // The series (doc 102 1.1): the game keeps the points in the menu scenario's racers (+0xD8 the points before the
     // race, +0xDA after: GPVSLeaderboardTotal reads them); its first race starts them at 0, the next ones keep them.
     settings.RaceNumber().Set(static_cast<uint8_t>(std::min<uint32_t>(g_fe.seriesRaces, 255)));
@@ -1516,7 +1530,7 @@ uint32_t& RowValue(uint32_t row, uint32_t& count) {
     switch (row) {
     case kRowMode: count = 4; return g_fe.mode;
     case kRowClass: count = 4; return g_fe.cls;
-    case kRowCpu: count = 4; return g_fe.cpu;
+    case kRowCpu: count = Battle() ? 2 : 4; return Battle() ? g_fe.battleCpu : g_fe.cpu;
     case kRowItems: count = 4; return g_fe.items;
     case kRowCourses: count = 3; return g_fe.courses;
     case kRowRaces: count = static_cast<uint32_t>(kRaceCounts.size()); return g_fe.races;
@@ -1542,6 +1556,7 @@ void Change(int step) {
 }
 // A row's option k picked (the mouse).
 void PickOption(uint32_t row, uint32_t k) {
+    if (!RowShown(row)) return;
     g_fe.focus = row;
     if (row == kRowScreens) {
         g_fe.tvs = k == 0 ? 1 : 2;
@@ -1663,7 +1678,7 @@ bool LobbyPress(uint32_t port, uint16_t now) { // (port: the player it moves to 
     if ((now & PAD_BUTTON_START) != 0 || ((now & PAD_BUTTON_A) != 0 && g_fe.focus == kRowStart)) {
         TryStart(port);
     } else if ((now & PAD_BUTTON_A) != 0 && g_fe.focus + 1 < kRows) {
-        ++g_fe.focus; // A on a row: on to the next (its pick stands), as a radio row's OK
+        do ++g_fe.focus; while (!RowShown(g_fe.focus)); // A on a row: on to the next (its pick stands), as a radio row's OK
         Sfx(kSndRowOk, port);
     }
     return false;
@@ -2780,7 +2795,7 @@ uint32_t Joined() { return g_fe.joined; }
 uint32_t Focus() { return g_fe.focus; }
 bool RulesOpen() { return g_fe.rulesOpen; }
 uint32_t Mode() { return g_fe.mode; }
-std::array<uint32_t, 5> Rules() { return {g_fe.cls, g_fe.cpu, g_fe.items, g_fe.races, CoursesRule()}; }
+std::array<uint32_t, 5> Rules() { return {g_fe.cls, Battle() ? g_fe.battleCpu : g_fe.cpu, g_fe.items, g_fe.races, CoursesRule()}; }
 uint32_t TwistRule() { return g_fe.twist; }
 // The cup's pages (menu_front_end_cups.part.h).
 cup_score::Night NightNow() {

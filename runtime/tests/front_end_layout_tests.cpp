@@ -62,11 +62,14 @@ int main() {
     for (int width = 1440; width <= 4100; ++width) {
         const Shape s = ShapeFor(static_cast<float>(width), 1080.0f);
         const Rules r = RulesFor(s);
-        std::vector<Rect> all{{r.okX, OkTop(8), r.okW, kOkH}};
-        for (int slot = 0; slot < 8; ++slot) {
-            const int y = RowTop(slot);
+        for (const bool battle : {false, true}) {
+        std::vector<Rect> all{{r.okX, OkTop(RuleRowsShown(battle)), r.okW, kOkH}};
+        int slot = 0;
+        for (int row = 0; row < kRuleRows; ++row) {
+            if (!RuleRowShown(row, battle)) continue;
+            const int y = RowTop(slot++);
             all.push_back({r.labelX, y, r.labelW, kRowH});
-            if (slot == 5 || slot == 6) { // (Races, Cup twist)
+            if (row == 5 || row == kRuleTwist) { // (Races, Cup twist)
                 all.push_back({r.racesX - r.grow, y, r.racesW + 2 * r.grow, kRowH});
                 all.push_back({r.arrowL, y + 8, 90, 50});
                 all.push_back({r.arrowR, y + 8, 90, 50});
@@ -74,7 +77,9 @@ int main() {
                 for (int k = 0; k < 4; ++k) all.push_back({r.optX + k * r.pitch, y, r.optW, kRowH});
             }
         }
-        Check("rules", s, 0, all, 80);
+        if (slot != (battle ? 5 : 8)) Fail("rules: the rows shown", width, slot, {});
+        Check(battle ? "battle rules" : "rules", s, 0, all, 80);
+        }
         if (r.pitch - r.optW < r.grow) Fail("rules: the grown pick", width, 0, {});
         const CupPage cp = CupFor(s);
         std::vector<Rect> twist{{cp.x, 460, cp.w, 420}}, over{{cp.sideX, 148, cp.sideW, 492}, {cp.sideX, 656, cp.sideW, 110}, {cp.sideX, 776, cp.sideW, 110}};

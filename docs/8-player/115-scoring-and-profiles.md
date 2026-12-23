@@ -321,3 +321,20 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
 
 The tools: `115-scoring/night.py` and `night_rules.py` (the numbers), `115-scoring/mock.py` (the pictures; needs the local art folders).
 Section 10: `twist_race.py` and `twist_night.py` (the numbers), `mock_twist.py` (the pictures).
+
+## 11. The Rules page by mode (Dec 23, branch `w/cup-pages`)
+
+The user: battle has no engine class, so the page shows only what a mode uses. Balloon Battle and Coin Runners hide Class, Items
+and Cup twist, and their CPU row is On or Off; VS and Team VS keep every row. The list is `front_end_layout::RuleRowShown`, read by the page,
+the cursor and the layout tests. The battle CPU pick is its own (`battleCpu`, the 8th number in the rules file), so VS keeps its level. A battle always
+gets Normal CPUs and Balanced items, whatever VS has.
+
+**What hiding them gives up** (read in the game's code, USA addresses; not measured in play): both settings do work in battle, and the game's
+own battle settings page has them. CPU Off is the game's own too: `BattleModeSelect` writes type 5 (none) to the racers after the players on its fourth pick.
+
+- **Items:** `BattleModeSelect::OnActivate` (0x80821288) writes the licence's pick to the menu scenario's item mode. `SlotData::SetupBattleModeProbabilities`
+  (0x807AD0A0) builds the battle odds with `ProcessTable` (0x807ABF78), which weights the items by Aggressive or Strategic as it does for VS. None (3)
+  leaves out the item boxes (`ObjectsMgr::CreateAllObjects`).
+- **CPU level:** `AI::Manager::SetCCAndDifficulty` (0x8072C374) keeps the picked level in battle (only GP goes by the engine class). The balloon and coin
+  CPUs' own item code (0x8073ED1C, called from 0x8073E9F8 and 0x8073F160) uses 1000 for Easy, 2000 for Normal, 3000 for Hard (an angle or a range; which isn't worked out).
+  The driving speed table (`AI::Params::Load`) doesn't: courses 0x20 and up, the arenas, always use one level.
