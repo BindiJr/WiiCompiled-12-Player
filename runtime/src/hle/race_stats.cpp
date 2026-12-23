@@ -48,6 +48,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -58,6 +59,7 @@ std::string ResultsExportCourseName(uint32_t course);
 std::string ResultsExportCharacterName(uint32_t character);
 std::string ResultsExportVehicleName(uint32_t vehicle);
 std::string ResultsExportModeName(uint32_t scenario);
+std::string ResultsExportSetId(uint32_t& race); // the set's id and this race's number in it, or empty
 uint32_t ResultsExportPlayerNumber(uint32_t scenario, uint32_t racer);
 namespace front_end {
 std::string TagOf(uint32_t port); // menu_front_end.part.h: player `port`'s name tag, or empty
@@ -78,6 +80,8 @@ constexpr uint32_t kMushroomBoost = 1u << 26; // +0x4: Kinoko MushroomBoost
 constexpr uint32_t kMoveSpeed = 0x20;
 constexpr uint32_t kMoveSurfaceFactor = 184;
 constexpr uint32_t kMoveSlipCharge = 240;
+constexpr uint32_t kPlaceHold = 60;          // steps (1 s) a place must hold to count in gained / lost / best / worst
+constexpr uint32_t kLapsMax = 10;
 constexpr uint32_t kObjOwner = 0xC;          // Item::Obj: u8 owner racer, 0-based (Dec 23 probe)
 
 enum Kind : uint8_t {
@@ -133,6 +137,10 @@ struct Totals {
     uint8_t bestPlace = 0, worstPlace = 0, lastPlace = 0, itemId = 0, itemCount = 0;
     bool finished = false;
     uint32_t prevFlags0 = 0, prevFlags1 = 0;
+    // Places that count: a place is taken once held kPlaceHold steps (the start and close fights shuffle every step).
+    uint8_t heldPlace = 0, candPlace = 0;
+    uint32_t candSince = 0;
+
     float prevSlip = 0.0f;
     std::array<uint16_t, kItems.size()> usedBy{};
 };
@@ -149,6 +157,7 @@ struct State {
     std::array<uint8_t, kRacers> touchItem{};
     std::array<uint32_t, kRacers> damageStep{};
     std::array<uint32_t, kRacers> touchObj{};
+    std::array<uint32_t, kRacers> trickStep{};
     std::array<uint32_t, 32> edges0{}, edges1{}; // probe mode: rising edges per flag bit, all racers
     uint32_t count = 0, overflow = 0;
 };
@@ -247,16 +256,22 @@ void Sample() {
         if (!ip.Valid()) continue;
         Totals& t = g.t[r];
         const uint8_t place = ip.Position().Get();
-        if (place != 0 && place != t.lastPlace) {
-            if (t.lastPlace != 0) {
-                (place < t.lastPlace ? t.gained : t.dropped) += place < t.lastPlace ? t.lastPlace - place : place - t.lastPlace;
-                const uint8_t old = t.lastPlace;
-                t.lastPlace = place;
-                Add(kPlace, r, 0xFF, 0, old);
-            }
+        if (place != 0 && place != t.lastPlace) { // raw: every change is an event
+            if (t.lastPlace != 0) Add(kPlace, r, 0xFF, 0, t.lastPlace);
             t.lastPlace = place;
-            t.bestPlace = t.bestPlace == 0 ? place : std::min(t.bestPlace, place);
-            t.worstPlace = std::max(t.worstPlace, place);
+        }
+        if (place != 0 && !t.finished) { // counted: only a place held for kPlaceHold steps
+            if (place != t.candPlace) {
+                t.candPlace = place;
+                t.candSince = g.step;
+            }
+            if (g.step - t.candSince + 1 >= kPlaceHold && t.candPlace != t.heldPlace) {
+                const uint8_t now = t.candPlace;
+                if (t.heldPlace != 0) (now < t.heldPlace ? t.gained : t.dropped) += now < t.heldPlace ? t.heldPlace - now : now - t.heldPlace;
+                t.heldPlace = now;
+                t.bestPlace = t.bestPlace == 0 ? now : std::min(t.bestPlace, now);
+                t.worstPlace = std::max(t.worstPlace, now);
+            }
         }
         if (ip.Finished()) {
             if (!t.finished) {
@@ -278,10 +293,6 @@ void Sample() {
             if ((f0 & kWallStart) != 0 && (t.prevFlags0 & kWallStart) == 0) {
                 ++t.walls;
                 Add(kWall, r, 0xFF, 0, 0);
-            }
-            if ((f1 & mkw::KartStatus::kTrickStart) != 0 && (t.prevFlags1 & mkw::KartStatus::kTrickStart) == 0) {
-                ++t.tricks;
-                if (Mode() == 2) Add(kTrick, r, 0xFF, 0, 0); // unconfirmed bit: probe only (doc 114)
             }
             const mkw::KartMove mv = karts.Move(r);
             if (mv.Valid()) {
@@ -334,7 +345,9 @@ void Sample() {
 struct Racer {
     uint32_t racer = 0, player = 0, character = 0, vehicle = 0, place = 0, points = 0, total = 0;
     int32_t team = -1, timeMs = -1;
-    bool finished = false, modern = false;
+    bool finished = false, estimated = false, modern = false;
+    float completion = 0.0f;
+    std::array<uint32_t, kLapsMax> splits{}; // the game's lap splits: race time (ms) at each line crossing, 0 = not reached
     std::string tag, tagId;
 };
 struct Snapshot {
@@ -342,16 +355,21 @@ struct Snapshot {
     std::unique_ptr<Event[]> events;
     std::array<Racer, kRacers> racers;
     std::string mode, course;
-    uint32_t courseId = 0, raceNumber = 0, engine = 0, players = 0;
+    uint32_t courseId = 0, raceNumber = 0, engine = 0, players = 0, laps = 0, setRace = 0;
+    bool battle = false;
+    std::string setId;
     std::time_t when = 0;
     // Filled by Tally() on the writer thread, from the events (so a cut-short race undercounts them).
-    std::array<std::array<uint16_t, kObjs.size()>, kRacers> hitBy{}, hitWith{};
+    std::array<std::map<std::string, uint16_t>, kRacers> hitBy{};   // item, "kart" or "other": adds up to hitsTaken
+    std::array<std::map<std::string, uint16_t>, kRacers> otherTypes{}; // the "other" hits by damage type
+    std::array<std::array<uint16_t, kObjs.size()>, kRacers> hitWith{};
     std::array<std::array<uint16_t, kRacers>, kRacers> hitsFrom{}; // [victim][attacker]
     std::array<uint16_t, kRacers> balloonsPopped{}, balloonsLost{};
 };
 
 constexpr uint32_t kByTiming = 0x80000000u; // event extra: the attacker was matched by timing, not by an item touch
 constexpr uint32_t kDamageLightning = 10, kDamagePow = 11; // SetDamage types seen with no touch (Dec 23 probe)
+constexpr uint32_t kDamageKart = 3;
 
 // Area items hit with no item touch: give the hit to the racer who used the item (lightning: the same step +-3;
 // POW: the last POW used in the 4 s before, it shakes first). Then counts hits by item and by attacker.
@@ -383,12 +401,20 @@ void Tally(Snapshot& s) {
     for (uint32_t i = 0; i < n; ++i) {
         const Event& e = ev[i];
         if (e.racer >= kRacers) continue;
-        if (e.kind == kHit && e.other < kRacers) {
-            if (e.item < kObjs.size()) {
-                ++s.hitBy[e.racer][e.item];
-                if (e.other != e.racer) ++s.hitWith[e.other][e.item];
+        if (e.kind == kHit) {
+            // What hit: the item that touched (or was matched by timing), else kart contact (damage type 3: a star,
+            // mega or bullet kart; repeats while they overlap), else "other" with its damage type (course objects and
+            // the rest, not named yet; doc 114).
+            if (e.item < kObjs.size()) ++s.hitBy[e.racer][kObjs[e.item]];
+            else if (e.value == kDamageKart) ++s.hitBy[e.racer]["kart"];
+            else {
+                ++s.hitBy[e.racer]["other"];
+                ++s.otherTypes[e.racer][std::to_string(e.value)];
             }
-            if (e.other != e.racer) ++s.hitsFrom[e.racer][e.other];
+            if (e.other < kRacers && e.other != e.racer) {
+                if (e.item < kObjs.size()) ++s.hitWith[e.other][e.item];
+                ++s.hitsFrom[e.racer][e.other];
+            }
         } else if (e.kind == kBattleItem && e.other < kRacers) {
             ++s.balloonsLost[e.racer];
             if (e.other != e.racer) ++s.balloonsPopped[e.other];
@@ -416,11 +442,15 @@ std::string RacerSummary(const Snapshot& s, uint32_t r, const std::string& file)
     std::string o = "{\"v\":" + std::to_string(kFormat) + ",\"race\":" + Json(file) + ",\"racer\":" + std::to_string(r + 1);
     o += ",\"player\":" + std::to_string(x.player);
     if (!x.tagId.empty()) o += ",\"tag\":{\"id\":\"" + x.tagId + "\",\"name\":" + Json(x.tag) + "}";
+    else if (!x.tag.empty()) o += ",\"tag\":{\"id\":null,\"name\":" + Json(x.tag) + "}"; // ids file unreadable: no tag file
     else if (x.player != 0) o += ",\"guest\":" + Json("Guest P" + std::to_string(x.player));
     else o += ",\"cpu\":true";
     o += ",\"mode\":" + Json(s.mode) + ",\"course\":" + Json(s.course) + ",\"racers\":" + std::to_string(s.state.racers);
     o += ",\"players\":" + std::to_string(s.players) + ",\"drift\":" + (x.modern ? "\"modern\"" : "\"classic\"");
     o += std::string(",\"finished\":") + (x.finished ? "true" : "false");
+    // The race ended before this racer reached the line (the game, or the test switch, gave a time): an estimate.
+    if (x.estimated) o += ",\"finishEstimated\":true";
+    if (!s.setId.empty()) o += ",\"set\":" + Json(s.setId) + ",\"setRace\":" + std::to_string(s.setRace);
     o += ",\"character\":" + Json(ResultsExportCharacterName(x.character)) + ",\"vehicle\":" + Json(ResultsExportVehicleName(x.vehicle));
     if (x.team >= 0) o += std::string(",\"team\":") + (x.team == 0 ? "\"blue\"" : "\"red\"");
     o += ",\"place\":" + std::to_string(x.place) + ",\"points\":" + std::to_string(x.points) + ",\"total\":" + std::to_string(x.total);
@@ -429,11 +459,20 @@ std::string RacerSummary(const Snapshot& s, uint32_t r, const std::string& file)
     o += ",\"raceSec\":" + sec(t.steps) + ",\"firstSec\":" + sec(t.firstSteps) + ",\"boostSec\":" + sec(t.boostSteps);
     o += ",\"mushroomBoostSec\":" + sec(t.mushroomSteps) + ",\"airSec\":" + sec(t.airSteps) + ",\"wheelieSec\":" + sec(t.wheelieSteps);
     o += ",\"offroadSec\":" + sec(t.offroadSteps) + ",\"draftSec\":" + sec(t.draftSteps);
+    if (!s.battle) { // lap times: the game's own splits (the last one is the finish time), laps completed only
+        o += ",\"lapsMs\":[";
+        uint32_t prev = 0;
+        for (uint32_t i = 0; i < kLapsMax && i < s.laps && x.splits[i] > prev; ++i) {
+            o += (i ? "," : "") + std::to_string(x.splits[i] - prev);
+            prev = x.splits[i];
+        }
+        o += "]";
+    }
     o += ",\"distance\":" + Fmt("%.0f", t.distance) + ",\"topSpeed\":" + Fmt("%.1f", t.topSpeed);
     o += ",\"bestPlace\":" + std::to_string(t.bestPlace) + ",\"worstPlace\":" + std::to_string(t.worstPlace);
     o += ",\"placesGained\":" + std::to_string(t.gained) + ",\"placesLost\":" + std::to_string(t.dropped);
     o += ",\"walls\":" + std::to_string(t.walls); // bit 14 rose with bit 6 in 3 probes (0 on Luigi Circuit, 30 on DK Summit)
-    if (Mode() == 2) o += ",\"tricks\":" + std::to_string(t.tricks); // f1 0x20 never rose on DK Summit: wrong bit (doc 114)
+    o += ",\"tricks\":" + std::to_string(t.tricks); // Kart::Trick::Start / TrickBike::Start (doc 114)
     o += ",\"miniTurbos\":" + std::to_string(t.miniTurbos);
     o += ",\"falls\":" + std::to_string(t.falls) + ",\"itemsGot\":" + std::to_string(t.got) + ",\"itemsUsed\":" + std::to_string(t.used);
     o += ",\"itemsLost\":" + std::to_string(t.lost) + ",\"blueShellsSent\":" + std::to_string(t.blueSent);
@@ -456,7 +495,17 @@ std::string RacerSummary(const Snapshot& s, uint32_t r, const std::string& file)
         }
         o += "}";
     };
-    byObj("hitBy", s.hitBy[r]);
+    const auto byName = [&](const char* key, const std::map<std::string, uint16_t>& m) {
+        o += std::string(",\"") + key + "\":{";
+        bool any = false;
+        for (const auto& [k, v] : m) {
+            o += (any ? "," : "") + Json(k) + ":" + std::to_string(v);
+            any = true;
+        }
+        o += "}";
+    };
+    byName("hitBy", s.hitBy[r]);
+    if (!s.otherTypes[r].empty()) byName("otherHitTypes", s.otherTypes[r]);
     byObj("hitWith", s.hitWith[r]);
     uint32_t nemesis = 0xFF, most = 0;
     for (uint32_t a = 0; a < s.state.racers; ++a) {
@@ -508,7 +557,7 @@ void Write(std::shared_ptr<Snapshot> s) {
 
     std::string text = "{\"v\":" + std::to_string(kFormat) + ",\"type\":\"race\",\"mode\":" + Json(s->mode) + ",\"course\":" +
                        Json(s->course) + ",\"courseId\":" + std::to_string(s->courseId) + ",\"cc\":" + std::to_string(s->engine) +
-                       ",\"raceNumber\":" + std::to_string(s->raceNumber) + ",\"racers\":" + std::to_string(s->state.racers) +
+                       ",\"raceNumber\":" + std::to_string(s->raceNumber) + ",\"set\":" + Json(s->setId) + ",\"setRace\":" + std::to_string(s->setRace) + ",\"laps\":" + std::to_string(s->battle ? 0 : s->laps) + ",\"racers\":" + std::to_string(s->state.racers) +
                        ",\"steps\":" + std::to_string(s->state.step) + ",\"events\":" + std::to_string(s->state.count) +
                        ",\"eventsDropped\":" + std::to_string(s->state.overflow) + ",\"cutShort\":" + (s->state.overflow != 0 ? "true" : "false") +
                        ",\"players\":" + std::to_string(s->players) + ",\"stepsPerSecond\":60}\n";
@@ -542,6 +591,35 @@ void Write(std::shared_ptr<Snapshot> s) {
     RT_LOGF("race-stats", "written: %s (%u events, %u dropped)%c", file.string().c_str(), s->state.count, s->state.overflow, 10);
 }
 
+// The set: the results export's (the same id as its files, "<set start>_<mode>"), or the same rule kept here when it
+// is off: a set starts at the game's race number 0, a change of mode, or a race number that doesn't follow.
+void SetOf(Snapshot& s) {
+    uint32_t race = 0;
+    std::string id = ResultsExportSetId(race);
+    static std::string s_id, s_mode;
+    static uint32_t s_number = 0, s_count = 0;
+    if (id.empty()) {
+        if (s_id.empty() || s.raceNumber == 0 || s.mode != s_mode || s.raceNumber != s_number + 1) {
+            std::tm local{};
+#ifdef _WIN32
+            localtime_s(&local, &s.when);
+#else
+            localtime_r(&s.when, &local);
+#endif
+            char stamp[40];
+            std::strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H-%M-%S", &local);
+            s_id = std::string(stamp) + "_" + s.mode;
+            s_count = 0;
+        }
+        id = s_id;
+        race = ++s_count;
+    }
+    s_mode = s.mode;
+    s_number = s.raceNumber;
+    s.setId = id;
+    s.setRace = race;
+}
+
 void Finish(uint32_t scenarioAddress) {
     if (!g.active || g.racers == 0) {
         RT_LOGF("race-stats", "race end: nothing recorded (active %d, racers %u)%c", g.active, g.racers, 10);
@@ -568,7 +646,10 @@ void Finish(uint32_t scenarioAddress) {
     s->course = ResultsExportCourseName(s->courseId);
     s->raceNumber = settings.RaceNumber().Get();
     s->engine = settings.EngineClass().Get();
+    s->laps = settings.LapCount().Get();
+    s->battle = settings.GameMode().Get() == mkw::Settings::kGameModeBattle;
     s->when = std::time(nullptr);
+    SetOf(*s);
     const mkw::Raceinfo info = mkw::Raceinfo::Get();
     for (uint32_t r = 0; r < g.racers; ++r) {
         const mkw::ScenarioPlayer p = race.Player(r);
@@ -593,7 +674,19 @@ void Finish(uint32_t scenarioAddress) {
         x.tag = x.player != 0 ? front_end::TagOf(x.player - 1) : std::string();
         x.tagId = x.tag.empty() ? std::string() : front_end_profiles::IdOf(x.tag);
         s->players += x.player != 0;
-        x.finished = ip.Valid() && ip.Finished();
+        x.completion = ip.Valid() ? ip.Completion().Get() : 0.0f;
+        // Crossed the line: completion reached laps + 1. A racer the race ended for (the game's estimate for those
+        // still racing, or MKW_TEST_END_RACE) is marked finished by the game with less.
+        const bool ended = ip.Valid() && ip.Finished();
+        x.estimated = ended && !s->battle && x.completion < static_cast<float>(s->laps) + 1.0f - 1e-3f;
+        x.finished = ended && !x.estimated;
+        // RaceinfoPlayer +0x3C: Timer[laps] (0xC each), the race time at each lap's line; checked Dec 23 (the last equals
+        // the finish time; a lap not reached reads 0).
+        const uint32_t splits = ip.Valid() ? Memory::Read32(ip.Address() + 0x3C) : 0;
+        for (uint32_t i = 0; !s->battle && mkw::IsGuestPointer(splits) && i < s->laps && i < kLapsMax; ++i) {
+            const mkw::Timer tm(splits + i * 0xC);
+            x.splits[i] = tm.Minutes().Get() * 60000u + tm.Seconds().Get() * 1000u + tm.Milliseconds().Get();
+        }
         const mkw::KartObjectManager karts = mkw::KartObjectManager::Get();
         const mkw::KartStatus st = karts.Valid() ? karts.Status(r) : mkw::KartStatus();
         x.modern = st.Valid() && st.Flags().Has(mkw::KartStatus::kFlagAutoDrift);
@@ -639,7 +732,7 @@ extern "C" void ItemObj_OnPlayerCollision_807a3790(CpuContext* ctx) {
     }
     if (Mode() != 0 && g.active) {
         const uint32_t victim = race_stats::RacerOfKartPart(ctx->gpr[4]);
-        if (victim < race_stats::kRacers) {
+        if (victim < race_stats::kRacers && !g.t[victim].finished) {
             uint32_t owner = Memory::Read8(ctx->gpr[3] + race_stats::kObjOwner); // 0-based racer (Dec 23 probe)
             if (owner >= g.racers) owner = 0xFF;
             const uint32_t kind = Memory::Read32(ctx->gpr[3] + 4);
@@ -665,7 +758,7 @@ extern "C" void KartDamage_SetDamage_805675dc(CpuContext* ctx) {
         RT_LOGF("race-stats", "probe set-damage victim racer %u type %u step %u%c", victim + 1, type, g.step, 10);
     }
     MKW_GUEST_NEXT(805675DC)(ctx);
-    if (Mode() != 0 && g.active && victim < race_stats::kRacers) {
+    if (Mode() != 0 && g.active && victim < race_stats::kRacers && !g.t[victim].finished) { // (after the line: not counted)
         // SetDamage repeats every step while the cause lasts (a star or mega kart overlapping): one hit per run.
         const bool again = g.damageStep[victim] != 0 && g.step - g.damageStep[victim] <= 1;
         g.damageStep[victim] = g.step;
@@ -690,7 +783,7 @@ extern "C" void ItemPlayer_LoseItemFromDmg_80798a30(CpuContext* ctx) {
         const uint32_t base = items.Valid() ? items.PlayerFor(0).Address() : 0;
         if (base != 0 && ctx->gpr[3] >= base) {
             const uint32_t r = (ctx->gpr[3] - base) / mkw::item::Player::kSize;
-            if (r < race_stats::kRacers) g.lostItemStep[r] = g.step;
+            if (r < race_stats::kRacers && !g.t[r].finished) g.lostItemStep[r] = g.step;
         }
     }
     MKW_GUEST_NEXT(80798A30)(ctx);
@@ -702,7 +795,7 @@ extern "C" void KartCollision_ActivateOOB_80573b00(CpuContext* ctx) {
     race_stats::Probe("oob", ctx);
     if (Mode() != 0 && g.active) {
         const uint32_t r = race_stats::RacerOfKartPart(ctx->gpr[3]);
-        if (r < race_stats::kRacers) {
+        if (r < race_stats::kRacers && !g.t[r].finished) {
             ++g.t[r].falls;
             race_stats::Add(race_stats::kFall, r, 0xFF, 0, 0);
         }
@@ -716,7 +809,7 @@ extern "C" void KartMovement_ReleaseMT_80582f9c(CpuContext* ctx) {
     race_stats::Probe("release-mt", ctx);
     if (Mode() != 0 && g.active) {
         const uint32_t r = race_stats::RacerOfKartPart(ctx->gpr[3]);
-        if (r < race_stats::kRacers) {
+        if (r < race_stats::kRacers && !g.t[r].finished) {
             ++g.t[r].miniTurbos;
             race_stats::Add(race_stats::kMiniTurbo, r, 0xFF, 0, 0);
         }
@@ -769,3 +862,27 @@ extern "C" void GMDataCoinBattle_OnOOBCollision_80539be8(CpuContext* ctx) {
     MKW_GUEST_NEXT(80539BE8)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80539BE8, GMDataCoinBattle_OnOOBCollision_80539be8, "GMDataCoinBattle_OnOOBCollision_80539be8");
+
+// Kart::Trick::Start and Kart::TrickBike::Start: a trick begins (r3 = the kart's Trick object, its
+// first word the KartPointers*). One per racer per step, in case one Start calls the other.
+namespace race_stats {
+void TrickStarted(const CpuContext* ctx, const char* what) {
+    Probe(what, ctx);
+    if (Mode() == 0 || !g.active) return;
+    const uint32_t r = RacerOfKartPart(ctx->gpr[3]);
+    if (r >= kRacers || g.t[r].finished || g.trickStep[r] == g.step) return;
+    g.trickStep[r] = g.step;
+    ++g.t[r].tricks;
+    Add(kTrick, r, 0xFF, 0, 0);
+}
+} // namespace race_stats
+extern "C" void KartTrick_Start_80575ee8(CpuContext* ctx) {
+    race_stats::TrickStarted(ctx, "trick-start");
+    MKW_GUEST_NEXT(80575EE8)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80575EE8, KartTrick_Start_80575ee8, "KartTrick_Start_80575ee8");
+extern "C" void KartTrickBike_Start_80576758(CpuContext* ctx) {
+    race_stats::TrickStarted(ctx, "trick-bike-start");
+    MKW_GUEST_NEXT(80576758)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80576758, KartTrickBike_Start_80576758, "KartTrickBike_Start_80576758");

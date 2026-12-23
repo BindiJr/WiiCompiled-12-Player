@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cstdio>
 #include <fstream>
+#include <iterator>
 #include <random>
 #include <sstream>
 #include <system_error>
@@ -30,6 +31,9 @@ struct IdLine {
 };
 std::vector<IdLine> g_ids; // every id ever given, live or not (never dropped)
 bool g_loading = false;
+// The ids file exists but didn't read cleanly (couldn't be opened, a bad line, cut short): it is copied aside and never
+// written over this session; ids that did read are used, nothing new is given (a tag without one records no history).
+bool g_idsBroken = false;
 
 std::filesystem::path IdsFile() {
     if (g_file.empty()) return {};
@@ -52,12 +56,47 @@ bool IsId(const std::string& text) {
 }
 void LoadIds() {
     g_ids.clear();
-    std::ifstream in(IdsFile(), std::ios::binary);
-    for (std::string line; std::getline(in, line);) {
+    g_idsBroken = false;
+    const std::filesystem::path file = IdsFile();
+    std::error_code ec;
+    if (file.empty() || !std::filesystem::exists(file, ec)) return; // no file yet: a first run
+    std::string text;
+    bool clean = false;
+    {
+        std::ifstream in(file, std::ios::binary);
+        if (in) {
+            text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            clean = !in.bad();
+        }
+    }
+    // Written whole by SaveIds: a header, then lines that all end in a newline.
+    clean = clean && text.rfind("ids\t1\n", 0) == 0 && text.back() == '\n';
+    size_t start = 0;
+    for (size_t end; clean && (end = text.find('\n', start)) != std::string::npos; start = end + 1) {
+        std::string line = text.substr(start, end - start);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (start == 0 || line.empty()) continue;
+        const std::vector<std::string> f = Fields(line);
+        if (f.size() >= 3 && (f[0] == "id" || f[0] == "gone") && IsId(f[1])) g_ids.push_back({f[1], f[2], f[0] == "gone"});
+        else clean = false;
+    }
+    if (clean) return;
+    // Keep what did read, keep the file, copy it aside for whoever repairs it.
+    g_idsBroken = true;
+    g_ids.clear();
+    start = text.find('\n');
+    for (size_t end; start != std::string::npos && (end = text.find('\n', start + 1)) != std::string::npos; start = end) {
+        std::string line = text.substr(start + 1, end - start - 1);
         if (!line.empty() && line.back() == '\r') line.pop_back();
         const std::vector<std::string> f = Fields(line);
         if (f.size() >= 3 && (f[0] == "id" || f[0] == "gone") && IsId(f[1])) g_ids.push_back({f[1], f[2], f[0] == "gone"});
     }
+    std::filesystem::path aside = file;
+    aside += ".unreadable-" + std::to_string(std::chrono::duration_cast<std::chrono::seconds>(
+                                  std::chrono::system_clock::now().time_since_epoch()).count());
+    std::filesystem::copy_file(file, aside, std::filesystem::copy_options::overwrite_existing, ec);
+    RT_LOGF("front-end", "front end: name tag ids file %s did not read cleanly (%zu bytes, %zu ids kept): not written over this session; %s%c",
+            file.string().c_str(), text.size(), g_ids.size(), ec ? "could NOT copy it aside" : ("copied to " + aside.string()).c_str(), 10);
 }
 // The live id line of a name, or null.
 IdLine* LiveId(std::string_view name) {
@@ -68,7 +107,7 @@ IdLine* LiveId(std::string_view name) {
 }
 bool SaveIds() {
     const std::filesystem::path file = IdsFile();
-    if (file.empty()) return false;
+    if (file.empty() || g_idsBroken) return false;
     std::error_code ec;
     std::filesystem::path part = file;
     part += ".new";
@@ -152,7 +191,7 @@ void Load(const std::filesystem::path& file) {
     for (Tag& t : g_tags) { // a tag from before ids: one now, saved with the next save
         if (const IdLine* l = LiveId(t.name)) {
             t.id = l->id;
-        } else {
+        } else if (!g_idsBroken) {
             t.id = NewId();
             g_ids.push_back({t.id, t.name, false});
             ++given;
@@ -181,7 +220,7 @@ bool Save() {
         if (!out) ec = std::make_error_code(std::errc::io_error);
     }
     if (!ec) std::filesystem::rename(part, g_file, ec);
-    if (!ec && !SaveIds()) ec = std::make_error_code(std::errc::io_error);
+    if (!ec && !g_idsBroken && !SaveIds()) ec = std::make_error_code(std::errc::io_error); // (a broken ids file stays as it is)
     RT_LOGF("front-end", "front end: name tags: %zu %s%c", g_tags.size(), ec ? "NOT saved" : "saved", 10);
     return !ec;
 }
@@ -202,7 +241,7 @@ bool Add(std::string_view name) {
     if (!g_loading) {
         if (const IdLine* live = LiveId(clean)) {
             id = live->id;
-        } else {
+        } else if (!g_idsBroken) {
             id = NewId();
             g_ids.push_back({id, clean, false});
         }

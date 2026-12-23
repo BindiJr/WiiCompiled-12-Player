@@ -340,6 +340,13 @@ std::string ResultsExportModeName(uint32_t scenario) {
 uint32_t ResultsExportPlayerNumber(uint32_t scenario, uint32_t racer) {
     return results_export::PlayerNumber(mkw::RaceScenario(scenario).Player(racer), racer);
 }
+// The current set's id (its files' name, "<set start>_<mode>") and the last race's number in it; empty when the export
+// is off or has no race yet. Read right after OnPointsUpdated, on the game thread.
+std::string ResultsExportSetId(uint32_t& race) {
+    if (!results_export::Enabled() || results_export::g_set.races.empty()) return {};
+    race = results_export::g_set.races.back().number;
+    return results_export::g_set.csv.stem().string();
+}
 void RaceStatsOnPointsUpdated(uint32_t scenario); // race_stats.cpp
 
 // RacedataScenario::UpdatePoints(scenario) (USA 0x80529E08, PAL 0x8052E950).
