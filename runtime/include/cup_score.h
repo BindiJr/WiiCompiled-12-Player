@@ -96,10 +96,16 @@ public:
         }
         return nullptr;
     }
+    // A cup with a race done goes on under these rules; if not, it starts over (its points are lost: Join and the Rules
+    // page say so while the picks stand).
+    bool UnderWay() const { return cup.Running() && cup.race > 0; }
+    bool GoesOn(int length, bool teams, bool battle) const {
+        return UnderWay() && cup.length == length && cup.teams == teams && cup.battle == battle;
+    }
     // The cup a race about to start belongs to: the one running, or a new one (other rules: the unfinished cup is dropped
     // and its number used again).
     bool Start(int length, bool teams, bool battle, bool coins) {
-        if (cup.Running() && cup.race > 0 && cup.length == length && cup.teams == teams && cup.battle == battle) return false;
+        if (GoesOn(length, teams, battle)) return false;
         if (over) NewNight();
         const int number = cup.Over() || cup.number == 0 ? cup.number + 1 : cup.number;
         cup = {};

@@ -110,6 +110,22 @@ int main() {
         n.Record(Results{{a, 1, 4, 0, 1}, {b, 2, 4, 0, 1}, {c, 3, 1, 0, 0}});
         Expect(n.NightLeaders() == 2 && n.Standing()[2].id == c, "two level in front, the third not");
     }
+    { // Rules changed in the middle of a cup: it would start over; put back, it goes on with its points.
+        Night n;
+        const uint32_t a = n.Enter(0, "", 0, 0);
+        Expect(!n.UnderWay() && !n.GoesOn(4, false, false), "no cup yet: nothing to lose");
+        n.Start(4, false, false, true);
+        Expect(!n.UnderWay(), "no race done: nothing to lose");
+        n.Record(Results{{a, 1, 15, 2}});
+        Expect(n.UnderWay() && n.GoesOn(4, false, false), "the same rules");
+        Expect(!n.GoesOn(8, false, false) && !n.GoesOn(4, true, false) && !n.GoesOn(4, true, true), "other races or mode: over again");
+        Expect(n.GoesOn(4, false, false) && !n.Start(4, false, false, false) && n.cup.race == 1 && n.cup.rows[0].Total() == 17 && n.cup.coins,
+               "put back: the cup goes on, points, coins and all");
+        Expect(n.Start(8, false, false, true) && n.cup.number == 1 && n.cup.rows.empty(), "left changed: cup 1 over again");
+        n.Start(1, false, false, true);
+        n.Record(Results{{a, 1, 15, 0}});
+        Expect(!n.UnderWay(), "a cup that is over has nothing to lose");
+    }
     for (uint32_t before = 0; before <= 5; ++before) {
         uint32_t seen = 0;
         for (uint32_t r = 0; r < 40; ++r) seen |= 1u << PickTwist(r, before);

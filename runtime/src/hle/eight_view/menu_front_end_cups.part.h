@@ -81,6 +81,15 @@ void NextRace() {
     NextCourse();
 }
 
+// What the picks on the Rules page do to a cup under way: nothing, start it over (Mode or Races), or a twist that waits
+// for the next cup.
+enum : uint32_t { kRulesKeepCup, kRulesCupOver, kRulesTwistNext };
+uint32_t RulesChange() {
+    if (!g_night.UnderWay()) return kRulesKeepCup;
+    if (!g_night.GoesOn(static_cast<int>(SeriesLength()), TeamsMode(), Battle())) return kRulesCupOver;
+    return !Battle() && g_fe.twist != g_cup.twistRule ? kRulesTwistNext : kRulesKeepCup;
+}
+
 // The race's points: the game adds them to every racer's total at the race's end (RacedataScenario::UpdatePoints: +0xD8 the
 // total before, +0xDA after) and levels the two on its results pages, before the way out. Each frame of our race once it
 // has ended: the last time they differed.
