@@ -205,7 +205,10 @@ void ShowRowVr(uint32_t row, uint32_t position, uint32_t racer) {
     }
 }
 } // namespace
+void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl); // cup_twist_hud.part.h
+// (Also the cup twist's count and pop-up texts: this is the one call before each control draws, in wipe.part.h.)
 void ResultsVrBeforeDraw(CpuContext* ctx, uint32_t ctrl) {
+    CupTwistBeforeControlDraw(ctx, ctrl);
     if (g_vrRows.empty()) return;
     const auto it = std::find_if(g_vrRows.begin(), g_vrRows.end(), [&](const VrRow& r) { return r.row == ctrl; });
     if (it == g_vrRows.end()) return;

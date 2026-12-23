@@ -9,12 +9,14 @@
 //     (the battle score, unused in VS): while they update or start, every racer's +0x22 holds its coins, and the old
 //     values are put back right after (the race itself never reads them in between). The bit also builds the team
 //     score bar (CtrlRaceBattleTotalPoint): hidden.
-//   - Placed opposite the place and lap (user, Dec 23): in the cell's bottom inner corner, moved up past the minimap
-//     or anything else in the way, never back beside the place; the "+1" pop-up just above the count.
+//   - Placed opposite the place (user, Dec 23): flush in the cell's bottom corner on the other side, level with the
+//     lap (no minimap while a twist is on), moved up past a lap or item window in that corner; the coin stack above the
+//     number, the "+1" pop-up above the stack.
 //   - Coins over other karts: the name balloon's text reads "name <coin>N" (the player's tag or the character's name,
 //     the game font's Coin Runners coin U+F068, the count), set again when the count changes.
 #include "../cup_twist.h"
 
+#include <set>
 #include <tuple>
 
 namespace {
@@ -46,6 +48,21 @@ bool TwistShown() {
 }
 
 // Runs fn with every racer's battle score showing its coins.
+// Test switch MKW_TEST_TWIST_COINS=0,1,3,5 (pictures): the counts show these values instead, racer r the (r mod n)th.
+// Display only (the race never reads the field in VS).
+const std::vector<uint32_t>& TestTwistCoins() {
+    static const std::vector<uint32_t> list = [] {
+        std::vector<uint32_t> v;
+        const char* e = EnvSwitches::Get("MKW_TEST_TWIST_COINS");
+        for (const char* q = e; q != nullptr && *q != 0;) {
+            v.push_back(static_cast<uint32_t>(std::strtoul(q, nullptr, 10)));
+            q = std::strchr(q, ',');
+            if (q != nullptr) ++q;
+        }
+        return v;
+    }();
+    return list;
+}
 template <typename Fn>
 void WithCoinsAsScores(Fn&& fn) {
     const mkw::Raceinfo info = mkw::Raceinfo::Get();
@@ -58,7 +75,9 @@ void WithCoinsAsScores(Fn&& fn) {
         const mkw::RaceinfoPlayer p = info.Player(r);
         if (!p.Valid()) continue;
         saved[r] = Memory::Read16(p.Address() + kRaceinfoBattleScore);
-        Memory::Write16(p.Address() + kRaceinfoBattleScore, static_cast<uint16_t>(cup_twist::CoinsThisRace(r)));
+        const std::vector<uint32_t>& test = TestTwistCoins();
+        const uint32_t coins = test.empty() ? cup_twist::CoinsThisRace(r) : test[r % test.size()];
+        Memory::Write16(p.Address() + kRaceinfoBattleScore, static_cast<uint16_t>(coins));
     }
     fn();
     for (uint32_t r = 0; r < kPlayerCount; ++r) {
@@ -78,6 +97,7 @@ std::vector<BalloonCoins> g_balloonCoins;
 } // namespace
 
 uint32_t EightViewTwistCoinMessage(uint32_t styleMessage); // cup_twist_texts.part.h: the coin alone
+uint32_t EightViewTwistHudMessage(const char* text, uint32_t styleMessage); // cup_twist_texts.part.h
 uint32_t EightViewTwistNameMessage(uint32_t racer, int32_t player, uint32_t character, uint32_t coins,
                                    uint32_t styleMessage); // cup_twist_texts.part.h
 
@@ -246,24 +266,32 @@ float TwistStackHeight(uint32_t /*owner*/, float countH) {
     if (!TwistStackOn()) return 0.0f;
     return (kCoinGap + kCoinE + kCoinThick + kCoinStep * (kCoinStackMax - 1)) * countH;
 }
-// Which corner each cell's count takes, decided once a race (so it never moves mid-race): the bottom one opposite the
-// place, or the top one on that side when the minimap covers the bottom one. -1: not decided yet (the map not measured).
-struct CornerMemo {
-    uint32_t serial = ~0u;
-    std::array<int8_t, kMaxScreens> top{};
-};
-CornerMemo g_corner14, g_cornerGrid;
-// The HUD is only in place from the countdown on (during the intro its controls are still being set out).
-bool CornerDecidable(uint32_t stage = mkw::Raceinfo::kStageCountdown) {
-    const mkw::Raceinfo info = mkw::Raceinfo::Get();
-    return info.Valid() && info.RaceStage().Get() >= stage;
-}
-int8_t& CornerOf(CornerMemo& m, uint32_t owner) {
-    if (m.serial != cup_twist::RaceSerial()) {
-        m.serial = cup_twist::RaceSerial();
-        m.top.fill(-1);
+} // namespace
+
+namespace {
+// The count and its pop-up in the player's HUD colour (user, Dec 23): their text in the balloons' style (the HUD's white
+// outlined font: CupTwistBeforeControlDraw), tinted top to bottom with the gradient the game gives that screen's place
+// ("position": its corners' vertex colours, players 5-12 and Team VS included). No colour of our own.
+void TintTwistText(uint32_t root, uint32_t placeRoot) {
+    if (g_twistCoinFont == 0 || !IsGuestPointer(root) || !IsGuestPointer(placeRoot)) return;
+    const uint32_t position = FindPaneDeep(placeRoot, "position");
+    if (position == 0 || KindOf(position) != PaneKind::Picture) return;
+    const uint32_t top = Memory::Read32(position + 0xD8), bottom = Memory::Read32(position + 0xD8 + 8); // (top left, bottom left)
+    for (const char* name : {"mario_text_red", "set_p"}) {
+        const uint32_t text = FindPaneDeep(root, name);
+        if (text == 0 || KindOf(text) != PaneKind::Text) continue;
+        Memory::Write32(text + kTextBoxColorTop, top);
+        Memory::Write32(text + kTextBoxColorBottom, bottom);
     }
-    return m.top[owner];
+}
+uint32_t PlaceRootOf(int32_t owner) {
+    for (const HudControl& c : g_hud14Controls) {
+        if (c.owner == owner && c.name.rfind("CtrlRaceRankNum", 0) == 0) return UIControl(c.ctrl).RootPanePointer().Get();
+    }
+    for (const HudControl& c : g_hudControls) {
+        if (c.owner == owner && c.name.rfind("CtrlRaceRankNum", 0) == 0) return UIControl(c.ctrl).RootPanePointer().Get();
+    }
+    return 0;
 }
 } // namespace
 
@@ -295,9 +323,10 @@ void PlaceTwistCoins14(uint32_t ctrl) {
     uint32_t countPane = 0, popPane = 0;
     InkBox countBox, popBox;
     bool placeLeft = true;
-    Box14 place{};
-    bool havePlace = false;
-    std::vector<Box14> avoid, maps;
+    Box14 place{}, lap{};
+    uint32_t placeRoot = 0;
+    bool havePlace = false, haveLap = false;
+    std::vector<Box14> avoid;
     for (const HudControl& c : g_hud14Controls) {
         const uint32_t pane = UIControl(c.ctrl).RootPanePointer().Get();
         if (!IsGuestPointer(pane)) continue;
@@ -317,9 +346,8 @@ void PlaceTwistCoins14(uint32_t ctrl) {
                 popBox.y1 = 0.5f * h;
                 popBox.panes = 1;
             }
-        } else if ((mine && (c.name.rfind("CtrlRaceRankNum", 0) == 0 || c.name.rfind("CtrlRaceLap", 0) == 0 ||
-                             c.name.rfind("CtrlRaceItemWindow", 0) == 0)) ||
-                   (c.owner < 0 && c.name.rfind("map_", 0) == 0)) {
+        } else if (mine && (c.name.rfind("CtrlRaceRankNum", 0) == 0 || c.name.rfind("CtrlRaceLap", 0) == 0 ||
+                            c.name.rfind("CtrlRaceItemWindow", 0) == 0)) {
             const InkBox o = Measure14(pane, c.name, true);
             if (o.Empty()) continue;
             Box14 b = InLayer(pane, o, Pane(pane).TransX().Get(), Pane(pane).TransY().Get());
@@ -328,18 +356,17 @@ void PlaceTwistCoins14(uint32_t ctrl) {
                         c.name.c_str(), b.x0, b.x1, b.y0, b.y1, Pane(pane).TransX().Get(), Pane(pane).TransY().Get(), Pane(pane).ScaleX().Get(),
                         Pane(pane).ScaleY().Get(), o.x0, o.x1, o.y0, o.y1, 10);
             }
-            if (c.owner < 0) { // the map: its course outline, about 0.85 of its picture
-                const float cx = 0.5f * (b.x0 + b.x1), cy = 0.5f * (b.y0 + b.y1);
-                const float hw = 0.5f * (b.x1 - b.x0) * kMapInkShare, hh = 0.5f * (b.y1 - b.y0) * kMapInkShare;
-                b = {cx - hw, cx + hw, cy - hh, cy + hh};
-                maps.push_back(b);
-            }
             if (c.name.rfind("CtrlRaceRankNum", 0) == 0) {
+                placeRoot = pane;
                 placeLeft = 0.5f * (b.x0 + b.x1) < r.x + 0.5f * r.w;
                 place = b;
                 havePlace = true;
             }
-            if (c.owner >= 0) avoid.push_back(b); // (the map only decides the corner)
+            if (c.name.rfind("CtrlRaceLap", 0) == 0) {
+                lap = b;
+                haveLap = true;
+            }
+            avoid.push_back(b);
         }
     }
     if (countPane == 0 || countBox.Empty()) return;
@@ -355,61 +382,48 @@ void PlaceTwistCoins14(uint32_t ctrl) {
     const InkBox* count = &countBox;
     const float gap = 0.02f * r.h;
     const bool right = placeLeft; // the count goes on the other side
-    // In the corner, as far in from the side and the bottom (or top) as the place is on its side.
+    // Flush in the bottom corner opposite the place (no minimap while a twist is on, user Dec 23): as far in from the
+    // side and the bottom as the lower of the place and lap is from its own side and the bottom.
     const float fallback = std::max(6.0f, 0.066f * r.h);
-    const float sideGap = havePlace ? std::clamp(placeLeft ? place.x0 - r.x : r.x + r.w - place.x1, 2.0f, 0.25f * r.w) : fallback;
-    const float endGap = havePlace ? std::clamp(place.y0 - (r.top - r.h), 2.0f, 0.25f * r.h) : fallback;
-    const float bottom = r.top - r.h + endGap, top = r.top - endGap;
+    float sideGap = fallback, endGap = fallback;
+    if (havePlace || haveLap) {
+        const Box14& ref = havePlace && (!haveLap || place.y0 <= lap.y0) ? place : lap;
+        sideGap = std::clamp(std::min(ref.x0 - r.x, r.x + r.w - ref.x1), 2.0f, 0.25f * r.w);
+        endGap = std::clamp(ref.y0 - (r.top - r.h), 2.0f, 0.25f * r.h);
+    }
+    const float bottom = r.top - r.h + endGap;
     const float sx = Pane(countPane).ScaleX().Get(), sy = Pane(countPane).ScaleY().Get();
     const float popH = popPane != 0 && !popBox.Empty() ? popBox.H() * Pane(popPane).ScaleY().Get() : 0.0f;
     const float stackH = TwistStackHeight(owner, (count->y1 - count->y0) * sy); // room for the coin stack above the count
     const float edge = right ? r.x + r.w - sideGap : r.x + sideGap; // the count's outer side
-    // The column: the count, the coin stack above it, and the pop-up (above the stack in a bottom corner, below the
-    // count in a top corner). `yy`: the column's bottom (bottom corner) or top (top corner).
-    bool atTop = false;
+    // The column: the count, the coin stack above it, the pop-up above the stack. `yy`: the column's bottom.
     const auto column = [&](float yy) {
         const float x = right ? edge - count->x1 * sx : edge - count->x0 * sx;
-        const float cy = atTop ? yy - stackH - count->y1 * sy : yy - count->y0 * sy;
+        const float cy = yy - count->y0 * sy;
         Box14 b{x + count->x0 * sx, x + count->x1 * sx, cy + count->y0 * sy, cy + count->y1 * sy};
         Box14 all = b;
         all.y1 += stackH;
-        if (popH > 0.0f) (atTop ? all.y0 -= gap + popH : all.y1 += gap + popH);
+        if (popH > 0.0f) all.y1 += gap + popH;
         return std::make_tuple(x, cy, b, all);
     };
-    // The corner: bottom, or top on the same side when the map covers the bottom one.
-    int8_t& corner = CornerOf(g_corner14, owner);
-    // (1-4 screens: the game's minimap slides in from below during the countdown, so its place is known from the start
-    // of the race; until then the count is kept out of sight, so it appears once, in its corner.)
-    if (corner < 0 && maps.empty() && CornerDecidable(mkw::Raceinfo::kStageRace)) corner = 0; // no map
-    if (corner < 0 && !maps.empty() && CornerDecidable(mkw::Raceinfo::kStageRace)) {
-        const Box14 bottomCount = std::get<2>(column(bottom)); // (the count itself: the pop-up only flashes)
-        corner = 0;
-        for (const Box14& m : maps) {
-            if (Overlap14(bottomCount, m, gap)) corner = 1;
-        }
-        RT_LOGF("cup-twist", "coins: %u screens, cell %u: %s corner, %s side%c", screens, owner, corner ? "top" : "bottom",
-                right ? "right" : "left", 10);
-    }
-    if (corner < 0) {
-        const uint32_t pane = UIControl(ctrl).RootPanePointer().Get();
-        if (IsGuestPointer(pane)) MoveControl(pane, Pane(pane).TransX().Get(), r.top - r.h - 4.0f * r.h); // (below the screen)
-        return;
-    }
-    atTop = corner == 1;
-    // Against the side edge always: past the lap or item window in that corner by going up from the bottom, or directly
-    // below it from the top.
-    float y = atTop ? top : bottom;
+    // Against the side edge always; up past the lap or item window when one is in that corner (2 players' bottom
+    // screen: the lap), the count above it whatever room is left above.
+    float y = bottom;
     auto [x, cy, b, all] = column(y);
     for (int n = 0; n < 4; ++n) {
         const Box14* hit = nullptr;
         for (const Box14& a : avoid) {
             if (Overlap14(all, a, gap)) hit = &a;
         }
-        if (hit == nullptr) break;
-        // (Only while the whole column stays in the cell; else it stays where it is.)
-        const float next = atTop ? hit->y0 - gap : hit->y1 + gap, h = all.y1 - all.y0;
-        if (atTop ? next - h < r.top - r.h : next + h > r.top) break;
-        y = next;
+        if (hit == nullptr || hit->y1 + gap <= y) break;
+        // (Only while the number and its stack stay in the cell.)
+        const bool fits = hit->y1 + gap + (b.y1 - b.y0) + stackH <= r.top;
+        if (ProbeOnce(ctrl, 20 + static_cast<uint32_t>(n))) {
+            RT_LOGF("cup-twist", "hud14: owner %u climbs past x %.0f..%.0f y %.0f..%.0f (cell top %.0f)%s%c", owner, hit->x0, hit->x1, hit->y0,
+                    hit->y1, r.top, fits ? "" : ": no room, stays", 10);
+        }
+        if (!fits) break;
+        y = hit->y1 + gap;
         std::tie(x, cy, b, all) = column(y);
     }
     if (ProbeOnce(ctrl, 4)) RT_LOGF("cup-twist", "hud14: %s root was %.0f %.0f s %.2f, box %.0f..%.0f %.0f..%.0f%c", me->name.c_str(),
@@ -419,6 +433,7 @@ void PlaceTwistCoins14(uint32_t ctrl) {
                                     me->name.c_str(), owner, screens, r.x, r.top, r.w, r.h, right ? "right" : "left", x, cy, avoid.size(), 10);
     if (UIControl(ctrl).RootPanePointer().Get() == countPane) {
         MoveControl(countPane, x, cy);
+        TintTwistText(countPane, placeRoot);
     } else if (popPane != 0 && !popBox.Empty()) {
         const float px = Pane(popPane).ScaleX().Get(), py = Pane(popPane).ScaleY().Get();
         if (HudPopUpShownForTest()) { // (MKW_TEST_HUD_POPUP=1: shown all the time, for pictures)
@@ -428,8 +443,8 @@ void PlaceTwistCoins14(uint32_t ctrl) {
                 Pane(text).ScaleY().Set(1.0f);
             }
         }
-        MoveControl(popPane, right ? edge - popBox.x1 * px : edge - popBox.x0 * px,
-                    atTop ? b.y0 - gap - popBox.y1 * py : b.y1 + stackH + gap - popBox.y0 * py);
+        TintTwistText(popPane, placeRoot);
+        MoveControl(popPane, right ? edge - popBox.x1 * px : edge - popBox.x0 * px, b.y1 + stackH + gap - popBox.y0 * py);
     }
     if (TwistProbe() && owner == 0 && (g_frameProbe++ % 900) == 450) {
         const uint32_t rn = FindChildPane(countPane, "race_null");
@@ -485,8 +500,10 @@ bool PlaceTwistCoins(uint32_t pane, const HudControl& c, uint32_t owner, const R
     GatherObstacles();
     bool fits = false, stacked = false;
     const auto solved = SolveCell(owner, cell, box, base, &fits, &stacked, false);
-    // What the count must stay clear of: the shared obstacles (minimap, top centre) and this cell's place, lap, item.
-    std::vector<LayerBox> avoid(g_obstacles.begin(), g_obstacles.begin() + g_obstacleCount);
+    // What the count must stay clear of: the shared obstacles but the minimap (none while a twist is on, user Dec 23),
+    // and this cell's place, lap and item window.
+    const uint32_t mapBoxes = g_mapObstacle.valid ? (DualDisplay() && g_state.active ? 2u : 1u) : 0u;
+    std::vector<LayerBox> avoid(g_obstacles.begin() + std::min(mapBoxes, g_obstacleCount), g_obstacles.begin() + g_obstacleCount);
     for (size_t i = 0; i < 3; ++i) {
         if (box[i] != nullptr) avoid.push_back(solved[i].ink);
     }
@@ -494,64 +511,55 @@ bool PlaceTwistCoins(uint32_t pane, const HudControl& c, uint32_t owner, const R
     const float gap = g_hudTune.gapShare * cell.h;
     const bool outerLeft = HudColumns(owner) == 3 || HudColumnSide(owner) < 0;
     const float left = cell.x, right = cell.x + cell.w, top = cell.top, bottom = cell.top - cell.h;
-    // In the corner opposite the place, as far in from the side and the bottom (or top) as the place is on its side.
-    const size_t placeIndex = static_cast<size_t>(HudElem::Place);
-    const LayerBox* place = box[placeIndex] != nullptr ? &solved[placeIndex].ink : nullptr;
-    const float sideGap = place != nullptr ? std::clamp(outerLeft ? place->x0 - left : right - place->x1, 2.0f, 0.25f * cell.w) : margin;
-    const float endGap = place != nullptr ? std::clamp(place->y0 - bottom, 2.0f, 0.25f * cell.h) : margin;
+    // Flush in the bottom corner opposite the place: as far in from the side and the bottom as the lower of the place
+    // and lap (level with the lap in the small grids).
+    const LayerBox* ref = nullptr;
+    for (const HudElem e : {HudElem::Place, HudElem::Lap}) {
+        const size_t k = static_cast<size_t>(e);
+        if (box[k] != nullptr && (ref == nullptr || solved[k].ink.y0 < ref->y0)) ref = &solved[k].ink;
+    }
+    const float sideGap = ref != nullptr ? std::clamp(std::min(ref->x0 - left, right - ref->x1), 2.0f, 0.25f * cell.w) : margin;
+    const float endGap = ref != nullptr ? std::clamp(ref->y0 - bottom, 2.0f, 0.25f * cell.h) : margin;
     const float element = ElementScale(owner) * HudSizeFactor();
     const float countScale = g_twistBaseScale[owner][0] * element;
     const float popScale = (g_twistBaseScale[owner][1] > 0.0f ? g_twistBaseScale[owner][1] : g_twistBaseScale[owner][0]) * element;
     const float innerX = outerLeft ? right - sideGap : left + sideGap;
     const float popH = popBox != nullptr ? popBox->H() * popScale : 0.0f;
     const float stackH = TwistStackHeight(owner, countBox->H() * countScale);
-    // The column: the count, its coin stack above it, the pop-up above the stack (bottom corner) or below the count
-    // (top corner, where the map covers the bottom one).
-    bool atTop = false;
+    // The column: the count, its coin stack above it, the pop-up above the stack.
     const auto column = [&](float y) {
-        SolvedElem count = Pin(*countBox, countScale, !outerLeft, innerX, !atTop, atTop ? y - stackH : y);
+        SolvedElem count = Pin(*countBox, countScale, !outerLeft, innerX, true, y);
         LayerBox all = count.ink;
         all.y1 += stackH;
-        if (popH > 0.0f) (atTop ? all.y0 -= gap + popH : all.y1 += gap + popH);
+        if (popH > 0.0f) all.y1 += gap + popH;
         return std::make_pair(count, all);
     };
-    int8_t& corner = CornerOf(g_cornerGrid, owner);
-    if (corner < 0 && g_mapObstacle.valid && CornerDecidable()) {
-        const LayerBox bottomCount = column(bottom + endGap).first.ink; // (the count itself: the pop-up only flashes)
-        corner = 0;
-        for (uint32_t k = 0; k < g_obstacleCount; ++k) {
-            // (The map's boxes: the first, or the first two with two displays; the rest are the top centre's.)
-            if (k < (DualDisplay() && g_state.active ? 2u : 1u) && Overlaps(bottomCount, g_obstacles[k], gap)) corner = 1;
-        }
-        RT_LOGF("cup-twist", "coins: grid cell %u: %s corner, %s side%c", owner, corner ? "top" : "bottom", outerLeft ? "inner right" : "inner left", 10);
-    }
-    atTop = corner == 1;
-    // Against the side edge always: up past what's in that corner from the bottom, directly below it from the top.
-    float y = atTop ? top - endGap : bottom + endGap;
+    // Against the side edge always; up past what's in that corner.
+    float y = bottom + endGap;
     auto [count, all] = column(y);
     for (int n = 0; n < 4; ++n) {
         const LayerBox* hit = nullptr;
         for (const LayerBox& a : avoid) {
             if (Overlaps(all, a, gap)) hit = &a;
         }
-        if (hit == nullptr) break;
-        // (Only while the whole column stays in the cell; else it stays where it is.)
-        const float next = atTop ? hit->y0 - gap : hit->y1 + gap, h = all.y1 - all.y0;
-        if (atTop ? next - h < bottom : next + h > top) break;
-        y = next;
+        if (hit == nullptr || hit->y1 + gap <= y) break;
+        // (Only while the count and its stack stay in the cell.)
+        if (hit->y1 + gap + (count.ink.y1 - count.ink.y0) + stackH > top) break;
+        y = hit->y1 + gap;
         std::tie(count, all) = column(y);
     }
+    (void)top;
     const float x = innerX;
     SolvedElem out = count;
     if (pop && popBox != nullptr) {
-        out = atTop ? Pin(*popBox, popScale, !outerLeft, x, false, count.ink.y0 - gap)
-                    : Pin(*popBox, popScale, !outerLeft, x, true, count.ink.y1 + stackH + gap);
+        out = Pin(*popBox, popScale, !outerLeft, x, true, count.ink.y1 + stackH + gap);
     }
     if (pop && HudPopUpShownForTest()) ForcePaneShown(pane, 0);
     Pane(pane).TransX().Set(out.x);
     Pane(pane).TransY().Set(out.y);
     Pane(pane).ScaleX().Set(out.scale);
     Pane(pane).ScaleY().Set(out.scale);
+    TintTwistText(pane, PlaceRootOf(static_cast<int32_t>(owner)));
     return true;
 }
 
@@ -617,23 +625,164 @@ REGISTER_NATIVE_WRAPPER_AS(0x807ED364, CtrlRaceBattleTotalPoint_OnUpdate_807ed36
 // ---- The coin stack over your own count (Coin Runners' look) ----
 namespace {
 constexpr uint32_t kPointShown = 408; // CtrlRaceBattlePoint: the value it shows (it sets its text when this changes)
-// The message the count sets its number with (CtrlRaceBattlePoint::OnUpdate, USA 0x807E3888): 1900 (red digits) when
-// its racer's team (RacedataPlayer +0xCC) is 0, else 1901 (blue).
-uint32_t TwistCountMessage(int32_t owner) {
-    const uint32_t scenario = RaceScenario();
-    if (scenario == 0 || owner < 0) return 1900;
-    const mkw::RaceScenario race(scenario);
-    const uint32_t screen = static_cast<uint32_t>(owner);
-    const int32_t racer = screen < mkw::Settings::kHudPlayerIdsWithOverlap ? race.Settings().HudPlayerId(screen).Get()
-                                                                           : static_cast<int32_t>(ScreenRacerAt(screen));
-    if (racer < 0 || racer >= static_cast<int32_t>(kPlayerCount)) return 1900;
-    return race.Player(static_cast<uint32_t>(racer)).Team().Get() == 0 ? 1900u : 1901u;
-}
 } // namespace
 // After a count control draws (LayoutUIControl::Draw's hook, wipe.part.h), it is drawn again once per coin with its text
 // changed to the game font's coin (U+F068, the balloons' font), squashed into a tilted disc and stepped up, each with a
 // darker copy just under it for its edge; then put back as it was. Nothing when the twist is Off or the count is 0.
+namespace {
+void ProbeColours(uint32_t ctrl) {
+    if (!TwistProbe()) return;
+    static std::set<std::string> s_done;
+    std::string name;
+    int32_t owner = -1;
+    for (const HudControl& c : g_hud14Controls) if (c.ctrl == ctrl) name = c.name, owner = c.owner;
+    for (const HudControl& c : g_hudControls) if (c.ctrl == ctrl) name = c.name, owner = c.owner;
+    if (name.empty() || owner < 0) return;
+    const bool want = name.rfind("CtrlRaceRankNum", 0) == 0 || name.rfind("CtrlRaceLap", 0) == 0 ||
+                      name.rfind("CtrlRacePoint", 0) == 0 || name.rfind("BattleAddPoint", 0) == 0;
+    const mkw::Raceinfo info = mkw::Raceinfo::Get();
+    if (!want || !info.Valid() || info.RaceStage().Get() < mkw::Raceinfo::kStageRace) return;
+    if (!s_done.insert(name + "/" + std::to_string(owner)).second) return;
+    const auto walk = [&](auto&& self, uint32_t pane, int depth) -> void {
+        if (!IsGuestPointer(pane) || depth > 6) return;
+        const Pane p(pane);
+        char n[17] = {};
+        for (uint32_t i = 0; i < 16; ++i) n[i] = static_cast<char>(Memory::Read8(p.NameAddress() + i));
+        const uint32_t mat = Memory::Read32(pane + 0x28);
+        if (KindOf(pane) == PaneKind::Text || KindOf(pane) == PaneKind::Picture) {
+            std::string tev;
+            if (IsGuestPointer(mat)) {
+                char t[160];
+                std::snprintf(t, sizeof(t), " tev %d,%d,%d,%d / %d,%d,%d,%d / %d,%d,%d,%d k %08X %08X", (int16_t)Memory::Read16(mat + 0x10),
+                              (int16_t)Memory::Read16(mat + 0x12), (int16_t)Memory::Read16(mat + 0x14), (int16_t)Memory::Read16(mat + 0x16),
+                              (int16_t)Memory::Read16(mat + 0x18), (int16_t)Memory::Read16(mat + 0x1A), (int16_t)Memory::Read16(mat + 0x1C),
+                              (int16_t)Memory::Read16(mat + 0x1E), (int16_t)Memory::Read16(mat + 0x20), (int16_t)Memory::Read16(mat + 0x22),
+                              (int16_t)Memory::Read16(mat + 0x24), (int16_t)Memory::Read16(mat + 0x26), Memory::Read32(mat + 0x28),
+                              Memory::Read32(mat + 0x2C));
+                tev = t;
+            }
+            const bool text = KindOf(pane) == PaneKind::Text;
+            const uint32_t v = text ? 0xDC : 0xD8;
+            RT_LOGF("cup-twist", "colours %s/%d: %*s%s kind %d vis %d font %08X vtx %08X %08X %08X %08X mat %08X tex %u%s%c", name.c_str(), owner,
+                    depth * 2, "", n, static_cast<int>(KindOf(pane)), p.Flags().Get() & 1, text ? Memory::Read32(pane + 0xE4) : 0,
+                    Memory::Read32(pane + v), Memory::Read32(pane + v + 4), text ? 0u : Memory::Read32(pane + v + 8), text ? 0u : Memory::Read32(pane + v + 12),
+                    mat, IsGuestPointer(mat) ? Memory::Read32(mat + 0x3C) : 0u, tev.c_str(), 10);
+        }
+        const uint32_t count = p.ChildCount().Get();
+        const uint32_t head = p.ChildListHead();
+        uint32_t node = Memory::Read32(head);
+        for (uint32_t i = 0; i < count && i < 32 && node != head && IsGuestPointer(node); ++i) {
+            self(self, node - Pane::kLinkOffset, depth + 1);
+            node = Memory::Read32(node);
+        }
+    };
+    walk(walk, UIControl(ctrl).RootPanePointer().Get(), 0);
+}
+} // namespace
+namespace {
+constexpr float kShadowOffset = 0.07f; // the shadow: down and right by this share of the text's height
+// Kill switch MKW_CUP_TWIST_SHADOW=0: the count's text without its shadow.
+bool TwistShadowOn() {
+    static const bool on = [] {
+        const char* v = EnvSwitches::Get("MKW_CUP_TWIST_SHADOW");
+        return v == nullptr || v[0] != '0';
+    }();
+    return on;
+}
+std::array<int32_t, kMaxScreens> g_twistLastShown = [] {
+    std::array<int32_t, kMaxScreens> a{};
+    a.fill(-1);
+    return a;
+}();
+std::array<std::array<char, 8>, kMaxScreens> g_twistPopText{}; // per screen: "+1" or "-1", from the count's last change
+// Sets `pane` of `ctrl` to `text` in the balloons' style (style message 9501, their tag processor and font), unless it
+// shows it already.
+void SetTwistText(CpuContext* ctx, uint32_t ctrl, uint32_t pane, const char* paneName, const char* text) {
+    const uint32_t buffer = Memory::Read32(pane + kTextBoxBuffer);
+    const uint16_t length = Memory::Read16(pane + kTextBoxLength);
+    bool same = IsGuestPointer(buffer) && length == std::strlen(text) && Memory::Read32(pane + kTextBoxFont) == g_twistCoinFont;
+    for (uint32_t i = 0; same && i < length; ++i) same = Memory::Read16(buffer + 2 * i) == static_cast<uint8_t>(text[i]);
+    if (same) return;
+    const uint32_t message = EightViewTwistHudMessage(text, 9501);
+    if (message == 0) return;
+    const CpuContext saved = *ctx;
+    const uint32_t name = (ctx->gpr[1] - 0x200u) & ~0xFu; // (scratch below the stack)
+    uint32_t i = 0;
+    do Memory::Write8(name + i, static_cast<uint8_t>(paneName[i])); while (paneName[i++] != 0);
+    ctx->gpr[1] = name - 0x100u;
+    ctx->gpr[3] = ctrl;
+    ctx->gpr[4] = name;
+    ctx->gpr[5] = message;
+    ctx->gpr[6] = 0;
+    MKW_GUEST_FUNC(8063DCBC)(ctx); // LayoutUIControl::SetTextBoxMessage
+    *ctx = saved;
+    Memory::Write32(pane + kTextBoxTagProcessor, g_twistTagProcessor);
+    Memory::Write32(pane + kTextBoxFont, g_twistCoinFont);
+}
+} // namespace
+// Before a control draws (results_music.part.h's ResultsVrBeforeDraw, from wipe.part.h's draw hook): the cup twist's
+// count and pop-up get their text in the HUD's own font and the place's colours (TintTwistText), where the game set
+// Coin Runners' red digits again.
+void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl) {
+    if (!TwistShown() || g_twistCoinFont == 0) return;
+    int32_t owner = -1;
+    bool pop = false;
+    for (const auto* list : {&g_hud14Controls, &g_hudControls}) {
+        for (const HudControl& c : *list) {
+            if (c.ctrl != ctrl) continue;
+            if (c.name.rfind("CtrlRacePoint", 0) == 0) owner = c.owner;
+            if (c.name.rfind("BattleAddPoint", 0) == 0) owner = c.owner, pop = true;
+        }
+    }
+    if (owner < 0 || owner >= static_cast<int32_t>(kMaxScreens)) return;
+    const uint32_t root = UIControl(ctrl).RootPanePointer().Get();
+    const char* paneName = pop ? "set_p" : "mario_text_red";
+    const uint32_t pane = FindPaneDeep(root, paneName);
+    if (pane == 0) return;
+    const size_t o = static_cast<size_t>(owner);
+    char text[8];
+    if (pop) {
+        if (g_twistPopText[o][0] == 0) std::snprintf(g_twistPopText[o].data(), g_twistPopText[o].size(), "+1");
+        std::snprintf(text, sizeof(text), "%s", g_twistPopText[o].data());
+    } else {
+        const int32_t shown = static_cast<int32_t>(Memory::Read32(ctrl + kPointShown));
+        if (g_twistLastShown[o] >= 0 && shown != g_twistLastShown[o]) {
+            std::snprintf(g_twistPopText[o].data(), g_twistPopText[o].size(), "%+d", shown - g_twistLastShown[o]);
+        }
+        g_twistLastShown[o] = shown;
+        std::snprintf(text, sizeof(text), "%d", shown);
+    }
+    SetTwistText(ctx, ctrl, pane, paneName, text);
+    TintTwistText(root, PlaceRootOf(owner));
+    // The place's drop shadow under the text (its "position_sha"): the control drawn once more, dark, down and right.
+    // (A light rim as the place's "position_l_00" was tried: the font's own outline is dark, so it showed dark.)
+    if (!TwistShadowOn()) return;
+    const Pane t(pane);
+    const float sx = t.ScaleX().Get(), sy = t.ScaleY().Get(), tx = t.TransX().Get(), ty = t.TransY().Get();
+    const float d = Memory::ReadFloat32(pane + kTextBoxFontH) * sy;
+    const uint32_t top = Memory::Read32(pane + kTextBoxColorTop), bottom = Memory::Read32(pane + kTextBoxColorBottom);
+    const CpuContext saved = *ctx;
+    const auto layer = [&](float scale, float dx, float dy, uint32_t colour) {
+        t.ScaleX().Set(sx * scale);
+        t.ScaleY().Set(sy * scale);
+        t.TransX().Set(tx + dx);
+        t.TransY().Set(ty + dy);
+        Memory::Write32(pane + kTextBoxColorTop, colour);
+        Memory::Write32(pane + kTextBoxColorBottom, colour);
+        MKW_GUEST_FUNC(8063DB84)(ctx); // LayoutUIControl::Draw(control, pass), the game's own (not this hook)
+        *ctx = saved;
+    };
+    layer(1.0f, d * kShadowOffset, -d * kShadowOffset, 0x000000A0u);
+    t.ScaleX().Set(sx);
+    t.ScaleY().Set(sy);
+    t.TransX().Set(tx);
+    t.TransY().Set(ty);
+    Memory::Write32(pane + kTextBoxColorTop, top);
+    Memory::Write32(pane + kTextBoxColorBottom, bottom);
+}
+
 void CupTwistAfterControlDraw(CpuContext* ctx, uint32_t ctrl, const ev::SavedRegs& before) {
+    if (TwistShown()) ProbeColours(ctrl);
     if (!TwistShown() || g_twistCoinFont == 0 || !TwistStackOn()) return;
     bool count = false;
     int32_t owner = -1;
@@ -695,6 +844,8 @@ void CupTwistAfterControlDraw(CpuContext* ctx, uint32_t ctrl, const ev::SavedReg
     Memory::Write32(text + kTextBoxFont, font);
     Memory::Write32(text + kTextBoxColorTop, top);
     Memory::Write32(text + kTextBoxColorBottom, bottom);
-    setMessage(TwistCountMessage(owner), static_cast<int32_t>(shown));
     ev::RestoreRegisters(ctx, after);
+    char digits[8];
+    std::snprintf(digits, sizeof(digits), "%u", shown);
+    SetTwistText(ctx, ctrl, text, "mario_text_red", digits); // (the count's own text again)
 }
