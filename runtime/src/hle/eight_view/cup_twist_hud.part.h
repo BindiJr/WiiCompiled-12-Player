@@ -76,7 +76,10 @@ void WithCoinsAsScores(Fn&& fn) {
         if (!p.Valid()) continue;
         saved[r] = Memory::Read16(p.Address() + kRaceinfoBattleScore);
         const std::vector<uint32_t>& test = TestTwistCoins();
-        const uint32_t coins = test.empty() ? cup_twist::CoinsThisRace(r) : test[r % test.size()];
+        uint32_t coins = test.empty() ? cup_twist::CoinsThisRace(r) : test[r % test.size()];
+        if (!test.empty() && HudPopUpShownForTest()) { // (pictures of the pop-up: each count one up, then back, every 90 frames)
+            coins += (info.FrameCounter().Get() / 90) % 2;
+        }
         Memory::Write16(p.Address() + kRaceinfoBattleScore, static_cast<uint16_t>(coins));
     }
     fn();
@@ -262,8 +265,16 @@ bool TwistStackOn() {
     }();
     return on;
 }
+// The count in Coin Runners' own digits, recoloured (MKW_CUP_TWIST_GREY=0: our own text and stack as before).
+bool TwistGreyOn() {
+    static const bool on = [] {
+        const char* v = EnvSwitches::Get("MKW_CUP_TWIST_GREY");
+        return v == nullptr || v[0] != '0';
+    }();
+    return on;
+}
 float TwistStackHeight(uint32_t /*owner*/, float countH) {
-    if (!TwistStackOn()) return 0.0f;
+    if (!TwistStackOn() || TwistGreyOn()) return 0.0f; // (no stack drawn over the game's digits yet: no room kept)
     return (kCoinGap + kCoinE + kCoinThick + kCoinStep * (kCoinStackMax - 1)) * countH;
 }
 } // namespace
@@ -693,6 +704,8 @@ void ProbeColours(uint32_t ctrl) {
                     depth * 2, "", n, static_cast<int>(KindOf(pane)), p.Flags().Get() & 1, text ? Memory::Read32(pane + 0xE4) : 0,
                     Memory::Read32(pane + v), Memory::Read32(pane + v + 4), text ? 0u : Memory::Read32(pane + v + 8), text ? 0u : Memory::Read32(pane + v + 12),
                     mat, IsGuestPointer(mat) ? Memory::Read32(mat + 0x3C) : 0u, tev.c_str(), 10);
+            RT_LOGF("cup-twist", "  alpha %u (global %u) at %.2f %.2f s %.3f %.3f size %.1f x %.1f%c", p.Alpha().Get(), Memory::Read8(pane + 0xB9),
+                    p.TransX().Get(), p.TransY().Get(), p.ScaleX().Get(), p.ScaleY().Get(), p.Width().Get(), p.Height().Get(), 10);
         }
         const uint32_t count = p.ChildCount().Get();
         const uint32_t head = p.ChildListHead();
@@ -706,7 +719,10 @@ void ProbeColours(uint32_t ctrl) {
 }
 } // namespace
 namespace {
-constexpr float kShadowOffset = 0.07f; // the shadow: down and right by this share of the text's height
+// The shadow as the place's ("position_sha"): the same picture in black at alpha 150, 6 left and 7 down in its 64-high
+// pane (the same on right-hand screens).
+constexpr float kShadowLeft = 6.0f / 64.0f, kShadowDown = 7.0f / 64.0f;
+constexpr uint32_t kShadowColour = 0x00000096u;
 // Kill switch MKW_CUP_TWIST_SHADOW=0: the count's text without its shadow.
 bool TwistShadowOn() {
     static const bool on = [] {
@@ -723,18 +739,9 @@ std::array<int32_t, kMaxScreens> g_twistLastShown = [] {
 std::array<std::array<char, 8>, kMaxScreens> g_twistPopText{}; // per screen: "+1" or "-1", from the count's last change
 
 // Coin Runners' own digits in the player's colour (user, Dec 23): the count's font (mario_font_number_red, 3 sheets of
-// 256x64 RGB5A3: 0-9, + and -) is drawn from a grey copy of its sheets (RGB5A3 too), which the text's top and bottom colours (the
-// place's gradient) then colour, as the game colours the place's own grey picture. The copy keeps each pixel's shape and
-// darkness: the red-to-yellow fill, its bevel, the light rim, the black outline and the shadow. Made once on the system
-// heap (as the menu's custom texts), swapped in only while the count and its pop-up draw. MKW_CUP_TWIST_GREY=0: the
-// red digits as in Coin Runners.
-bool TwistGreyOn() {
-    static const bool on = [] {
-        const char* v = EnvSwitches::Get("MKW_CUP_TWIST_GREY");
-        return v == nullptr || v[0] != '0';
-    }();
-    return on;
-}
+// 256x64 RGB5A3: 0-9, + and -) made as the place's own picture: grey that the text's top and bottom colours (the place's
+// gradient) colour, with the place's see-through fill (GreyTexel). The black outline stays solid. The count's shadow is
+// the place's ("position_sha"). MKW_CUP_TWIST_GREY=0: our own text and stack as before.
 uint32_t g_twistDigitFont = 0, g_twistDigitTags = 0; // the count's own font and tag processor, as the game sets them
 // The draw doesn't take the sheets from the glyph block's pointer (a grey copy elsewhere was never read), so the grey
 // texels are written over the font's own sheets for the twist race, the originals kept here and written back on the
@@ -753,24 +760,56 @@ uint32_t DigitGlyphs(uint32_t font) {
     if (!IsGuestPointer(tglp) || Memory::Read16(tglp + 0xA) != kGxRgb5a3) return 0;
     return tglp;
 }
-uint16_t GreyTexel(uint16_t t) {
-    uint32_t r, g, b;
-    if (t & 0x8000u) {
-        r = ((t >> 10) & 31) * 255 / 31, g = ((t >> 5) & 31) * 255 / 31, b = (t & 31) * 255 / 31;
-    } else {
-        r = ((t >> 8) & 15) * 17, g = ((t >> 4) & 15) * 17, b = (t & 15) * 17;
+// The place's own picture ("position": IA4, grey and alpha, tinted by the gradient; measured Dec 23 from the texture the
+// game loads): a flat grey fill (170 of 255) whose alpha fades towards the top and bottom, solid over the middle, a
+// solid white rim and a solid black outline. kPlaceFade: the fill's alpha down the digit's height (0 top, 1 bottom),
+// read from that texture's rows.
+constexpr float kPlaceFill = 170.0f / 255.0f;
+constexpr std::array<std::pair<float, float>, 17> kPlaceFade{{{0.00f, 0.16f}, {0.10f, 0.19f}, {0.15f, 0.36f}, {0.20f, 0.52f},
+                                                              {0.25f, 0.72f}, {0.30f, 0.88f}, {0.35f, 0.97f}, {0.36f, 1.00f},
+                                                              {0.57f, 1.00f}, {0.60f, 0.95f}, {0.65f, 0.81f}, {0.70f, 0.66f},
+                                                              {0.75f, 0.46f}, {0.80f, 0.36f}, {0.85f, 0.30f}, {0.90f, 0.30f},
+                                                              {1.00f, 0.30f}}};
+float PlaceFade(float y) {
+    for (size_t k = 1; k < kPlaceFade.size(); ++k) {
+        if (y <= kPlaceFade[k].first) {
+            const auto [y0, a0] = kPlaceFade[k - 1];
+            const auto [y1, a1] = kPlaceFade[k];
+            return a0 + (a1 - a0) * std::clamp((y - y0) / std::max(1e-3f, y1 - y0), 0.0f, 1.0f);
+        }
     }
-    // Darkness from the brightest channel; the red end of the fill darker than the yellow end (as the place's own
-    // pictures shade from top to bottom).
-    const float v = static_cast<float>(std::max({r, g, b})) / 255.0f;
-    const float warm = std::min(1.0f, static_cast<float>(g) / static_cast<float>(std::max(r, 1u)));
-    const float grey = std::min(1.0f, v * (0.45f + 0.55f * warm));
+    return kPlaceFade.back().second;
+}
+// One texel of Coin Runners' red digit made as the place's: its black outline and shadow stay (grey 0); its pale rim
+// becomes the place's white rim; its red-to-yellow fill becomes the place's grey, with the place's fade (`y`: the
+// texel's height in its digit, 0 top, 1 bottom); the fill's darker bevel stays solid and darker.
+uint16_t GreyTexel(uint16_t t, float y) {
+    uint32_t r, g, b, a;
     if (t & 0x8000u) {
+        r = ((t >> 10) & 31) * 255 / 31, g = ((t >> 5) & 31) * 255 / 31, b = (t & 31) * 255 / 31, a = 255;
+    } else {
+        a = ((t >> 12) & 7) * 255 / 7, r = ((t >> 8) & 15) * 17, g = ((t >> 4) & 15) * 17, b = (t & 15) * 17;
+    }
+    if (a == 0) return t;
+    const float hi = static_cast<float>(std::max({r, g, b})) / 255.0f, lo = static_cast<float>(std::min({r, g, b})) / 255.0f;
+    const float sat = hi > 0.0f ? (hi - lo) / hi : 0.0f;
+    float grey, alpha = static_cast<float>(a) / 255.0f;
+    if (hi < 0.25f) {
+        grey = 0.0f;                     // outline, shadow
+    } else if (sat < 0.35f) {
+        grey = 1.0f;                     // the pale rim: the place's white rim
+    } else if (hi < 0.6f) {
+        grey = kPlaceFill * hi / 0.6f;   // the bevel: solid, darker
+    } else {
+        grey = kPlaceFill;               // the fill: the place's grey and fade
+        alpha *= PlaceFade(y);
+    }
+    if (alpha >= 0.999f) {
         const uint16_t g5 = static_cast<uint16_t>(grey * 31.0f + 0.5f);
         return static_cast<uint16_t>(0x8000u | (g5 << 10) | (g5 << 5) | g5);
     }
-    const uint16_t g4 = static_cast<uint16_t>(grey * 15.0f + 0.5f);
-    return static_cast<uint16_t>((t & 0x7000u) | (g4 << 8) | (g4 << 4) | g4); // (its alpha kept)
+    const uint16_t a3 = static_cast<uint16_t>(std::min(7.0f, alpha * 7.0f + 0.5f)), g4 = static_cast<uint16_t>(grey * 15.0f + 0.5f);
+    return static_cast<uint16_t>((a3 << 12) | (g4 << 8) | (g4 << 4) | g4);
 }
 bool SheetsHoldGrey() {
     const GreySheets& g = g_greySheets;
@@ -791,9 +830,34 @@ void SwapToGrey(CpuContext* /*ctx*/) {
     GreySheets& g = g_greySheets;
     g.original.resize(size / 2);
     g.grey.resize(size / 2);
-    for (uint32_t i = 0; i < size / 2; ++i) {
-        g.original[i] = Memory::Read16(image + 2 * i);
-        g.grey[i] = GreyTexel(g.original[i]);
+    for (uint32_t i = 0; i < size / 2; ++i) g.original[i] = Memory::Read16(image + 2 * i);
+    // Each texel's place in its sheet (RGB5A3: 4x4 tiles, row by row), and each digit's top and bottom (its cell's
+    // rows with ink), for the fade.
+    const uint32_t w = Memory::Read16(tglp + 0x10), h = Memory::Read16(tglp + 0x12), sheet = Memory::Read32(tglp + 4) / 2;
+    const uint32_t cellW = Memory::Read8(tglp) + 1u, columns = std::max<uint32_t>(1u, Memory::Read16(tglp + 0xC));
+    if (w == 0 || h == 0 || w % 4 != 0 || sheet != w * h) return;
+    const auto at = [&](uint32_t i, uint32_t& x, uint32_t& y) {
+        const uint32_t texel = i % sheet, tile = texel / 16, in = texel % 16;
+        x = (tile % (w / 4)) * 4 + in % 4;
+        y = (tile / (w / 4)) * 4 + in / 4;
+    };
+    const uint32_t cells = static_cast<uint32_t>(g.original.size() / sheet) * columns;
+    std::vector<uint32_t> top(cells, h), bottom(cells, 0);
+    for (uint32_t i = 0; i < g.original.size(); ++i) {
+        const uint16_t t = g.original[i];
+        if ((t & 0x8000u) == 0 && (t & 0x7000u) == 0) continue; // (no alpha)
+        uint32_t x, y;
+        at(i, x, y);
+        const uint32_t c = (i / sheet) * columns + std::min(columns - 1, x / cellW);
+        top[c] = std::min(top[c], y);
+        bottom[c] = std::max(bottom[c], y);
+    }
+    for (uint32_t i = 0; i < g.original.size(); ++i) {
+        uint32_t x, y;
+        at(i, x, y);
+        const uint32_t c = (i / sheet) * columns + std::min(columns - 1, x / cellW);
+        const float span = bottom[c] > top[c] ? static_cast<float>(bottom[c] - top[c]) : 1.0f;
+        g.grey[i] = GreyTexel(g.original[i], std::clamp((static_cast<float>(y) - static_cast<float>(top[c])) / span, 0.0f, 1.0f));
         Memory::Write16(image + 2 * i, g.grey[i]);
     }
     g.image = image;
@@ -860,7 +924,6 @@ void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl) {
     if (pop) {
         if (g_twistPopText[o][0] == 0) std::snprintf(g_twistPopText[o].data(), g_twistPopText[o].size(), "+1");
         std::snprintf(text, sizeof(text), "%s", g_twistPopText[o].data());
-        if (!TestTwistCoins().empty()) std::snprintf(text, sizeof(text), "%s", (o & 1) != 0 ? "-1" : "+1"); // (pictures: both kinds)
     } else {
         const int32_t shown = static_cast<int32_t>(Memory::Read32(ctrl + kPointShown));
         if (g_twistLastShown[o] >= 0 && shown != g_twistLastShown[o]) {
@@ -903,11 +966,7 @@ void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl) {
     // the game shows gains only).
     constexpr uint32_t kPopStyle = 1902;
     if (pop && g_twistDigitFont != 0) SetTwistText(ctx, ctrl, pane, paneName, text, kPopStyle);
-    if (pop && HudPopUpShownForTest()) { // (pictures: shown whole, after its animation has run for the frame)
-        ForcePaneShown(root, 0);
-        Pane(pane).ScaleX().Set(1.0f);
-        Pane(pane).ScaleY().Set(1.0f);
-    }
+
     if (!TwistGreyOn()) return; // (Coin Runners' red digits)
     TintTwistText(root, PlaceRootOf(owner));
     SwapToGrey(ctx);
@@ -918,9 +977,8 @@ void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl) {
                     Memory::Read32(pane + kTextBoxFont), g_twistDigitFont, g_greySheets.image, 10);
         }
     }
-    if (DigitGlyphs(g_twistDigitFont) != 0) return; // (the digits draw their own outline and shadow)
-    // The place's drop shadow under the text (its "position_sha"): the control drawn once more, dark, down and right.
-    // (A light rim as the place's "position_l_00" was tried: the font's own outline is dark, so it showed dark.)
+
+    // The place's drop shadow under the text (its "position_sha"): the control drawn once more first, black, down and left.
     if (!TwistShadowOn()) return;
     const Pane t(pane);
     const float sx = t.ScaleX().Get(), sy = t.ScaleY().Get(), tx = t.TransX().Get(), ty = t.TransY().Get();
@@ -937,7 +995,7 @@ void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl) {
         MKW_GUEST_FUNC(8063DB84)(ctx); // LayoutUIControl::Draw(control, pass), the game's own (not this hook)
         *ctx = saved;
     };
-    layer(1.0f, d * kShadowOffset, -d * kShadowOffset, 0x000000A0u);
+    layer(1.0f, -d * kShadowLeft, -d * kShadowDown, kShadowColour);
     t.ScaleX().Set(sx);
     t.ScaleY().Set(sy);
     t.TransX().Set(tx);

@@ -370,13 +370,18 @@ twist is set. The rules as built:
   the game's own controls, moved through their inner pane (the place measured as if its slide-in were done, the lap
   and item window as drawn once the race runs); 5-12: the HUD solver's cells and obstacles. Not avoided: the name
   balloons, which move with the karts. `MKW_TEST_TWIST_COINS=0,1,3,5` shows those counts instead (pictures).
-- **Player colours** (user, Dec 23): the number and its "+1"/"-1" are in that screen's place colours, players 1-12 and
-  Team VS alike. Their text is set in the name balloons' style (the HUD's white outlined font; Coin Runners' red number
-  font has no other colour) and tinted top to bottom with the gradient the game gives the place's "position" picture
-  (its corner vertex colours): no colour of ours. A dark drop shadow under it, as the place's. The game sets its own
-  text again when the count changes, so ours is set before the control draws when it isn't already there. Coins stay
-  gold. `MKW_CUP_TWIST_SHADOW=0` drops the shadow. (A light rim as the place's was tried: the font's outline is dark,
-  so it showed dark.)
+- **Player colours and look** (user, Dec 23): the number and its "+1"/"-1" are Coin Runners' own digits
+  (mario_font_number_red, its 3 RGB5A3 sheets), made as the place's own picture and tinted by that screen's place
+  gradient (the "position" pane's corner vertex colours), players 1-12 and Team VS alike: no colour of ours. The place
+  ("position", measured Dec 23) is an IA4 picture: a flat grey fill (170) whose alpha fades towards its top and bottom
+  (0.16 at the top, solid from 36% to 57% of its height, 0.30 at the bottom), a solid white rim and a solid black
+  outline; its shadow "position_sha" is the same picture in black at pane alpha 150, 6 left and 7 down in its 64-high
+  pane, on right-hand screens too. So each digit texel becomes: outline black and solid; the pale rim white (the
+  gradient's bright end); the red-to-yellow fill the place's grey with the place's fade down that digit's height; its
+  darker bevel solid and darker. The font's sheets are written so for the twist race and put back when it isn't
+  shown. The count's shadow is the place's. The "+1" pop is the game's own (message 1902's style); "-1" in the same.
+  Height: as Coin Runners' own at 12 (coin-3600). Coins stay gold. `MKW_CUP_TWIST_GREY=0`: the older balloon-font
+  text; `MKW_CUP_TWIST_SHADOW=0` drops the shadow.
 - **Coin stack** (Coin Runners' look): one flat gold coin per coin over the count, at most 5 (none at 0). The game's
   own stack can't be used in VS: a VS race has no coin manager (`CoinMgr_Init` never runs), and the stack is placed and
   drawn by it. So the count's own control is drawn again once per coin (`LayoutUIControl::Draw`, from the draw hook in
