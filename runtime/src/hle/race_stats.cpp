@@ -8,7 +8,8 @@
 // both are copied to a writer thread, which writes:
 //   <user data>/Stats/races/<YYYY-MM>/<time>_<mode>_<course>.jsonl   header line, racer lines, then one line per event
 //   <user data>/Stats/tags/<tag id>.jsonl                             one summary line per race the tag played
-//   <user data>/Stats/unnamed.jsonl                                   the same for players with no tag, and CPUs
+// A guest (a player with no tag) or a CPU has no tag id: the race file says so ("guest": "Guest P5" / "cpu": true) and no
+// tag file is written for them.
 // The race file is written as .tmp and renamed over (whole or absent); tag lines are appended with one write each.
 //
 // Sources (PAL addresses; USA in the doc):
@@ -32,6 +33,7 @@
 #include "runtime_log.h"
 
 #include "eight_view_race_table.h"
+#include "front_end_profiles.h"
 
 #include <algorithm>
 #include <array>
@@ -326,15 +328,15 @@ void Sample() {
 struct Racer {
     uint32_t racer = 0, player = 0, character = 0, vehicle = 0, place = 0, points = 0, total = 0;
     int32_t team = -1, timeMs = -1;
-    bool cpu = true;
-    std::string tag;
+    bool finished = false, modern = false;
+    std::string tag, tagId;
 };
 struct Snapshot {
     State state;
     std::unique_ptr<Event[]> events;
     std::array<Racer, kRacers> racers;
     std::string mode, course;
-    uint32_t courseId = 0, raceNumber = 0, engine = 0;
+    uint32_t courseId = 0, raceNumber = 0, engine = 0, players = 0;
     std::time_t when = 0;
 };
 
@@ -345,18 +347,6 @@ std::string Json(const std::string& s) {
         if (static_cast<unsigned char>(c) >= 0x20) out += c;
     }
     return out + "\"";
-}
-// A tag's id: 16 hex digits. Until the front end keeps a permanent id per tag (doc 114 section 4), FNV-1a of the name in
-// lower case ("idKind": "name").
-std::string TagId(const std::string& name) {
-    uint64_t h = 1469598103934665603ull;
-    for (const char c : name) {
-        h ^= static_cast<uint8_t>(std::tolower(static_cast<unsigned char>(c)));
-        h *= 1099511628211ull;
-    }
-    char text[20];
-    std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(h));
-    return text;
 }
 std::string Fmt(const char* format, double v) {
     char text[32];
@@ -369,8 +359,12 @@ std::string RacerSummary(const Snapshot& s, uint32_t r, const std::string& file)
     const Racer& x = s.racers[r];
     std::string o = "{\"v\":" + std::to_string(kFormat) + ",\"race\":" + Json(file) + ",\"racer\":" + std::to_string(r + 1);
     o += ",\"player\":" + std::to_string(x.player);
-    if (!x.tag.empty()) o += ",\"tag\":{\"id\":\"" + TagId(x.tag) + "\",\"idKind\":\"name\",\"name\":" + Json(x.tag) + "}";
+    if (!x.tagId.empty()) o += ",\"tag\":{\"id\":\"" + x.tagId + "\",\"name\":" + Json(x.tag) + "}";
+    else if (x.player != 0) o += ",\"guest\":" + Json("Guest P" + std::to_string(x.player));
+    else o += ",\"cpu\":true";
     o += ",\"mode\":" + Json(s.mode) + ",\"course\":" + Json(s.course) + ",\"racers\":" + std::to_string(s.state.racers);
+    o += ",\"players\":" + std::to_string(s.players) + ",\"drift\":" + (x.modern ? "\"modern\"" : "\"classic\"");
+    o += std::string(",\"finished\":") + (x.finished ? "true" : "false");
     o += ",\"character\":" + Json(ResultsExportCharacterName(x.character)) + ",\"vehicle\":" + Json(ResultsExportVehicleName(x.vehicle));
     if (x.team >= 0) o += std::string(",\"team\":") + (x.team == 0 ? "\"blue\"" : "\"red\"");
     o += ",\"place\":" + std::to_string(x.place) + ",\"points\":" + std::to_string(x.points) + ",\"total\":" + std::to_string(x.total);
@@ -431,7 +425,8 @@ void Write(std::shared_ptr<Snapshot> s) {
                        Json(s->course) + ",\"courseId\":" + std::to_string(s->courseId) + ",\"cc\":" + std::to_string(s->engine) +
                        ",\"raceNumber\":" + std::to_string(s->raceNumber) + ",\"racers\":" + std::to_string(s->state.racers) +
                        ",\"steps\":" + std::to_string(s->state.step) + ",\"events\":" + std::to_string(s->state.count) +
-                       ",\"eventsDropped\":" + std::to_string(s->state.overflow) + ",\"stepsPerSecond\":60}\n";
+                       ",\"eventsDropped\":" + std::to_string(s->state.overflow) + ",\"cutShort\":" + (s->state.overflow != 0 ? "true" : "false") +
+                       ",\"players\":" + std::to_string(s->players) + ",\"stepsPerSecond\":60}\n";
     for (uint32_t r = 0; r < s->state.racers; ++r) {
         text += RacerSummary(*s, r, fileRef) + "\n";
     }
@@ -456,8 +451,7 @@ void Write(std::shared_ptr<Snapshot> s) {
     }
     std::filesystem::rename(tmp, file, error);
     for (uint32_t r = 0; r < s->state.racers; ++r) {
-        const std::string& tag = s->racers[r].tag;
-        AppendLine(tag.empty() ? root / "unnamed.jsonl" : root / "tags" / (TagId(tag) + ".jsonl"), RacerSummary(*s, r, fileRef));
+        if (!s->racers[r].tagId.empty()) AppendLine(root / "tags" / (s->racers[r].tagId + ".jsonl"), RacerSummary(*s, r, fileRef));
     }
     RT_LOGF("race-stats", "written: %s (%u events, %u dropped)%c", file.string().c_str(), s->state.count, s->state.overflow, 10);
 }
@@ -500,6 +494,12 @@ void Finish(uint32_t scenarioAddress) {
             }
         }
         x.tag = x.player != 0 ? front_end::TagOf(x.player - 1) : std::string();
+        x.tagId = x.tag.empty() ? std::string() : front_end_profiles::IdOf(x.tag);
+        s->players += x.player != 0;
+        x.finished = ip.Valid() && ip.Finished();
+        const mkw::KartObjectManager karts = mkw::KartObjectManager::Get();
+        const mkw::KartStatus st = karts.Valid() ? karts.Status(r) : mkw::KartStatus();
+        x.modern = st.Valid() && st.Flags().Has(mkw::KartStatus::kFlagAutoDrift);
     }
     g.active = false;
     std::thread(Write, s).detach();
