@@ -32,6 +32,7 @@
 #include "runtime_config.h"
 #include "runtime_log.h"
 
+#include "cup_twist.h"
 #include "eight_view_race_table.h"
 #include "front_end_profiles.h"
 
@@ -162,6 +163,7 @@ struct State {
     uint32_t count = 0, overflow = 0;
 };
 State g;
+bool g_ended = false; // the race ended (results): no new one until the stage goes back (the next race's start)
 Event g_events[kEvents]; // the game thread's; copied at race end
 
 int Mode() { // 0 off, 1 on (the default), 2 probe
@@ -174,7 +176,16 @@ int Mode() { // 0 off, 1 on (the default), 2 probe
     return mode;
 }
 
+// The hooks run when the recorder is on or a cup twist is set: the twist's coins are counted from the same hooks, also
+// with MKW_RACE_STATS=0 (then nothing is written).
+bool Running() { return Mode() != 0 || cup_twist::CurrentTwist() != cup_twist::Twist::Off; }
+
 uint8_t PlaceOf(uint32_t r) { return r < kRacers ? g.t[r].lastPlace : 0; }
+std::array<uint8_t, kRacers> Places() {
+    std::array<uint8_t, kRacers> p{};
+    for (uint32_t r = 0; r < kRacers; ++r) p[r] = g.t[r].lastPlace;
+    return p;
+}
 
 void Add(uint8_t kind, uint32_t racer, uint32_t other, uint32_t item, uint32_t value, uint32_t extra = 0) {
     if (g.count >= kEvents) {
@@ -193,10 +204,17 @@ void Add(uint8_t kind, uint32_t racer, uint32_t other, uint32_t item, uint32_t v
     e.extra = extra;
 }
 
-void Begin(uint32_t racers) {
+void Begin(uint32_t racers, uint32_t scenario) {
     g = State{};
     g.active = true;
     g.racers = racers;
+    const mkw::RaceScenario race(scenario);
+    const mkw::Settings settings = race.Settings();
+    const bool teams = (settings.ModeFlags().Get() & mkw::Settings::kModeFlagTeams) != 0;
+    std::array<int8_t, kRacers> team{};
+    team.fill(-1);
+    for (uint32_t r = 0; teams && r < racers; ++r) team[r] = static_cast<int8_t>(race.Player(r).Team().Get() & 1);
+    cup_twist::RaceBegin(racers, settings.GameMode().Get() == mkw::Settings::kGameModeBattle, team);
 }
 
 // The racer a kart sub-object belongs to (its first word is the KartPointers*), or kRacers.
@@ -244,8 +262,9 @@ void Sample() {
     const uint32_t scenario = mkw::Racedata::Get().Valid() ? mkw::Racedata::Get().Race().Address() : 0;
     if (scenario == 0) return;
     // A new race: the first step of one, or the stage going back (a race quit, a restart).
-    if (!g.active || stage < g.lastStage) {
-        Begin(std::min<uint32_t>(Memory::Read8(scenario + 4), kRacers));
+    if ((!g.active && !g_ended) || stage < g.lastStage) {
+        g_ended = false;
+        Begin(std::min<uint32_t>(Memory::Read8(scenario + 4), kRacers), scenario);
     }
     g.lastStage = stage;
     if (stage != mkw::Raceinfo::kStageRace) return;
@@ -306,6 +325,7 @@ void Sample() {
                 t.offroadSteps += (f0 & mkw::KartStatus::kTouchingGround) != 0 && !boost && surface > 0.0f && surface < 0.95f;
                 const float slip = ReadFloat(mv.Address() + kMoveSlipCharge);
                 t.draftSteps += slip > t.prevSlip;
+                if (slip > t.prevSlip) cup_twist::OnDraftStep(r);
                 t.prevSlip = slip;
             }
             if (Mode() == 2) {
@@ -333,12 +353,14 @@ void Sample() {
                     if (t.itemId < t.usedBy.size()) t.usedBy[t.itemId] = static_cast<uint16_t>(t.usedBy[t.itemId] + n);
                     t.blueSent += t.itemId == 7 ? n : 0;
                     Add(kUsed, r, 0xFF, t.itemId, n);
+                    cup_twist::OnItemUsed(r, t.itemId, g.step);
                 }
             }
             t.itemId = static_cast<uint8_t>(count > 0 ? id : t.itemId);
             t.itemCount = static_cast<uint8_t>(std::min<uint32_t>(count, 255));
         }
     }
+    cup_twist::OnStep(g.step, Places());
 }
 
 // ---- writing (the writer thread) ----
@@ -359,6 +381,8 @@ struct Snapshot {
     uint32_t courseId = 0, raceNumber = 0, engine = 0, players = 0, laps = 0, setRace = 0;
     bool battle = false;
     std::string setId;
+    cup_twist::Twist twist = cup_twist::Twist::Off; // the race's cup twist (doc 114 section 7)
+    std::array<uint8_t, kRacers> coins{};
     std::time_t when = 0;
     // Filled by Tally() on the writer thread, from the events (so a cut-short race undercounts them).
     std::array<std::map<std::string, uint16_t>, kRacers> hitBy{};   // item, "kart" or "other": adds up to hitsTaken
@@ -442,6 +466,7 @@ std::string RacerSummary(const Snapshot& s, uint32_t r, const std::string& file)
     const Racer& x = s.racers[r];
     std::string o = "{\"v\":" + std::to_string(kFormat) + ",\"race\":" + Json(file) + ",\"racer\":" + std::to_string(r + 1);
     o += ",\"player\":" + std::to_string(x.player);
+    if (s.twist != cup_twist::Twist::Off) o += ",\"twist\":" + Json(cup_twist::TwistName(s.twist)) + ",\"coins\":" + std::to_string(s.coins[r]);
     if (!x.tagId.empty()) o += ",\"tag\":{\"id\":\"" + x.tagId + "\",\"name\":" + Json(x.tag) + "}";
     else if (!x.tag.empty()) o += ",\"tag\":{\"id\":null,\"name\":" + Json(x.tag) + "}"; // ids file unreadable: no tag file
     else if (x.player != 0) o += ",\"guest\":" + Json("Guest P" + std::to_string(x.player));
@@ -561,7 +586,9 @@ void Write(std::shared_ptr<Snapshot> s) {
                        ",\"raceNumber\":" + std::to_string(s->raceNumber) + ",\"set\":" + Json(s->setId) + ",\"setRace\":" + std::to_string(s->setRace) + ",\"laps\":" + std::to_string(s->battle ? 0 : s->laps) + ",\"racers\":" + std::to_string(s->state.racers) +
                        ",\"steps\":" + std::to_string(s->state.step) + ",\"events\":" + std::to_string(s->state.count) +
                        ",\"eventsDropped\":" + std::to_string(s->state.overflow) + ",\"cutShort\":" + (s->state.overflow != 0 ? "true" : "false") +
-                       ",\"players\":" + std::to_string(s->players) + ",\"stepsPerSecond\":60}\n";
+                       ",\"players\":" + std::to_string(s->players) +
+                       (s->twist != cup_twist::Twist::Off ? std::string(",\"twist\":") + Json(cup_twist::TwistName(s->twist)) : std::string()) +
+                       ",\"stepsPerSecond\":60}\n";
     for (uint32_t r = 0; r < s->state.racers; ++r) {
         text += RacerSummary(*s, r, fileRef) + "\n";
     }
@@ -651,6 +678,8 @@ void Finish(uint32_t scenarioAddress) {
     s->battle = settings.GameMode().Get() == mkw::Settings::kGameModeBattle;
     s->when = std::time(nullptr);
     SetOf(*s);
+    s->twist = cup_twist::Counting() ? cup_twist::CurrentTwist() : cup_twist::Twist::Off;
+    for (uint32_t r = 0; r < kRacers; ++r) s->coins[r] = static_cast<uint8_t>(cup_twist::CoinsThisRace(r));
     const mkw::Raceinfo info = mkw::Raceinfo::Get();
     for (uint32_t r = 0; r < g.racers; ++r) {
         const mkw::ScenarioPlayer p = race.Player(r);
@@ -705,6 +734,9 @@ void Finish(uint32_t scenarioAddress) {
 bool RaceStatsOn() { return race_stats::Mode() != 0; }
 void RaceStatsOnPointsUpdated(uint32_t scenario) { // results_export.cpp's UpdatePoints hook
     if (race_stats::Mode() != 0) race_stats::Finish(scenario);
+    race_stats::g.active = false;
+    race_stats::g_ended = true;
+    cup_twist::RaceEnd(); // (after Finish: it reads the coins)
 }
 
 using race_stats::g;
@@ -719,7 +751,7 @@ extern "C" void ItemManager_Update_80799850(CpuContext* ctx) {
         RT_LOGF("race-stats", "recorder on (mode %d)%c", Mode(), 10);
     }
     MKW_GUEST_NEXT(80799850)(ctx);
-    if (Mode() != 0) race_stats::Sample();
+    if (race_stats::Running()) race_stats::Sample();
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80799850, ItemManager_Update_80799850, "ItemManager_Update_80799850");
 
@@ -731,7 +763,7 @@ extern "C" void ItemObj_OnPlayerCollision_807a3790(CpuContext* ctx) {
         RT_LOGF("race-stats", "probe item-touch r4-racer %u (r5 racer %u) step %u%c", race_stats::RacerOfKartPart(ctx->gpr[4]) + 1,
                 race_stats::RacerOfKartPart(ctx->gpr[5]) + 1, g.step, 10);
     }
-    if (Mode() != 0 && g.active) {
+    if (race_stats::Running() && g.active) {
         const uint32_t victim = race_stats::RacerOfKartPart(ctx->gpr[4]);
         if (victim < race_stats::kRacers && !g.t[victim].finished) {
             uint32_t owner = Memory::Read8(ctx->gpr[3] + race_stats::kObjOwner); // 0-based racer (Dec 23 probe)
@@ -759,7 +791,7 @@ extern "C" void KartDamage_SetDamage_805675dc(CpuContext* ctx) {
         RT_LOGF("race-stats", "probe set-damage victim racer %u type %u step %u%c", victim + 1, type, g.step, 10);
     }
     MKW_GUEST_NEXT(805675DC)(ctx);
-    if (Mode() != 0 && g.active && victim < race_stats::kRacers && !g.t[victim].finished) { // (after the line: not counted)
+    if (race_stats::Running() && g.active && victim < race_stats::kRacers && !g.t[victim].finished) { // (after the line: not counted)
         // SetDamage repeats every step while the cause lasts (a star or mega kart overlapping): one hit per run.
         const bool again = g.damageStep[victim] != 0 && g.step - g.damageStep[victim] <= 1;
         g.damageStep[victim] = g.step;
@@ -772,6 +804,15 @@ extern "C" void KartDamage_SetDamage_805675dc(CpuContext* ctx) {
             else ++g.t[owner].hitsDealt;
         }
         race_stats::Add(race_stats::kHit, victim, owner, touched ? g.touchItem[victim] : 0xFF, type);
+        if (cup_twist::Counting()) {
+            std::array<float, race_stats::kRacers> completion{};
+            const mkw::Raceinfo info = mkw::Raceinfo::Get();
+            for (uint32_t r = 0; info.Valid() && r < g.racers; ++r) {
+                const mkw::RaceinfoPlayer ip = info.Player(r);
+                completion[r] = ip.Valid() ? ip.Completion().Get() : 0.0f;
+            }
+            cup_twist::OnDamage(victim, type, touched ? g.touchObj[victim] : 0u, owner, g.step, race_stats::Places(), completion);
+        }
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x805675DC, KartDamage_SetDamage_805675dc, "KartDamage_SetDamage_805675dc");
@@ -779,7 +820,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x805675DC, KartDamage_SetDamage_805675dc, "KartDamag
 // Item::Player::LoseItemFromDmg(player) (USA 0x8078FA24): the held item goes with a hit.
 extern "C" void ItemPlayer_LoseItemFromDmg_80798a30(CpuContext* ctx) {
     race_stats::Probe("lose-item", ctx, ctx->gpr[3], 0x20);
-    if (Mode() != 0 && g.active) {
+    if (race_stats::Running() && g.active) {
         const mkw::item::Manager items = mkw::item::Manager::Get();
         const uint32_t base = items.Valid() ? items.PlayerFor(0).Address() : 0;
         if (base != 0 && ctx->gpr[3] >= base) {
