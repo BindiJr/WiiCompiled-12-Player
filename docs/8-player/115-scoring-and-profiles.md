@@ -324,25 +324,30 @@ Section 10: `twist_race.py` and `twist_night.py` (the numbers), `mock_twist.py` 
 
 ## 11. The Rules page by mode (Dec 23, branch `w/cup-pages`)
 
-The user: battle has no engine class, so the page shows only what a mode uses. Balloon Battle and Coin Runners hide Class, Items
-and Cup twist, and their CPU row is On or Off; VS and Team VS keep every row. The list is `front_end_layout::RuleRowShown`, read by the page,
-the cursor and the layout tests. The battle CPU pick is its own (`battleCpu`, the 8th number in the rules file), so VS keeps its level. A battle always
-gets Normal CPUs and Balanced items, whatever VS has.
+The user: battle has no engine class, so the page shows only what a mode uses. Balloon Battle and Coin Runners hide Class and Cup twist; VS and Team
+VS keep every row. The list is `front_end_layout::RuleRowShown`, read by the page, the cursor and the layout tests. For a few hours battle also had no Items
+row and a CPU row of On or Off; both do work in battle (below), so the user had them brought back.
 
-**What hiding them gives up** (read in the game's code, USA addresses; not measured in play): both settings do work in battle, and the game's
-own battle settings page has them. CPU Off is the game's own too: `BattleModeSelect` writes type 5 (none) to the racers after the players on its fourth pick.
+Battle's CPU and Items picks are its own (`battleCpu`, `battleItems`; the 8th and 9th numbers in the rules file), so neither mode changes the
+other's. An older file loads: with an 8th number and no 9th, it is On (0: Normal) or Off (1: None).
+
+**What the two do in battle** (read in the game's code, USA addresses; not measured in play). The game's own battle settings page has them, and
+CPU None too: `BattleModeSelect` writes type 5 (none) to the racers after the players on its fourth pick.
 
 - **Items:** `BattleModeSelect::OnActivate` (0x80821288) writes the licence's pick to the menu scenario's item mode. `SlotData::SetupBattleModeProbabilities`
   (0x807AD0A0) builds the battle odds with `ProcessTable` (0x807ABF78), which weights the items by Aggressive or Strategic as it does for VS. None (3)
   leaves out the item boxes (`ObjectsMgr::CreateAllObjects`).
-- **CPU level:** `AI::Manager::SetCCAndDifficulty` (0x8072C374) keeps the picked level in battle (only GP goes by the engine class). The balloon and coin
-  CPUs' own item code (0x8073ED1C, called from 0x8073E9F8 and 0x8073F160) uses 1000 for Easy, 2000 for Normal, 3000 for Hard (an angle or a range; which isn't worked out).
-  The driving speed table (`AI::Params::Load`) doesn't: courses 0x20 and up, the arenas, always use one level.
+- **CPU level:** `AI::Manager::SetCCAndDifficulty` (0x8072C374) keeps the picked level in battle (only GP goes by the engine class). The battle AI
+  (0x8073ED1C, called from 0x8073E9F8, 0x8073ECA8 and 0x8073F160) gives a rival's place on the arena to the route finding (0x808894E4) with a weight: 1000, or for a
+  local player 2000 on Normal and 3000 on Hard. So the level changes how much the CPUs' routes mind the players; whether that draws them in or
+  keeps them away isn't worked out. (An earlier version of this section called it item code: it isn't.) The battle AI reads the level in two more places, not looked at:
+  0x8073E2F4 and 0x8073E3B4. The driving speed table (`AI::Params::Load`) doesn't go by it: courses 0x20 and up, the arenas, always use one level.
 
 **Everyone on one team with no CPUs:** the game refuses it. After the last team pick `MultiTeamSelect::OnButtonClick` (0x80856EFC) looks whether all
 racers share a team (`IsDifferentTeams`), says "All players are on the same team" and goes back to the picks, in Team VS and battle alike. Our Teams page
 had no such check, and a battle started that way crashes: the battle AI, which runs for every racer, reads a rival that isn't there. Now the
 last pick is refused and the page says to switch (`OneTeam`). Uneven teams are fine.
 
-Test switches: `MKW_TEST_FRONT_END_BATTLE_CPU=0|1`, `MKW_TEST_FRONT_END_VS_RULES=<cpu><items>`, `MKW_TEST_FRONT_END_PILE_PANEL=100+n` (the first n players stay on
-one team). Checked headless: Balloon Battle and Coin Runners, CPUs off, with 5 (1 against 4), 7, 8, 9 and 12 players.
+Test switches: `MKW_TEST_FRONT_END_BATTLE_RULES=<cpu><items>` and `MKW_TEST_FRONT_END_VS_RULES=<cpu><items>` (each 0-3), `MKW_TEST_FRONT_END_PILE_PANEL=100+n` (the first n players stay on
+one team). Checked headless: Balloon Battle and Coin Runners, CPUs off, with 5 (1 against 4), 7, 8, 9 and 12 players; Hard and
+Aggressive, Hard and Strategic, and Items None in both modes.

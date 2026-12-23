@@ -458,8 +458,8 @@ constexpr int kRowY = 150, kRowPitch = 78, kRowH = 66, kRowGrownH = 82, kOkH = 1
 constexpr int RowTop(int slot) { return kRowY + slot * kRowPitch; }
 constexpr int OkTop(int rows) { return RowTop(rows) + 6; }
 // The rows a mode uses, packed from the top: battle has no Class, Items or Cup twist (the user, Dec 23, 2026).
-constexpr int kRuleRows = 8, kRuleClass = 1, kRuleItems = 3, kRuleTwist = 6;
-constexpr bool RuleRowShown(int row, bool battle) { return !battle || (row != kRuleClass && row != kRuleItems && row != kRuleTwist); }
+constexpr int kRuleRows = 8, kRuleClass = 1, kRuleTwist = 6;
+constexpr bool RuleRowShown(int row, bool battle) { return !battle || (row != kRuleClass && row != kRuleTwist); }
 constexpr int RuleRowsShown(bool battle) {
     int n = 0;
     for (int r = 0; r < kRuleRows; ++r) n += RuleRowShown(r, battle) ? 1 : 0;
