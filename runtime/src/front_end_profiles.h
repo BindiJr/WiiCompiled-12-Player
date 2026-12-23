@@ -39,7 +39,8 @@ bool Add(std::string_view name);              // false: empty, there already, or
 void SetPicks(std::string_view name, const Picks& picks);
 // A tag's permanent id (16 hex digits), or empty for no such tag. The ids are in their own file beside the tags'
 // (<tags file stem>-ids.txt, "id <hex> <name>" or "gone <hex> <name>"), so a build that doesn't know them keeps the tags
-// file as it was and they survive it.
+// file as it was and they survive it. A rename or delete (not built yet) must go through the ids file too: a rename edits
+// the live row's name and keeps the id; a delete marks the row gone (its id is never given again).
 std::string IdOf(std::string_view name);
 // The tag a controller last played with (by its serial number or port), or empty.
 std::string LastOf(std::string_view pad);
