@@ -392,6 +392,12 @@ twist is set. The rules as built:
   draw hook in wipe.part.h), for rows filled by `CtrlRaceResult::Fill` while the race scene is live: not the TV
   tower's rows, not battle, not the standings after the scene. Three shared custom text entries. Twist on or off.
   `MKW_VR_RESULTS=0` turns it off.
+- **The VR file** `UserData\Stats\vr.txt` (`vr_file.h`, unit test `mkw_vr_file_tests`): a `vr\t1` header, then
+  "tag id, race VR, battle VR" a line, every line ending in a newline. Written whole to `vr.txt.new` and renamed over
+  the old one as the race ends, so closing the game right after the results loses nothing. A file that doesn't read
+  cleanly (a bad line, cut short, a later version) is copied to `vr.txt.unreadable-<time>` and never written over that
+  session (as the tag ids file); the ratings that did read are used. Checked Dec 23 on copies: a second game started
+  from the first one's VR for every tag; a tag that sat out kept its VR; a cut-short file was kept and copied aside.
   Not avoided: the name balloons, which move with the karts.
 - The name balloon over each kart reads "name <coin>N": the player's tag (doc 112) if they have one, else the
   character's name (English; a Mii reads "Medium Mii" and so on: its own name isn't read yet), the font's coin U+F068,

@@ -51,6 +51,21 @@ last picks and the dates are made up.
 
 The game only uses it online, so we would work it out ourselves.
 
+**Online compared with ours** (read from `UpdatePoints` and its callers, USA addresses, Dec 23, 2026). Ours is
+`hle/vr.cpp`; the redesign is a later study (doc 40).
+
+| | Online (the game) | Ours (local, tagged players) |
+|---|---|---|
+| When | only in the online modes (game mode 7-10) | VS and Battle, two or more tagged players |
+| Opponents | every other racer in the race list, with no check of type or team: in Team VS your teammates count too | only other tagged players (CPUs and guests don't count); in Team VS only the other team |
+| Ahead or behind | VS: finishing place. Battle: battle score (equal score: nothing either way) | finishing place in both (same place: nothing) |
+| Points per opponent | the same two curves (80528CA4 win, 80528D4C loss) | the same curves, called in the game |
+| Adding up | summed, then truncated once (the curves give whole numbers, so the same) | summed |
+| Winner | 1st in VS gains at least +1 | no such floor (it only matters near 9999) |
+| Applied | all changes worked out first, then each clamped to 1-9999 | the same |
+| Cap per race | none besides 1-9999 | none besides 1-9999 |
+| Players who leave | nothing in `UpdatePoints` checks for them; at race start (`RaceHUD::OnInit` and 8083A6DC) the game works out what you'd lose finishing behind everyone (80529D28, the loss curve against every other racer), apparently the leave penalty set aside in advance (where it's kept: not read) | a race left from the pause menu counts for nothing; a tag that sits out a race keeps its VR |
+
 ## 3. Three ways to split it
 
 | | A. VR on the game's page, cup on ours (yours) | B. Points on the game's page, VR kept quiet (Dec 19 note) | C. Both on the game's pages |

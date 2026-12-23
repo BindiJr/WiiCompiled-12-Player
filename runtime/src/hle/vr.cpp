@@ -10,8 +10,10 @@
 #include "runtime_log.h"
 
 #include "front_end_profiles.h"
+#include "vr_file.h"
 
 #include <algorithm>
+#include <chrono>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -20,7 +22,6 @@
 #include <mutex>
 #include <sstream>
 #include <string>
-#include <thread>
 
 uint32_t ResultsExportPlayerNumber(uint32_t scenario, uint32_t racer); // results_export.cpp: 1-12, 0 for a CPU
 namespace front_end {
@@ -40,52 +41,69 @@ bool Probe() {
     return on;
 }
 
-struct Rating {
-    int32_t race = kStart;
-    int32_t battle = kStart;
-};
-std::mutex g_lock;                         // the table: the game thread reads and updates it, a short-lived thread saves it
-std::map<std::string, Rating> g_ratings;   // by tag id
+using Rating = vr_file::Rating;
+std::mutex g_lock;           // the table (read and updated on the game thread)
+vr_file::Table g_ratings;    // by tag id
 bool g_loaded = false;
+// The file exists but didn't read cleanly (a bad line, cut short, a later version): it is copied aside and never
+// written over this session (as the name tag ids file); the ratings that did read are used and updated in memory.
+bool g_broken = false;
 std::array<int32_t, kPlayers> g_lastChange{};
 bool g_lastCounted = false;
 
 std::filesystem::path File() { return RuntimeConfigFile::ApplicationDataDirectory() / "Stats" / "vr.txt"; }
 
-// "<tag id> <race VR> <battle VR>" a line.
+// The file's format: vr_file.h (unit-tested).
 void LoadOnce() {
     if (g_loaded) return;
     g_loaded = true;
-    std::ifstream in(File());
-    std::string line;
-    while (std::getline(in, line)) {
-        std::istringstream row(line);
-        std::string id;
-        Rating r;
-        if (row >> id >> r.race >> r.battle) {
-            r.race = std::clamp(r.race, kMin, kMax);
-            r.battle = std::clamp(r.battle, kMin, kMax);
-            g_ratings[id] = r;
+    const std::filesystem::path file = File();
+    std::error_code ec;
+    if (!std::filesystem::exists(file, ec)) return; // a first run
+    std::string text;
+    bool readable = false;
+    {
+        std::ifstream in(file, std::ios::binary);
+        if (in) {
+            text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            readable = !in.bad();
         }
     }
+    const vr_file::Parsed parsed = vr_file::Parse(text);
+    g_ratings = parsed.table;
+    if (readable && parsed.clean) {
+        RT_LOGF("vr", "read %s: %zu ratings%c", file.string().c_str(), g_ratings.size(), 10);
+        return;
+    }
+    g_broken = true;
+    std::filesystem::path aside = file;
+    aside += ".unreadable-" + std::to_string(std::chrono::duration_cast<std::chrono::seconds>(
+                                  std::chrono::system_clock::now().time_since_epoch()).count());
+    std::filesystem::copy_file(file, aside, std::filesystem::copy_options::overwrite_existing, ec);
+    RT_LOGF("vr", "%s did not read cleanly (%zu bytes, %zu ratings kept): not written over this session; %s%c", file.string().c_str(),
+            text.size(), g_ratings.size(), ec ? "could NOT copy it aside" : ("copied to " + aside.string()).c_str(), 10);
 }
 
-void Save(std::map<std::string, Rating> table) {
-    std::thread([table = std::move(table)] {
-        std::error_code error;
-        const std::filesystem::path file = File(), tmp = file.string() + ".tmp";
-        std::filesystem::create_directories(file.parent_path(), error);
-        {
-            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-            for (const auto& [id, r] : table) out << id << ' ' << r.race << ' ' << r.battle << '\n';
-            if (!out) {
-                RT_LOGF("vr", "could not write %s%c", tmp.string().c_str(), 10);
-                return;
-            }
+// Written whole to a new file, then put in the old one's place, as the race ends (a few hundred bytes: the game can be
+// closed right after the results without losing it).
+void Save(const vr_file::Table& table) {
+    if (g_broken) return;
+    std::error_code error;
+    const std::filesystem::path file = File();
+    std::filesystem::path part = file;
+    part += ".new";
+    std::filesystem::create_directories(file.parent_path(), error);
+    {
+        std::ofstream out(part, std::ios::binary | std::ios::trunc);
+        out << vr_file::Format(table);
+        out.flush();
+        if (!out) {
+            RT_LOGF("vr", "could not write %s%c", part.string().c_str(), 10);
+            return;
         }
-        std::filesystem::rename(tmp, file, error);
-        if (error) RT_LOGF("vr", "could not replace %s%c", file.string().c_str(), 10);
-    }).detach();
+    }
+    std::filesystem::rename(part, file, error);
+    if (error) RT_LOGF("vr", "could not replace %s: %s%c", file.string().c_str(), error.message().c_str(), 10);
 }
 
 // The game's own curves (RKSYS rating, USA 0x80528CA4 / 0x80528D4C, PAL 0x8052D118 / 0x8052D1C0): each takes two ratings (a u16 at +4
