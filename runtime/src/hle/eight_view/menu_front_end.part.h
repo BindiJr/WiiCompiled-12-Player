@@ -1750,6 +1750,7 @@ void TakeClicks(bool waiting) {
             } else if (g_fe.screen == 1) {
                 if (p < PAD_MAX_CONTROLLERS) CharsStep(p, PAD_BUTTON_B);
             } else if (CupScreen()) {
+                if (!g_night.over) CupClick(2);
             } else if (PanelScreen()) {
                 if (p < PAD_MAX_CONTROLLERS) PanelStep(p, PAD_BUTTON_B);
             } else {

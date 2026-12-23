@@ -404,7 +404,7 @@ void DropMiiModel(CpuContext* ctx, uint32_t p) {
 
 // Test switch MKW_TEST_FRONT_END_SETS=<n> (with MKW_TEST_FRONT_END and MKW_TEST_FRONT_END_BACK=end): the test plays on
 // after its first race, through the page's own presses: everyone votes on Courses / Arenas, and at a cup's end player 1
-// goes on: Last cup before the n-th; before that Y after the first (to Join, Go, everyone picks: TVs, character, vehicle,
+// goes on: Last cup before the n-th; before that B after the first (to Join, Go, everyone picks: TVs, character, vehicle,
 // drift, teams), else Next cup; until n cups are done. With MKW_CAPTURE_DIR a
 // picture of each return (fe-return-NN).
 void FrontEndSetsTest() {
@@ -439,9 +439,9 @@ void FrontEndSetsTest() {
     if (g_fe.screen == kScreenCupOver) {
         if (s_set >= s_sets) return;
         ++s_set;
-        const uint16_t press = s_set == s_sets ? PAD_BUTTON_A : s_set == 2 ? PAD_BUTTON_Y : PAD_BUTTON_A;
+        const uint16_t press = s_set == s_sets ? PAD_BUTTON_A : s_set == 2 ? PAD_BUTTON_B : PAD_BUTTON_A;
         if (s_set == s_sets) CupPagePress(Picker(), PAD_BUTTON_DOWN);
-        RT_LOGF("eight-view", "front end: test: set %u: %s%c", s_set, s_set == s_sets ? "Last cup" : press == PAD_BUTTON_Y ? "Y, Join first" : "Next cup", 10);
+        RT_LOGF("eight-view", "front end: test: set %u: %s%c", s_set, s_set == s_sets ? "Last cup" : press == PAD_BUTTON_B ? "B, Join first" : "Next cup", 10);
         CupPagePress(Picker(), press);
         return;
     }

@@ -2,7 +2,7 @@
 // and coins, the night's cups won (cup_score.h) and its twist (cup_twist.h). The pages, drawn by front_end_page.cpp:
 //   - the twist, before a cup's first race (kTwistFrames; not with the twist off, nor in battle);
 //   - the standings after every race but the last (kStandingsFrames);
-//   - Cup is over after the last: player 1 picks Next cup or Last cup (counts twice), or Y: to Join first, so people can
+//   - Cup is over after the last: player 1 picks Next cup or Last cup (counts twice), or B: to Join first, so people can
 //     join, leave or change characters (the pick holds). After the last cup: who won the night, and A to Join.
 // The first two go on by themselves; player 1's A skips them.
 // Quit from pause: that race doesn't count and the cup goes on from Join, unless Mode or Races is changed there.
@@ -21,6 +21,7 @@ struct CupFlow {
     uint32_t before = 0;                            // the last cup's
     bool shown = false;                             // its page has been
     bool resumed = false;                           // the game's own totals need writing (the cup goes on after a Quit)
+    uint32_t winsBefore = 0;                        // battle: both teams' wins before this battle's
     uint32_t pick = 0;                              // Cup is over: 0 Next cup, 1 Last cup
 };
 CupFlow g_cup;
@@ -154,7 +155,13 @@ void WriteCupTotals(const mkw::RaceScenario& menu) {
 void MarkLastRace() {
     const mkw::SectionParams params = mkw::SectionParams::Get();
     if (!params.Valid() || !g_night.cup.Running()) return;
-    if (g_fe.mode < 2) {
+    const uint32_t wins = params.BattleWins(0).Get() + params.BattleWins(1).Get();
+    if (g_fe.mode >= 2) { // (once the last battle's win is counted: no more balls to win than the most won)
+        if (!RaceEnded()) g_cup.winsBefore = wins;
+        else if (g_night.cup.race + 1 >= g_night.cup.length && wins > g_cup.winsBefore) {
+            params.RaceLimit().Set(std::max(params.BattleWins(0).Get(), params.BattleWins(1).Get()));
+        }
+    } else {
         Memory::Write32(params.Address() + 96, static_cast<uint32_t>(g_night.cup.race) + 1);
         params.RaceLimit().Set(static_cast<uint32_t>(g_night.cup.length));
     }
@@ -191,12 +198,12 @@ void CupPagePress(uint32_t port, uint16_t now) {
     } else if ((now & (PAD_BUTTON_UP | PAD_BUTTON_DOWN)) != 0 && !g_night.over) {
         g_cup.pick ^= 1u;
         Sfx(kSndMove, port);
-    } else if (a || ((now & PAD_BUTTON_Y) != 0 && !g_night.over)) {
+    } else if (a || ((now & PAD_BUTTON_B) != 0 && !g_night.over)) {
         Sfx(kSndOk, port);
-        LeaveCupOver((now & PAD_BUTTON_Y) != 0 && !a);
+        LeaveCupOver(!a);
     }
 }
-void CupClick(uint32_t button) { // (the mouse: 0 Next cup or the night's OK, 1 Last cup, 2 to Join first)
+void CupClick(uint32_t button) { // (the mouse: 0 Next cup or the night's OK, 1 Last cup; Back: 2, to Join first)
     if (g_fe.screen != kScreenCupOver) return;
     if (button < 2 && !g_night.over) g_cup.pick = button;
     Sfx(kSndOk, Picker() % PAD_MAX_CONTROLLERS);

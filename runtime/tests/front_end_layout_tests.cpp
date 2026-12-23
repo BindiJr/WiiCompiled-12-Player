@@ -62,10 +62,27 @@ int main() {
     for (int width = 1440; width <= 4100; ++width) {
         const Shape s = ShapeFor(static_cast<float>(width), 1080.0f);
         const Rules r = RulesFor(s);
-        std::vector<Rect> all{{r.labelX, 158, r.labelW, 66}, {r.racesX - r.grow, 588, r.racesW + 2 * r.grow, 70}, {r.arrowL, 598, 90, 50}, {r.arrowR, 598, 90, 50}};
-        for (int k = 0; k < 4; ++k) all.push_back({r.optX + k * r.pitch, 158, r.optW, 70});
+        std::vector<Rect> all{{r.okX, OkTop(8), r.okW, kOkH}};
+        for (int slot = 0; slot < 8; ++slot) {
+            const int y = RowTop(slot);
+            all.push_back({r.labelX, y, r.labelW, kRowH});
+            if (slot == 5 || slot == 6) { // (Races, Cup twist)
+                all.push_back({r.racesX - r.grow, y, r.racesW + 2 * r.grow, kRowH});
+                all.push_back({r.arrowL, y + 8, 90, 50});
+                all.push_back({r.arrowR, y + 8, 90, 50});
+            } else {
+                for (int k = 0; k < 4; ++k) all.push_back({r.optX + k * r.pitch, y, r.optW, kRowH});
+            }
+        }
         Check("rules", s, 0, all, 80);
         if (r.pitch - r.optW < r.grow) Fail("rules: the grown pick", width, 0, {});
+        const CupPage cp = CupFor(s);
+        std::vector<Rect> twist{{cp.x, 460, cp.w, 420}}, over{{cp.sideX, 148, cp.sideW, 492}, {cp.sideX, 656, cp.sideW, 110}, {cp.sideX, 776, cp.sideW, 110}};
+        for (int k = 0; k < 5; ++k) twist.push_back({cp.x + k * cp.cardPitch, 170, cp.cardW, 250});
+        const CupRows rows = CupRowsFor(kCupRowsMost);
+        for (int k = 0; k < kCupRowsMost; ++k) over.push_back({cp.x, kCupTop + k * rows.pitch, cp.tableW, rows.h});
+        Check("cup twist", s, 0, twist, 250);
+        Check("cup over", s, 0, over, 440);
         const Join j = JoinFor(s);
         std::vector<Rect> boxes, page, keys{j.keyboard};
         for (int k = 0; k < 12; ++k) {
