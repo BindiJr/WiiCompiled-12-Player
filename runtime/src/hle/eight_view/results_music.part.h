@@ -2,6 +2,7 @@
 // Included once from eight_view_mode.cpp, in order, so it is compiled in that file (one translation
 // unit, as before the split on Dec 3, 2026). Not a standalone header: don't include it anywhere else.
 // Shared state and helpers are in eight_view_mode.cpp above the includes.
+#include "team_counts.h"
 
 // ---- Results rows for players 5-8 --------------------------------------------------------------
 // CtrlRaceResult::Fill(row, ?, racer) (USA 0x807EB9C4) colours a row by setting the row's animation
@@ -284,6 +285,9 @@ REGISTER_NATIVE_WRAPPER_AS(0x807121C0, Audio_RaceMgr_ResultJingle_807121c0, "Aud
 // team = Racedata +244 + racer * 240). Its caller (USA 0x80731E20) tunes the CPUs of each team by it.
 // Players 5-8 are filed as CPUs in the AI's tables (reconnect.part.h, AI_RaceTables_Add), so they
 // weren't counted. Racers local from the build (race table) that aren't in the table are added.
+// The caller picks a row of six by (local players, players on red), and its rows end at 4 on red (USA 0x8089E1B0 + 24 *
+// red for 4 local players): with 5 or more there the CPUs got garbage numbers and read far past their speed table
+// (0x80734050; Dec 23, 2026, 5 v 5 with 2 CPUs). More than 4 players are scaled to 4 (team_counts.h).
 extern "C" void AiHolder_GetRealPlayerCountPerTeam_807398ac(CpuContext* ctx) {
     const uint32_t holder = ctx->gpr[3];
     const uint32_t red = ctx->gpr[4];
@@ -316,11 +320,15 @@ extern "C" void AiHolder_GetRealPlayerCountPerTeam_807398ac(CpuContext* ctx) {
             ++added;
         }
     }
+    const uint32_t reds = Memory::Read32(red), blues = Memory::Read32(blue);
+    const team_counts::Counts row = team_counts::ScaledToFour(reds, blues);
+    Memory::Write32(red, row.red);
+    Memory::Write32(blue, row.blue);
     static bool s_logged = false;
     if (added != 0 && !s_logged) {
         s_logged = true;
-        RT_LOGF("eight-view", "AI team balance: %u players 5-8 counted as players (red %u, blue %u)%c", added,
-                Memory::Read32(red), Memory::Read32(blue), 10);
+        RT_LOGF("eight-view", "AI team balance: %u players 5-12 counted as players (red %u, blue %u; the game's row: %u v %u)%c",
+                added, reds, blues, row.red, row.blue, 10);
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807398AC, AiHolder_GetRealPlayerCountPerTeam_807398ac,

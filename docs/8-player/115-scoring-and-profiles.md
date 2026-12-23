@@ -328,6 +328,10 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
   pages. `WatchPoints` reads them each frame after the finish; reading on the way out gives 0.
 - **Team numbers:** racer team 0 is red on screen, 1 is blue.
 - **VR columns** aren't there: the functions for them don't exist yet.
+- **A messy night in one run:** `MKW_TEST_NIGHT=1` (Pre-Playtest-Check's NIGHT10, `menu_front_end_night_test.part.h`): 12 races with two
+  quits, people leaving, joining and coming back, a character changed, VS, Team VS and Balloon Battle, a last cup and a new night. At each return
+  it checks the cup, its race, everyone's points, cups and controller; in each race the racers, teams, mode and twist; and logs the free memory.
+- A new player takes the first empty place (their controller goes there); an empty place nobody takes closes up at Go.
 - Test switches: `MKW_TEST_CUP_RULES=1` changes and puts back the rules in the middle of a cup, through the pages; `MKW_TEST_CUP_COINS=1` makes up coins, for pictures (2 to 6, with teams: that many of the red team level at the top of the night); `MKW_TEST_FRONT_END_TWIST=0..6` picks the twist row.
 
 The tools: `115-scoring/night.py` and `night_rules.py` (the numbers), `115-scoring/mock.py` (the pictures; needs the local art folders).

@@ -39,11 +39,11 @@ constexpr NightReturn kNightReturns[] = {
     {kScreenCupOver, 2, 2, 2, 9, false, "cup 2 over"},
     {kScreenCupOver, 3, 1, 3, 10, false, "cup 3, Team VS, Ann back"},
     {kScreenCupOver, 4, 1, 4, 10, false, "cup 4, Balloon Battle"},
-    {kScreenStandings, 5, 1, 4, 10, false, "cup 5, VS again"},
-    {kScreenLobby, 5, 1, 4, 10, true, "cup 5 quit"},
-    {kScreenCupOver, 5, 1, 5, 10, false, "cup 5 started over as Team VS"},
-    {kScreenCupOver, 6, 1, 6, 10, false, "the last cup, VS"},
-    {kScreenCupOver, 1, 1, 1, 10, false, "a new night"},
+    {kScreenStandings, 5, 1, 4, 9, false, "cup 5, VS again, player 5 left"},
+    {kScreenLobby, 5, 1, 4, 9, true, "cup 5 quit"},
+    {kScreenCupOver, 5, 1, 5, 9, false, "cup 5 started over as Team VS"},
+    {kScreenCupOver, 6, 1, 6, 9, false, "the last cup, VS"},
+    {kScreenCupOver, 1, 1, 1, 9, false, "a new night"},
 };
 constexpr uint32_t kNightCount = static_cast<uint32_t>(std::size(kNightReturns));
 
@@ -54,6 +54,7 @@ struct NightTest {
     cup_score::Night before;
     uint32_t race = 0;
     uint32_t ann = 0; // the tagged player's id
+    std::array<uint32_t, 64> pad{}; // each player id's controller + 1 (MKW_TEST_PADS), 0 not seen
 };
 NightTest g_nightTest;
 bool NightTestOn() {
@@ -140,7 +141,16 @@ void NightCheckReturn(const NightReturn& want) {
     }
     std::string who;
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-        if ((g_fe.joined >> p & 1u) != 0) who += " " + std::to_string(g_cup.id[p]) + (g_tags[p].name.empty() ? "" : "(" + g_tags[p].name + ")");
+        if ((g_fe.joined >> p & 1u) == 0) continue;
+        const cup_score::Player* seated = now.Find(g_cup.id[p]);
+        NightCheck(seated != nullptr && seated->port == p, "player " + n(static_cast<int>(p) + 1) + " is P" + n(seated != nullptr ? static_cast<int>(seated->port) + 1 : 0) + " on the cup pages");
+        if (PAD_HLE_TestPadsActive()) { // (whoever stays keeps their controller, wherever their place goes)
+            uint32_t& pad = g_nightTest.pad[g_cup.id[p] % 64];
+            const uint32_t has = static_cast<uint32_t>(PAD_HLE_TestPortPad(p)) + 1;
+            NightCheck(pad == 0 || pad == has, "player " + n(static_cast<int>(p) + 1) + " (id " + n(static_cast<int>(g_cup.id[p])) + ") has controller " + n(static_cast<int>(has)) + ", had " + n(static_cast<int>(pad)));
+            pad = has;
+        }
+        who += " " + std::to_string(g_cup.id[p]) + (g_tags[p].name.empty() ? "" : "(" + g_tags[p].name + ")");
     }
     RT_LOGF("eight-view", "night: return %u of %u: %s: cup %d, race %d of %d, %zu won; players 1-%u are%s; %u wrong so far%c", g_nightTest.visit, kNightCount, want.what,
             c.number, c.race, c.length, now.won.size(), JoinedCount(), who.c_str(), g_nightTest.wrong, 10);
@@ -185,7 +195,13 @@ void NightPlan(uint32_t visit) {
             NightCheck(ann != nullptr && ann->tag == "Ann" && ann->points > 0 && NightTotal(g_night, g_nightTest.ann) == 0, "Ann's points didn't stay while away");
         });
         over(false, true);
-        add([=] { lobby(10, PAD_BUTTON_A); TagSet(10, "Ann"); g_fe.team = {0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1}; });
+        add([=] {
+            const uint32_t was = g_fe.joined;
+            lobby(10, PAD_BUTTON_A); // (a join takes the first free place, the controller with it)
+            const uint32_t port = static_cast<uint32_t>(std::countr_zero(g_fe.joined & ~was)) % PAD_MAX_CONTROLLERS;
+            TagSet(port, "Ann");
+            g_nightTest.pad[g_nightTest.ann % 64] = 0; // (another controller)
+        }); // (the teams: the page's own even split)
         rules(), pick(kRowMode, 1), pick(kRowRaces, 0), close(), go();
     } else if (visit == 6) { // a battle
         add([] {
@@ -195,8 +211,9 @@ void NightPlan(uint32_t visit) {
         });
         over(false, true);
         rules(), pick(kRowMode, 2), close(), go();
-    } else if (visit == 7) { // back to VS, two races
+    } else if (visit == 7) { // back to VS, two races; player 5 leaves and nobody comes: the others move down at Go
         over(false, true);
+        add([=] { lobby(4, PAD_BUTTON_B); });
         rules(), pick(kRowMode, 0), pick(kRowRaces, 1), close(), go();
     } else if (visit == 9) { // the mode changed for real in the middle of cup 5: over again, one race
         rules(), pick(kRowMode, 1), change(kRulesCupOver), pick(kRowRaces, 0), close(), go();
