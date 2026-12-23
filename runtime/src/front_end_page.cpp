@@ -2829,7 +2829,7 @@ void DrawTable(bool over) {
         }
         const int total = over ? x(1080) : x(1310);
         PlaceText("cuO" + n, total - 110, 110, h, 63 * k, (right + st).c_str(), std::to_string(t.total));
-        PlaceText("cuU" + n, total + 9, 70, h, 38 * k, (leftText + st).c_str(), "pts");
+        PlaceText("cuU" + n, total + 9, 70, h, 38 * k, (leftText + st).c_str(), t.total == 1 ? "pt" : "pts");
         SetClass("cuG" + n, "hide", over);
         if (!over) {
             const std::string gap = !t.here ? "left" : t.team < 0 && cup.teams ? "" : t.gap == 0 ? (t.rank == 1 && !levelTop ? "leads" : "level") : std::to_string(t.gap) + " behind";
