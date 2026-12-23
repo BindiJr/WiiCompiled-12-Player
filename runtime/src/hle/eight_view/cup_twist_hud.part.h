@@ -273,7 +273,7 @@ namespace {
 // outlined font: CupTwistBeforeControlDraw), tinted top to bottom with the gradient the game gives that screen's place
 // ("position": its corners' vertex colours, players 5-12 and Team VS included). No colour of our own.
 void TintTwistText(uint32_t root, uint32_t placeRoot) {
-    if (g_twistCoinFont == 0 || !IsGuestPointer(root) || !IsGuestPointer(placeRoot)) return;
+    if (!IsGuestPointer(root) || !IsGuestPointer(placeRoot)) return;
     const uint32_t position = FindPaneDeep(placeRoot, "position");
     if (position == 0 || KindOf(position) != PaneKind::Picture) return;
     const uint32_t top = Memory::Read32(position + 0xD8), bottom = Memory::Read32(position + 0xD8 + 8); // (top left, bottom left)
@@ -721,15 +721,102 @@ std::array<int32_t, kMaxScreens> g_twistLastShown = [] {
     return a;
 }();
 std::array<std::array<char, 8>, kMaxScreens> g_twistPopText{}; // per screen: "+1" or "-1", from the count's last change
+
+// Coin Runners' own digits in the player's colour (user, Dec 23): the count's font (mario_font_number_red, 3 sheets of
+// 256x64 RGB5A3: 0-9, + and -) is drawn from a grey copy of its sheets (RGB5A3 too), which the text's top and bottom colours (the
+// place's gradient) then colour, as the game colours the place's own grey picture. The copy keeps each pixel's shape and
+// darkness: the red-to-yellow fill, its bevel, the light rim, the black outline and the shadow. Made once on the system
+// heap (as the menu's custom texts), swapped in only while the count and its pop-up draw. MKW_CUP_TWIST_GREY=0: the
+// red digits as in Coin Runners.
+bool TwistGreyOn() {
+    static const bool on = [] {
+        const char* v = EnvSwitches::Get("MKW_CUP_TWIST_GREY");
+        return v == nullptr || v[0] != '0';
+    }();
+    return on;
+}
+uint32_t g_twistDigitFont = 0, g_twistDigitTags = 0; // the count's own font and tag processor, as the game sets them
+// The draw doesn't take the sheets from the glyph block's pointer (a grey copy elsewhere was never read), so the grey
+// texels are written over the font's own sheets for the twist race, the originals kept here and written back on the
+// first control drawn once the twist isn't shown (only if the sheets still hold ours: a font loaded again is left alone).
+struct GreySheets {
+    uint32_t image = 0;              // the font's sheets while they hold the grey texels, else 0
+    std::vector<uint16_t> original;  // their own texels
+    std::vector<uint16_t> grey;
+};
+GreySheets g_greySheets;
+constexpr uint16_t kGxRgb5a3 = 5;
+// The font's glyph block (FINF +8: TGLP) when it is the RGB5A3 font this expects, else 0.
+uint32_t DigitGlyphs(uint32_t font) {
+    const uint32_t finf = IsGuestPointer(font) ? Memory::Read32(font + 0x14) : 0;
+    const uint32_t tglp = IsGuestPointer(finf) ? Memory::Read32(finf + 8) : 0;
+    if (!IsGuestPointer(tglp) || Memory::Read16(tglp + 0xA) != kGxRgb5a3) return 0;
+    return tglp;
+}
+uint16_t GreyTexel(uint16_t t) {
+    uint32_t r, g, b;
+    if (t & 0x8000u) {
+        r = ((t >> 10) & 31) * 255 / 31, g = ((t >> 5) & 31) * 255 / 31, b = (t & 31) * 255 / 31;
+    } else {
+        r = ((t >> 8) & 15) * 17, g = ((t >> 4) & 15) * 17, b = (t & 15) * 17;
+    }
+    // Darkness from the brightest channel; the red end of the fill darker than the yellow end (as the place's own
+    // pictures shade from top to bottom).
+    const float v = static_cast<float>(std::max({r, g, b})) / 255.0f;
+    const float warm = std::min(1.0f, static_cast<float>(g) / static_cast<float>(std::max(r, 1u)));
+    const float grey = std::min(1.0f, v * (0.45f + 0.55f * warm));
+    if (t & 0x8000u) {
+        const uint16_t g5 = static_cast<uint16_t>(grey * 31.0f + 0.5f);
+        return static_cast<uint16_t>(0x8000u | (g5 << 10) | (g5 << 5) | g5);
+    }
+    const uint16_t g4 = static_cast<uint16_t>(grey * 15.0f + 0.5f);
+    return static_cast<uint16_t>((t & 0x7000u) | (g4 << 8) | (g4 << 4) | g4); // (its alpha kept)
+}
+bool SheetsHoldGrey() {
+    const GreySheets& g = g_greySheets;
+    if (g.image == 0 || g.grey.empty()) return false;
+    for (size_t i = 0; i < g.grey.size(); i += 97) {
+        if (Memory::Read16(g.image + 2 * static_cast<uint32_t>(i)) != g.grey[i]) return false;
+    }
+    return true;
+}
+void SwapToGrey(CpuContext* /*ctx*/) {
+    if (!TwistGreyOn() || SheetsHoldGrey()) return;
+    g_greySheets.image = 0;
+    const uint32_t tglp = DigitGlyphs(g_twistDigitFont);
+    if (tglp == 0) return;
+    const uint32_t image = Memory::Read32(tglp + 0x14);
+    const uint32_t size = Memory::Read32(tglp + 4) * Memory::Read16(tglp + 8);
+    if (!IsGuestPointer(image) || size == 0 || size > 0x40000) return;
+    GreySheets& g = g_greySheets;
+    g.original.resize(size / 2);
+    g.grey.resize(size / 2);
+    for (uint32_t i = 0; i < size / 2; ++i) {
+        g.original[i] = Memory::Read16(image + 2 * i);
+        g.grey[i] = GreyTexel(g.original[i]);
+        Memory::Write16(image + 2 * i, g.grey[i]);
+    }
+    g.image = image;
+    RT_LOGF("cup-twist", "grey digits: %u bytes at %08X%c", size, image, 10);
+}
+void SwapBack() {
+    if (g_greySheets.image == 0) return;
+    if (SheetsHoldGrey()) {
+        for (size_t i = 0; i < g_greySheets.original.size(); ++i) {
+            Memory::Write16(g_greySheets.image + 2 * static_cast<uint32_t>(i), g_greySheets.original[i]);
+        }
+    }
+    g_greySheets.image = 0;
+}
 // Sets `pane` of `ctrl` to `text` in the balloons' style (style message 9501, their tag processor and font), unless it
 // shows it already.
-void SetTwistText(CpuContext* ctx, uint32_t ctrl, uint32_t pane, const char* paneName, const char* text) {
+void SetTwistText(CpuContext* ctx, uint32_t ctrl, uint32_t pane, const char* paneName, const char* text, uint32_t style = 9501) {
     const uint32_t buffer = Memory::Read32(pane + kTextBoxBuffer);
     const uint16_t length = Memory::Read16(pane + kTextBoxLength);
-    bool same = IsGuestPointer(buffer) && length == std::strlen(text) && Memory::Read32(pane + kTextBoxFont) == g_twistCoinFont;
+    bool same = IsGuestPointer(buffer) && length == std::strlen(text) && Memory::Read32(pane + kTextBoxFont) == g_twistDigitFont;
     for (uint32_t i = 0; same && i < length; ++i) same = Memory::Read16(buffer + 2 * i) == static_cast<uint8_t>(text[i]);
     if (same) return;
-    const uint32_t message = EightViewTwistHudMessage(text, 9501);
+    const uint32_t message = EightViewTwistHudMessage(text, style);
     if (message == 0) return;
     const CpuContext saved = *ctx;
     const uint32_t name = (ctx->gpr[1] - 0x200u) & ~0xFu; // (scratch below the stack)
@@ -742,15 +829,18 @@ void SetTwistText(CpuContext* ctx, uint32_t ctrl, uint32_t pane, const char* pan
     ctx->gpr[6] = 0;
     MKW_GUEST_FUNC(8063DCBC)(ctx); // LayoutUIControl::SetTextBoxMessage
     *ctx = saved;
-    Memory::Write32(pane + kTextBoxTagProcessor, g_twistTagProcessor);
-    Memory::Write32(pane + kTextBoxFont, g_twistCoinFont);
+    Memory::Write32(pane + kTextBoxTagProcessor, g_twistDigitTags);
+    Memory::Write32(pane + kTextBoxFont, g_twistDigitFont);
 }
 } // namespace
 // Before a control draws (results_music.part.h's ResultsVrBeforeDraw, from wipe.part.h's draw hook): the cup twist's
 // count and pop-up get their text in the HUD's own font and the place's colours (TintTwistText), where the game set
 // Coin Runners' red digits again.
 void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl) {
-    if (!TwistShown() || g_twistCoinFont == 0) return;
+    if (!TwistShown()) {
+        SwapBack();
+        return;
+    }
     int32_t owner = -1;
     bool pop = false;
     for (const auto* list : {&g_hud14Controls, &g_hudControls}) {
@@ -770,6 +860,7 @@ void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl) {
     if (pop) {
         if (g_twistPopText[o][0] == 0) std::snprintf(g_twistPopText[o].data(), g_twistPopText[o].size(), "+1");
         std::snprintf(text, sizeof(text), "%s", g_twistPopText[o].data());
+        if (!TestTwistCoins().empty()) std::snprintf(text, sizeof(text), "%s", (o & 1) != 0 ? "-1" : "+1"); // (pictures: both kinds)
     } else {
         const int32_t shown = static_cast<int32_t>(Memory::Read32(ctrl + kPointShown));
         if (g_twistLastShown[o] >= 0 && shown != g_twistLastShown[o]) {
@@ -778,8 +869,56 @@ void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl) {
         g_twistLastShown[o] = shown;
         std::snprintf(text, sizeof(text), "%d", shown);
     }
-    SetTwistText(ctx, ctrl, pane, paneName, text);
+    if (TwistProbe()) {
+        static std::set<uint32_t> s_fonts;
+        const uint32_t font = Memory::Read32(pane + kTextBoxFont);
+        if (IsGuestPointer(font) && font != g_twistCoinFont && s_fonts.insert(font).second) {
+            const uint32_t finf = Memory::Read32(font + 0x14);
+            const uint32_t tglp = IsGuestPointer(finf) ? Memory::Read32(finf + 8) : 0;
+            if (IsGuestPointer(tglp)) {
+                RT_LOGF("cup-twist", "font %s %08X vt %08X res %08X finf %08X tglp %08X: cell %ux%u sheetSize %u num %u fmt %u row %u line %u %ux%u image %08X; map %08X%c",
+                        paneName, font, Memory::Read32(font), Memory::Read32(font + 0x10), finf, tglp, Memory::Read8(tglp), Memory::Read8(tglp + 1),
+                        Memory::Read32(tglp + 4), Memory::Read16(tglp + 8), Memory::Read16(tglp + 0xA), Memory::Read16(tglp + 0xC),
+                        Memory::Read16(tglp + 0xE), Memory::Read16(tglp + 0x10), Memory::Read16(tglp + 0x12), Memory::Read32(tglp + 0x14),
+                        Memory::Read32(finf + 0x10), 10);
+                for (uint32_t k = 0; k < 0x20; k += 4) RT_LOGF("cup-twist", "  font+%02X %08X%c", k, Memory::Read32(font + k), 10);
+            }
+            const uint32_t buffer = Memory::Read32(pane + kTextBoxBuffer);
+            const uint16_t length = Memory::Read16(pane + kTextBoxLength);
+            std::string t;
+            for (uint32_t i = 0; IsGuestPointer(buffer) && i < length && i < 16; ++i) {
+                char h[8];
+                std::snprintf(h, sizeof(h), "%04X ", Memory::Read16(buffer + 2 * i));
+                t += h;
+            }
+            RT_LOGF("cup-twist", "  text %s: %s%c", paneName, t.c_str(), 10);
+        }
+    }
+    if (const uint32_t font = Memory::Read32(pane + kTextBoxFont);
+        g_twistDigitFont == 0 && !pop && IsGuestPointer(font) && font != g_twistCoinFont) {
+        g_twistDigitFont = font;
+        g_twistDigitTags = Memory::Read32(pane + kTextBoxTagProcessor);
+    }
+    // The pop-up: "+1" or "-1" in the style of the game's own pop-up message (1902, Coin Runners' "+N" in its red digits:
+    // the game shows gains only).
+    constexpr uint32_t kPopStyle = 1902;
+    if (pop && g_twistDigitFont != 0) SetTwistText(ctx, ctrl, pane, paneName, text, kPopStyle);
+    if (pop && HudPopUpShownForTest()) { // (pictures: shown whole, after its animation has run for the frame)
+        ForcePaneShown(root, 0);
+        Pane(pane).ScaleX().Set(1.0f);
+        Pane(pane).ScaleY().Set(1.0f);
+    }
+    if (!TwistGreyOn()) return; // (Coin Runners' red digits)
     TintTwistText(root, PlaceRootOf(owner));
+    SwapToGrey(ctx);
+    if (TwistProbe()) {
+        static uint32_t s_swapLog = 0;
+        if (s_swapLog++ < 40) {
+            RT_LOGF("cup-twist", "swap %s owner %d: font %08X digitFont %08X sheets %08X%c", pop ? "pop" : "count", owner,
+                    Memory::Read32(pane + kTextBoxFont), g_twistDigitFont, g_greySheets.image, 10);
+        }
+    }
+    if (DigitGlyphs(g_twistDigitFont) != 0) return; // (the digits draw their own outline and shadow)
     // The place's drop shadow under the text (its "position_sha"): the control drawn once more, dark, down and right.
     // (A light rim as the place's "position_l_00" was tried: the font's own outline is dark, so it showed dark.)
     if (!TwistShadowOn()) return;
@@ -809,7 +948,9 @@ void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl) {
 
 void CupTwistAfterControlDraw(CpuContext* ctx, uint32_t ctrl, const ev::SavedRegs& before) {
     if (TwistShown()) ProbeColours(ctrl);
-    if (!TwistShown() || g_twistCoinFont == 0 || !TwistStackOn()) return;
+    // (The stack drawn from the balloons' coin character borrows the count's text, and the game's own digits can't be put
+    // back after it: with the game's digits it is off, until the stack is the game's coin model.)
+    if (!TwistShown() || g_twistCoinFont == 0 || !TwistStackOn() || TwistGreyOn()) return;
     bool count = false;
     int32_t owner = -1;
     for (const HudControl& c : g_hud14Controls) {
@@ -829,6 +970,14 @@ void CupTwistAfterControlDraw(CpuContext* ctx, uint32_t ctrl, const ev::SavedReg
     const float fontH = Memory::ReadFloat32(text + kTextBoxFontH);
     const uint32_t top = Memory::Read32(text + kTextBoxColorTop), bottom = Memory::Read32(text + kTextBoxColorBottom);
     const uint32_t coinMessage = EightViewTwistCoinMessage(9501);
+    // The game's own count text (its message, with the style that picks Coin Runners' digits) is put back byte for byte
+    // afterwards: the game sets it again only when the count changes.
+    std::array<uint8_t, 0x30> fields{};
+    for (uint32_t k = 0; k < fields.size(); ++k) fields[k] = Memory::Read8(text + kTextBoxBuffer + k);
+    const uint32_t savedBuffer = Memory::Read32(text + kTextBoxBuffer);
+    const uint32_t savedBytes = std::min<uint32_t>(Memory::Read16(text + 0xFC), 512);
+    std::array<uint8_t, 512> chars{};
+    for (uint32_t k = 0; IsGuestPointer(savedBuffer) && k < savedBytes; ++k) chars[k] = Memory::Read8(savedBuffer + k);
     if (coinMessage == 0) return;
     const ev::SavedRegs after = ev::SaveRegisters(ctx);
     // LayoutUIControl::SetMessage(control, message, MessageInfo*) (USA 0x8060C994): the count's own way to set its text.
@@ -871,7 +1020,6 @@ void CupTwistAfterControlDraw(CpuContext* ctx, uint32_t ctrl, const ev::SavedReg
     Memory::Write32(text + kTextBoxColorTop, top);
     Memory::Write32(text + kTextBoxColorBottom, bottom);
     ev::RestoreRegisters(ctx, after);
-    char digits[8];
-    std::snprintf(digits, sizeof(digits), "%u", shown);
-    SetTwistText(ctx, ctrl, text, "mario_text_red", digits); // (the count's own text again)
+    for (uint32_t k = 0; k < fields.size(); ++k) Memory::Write8(text + kTextBoxBuffer + k, fields[k]);
+    for (uint32_t k = 0; IsGuestPointer(savedBuffer) && k < savedBytes; ++k) Memory::Write8(savedBuffer + k, chars[k]);
 }
