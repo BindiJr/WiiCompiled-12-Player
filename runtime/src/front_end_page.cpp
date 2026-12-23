@@ -108,6 +108,7 @@ uint32_t CupTwistLit();  // the twist page's lit card (Random runs over them)
 bool CupTwistPicked();
 uint32_t CupOverPick();
 std::string CupHint();
+std::string CupRuleNote(uint32_t row); // (a pick that starts the cup under way over, or waits for the next)
 enum : int {
     kClickOption, kClickRuleLeft, kClickRuleRight, kClickStart, kClickCard, kClickBox, kClickVehicleLeft,
     kClickVehicleRight, kClickVehicle, kClickDriftLeft, kClickDriftRight, kClickDrift, kClickBack, kClickCup, kClickCourse,
@@ -1965,6 +1966,7 @@ void DrawLobby(uint32_t joined, uint32_t count) {
     if (battle && focus == kRowCpu) help = kBattleCpuHelp[picked[kRowCpu] % 4];
     if (battle && focus == 4) help = picked[4] == 0 ? "Everyone votes for each arena." : picked[4] == 2 ? "The arenas, in order." : "A random arena each battle.";
     if (battle && focus == 0 && picked[0] < 2) help = kRowHelp[0][picked[0]];
+    if (const std::string note = front_end::CupRuleNote(focus); !note.empty()) help = focus == kRowTwist ? note + "  " + help : note;
     SetText("band", front_end::Refused() ? "2 players or more to start." : help);
     FitBand(at.reach);
 }

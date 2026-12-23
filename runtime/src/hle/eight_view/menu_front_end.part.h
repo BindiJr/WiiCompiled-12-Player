@@ -2445,6 +2445,8 @@ void LogSectionTimes(uint32_t section) {
 namespace {
 void FrontEndModelsStep(CpuContext* ctx);              // menu_front_end_models.part.h
 void FrontEndModelsBeforeSection(uint32_t section);    // menu_front_end_models.part.h
+bool NightTestOn();                                    // menu_front_end_night_test.part.h, as the next
+void NightTestRace();
 } // namespace
 
 namespace title_hand_off {
@@ -2685,7 +2687,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             }
         }
         // Test: the course page (Choose), a picture, then the test's course.
-        if (g_fe.testStart > 0 && g_fe.screen == 2 && g_fe.seriesRaces == 0) {
+        if (g_fe.testStart > 0 && g_fe.screen == 2 && g_fe.seriesRaces == 0 && !NightTestOn()) {
             if (g_fe.screenFrames == 1) {
                 // MKW_TEST_FRONT_END_PILE=<course 0-31>: every cursor on that course (for a picture of a full tile).
                 static const int32_t s_pile = static_cast<int32_t>(EnvU("MKW_TEST_FRONT_END_PILE", 99));
@@ -2767,6 +2769,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
     if (g_fe.testStart > 0 && g_fe.raceFrames == 420 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
         FrameCaptureNamed("fe-race");
     }
+    NightTestRace();
     if (ctx != nullptr) {
         SetPadSlots(ctx);
     }
@@ -2850,12 +2853,22 @@ uint32_t CupTwist() { return g_cup.twist; }
 uint32_t CupTwistLit() { return TwistLit(); }
 bool CupTwistPicked() { return !TwistRuns() || g_fe.screenFrames >= HopFrame(kTwistHops); }
 uint32_t CupOverPick() { return g_cup.pick; }
+// The Rules page's line on what a pick does to the cup under way (empty: nothing).
+std::string CupRuleNote(uint32_t row) {
+    const std::lock_guard<std::mutex> lock(g_nightMutex);
+    const uint32_t change = RulesChange();
+    if (change == kRulesCupOver && (row == kRowMode || row == kRowRaces || row == kRowStart)) {
+        return "This starts " + (g_night.cup.last ? std::string("the last cup") : "cup " + std::to_string(g_night.cup.number)) + " over.  Its points so far are lost.";
+    }
+    return change == kRulesTwistNext && row == kRowTwist ? "From the next cup." : "";
+}
 // Join's words on what Go starts, once a cup has been played or is under way.
 std::string CupHint() {
     const std::lock_guard<std::mutex> lock(g_nightMutex);
     const cup_score::Cup& c = g_night.cup;
     if (c.number == 0 || (c.number == 1 && c.race == 0)) return {};
-    if (c.Running() && c.race > 0 && c.length == static_cast<int>(SeriesLength()) && c.teams == TeamsMode() && c.battle == Battle()) {
+    if (RulesChange() == kRulesCupOver) return "Go: " + (c.last ? std::string("the last cup") : "cup " + std::to_string(c.number)) + " starts over.";
+    if (g_night.UnderWay()) {
         return "Go: cup " + std::to_string(c.number) + ", " + (c.battle ? "battle " : "race ") + std::to_string(c.race + 1) + " of " + std::to_string(c.length) + ".";
     }
     return "Go: cup " + std::to_string(c.Over() ? c.number + 1 : c.number) + (g_night.IsNextLast() ? ", the last: it counts double." : ".");

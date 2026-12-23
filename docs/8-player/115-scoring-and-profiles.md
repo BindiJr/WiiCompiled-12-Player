@@ -303,6 +303,10 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
 - **Who is who:** a name tag, or a guest from joining to leaving. Someone with a tag who leaves and comes back gets their row back;
   a guest who does starts on 0. CPUs take places and points in the race but have no row.
 - **A cup** is the Races row's number of races. Changing Mode or Races on Join in the middle of a cup drops it and starts that cup again.
+  The page says so while the picks differ: the Rules page's band on Mode, Races and OK ("This starts cup 2 over.  Its points so far are
+  lost."), and Join's ("Go: cup 2 starts over."). Putting them back clears both and the cup goes on; Go decides (`Night::GoesOn`). Balloon
+  Battle and Coin Runners count as one mode here: changing between them keeps the cup.
+- **A twist changed in the middle of a cup** counts from the next one; its row's band starts with "From the next cup."
 - **Quit from pause:** that race doesn't count. Join shows, and Go carries on with the same race of the same cup ("A: join. Go: cup 2,
   race 3 of 4."). The game's own totals on its results pages are rewritten to match, since people may sit in other slots.
 - **Back to Join between cups:** B (or the Back button) on Cup is over. The cup pick there holds, so B on "Last cup" still makes the
@@ -324,7 +328,7 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
   pages. `WatchPoints` reads them each frame after the finish; reading on the way out gives 0.
 - **Team numbers:** racer team 0 is red on screen, 1 is blue.
 - **VR columns** aren't there: the functions for them don't exist yet.
-- Test switches: `MKW_TEST_CUP_COINS=1` makes up coins, for pictures (2 to 6, with teams: that many of the red team level at the top of the night); `MKW_TEST_FRONT_END_TWIST=0..6` picks the twist row.
+- Test switches: `MKW_TEST_CUP_RULES=1` changes and puts back the rules in the middle of a cup, through the pages; `MKW_TEST_CUP_COINS=1` makes up coins, for pictures (2 to 6, with teams: that many of the red team level at the top of the night); `MKW_TEST_FRONT_END_TWIST=0..6` picks the twist row.
 
 The tools: `115-scoring/night.py` and `night_rules.py` (the numbers), `115-scoring/mock.py` (the pictures; needs the local art folders).
 Section 10: `twist_race.py` and `twist_night.py` (the numbers), `mock_twist.py` (the pictures).
