@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <map>
 #include <sstream>
 #include <string>
@@ -30,7 +31,8 @@ using Table = std::map<std::string, Rating>; // by tag id
 
 struct Parsed {
     Table table;        // every line that read (values clamped to 1-9999)
-    bool clean = true;  // false: a bad line, a line cut short, or a wrong header; the caller keeps the file as it is
+    bool clean = true;  // false: a bad line, a line cut short, or a later version
+    bool later = false; // a later version's file: never written over
 };
 
 inline bool ReadLine(const std::string& line, std::string& id, Rating& r) {
@@ -59,6 +61,7 @@ inline Parsed Parse(const std::string& text) {
             if (line == kHeader) continue;
             if (line.rfind("vr\t", 0) == 0) { // (a later version: keep it, don't write over it)
                 p.clean = false;
+                p.later = true;
                 continue;
             }
         }
@@ -69,6 +72,31 @@ inline Parsed Parse(const std::string& text) {
         else p.clean = false;
     }
     return p;
+}
+
+// The last VR of a tag from its race history (Stats/tags/<id>.jsonl, a summary line per race: race_stats.cpp writes
+// "vr":N in the lines of races that counted): the race VR from the last "vs" line, the battle VR from the last "battle"
+// line. `found` says which were there.
+struct FromHistory {
+    Rating rating;
+    bool race = false, battle = false;
+};
+inline FromHistory LastFromHistory(const std::string& jsonl) {
+    FromHistory h;
+    size_t start = 0;
+    while (start < jsonl.size()) {
+        size_t end = jsonl.find('\n', start);
+        if (end == std::string::npos) end = jsonl.size();
+        const std::string line = jsonl.substr(start, end - start);
+        start = end + 1;
+        const size_t at = line.find("\"vr\":");
+        if (at == std::string::npos) continue;
+        const long value = std::strtol(line.c_str() + at + 5, nullptr, 10);
+        if (value < kMin || value > kMax) continue;
+        if (line.find("\"mode\":\"battle\"") != std::string::npos) h.rating.battle = static_cast<int32_t>(value), h.battle = true;
+        else if (line.find("\"mode\":\"vs\"") != std::string::npos) h.rating.race = static_cast<int32_t>(value), h.race = true;
+    }
+    return h;
 }
 
 inline std::string Format(const Table& table) {

@@ -23,6 +23,8 @@ int32_t VrOf(uint32_t player, bool battle = false);
 // How much the last race moved player `player`'s VR (negative for a loss); 0 when it didn't count for them or there
 // was none yet. Kept until the next race ends.
 int32_t LastChange(uint32_t player);
+// Player `player`'s VR after the last race, when that race counted for them (else -1). Kept until the next race ends.
+int32_t LastVr(uint32_t player);
 // Whether the last race moved anyone's VR (false: no two counted players, or VR switched off).
 bool LastRaceCounted();
 

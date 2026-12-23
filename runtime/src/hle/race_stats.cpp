@@ -35,6 +35,7 @@
 #include "cup_twist.h"
 #include "eight_view_race_table.h"
 #include "front_end_profiles.h"
+#include "vr.h"
 
 #include <algorithm>
 #include <array>
@@ -372,6 +373,7 @@ struct Racer {
     float completion = 0.0f;
     std::array<uint32_t, kLapsMax> splits{}; // the game's lap splits: race time (ms) at each line crossing, 0 = not reached
     std::string tag, tagId;
+    int32_t vr = -1, vrChange = 0; // the tag's VR after this race and the change, when the race counted for it (vr.h)
 };
 struct Snapshot {
     State state;
@@ -468,6 +470,7 @@ std::string RacerSummary(const Snapshot& s, uint32_t r, const std::string& file)
     o += ",\"player\":" + std::to_string(x.player);
     if (s.twist != cup_twist::Twist::Off) o += ",\"twist\":" + Json(cup_twist::TwistName(s.twist)) + ",\"coins\":" + std::to_string(s.coins[r]);
     if (!x.tagId.empty()) o += ",\"tag\":{\"id\":\"" + x.tagId + "\",\"name\":" + Json(x.tag) + "}";
+    if (x.vr >= 0) o += ",\"vr\":" + std::to_string(x.vr) + ",\"vrChange\":" + std::to_string(x.vrChange);
     else if (!x.tag.empty()) o += ",\"tag\":{\"id\":null,\"name\":" + Json(x.tag) + "}"; // ids file unreadable: no tag file
     else if (x.player != 0) o += ",\"guest\":" + Json("Guest P" + std::to_string(x.player));
     else o += ",\"cpu\":true";
@@ -703,6 +706,8 @@ void Finish(uint32_t scenarioAddress) {
         }
         x.tag = x.player != 0 ? front_end::TagOf(x.player - 1) : std::string();
         x.tagId = x.tag.empty() ? std::string() : front_end_profiles::IdOf(x.tag);
+        x.vr = x.player != 0 ? vr::LastVr(x.player - 1) : -1;
+        x.vrChange = x.player != 0 ? vr::LastChange(x.player - 1) : 0;
         s->players += x.player != 0;
         x.completion = ip.Valid() ? ip.Completion().Get() : 0.0f;
         // Crossed the line: completion reached laps + 1. A racer the race ended for (the game's estimate for those

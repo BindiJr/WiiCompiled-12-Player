@@ -51,13 +51,25 @@ void CheckBadLine() {
 
 void CheckLaterVersion() {
     const Parsed p = Parse("vr\t2\n0123456789abcdef 5130 5000\n");
-    Require(!p.clean, "a later version isn't written over");
+    Require(!p.clean && p.later, "a later version isn't written over");
+    Require(!Parse("vr\t1\ngarbage\n").later, "a bad line isn't a later version");
 }
 
 void CheckClamp() {
     const Parsed p = Parse(std::string(kHeader) + "\n0123456789abcdef 20000 0\n");
     Require(p.clean, "out-of-range values still read");
     Require(p.table.at("0123456789abcdef") == Rating{kMax, kMin}, "clamped to 1-9999");
+}
+
+void CheckHistory() {
+    const std::string h = "{\"v\":1,\"mode\":\"vs\",\"vr\":5104,\"vrChange\":104}\n"
+                          "{\"v\":1,\"mode\":\"battle\",\"vr\":4990,\"vrChange\":-10}\n"
+                          "{\"v\":1,\"mode\":\"vs\",\"place\":3}\n"
+                          "{\"v\":1,\"mode\":\"vs\",\"vr\":5218,\"vrChange\":114}\n";
+    const FromHistory f = LastFromHistory(h);
+    Require(f.race && f.battle && f.rating.race == 5218 && f.rating.battle == 4990, "the last VR of each kind");
+    const FromHistory none = LastFromHistory("{\"v\":1,\"mode\":\"vs\",\"place\":3}\n");
+    Require(!none.race && !none.battle && none.rating == Rating{}, "no VR recorded: 5000");
 }
 
 void CheckCrlf() {
@@ -77,6 +89,7 @@ int main() {
         CheckLaterVersion();
         CheckClamp();
         CheckCrlf();
+        CheckHistory();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "vr_file_tests: %s\n", e.what());
         return 1;

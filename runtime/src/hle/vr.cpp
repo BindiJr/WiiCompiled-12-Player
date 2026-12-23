@@ -49,6 +49,11 @@ bool g_loaded = false;
 // written over this session (as the name tag ids file); the ratings that did read are used and updated in memory.
 bool g_broken = false;
 std::array<int32_t, kPlayers> g_lastChange{};
+std::array<int32_t, kPlayers> g_lastVr = [] {
+    std::array<int32_t, kPlayers> a{};
+    a.fill(-1);
+    return a;
+}();
 bool g_lastCounted = false;
 
 std::filesystem::path File() { return RuntimeConfigFile::ApplicationDataDirectory() / "Stats" / "vr.txt"; }
@@ -75,13 +80,31 @@ void LoadOnce() {
         RT_LOGF("vr", "read %s: %zu ratings%c", file.string().c_str(), g_ratings.size(), 10);
         return;
     }
-    g_broken = true;
     std::filesystem::path aside = file;
     aside += ".unreadable-" + std::to_string(std::chrono::duration_cast<std::chrono::seconds>(
                                   std::chrono::system_clock::now().time_since_epoch()).count());
     std::filesystem::copy_file(file, aside, std::filesystem::copy_options::overwrite_existing, ec);
-    RT_LOGF("vr", "%s did not read cleanly (%zu bytes, %zu ratings kept): not written over this session; %s%c", file.string().c_str(),
-            text.size(), g_ratings.size(), ec ? "could NOT copy it aside" : ("copied to " + aside.string()).c_str(), 10);
+    const bool copied = !ec && std::filesystem::file_size(aside, ec) == text.size() && !ec;
+    // Repaired (user's rule, Dec 23) once the copy is on disk: the ratings that read are kept, a tag whose line didn't
+    // gets its last VR from its own race history, else 5000, and the next race saves a clean file. A later version's
+    // file, an unreadable one, or one that couldn't be copied aside is never written over this session.
+    g_broken = !copied || parsed.later || !readable;
+    RT_LOGF("vr", "%s did not read cleanly (%zu bytes, %zu ratings kept); %s; %s%c", file.string().c_str(), text.size(), g_ratings.size(),
+            copied ? ("copied to " + aside.string()).c_str() : "could NOT copy it aside",
+            g_broken ? "not written over this session" : "repaired from the race history, saved after the next race", 10);
+    if (g_broken) return;
+    const std::filesystem::path tags = file.parent_path() / "tags";
+    for (std::filesystem::directory_iterator it(tags, ec), end; !ec && it != end; it.increment(ec)) {
+        if (it->path().extension() != ".jsonl") continue;
+        const std::string id = it->path().stem().string();
+        if (g_ratings.count(id) != 0) continue;
+        std::ifstream in(it->path(), std::ios::binary);
+        const std::string history((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const vr_file::FromHistory h = vr_file::LastFromHistory(history);
+        g_ratings[id] = h.rating;
+        RT_LOGF("vr", "  tag %s: race %d%s, battle %d%s%c", id.c_str(), h.rating.race, h.race ? " (race history)" : " (not recorded: start)",
+                h.rating.battle, h.battle ? " (race history)" : " (not recorded: start)", 10);
+    }
 }
 
 // Written whole to a new file, then put in the old one's place, as the race ends (a few hundred bytes: the game can be
@@ -148,12 +171,14 @@ int32_t VrOf(uint32_t player, bool battle) {
     return it == g_ratings.end() ? kStart : battle ? it->second.battle : it->second.race;
 }
 
+int32_t LastVr(uint32_t player) { return player < kPlayers ? g_lastVr[player] : -1; }
 int32_t LastChange(uint32_t player) { return player < kPlayers ? g_lastChange[player] : 0; }
 bool LastRaceCounted() { return g_lastCounted; }
 
 void OnRaceEnd(CpuContext* ctx, uint32_t scenarioAddress) {
     ProbeCurvesOnce(ctx);
     g_lastChange.fill(0);
+    g_lastVr.fill(-1);
     g_lastCounted = false;
     const mkw::RaceScenario race(scenarioAddress);
     const mkw::Settings settings = race.Settings();
@@ -203,6 +228,7 @@ void OnRaceEnd(CpuContext* ctx, uint32_t scenarioAddress) {
         int32_t& value = battle ? r.battle : r.race;
         value = std::clamp(counted[i].before + counted[i].change, kMin, kMax);
         g_lastChange[counted[i].player - 1] = value - counted[i].before;
+        g_lastVr[counted[i].player - 1] = value;
         g_lastCounted = true;
         if (Probe()) {
             RT_LOGF("vr", "%s: player %u place %u team %d: %d -> %d (%+d)%c", battle ? "battle" : "race", counted[i].player,

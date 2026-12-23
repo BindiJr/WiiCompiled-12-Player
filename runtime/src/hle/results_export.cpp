@@ -360,8 +360,8 @@ extern "C" void RacedataScenario_UpdatePoints_8052e950(CpuContext* ctx) {
         results_export::OnPointsUpdated(scenario);
     }
     if (mkw::IsGuestPointer(scenario)) {
+        vr::OnRaceEnd(ctx, scenario);       // name tags' VR (vr.h): first, so the race's summaries carry it
         RaceStatsOnPointsUpdated(scenario); // (does nothing with MKW_RACE_STATS=0)
-        vr::OnRaceEnd(ctx, scenario);       // name tags' VR (vr.h)
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8052E950, RacedataScenario_UpdatePoints_8052e950, "RacedataScenario_UpdatePoints_8052e950");

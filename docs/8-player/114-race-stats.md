@@ -395,9 +395,14 @@ twist is set. The rules as built:
 - **The VR file** `UserData\Stats\vr.txt` (`vr_file.h`, unit test `mkw_vr_file_tests`): a `vr\t1` header, then
   "tag id, race VR, battle VR" a line, every line ending in a newline. Written whole to `vr.txt.new` and renamed over
   the old one as the race ends, so closing the game right after the results loses nothing. A file that doesn't read
-  cleanly (a bad line, cut short, a later version) is copied to `vr.txt.unreadable-<time>` and never written over that
-  session (as the tag ids file); the ratings that did read are used. Checked Dec 23 on copies: a second game started
-  from the first one's VR for every tag; a tag that sat out kept its VR; a cut-short file was kept and copied aside.
+  cleanly (a bad line, cut short) is copied to `vr.txt.unreadable-<time>`; once that copy is on disk at full size it is
+  repaired: the ratings that read are kept, a tag whose line didn't gets its last VR from its own race history (each
+  summary line in `Stats/tags/<id>.jsonl` carries `"vr"` and `"vrChange"` when the race counted for the tag: the last
+  "vs" line for race VR, the last "battle" line for battle VR), else 5000 (logged per tag), and the next race saves a
+  clean file. A later version's file, or one that couldn't be read or copied aside, is never written over that session.
+  (The tag ids file keeps its stricter rule: it says who is who.) Checked Dec 23 on copies: a second game started from
+  the first one's VR for every tag; a tag that sat out kept its VR; a file cut short (two tags lost) came back from the
+  history (4896 and 5026), the race built on them and saved a clean file, and a restart read it and went on.
   Not avoided: the name balloons, which move with the karts.
 - The name balloon over each kart reads "name <coin>N": the player's tag (doc 112) if they have one, else the
   character's name (English; a Mii reads "Medium Mii" and so on: its own name isn't read yet), the font's coin U+F068,
