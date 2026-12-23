@@ -54,12 +54,23 @@ the stand, the drivers and the rows all read the same numbers, and it happens af
 Mii's name or character), for the game's "You got 1st place!". Teams keep the game's "The blue team wins!".
 `PodiumWinnerLine`, from the rows' hook: the page sets its line just before the rows.
 
-**Level team cups** (`g_night.cup.teamsLevel`): both teams win (user, Dec 23). The winners' scene with the best three of
-each team on the stand, the others around it, both teams' rows, and "Both teams win!" for the game's "Tie".
-The game itself leaves the stand empty when no team won. `PodiumStand`, after the last row is filled and before
-`AwardsMgr::Init` runs, rewrites the awards scenario's teams as "on the stand" or not. The stand has six places
-(`0x807D341C`), so a winning team of seven or more has its best six there, as the game already did.
-The game's own tie scene (the losers' hill) worked too and was dropped: it looks like losing.
+**Level team cups** (`g_night.cup.teamsLevel`): both teams have won it, and it is shown as a tie (user, Dec 23): the
+winners' scene, everyone on the stand, both teams' rows and the game's own "Tie". The game leaves the stand empty when no
+team won. `PodiumStand`, after the last row is filled and before `AwardsMgr::Init` runs, rewrites the awards scenario's
+teams as "on the stand" or not, and its places as the order.
+
+**More than six on the stand** (a tie of four or more, a winning team of seven or more): the game has six places
+(`0x807D341C`), all in the middle of a stand 1250 across. `PodiumPlaceStand` sets one row along it, 1200 wide at most, as
+deep as the game's back four, spaced by the game's own three character sizes, the best nearest the middle. A tie has red
+on the left and blue on the right, as the rows. Nobody is scaled or behind another. A winning team of six or fewer, and a tie
+of up to three, is the game's.
+
+**The camera for a long row** (`PodiumPullBack`): the scene's camera is an animation (SCN0, held by the object at
+`0x809BD380`) that stops 1095 from the row and shows 570 to a side at 16:9, 420 at 4:3. When a row needs more, the keys of
+that stop are moved back in the loaded data: to 1240 for 12 at 16:9, 1700 at 4:3. The zoom, and the trophy's shot (its
+own animation), are the game's.
+
+A second row behind was tried first and dropped (user, Dec 23: no room, looks bad); so was the game's own tie scene.
 
 Always the winners' version: a cup is between the players and Cup is over names one of them (or a team) as its winner,
 also with CPUs ahead. The losers' version was run too (12 players on their karts on a hill): places being the players',
@@ -83,8 +94,8 @@ Headless, two one-race cups each (`MKW_TEST_FRONT_END_SETS=200`). Pictures: `not
 | 11 players on one character, with name tags | each has a figure, a tag and a colour |
 | Three Miis among 8 | each has its own face; a Mii winner is named |
 | Winner with the widest tag (8 W) | the line squeezes to fit |
-| Level battle, 12 players, and 8 without CPUs | three of each team on the stand, "Both teams win!", rows as on Cup is over |
-| Team VS, the team of eight wins | its best six on the stand |
+| Level battle: 12 (also with Bowser, Donkey Kong, Funky Kong, Wario), 8, 5 (3 and 2); 12 and 8 at 4:3 too | all in one row, in the picture, "Tie" |
+| Team VS, the team of eight wins | all eight on the stand |
 | Coin Runners, 8 players and CPUs | only the players in it |
 | A from frame 100 | the ceremony is skipped |
 | No A for 40 seconds | the results stay up |
@@ -93,7 +104,8 @@ Headless, two one-race cups each (`MKW_TEST_FRONT_END_SETS=200`). Pictures: `not
 Not run: a level Team VS cup, or a level cup with points in it (both level battles were 0-0), two real TVs, real controllers, a player leaving or joining between cups, Mark (offline).
 
 Test switches: `MKW_TEST_PODIUM=<frames>` (when player 1's A starts), `MKW_TEST_PODIUM_TEAM=<n>` (racers 1-n on one
-team), `MKW_TEST_PODIUM_LOSE=1` (the losers' version).
+team), `MKW_TEST_PODIUM_LOSE=1` (the losers' version), `MKW_TEST_PODIUM_CHARS=3.9.22...` (racers 1, 2, 3... as these
+characters).
 
 ## 5. Open
 

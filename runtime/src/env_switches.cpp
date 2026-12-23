@@ -215,6 +215,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_TEST_PAD_DROP", Tier::Test},
     {"MKW_TEST_PAD_START", Tier::Test},
     {"MKW_TEST_PODIUM", Tier::Test},
+    {"MKW_TEST_PODIUM_CHARS", Tier::Test},
     {"MKW_TEST_PODIUM_LOSE", Tier::Test},
     {"MKW_TEST_PODIUM_TEAM", Tier::Test},
     {"MKW_TEST_POW", Tier::Test},
