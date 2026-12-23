@@ -679,6 +679,7 @@ void TagsStartPicks(); // menu_front_end_tags.part.h, as the two below
 void TagsKeepPicks();
 void SwapTags(uint32_t a, uint32_t b);
 void SwapCupIds(uint32_t a, uint32_t b); // menu_front_end_cups.part.h, as the two below
+void SeatCupPlayers();
 void MarkLastRace(bool loading = false);
 void WriteCupTotals(const mkw::RaceScenario& menu);
 uint32_t CupTwist();
@@ -1504,6 +1505,7 @@ void CloseGaps() {
 
 void StartRace(CpuContext* ctx) {
     CloseGaps();
+    SeatCupPlayers();
     g_fe.players = std::clamp<uint32_t>(JoinedCount(), 2, kMaxLocals);
     g_fe.teams = g_fe.mode != 0;
     TagsKeepPicks();
@@ -2481,6 +2483,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             g_fe.onPage = true;
             g_fe.backModel = -1;
             g_fe.pageFrames = 0;
+            g_fe.joinedAt = 0u - 1000u; // (nobody has just joined: a join on the last visit made Go deaf around the same frame of this one)
             g_fe.pageShownAt = NowSeconds();
             g_fe.waitPort = -1;
             g_fe.goneFor.fill(0);

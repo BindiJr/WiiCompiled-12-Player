@@ -31,6 +31,14 @@ struct CupFlow {
 CupFlow g_cup;
 
 void SwapCupIds(uint32_t a, uint32_t b) { std::swap(g_cup.id[a], g_cup.id[b]); }
+// The night's players on their ports: their numbers, colours and faces on the cup pages. With everyone's picks in, and
+// again as the race starts, once the empty places have closed up (until Dec 23, 2026 the pages kept the old numbers).
+void SeatCupPlayers() {
+    const std::lock_guard<std::mutex> lock(g_nightMutex);
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        g_cup.id[p] = (g_fe.joined >> p & 1u) != 0 ? g_night.Enter(g_cup.id[p], g_tags[p].name, p, g_fe.card[p]) : 0u;
+    }
+}
 bool PanelScreen() { return g_fe.screen == kScreenTeams || g_fe.screen == kScreenTvs; }
 bool CupScreen() { return g_fe.screen >= kScreenTwist; }
 
@@ -56,11 +64,9 @@ uint32_t TwistLit() {
 // Everyone's picks are in, or the next race or cup follows: the cup the race belongs to, its twist, then the course.
 void NextRace() {
     bool fresh = false;
+    SeatCupPlayers();
     {
         const std::lock_guard<std::mutex> lock(g_nightMutex);
-        for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-            g_cup.id[p] = (g_fe.joined >> p & 1u) != 0 ? g_night.Enter(g_cup.id[p], g_tags[p].name, p, g_fe.card[p]) : 0u;
-        }
         fresh = g_night.Start(static_cast<int>(SeriesLength()), TeamsMode(), Battle(), !Battle() && g_fe.twist != kTwistOff);
     }
     if (fresh && (g_cup.twistCup != g_night.cup.number || g_cup.twistRule != g_fe.twist || g_night.cup.coins != (g_cup.twist != 0))) {
