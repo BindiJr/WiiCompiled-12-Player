@@ -403,8 +403,9 @@ void DropMiiModel(CpuContext* ctx, uint32_t p) {
 }
 
 // Test switch MKW_TEST_FRONT_END_SETS=<n> (with MKW_TEST_FRONT_END and MKW_TEST_FRONT_END_BACK=end): the test plays on
-// after its first race, through the page's own presses: everyone votes on Courses / Arenas, and at a set's end player 1
-// presses A on Go, everyone picks (TVs, character, vehicle, drift, teams), until n sets are done. With MKW_CAPTURE_DIR a
+// after its first race, through the page's own presses: everyone votes on Courses / Arenas, and at a cup's end player 1
+// goes on: Last cup before the n-th; before that Y after the first (to Join, Go, everyone picks: TVs, character, vehicle,
+// drift, teams), else Next cup; until n cups are done. With MKW_CAPTURE_DIR a
 // picture of each return (fe-return-NN).
 void FrontEndSetsTest() {
     // N sets as the rules have them, or NRR: N sets of 1 << RR races (201: two sets of 2; 103: one of 8).
@@ -425,23 +426,30 @@ void FrontEndSetsTest() {
         if (const mkw::SectionParams params = mkw::SectionParams::Get(); Battle() && params.Valid()) {
             RT_LOGF("eight-view", "front end: test: battle wins: blue %u, red %u, of %u%c", params.BattleWins(0).Get(), params.BattleWins(1).Get(),
                     params.RaceLimit().Get(), 10);
-            if (g_fe.screen == 0) params.BattleWins(0).Set(2), params.BattleWins(1).Set(1);
+            if (g_fe.screen == kScreenCupOver) params.BattleWins(0).Set(2), params.BattleWins(1).Set(1);
         }
-        if (g_fe.screen == 0 && s_set >= s_sets) RT_LOGF("eight-view", "front end: test: all %u sets done%c", s_sets, 10);
+        if (g_fe.screen == kScreenCupOver && s_set >= s_sets) RT_LOGF("eight-view", "front end: test: all %u sets done%c", s_sets, 10);
     }
     if (f < 90 || f % 30 != 0 || PageChanging()) return;
     if (g_fe.screen == 0) {
-        if (s_set >= s_sets) return;
-        ++s_set;
         RT_LOGF("eight-view", "front end: test: set %u: player 1's A on Go%c", s_set, 10);
         (void)LobbyPress(Picker(), PAD_BUTTON_A);
+        return;
+    }
+    if (g_fe.screen == kScreenCupOver) {
+        if (s_set >= s_sets) return;
+        ++s_set;
+        const uint16_t press = s_set == s_sets ? PAD_BUTTON_A : s_set == 2 ? PAD_BUTTON_Y : PAD_BUTTON_A;
+        if (s_set == s_sets) CupPagePress(Picker(), PAD_BUTTON_DOWN);
+        RT_LOGF("eight-view", "front end: test: set %u: %s%c", s_set, s_set == s_sets ? "Last cup" : press == PAD_BUTTON_Y ? "Y, Join first" : "Next cup", 10);
+        CupPagePress(Picker(), press);
         return;
     }
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
         if ((g_fe.joined >> p & 1u) == 0) continue;
         if (g_fe.screen == 1 && g_fe.stage[p] != kStageDone) CharsStep(p, PAD_BUTTON_A);
         else if (g_fe.screen == 2 && g_fe.seriesRaces > 0) CoursesStep(p, PAD_BUTTON_A);
-        else if (g_fe.screen >= kScreenTeams && (g_fe.ready >> p & 1u) == 0) PanelStep(p, PAD_BUTTON_A);
+        else if (PanelScreen() && (g_fe.ready >> p & 1u) == 0) PanelStep(p, PAD_BUTTON_A);
     }
 }
 
