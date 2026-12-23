@@ -19,7 +19,7 @@
 # stops the game and reads that run's console.log:
 #   - "race screens 4 -> N" with the case's N
 #   - "test: ending the race"
-#   - none of "unmapped guest touch", "Runtime error", any "ERROR" line (the guest heap check's included) or
+#   - none of "unmapped guest touch", "guest NULL pointer dereference", "Runtime error", any "ERROR" line (the guest heap check's included) or
 #     an audio guard overrun, and no crash* file in the run's log folder
 # Each case takes a pass/fail test slot (Test-Slot.ps1): at most 2 pass/fail games machine-wide, none while a timing
 # run holds or waits for the PC or a WiiCompiled.exe runs that was not started through the slots (someone playing).
@@ -385,6 +385,14 @@ $cases = @(
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: start: 8 players, 1 TV, teams, course 0x[0-9A-F]{2}, section 0x2B', 'front end: test: Quit', 'front end: battle vehicles: every player on a standard kart or bike',
                   'front end: teams: red 2 3 5 7, blue 1 4 6 8', 'front end: race teams: B R R B R B R B .*\(the picks\)'); Forbid = @('not a standard kart or bike', 'NOT the picks', 'front end: screens \(') }
+    # A battle start puts players 9-12 on the battle karts: their kart archives are loaded again with the drivers riding.
+    # Until Dec 22, 2026 the drivers kept the freed archives' animations and the game stopped there (menu_models.part.h,
+    # DriverOffKartAnims).
+    @{ Name = 'FEBATTLE12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit'; MKW_TEST_FRONT_END_MODE = '2'; MKW_TEST_DISPLAYS = '2' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)'
+       Expect = @('front end: start: 12 players, 2 TVs, teams, course 0x[0-9A-F]{2}, section 0x2B', 'front end: battle vehicles: every player on a standard kart or bike',
+                  'menu: player 9''s driver off the old karts'' animations', 'menu: player 12''s karts \(.*-allkart_BT\) loaded', 'race screens 4 -> 12', 'front end: test: Quit')
+       Forbid = @('not a standard kart or bike', 'NOT the picks') }
     @{ Name = 'FECOIN8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit'; MKW_TEST_FRONT_END_MODE = '3' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: start: 8 players, 1 TV, teams, course 0x[0-9A-F]{2}, section 0x2B', 'front end: test: Quit') }
@@ -812,6 +820,9 @@ function Complete-Case($s) {
             if ($text -notmatch 'test: ending the race') { $why += 'race never ended' }
         }
         if ($text -match 'unmapped guest touch(?!es)') { $why += 'unmapped guest touch' }
+        # (The runtime logs only a run's first NULL read or write and lets it pass; real hardware stops there.)
+        $nullTouch = [regex]::Match($text, 'guest NULL pointer dereference: \w+ at 0x[0-9A-Fa-f]+ active=0x[0-9A-Fa-f]+')
+        if ($nullTouch.Success) { $why += $nullTouch.Value }
         if ($text -match 'Runtime error') { $why += 'Runtime error' }
         # Lines the runtime marks as errors: heap check, grown-manager misses, [dvd] and others. In the 40 runs
         # before this check was added the only one was a real failure (no DVD root).

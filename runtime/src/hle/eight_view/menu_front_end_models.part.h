@@ -342,17 +342,7 @@ void LeaveSharedModel(CpuContext* ctx, uint32_t p) {
     }
     const uint32_t model = g_feModelPtr[p];
     if (!shared || !IsGuestPointer(model) || Memory::Read32(model + 16) == 0) return;
-    const uint32_t director = Memory::Read32(model + 4);
-    const uint32_t own = Memory::Read32(model + 12);
-    if (IsGuestPointer(director) && IsGuestPointer(own) && Memory::Read32(director + 40) != own) {
-        const CpuContext saved = *ctx;
-        ctx->gpr[3] = director;
-        ctx->gpr[4] = own;
-        ctx->gpr[5] = 0;
-        MKW_GUEST_FUNC(8055F7D8)(ctx); // ModelDirector::ChangeTransformator
-        *ctx = saved;
-    }
-    Memory::Write32(model + 16, 0);
+    DriverOffKartAnims(ctx, model);
     RT_LOGF("eight-view", "front end: model %u: off character %d, shared: its kart animations cleared%c", p + 1, character, 10);
 }
 

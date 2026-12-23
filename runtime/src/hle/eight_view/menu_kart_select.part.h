@@ -285,17 +285,7 @@ void DetachExtraDriverAnims(CpuContext* ctx, uint32_t i) {
     if (!IsGuestPointer(driver) || Memory::Read32(driver + 16) == 0) {
         return; // never prepared: nothing points into the archive
     }
-    const uint32_t director = Memory::Read32(driver + 4);
-    const uint32_t own = Memory::Read32(driver + 12);
-    if (IsGuestPointer(director) && IsGuestPointer(own) && Memory::Read32(director + 40) != own) {
-        const CpuContext saved = *ctx;
-        ctx->gpr[3] = director;
-        ctx->gpr[4] = own;
-        ctx->gpr[5] = 0;
-        MKW_GUEST_FUNC(8055F7D8)(ctx); // ModelDirector::ChangeTransformator
-        *ctx = saved;
-    }
-    Memory::Write32(driver + 16, 0);
+    DriverOffKartAnims(ctx, driver);
     RT_LOGF("eight-view", "menu: player %u's driver off the old karts' animations%c", 5 + BankFirst() + i, 10);
 }
 
