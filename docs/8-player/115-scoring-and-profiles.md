@@ -158,13 +158,14 @@ name then leaves the lists, and player 1 can bring it back under Deleted names.
 - For someone who wants their data really gone, that's a job outside the game: deleting their files by hand.
 
 **Rename keeps everything.** That needs a hidden permanent id per name, which doc 114 also proposes (16 hex digits, a new
-last field in `name-tags.txt`). I agree with that design. Names saved before it get an id the next time they're saved.
+last field in `name-tags.txt`). Agreed with the race stats worker on Dec 23; not built. Names saved before it get an id the next time they're saved.
 
 ## 8. Order to build
 
 1. The permanent id per name, before many races are recorded.
 2. The cup on Courses and the Cup is over page. Useful without VR.
-3. VR: worked out after each race from doc 114's race files, so it can be recalculated if a rule changes.
+3. VR: worked out after each race from doc 114's race files, so it can be recalculated if a rule changes. Those files
+   don't say yet which night or cup a race belonged to (only its number in the set); cups won and the night need that.
 4. VR on the results page.
 5. The Players screen.
 
