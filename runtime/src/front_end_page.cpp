@@ -1965,8 +1965,9 @@ RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t 
         SetBox("al" + n, pad, areaTop + (areaH - ah) / 2, aw, ah);
         SetBox("ar" + n, pad + mw - aw, areaTop + (areaH - ah) / 2, aw, ah);
     } else if (slim || classic) { // (under the vehicle's name, where the drift comes next)
-        SetBox("al" + n, tx, endY, (tw - gap) / 2, driftH + 16);
-        SetBox("ar" + n, tx + tw - (tw - gap) / 2, endY, (tw - gap) / 2, driftH + 16);
+        const int high = std::min(driftH + 16, endH); // (inside the panel where the drift is one row)
+        SetBox("al" + n, tx, endY, (tw - gap) / 2, high);
+        SetBox("ar" + n, tx + tw - (tw - gap) / 2, endY, (tw - gap) / 2, high);
     } else {
         SetBox("al" + n, tx, vehY, aw, 2 * lineH);
         SetBox("ar" + n, tx + tw - aw, vehY, aw, 2 * lineH);
