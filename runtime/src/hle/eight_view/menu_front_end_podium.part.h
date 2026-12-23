@@ -97,6 +97,10 @@ bool PreparePodium() {
     std::array<int, mkw::kRacerCount> placeByte = g_podium.place;
     g_podium.row.fill(-1);
     if (teams) {
+        // Test: racers 1-N on team 0, the rest on team 1 (a team of more than six), whatever the cup had.
+        if (const uint32_t n = EnvU("MKW_TEST_PODIUM_TEAM", 0); n != 0) {
+            for (uint32_t r = 0; r < mkw::kRacerCount; ++r) menu.Player(r).Team().Set(r < n ? 0u : 1u);
+        }
         std::array<int, 2> size{}, next{};
         for (uint32_t r = 0; r < mkw::kRacerCount; ++r) size[menu.Player(r).Team().Get() & 1u] += g_podium.place[r] != 0 ? 1 : 0;
         for (int p = 1; p <= place; ++p) {
