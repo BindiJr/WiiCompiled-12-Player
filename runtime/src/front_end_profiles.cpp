@@ -158,7 +158,10 @@ void Load(const std::filesystem::path& file) {
             ++given;
         }
     }
-    RT_LOGF("front-end", "front end: name tags: %zu loaded (%zu new ids)%c", g_tags.size(), given, 10);
+    // New ids are kept at once (only the ids file is written; the tags file stays as it was), or they would change at every
+    // start until something saved.
+    const bool kept = given == 0 || SaveIds();
+    RT_LOGF("front-end", "front end: name tags: %zu loaded (%zu new ids%s)%c", g_tags.size(), given, kept ? "" : ", NOT saved", 10);
 }
 bool Save() {
     if (g_file.empty()) return false;
