@@ -427,6 +427,16 @@ $cases = @(
     @{ Name = 'FE8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: start: 8 players, 1 TV', 'front end: test: Quit', 'front end: drift \(M Modern, C Classic\): [MC]( [MC]){7}') ; Forbid = @('Dual display canvas on') }
+    # A cup's twist (its coin counts are written over the race's racers while the HUD draws): 2 players without CPUs, where
+    # Raceinfo's list is only 2 long (60 s of race: it wrote past the list and crashed mid-race), and 12 players on two TVs.
+    @{ Name = 'TWIST2'; CapSub = 'twist2'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '60'; $e }) + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '2'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'
+                                                                  MKW_TEST_FRONT_END_VS_RULES = '30'; MKW_TEST_FRONT_END_TWIST = '4'; MKW_TEST_TWIST_COINS = '0,1,3,5'; MKW_CAPTURE_FRAMES = '1900,2500,3500' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 2; Timeout = 400; Until = 'front end: our page \(visit 2\)'
+       Expect = @('front end: start: 2 players', 'CPUs off', 'race: twist \w+, 2 racers', 'race end: twist') }
+    @{ Name = 'TWIST12'; CapSub = 'twist12'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '30'; $e }) + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2'
+                                                                  MKW_TEST_FRONT_END_TWIST = '4'; MKW_TEST_TWIST_COINS = '0,1,3,5'; MKW_CAPTURE_FRAMES = '1900,2300,2700' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 400; Until = 'front end: our page \(visit 2\)'
+       Expect = @('front end: start: 12 players, 2 TVs', 'race: twist \w+, 12 racers', 'race end: twist') }
     # The front end's other modes and counts (doc 102 s1.4, the hidden-state pass): team VS to its results, battle and Coin
     # Runners quit mid-round, 2 players (the 2-local race section 0x21).
     @{ Name = 'FETEAM12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_MODE = '1'; MKW_TEST_DISPLAYS = '2' }
