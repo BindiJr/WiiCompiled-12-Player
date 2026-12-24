@@ -522,6 +522,13 @@ void SuddenLeave(uint32_t seat) { // (they have left before it: with one leader 
         }
         RT_LOGF("eight-view", "front end: the night won by %u (the only leader still here)%c", id, 10);
         SuddenEnd();
+        // Everyone is back in their seat with the page still up (after a race the section is made again). The game has one driver
+        // model a character, riding the kart archive of the seat that loaded it last: a leader back in seat 5-12, whose karts
+        // passed for loaded, rode the seat they raced in's, just replaced, and the game crashed. So those seats load theirs again.
+        for (uint32_t p = kNativeLocals; p < kMaxLocals; ++p) {
+            const BankScope bank((p - kNativeLocals) / kNativeLocals);
+            Bank().kartCharacter[(p - kNativeLocals) % kNativeLocals] = -1;
+        }
         g_fe.seriesRaces = 0;
         g_cup.pick = 0;
         ToCupScreen(kScreenCupOver);
