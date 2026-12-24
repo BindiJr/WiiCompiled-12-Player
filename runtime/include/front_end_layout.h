@@ -608,6 +608,23 @@ constexpr CupRows CupRowsFor(int rows, int gap = 0) { // (gap: left free somewhe
     const int pitch = std::min(62, (kCupBottom - kCupTop - gap) / std::max(rows, 1));
     return {pitch, pitch - 6};
 }
+// The end tables (a cup's, the night's): each winner's row larger, the others a little lower for it. Not when they would get
+// too low to read, nor when everyone has won (nothing to stand out from): then all alike.
+constexpr int kWinnerOut = 8;       // (and wider: this far out on each side)
+constexpr int kWinnerPercent = 124; // (its height, of the others')
+struct EndRows {
+    int pitch, h, big; // (big: a winner's height; the row after it 6 further down, as the others)
+    constexpr float Grow() const { return static_cast<float>(big) / static_cast<float>(h); }
+};
+constexpr EndRows EndRowsFor(int rows, int winners, int gap) {
+    const CupRows even = CupRowsFor(rows, gap);
+    if (winners <= 0 || winners >= rows) return {even.pitch, even.h, even.h};
+    for (int pitch = even.pitch; pitch - 6 >= 38; --pitch) {
+        const int big = (pitch - 6) * kWinnerPercent / 100;
+        if ((rows - winners) * pitch + winners * (big + 6) + gap <= kCupBottom - kCupTop) return {pitch, pitch - 6, big};
+    }
+    return {even.pitch, even.h, even.h};
+}
 // The night is over: across a row past the name, what ordered those level on cups (points, or words), then the cups, big.
 constexpr int kNightGap = 16; // (between those who won a cup and those who didn't)
 struct NightColumns {

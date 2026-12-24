@@ -92,6 +92,16 @@ int main() {
             const CupRows r2 = CupRowsFor(n, kNightGap);
             if (n * r2.pitch + kNightGap > kCupBottom - kCupTop || r2.h < 38) Fail("night over: the rows", width, n, {});
         }
+        for (int n = 1; n <= kCupRowsMost; ++n) { // the end tables with 0 to n winners' rows larger
+            for (int big = 0; big <= n; ++big) {
+                for (const int gap : {0, kNightGap}) {
+                    const EndRows r3 = EndRowsFor(n, big, gap);
+                    if ((n - big) * r3.pitch + big * (r3.big + 6) + gap > kCupBottom - kCupTop || r3.h < 38 || r3.big < r3.h) Fail("end table: the rows", width, n, {big, gap, r3.h, r3.big});
+                    if (big == 1 && n > 1 && n <= 12 && r3.big < r3.h * 120 / 100) Fail("end table: the winner's row", width, n, {});
+                }
+            }
+        }
+        if (cp.x - kWinnerOut < s.left || cp.x + cp.tableW + kWinnerOut + 8 > cp.sideX) Fail("end table: the winner's row is wider", width, 0, {});
         const NightColumns nc = NightColumnsFor(cp.tableW);
         if (nc.points - NightColumns::kPointsW < nc.name + 200 || nc.words < nc.name + 200 || nc.right - nc.words < 190 || nc.right > nc.cups - NightColumns::kCupsW ||
             nc.cupsUnit + NightColumns::kCupsUnitW > cp.tableW) Fail("night over: the columns", width, 0, {nc.words, 0, nc.right - nc.words, 0});

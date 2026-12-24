@@ -2935,9 +2935,11 @@ void DrawTable(bool over) {
     const bool nightEnd = over && night.over;
     const int withCups = nightEnd ? static_cast<int>(std::count_if(rows.begin(), rows.begin() + count, [](const TableRow& t) { return t.coins > 0; })) : 0;
     const bool gapped = withCups > 0 && withCups < count;
-    const CupRows size = CupRowsFor(count, gapped ? kNightGap : 0);
-    const int h = size.h, w = over ? at.tableW : at.w;
-    const float k = static_cast<float>(h) / 56.0f;
+    // The end tables: each winner's row larger, not only lit (the user, Dec 24).
+    const int winners = over ? static_cast<int>(std::count_if(rows.begin(), rows.begin() + count, [](const TableRow& t) { return t.live; })) : 0;
+    const EndRows size = EndRowsFor(count, winners, gapped ? kNightGap : 0);
+    const int w = over ? at.tableW : at.w;
+    int top = kCupTop;
     const bool showCoins = cup.coins && !nightEnd;
     const NightColumns nc = NightColumnsFor(at.tableW);
     for (int i = 0; i < kCupRowsMost; ++i) {
@@ -2945,22 +2947,31 @@ void DrawTable(bool over) {
         SetClass("cuR" + n, "hide", i >= count);
         if (i >= count) continue;
         const TableRow& t = rows[static_cast<size_t>(i)];
-        SetBox("cuR" + n, at.x, kCupTop + i * size.pitch + (gapped && i >= withCups ? kNightGap : 0), w, h);
+        // (`out`: a larger row's pieces stay where the others' are; `grown`: how far its last column's words start sooner, to
+        // end where the others' do. What ordered them, before the cups, stays small.)
+        const bool big = over && t.live && size.big > size.h;
+        const int h = big ? size.big : size.h, out = big ? kWinnerOut : 0;
+        const float small = static_cast<float>(size.h) / 56.0f, k = static_cast<float>(h) / 56.0f;
+        const auto grown = [&](int wide) { return static_cast<int>(static_cast<float>(wide) * (k - small)); };
+        if (gapped && i == withCups) top += kNightGap;
+        SetBox("cuR" + n, at.x - out, top, w + 2 * out, h);
+        top += h + 6;
         SetClasses("cuR" + n, t.team >= 0 ? std::string(t.team == 0 ? "crow glass tred" : "crow glass tblue") : (t.playing ? "crow pl p" + std::to_string(t.player->port + 1) + (t.lit ? " lit" : "") : std::string("crow glass")) + (t.here ? "" : " left"));
         const char* const st = t.live ? "t-lit" : "t-white";
         const std::string right = "cr ", leftText = "cl ";
         // (Across: the places of the mockup, squeezed or spread with the page past the names.)
-        const auto x = [&](int x16) { return over ? x16 * w / 1190 : at.At(x16); };
-        const int name = t.team >= 0 ? 124 : 272, first = nightEnd ? (t.words != nullptr ? nc.words : nc.points - NightColumns::kPointsW) - 8 : over ? (showCoins ? x(780) : x(960)) : x(800);
-        PlaceText("cuP" + n, 0, 104, h, 52 * k, (right + st).c_str(), t.rank > 0 ? Ordinal(t.rank) : "");
+        const auto x = [&](int x16) { return over ? x16 * w / 1190 + out : at.At(x16); };
+        const int name = (t.team >= 0 ? 124 : 272) + out, first = nightEnd ? (t.words != nullptr ? nc.words : nc.points - NightColumns::kPointsW) - 8 + out : over ? (showCoins ? x(780) : x(960)) : x(800);
+        PlaceText("cuP" + n, 0, 104 + out - (big ? 4 : 0), h, 52 * k, (right + st).c_str(), t.rank > 0 ? Ordinal(t.rank) : "");
         SetClass("cuF" + n, "hide", t.team >= 0);
         SetClass("cuT" + n, "hide", t.team >= 0 || !t.playing);
         if (t.team < 0) {
-            const int face = h * 52 / 56, th = std::min(34, h - 8);
-            SetBox("cuF" + n, 146 - face / 2, (h - face) / 2 - 2, face, face);
+            const int face = std::min(h * 52 / 56, 60), th = big ? std::min(40, h - 8) : std::min(34, h - 8), tw = big ? 90 : 78;
+            SetBox("cuF" + n, 146 + out - face / 2 - (big ? 2 : 0), (h - face) / 2 - 2, face, face);
             SetSrc("cuF" + n, NightFace(*t.player, t.playing));
             SetClasses("cuT" + n, "tag p" + std::to_string(t.player->port + 1) + (t.playing ? "" : " hide"));
-            SetBox("cuT" + n, 180, (h - th) / 2 - 2, 78, th);
+            SetBox("cuT" + n, 180 + out - (big ? 6 : 0), (h - th) / 2 - 2, tw, th);
+            SetProp("cuT" + n, "font-size", th > 34 ? "42dp" : "36dp");
             SetProp("cuT" + n, "line-height", std::to_string(th - 4) + "dp");
             SetText("cuT" + n, "P" + std::to_string(t.player->port + 1));
         }
@@ -2968,14 +2979,15 @@ void DrawTable(bool over) {
                   t.team >= 0 ? (t.team == 0 ? "Red Team" : "Blue Team") : NightName(*t.player, t.playing));
         if (nightEnd) { // (cups decide the night: big, at the right. What ordered those level on them: small, before it)
             SetClass("cuA" + n, "hide", t.words != nullptr);
-            if (t.words == nullptr) PlaceText("cuA" + n, nc.points - NightColumns::kPointsW, NightColumns::kPointsW, h, 46 * k, "cr sub t-white", std::to_string(t.total));
-            if (t.words == nullptr) PlaceText("cuC" + n, nc.unit, NightColumns::kUnitW, h, 32 * k, "cl sub t-white", t.total == 1 ? "pt" : "pts");
-            else PlaceText("cuC" + n, nc.words, nc.right - nc.words, h, 40 * k, "cr sub t-white", t.words);
+            if (t.words == nullptr) PlaceText("cuA" + n, nc.points - NightColumns::kPointsW + out, NightColumns::kPointsW, h, 46 * small, "cr sub t-white", std::to_string(t.total));
+            if (t.words == nullptr) PlaceText("cuC" + n, nc.unit + out, NightColumns::kUnitW, h, 32 * small, "cl sub t-white", t.total == 1 ? "pt" : "pts");
+            else PlaceText("cuC" + n, nc.words + out, nc.right - nc.words, h, 40 * small, "cr sub t-white", t.words);
             SetClass("cuI" + n, "hide", true);
             SetClass("cuG" + n, "hide", true);
             const std::string how = std::string(t.coins == 0 ? "none " : "") + st;
-            PlaceText("cuO" + n, nc.cups - NightColumns::kCupsW, NightColumns::kCupsW, h, 63 * k, (right + how).c_str(), std::to_string(t.coins));
-            PlaceText("cuU" + n, nc.cupsUnit, NightColumns::kCupsUnitW, h, 38 * k, (leftText + how).c_str(), t.coins == 1 ? "cup" : "cups");
+            const int sooner = grown(t.coins == 1 ? 46 : 60);
+            PlaceText("cuO" + n, nc.cups - NightColumns::kCupsW + out - sooner, NightColumns::kCupsW, h, 63 * k, (right + how).c_str(), std::to_string(t.coins));
+            PlaceText("cuU" + n, nc.cupsUnit + out - sooner, NightColumns::kCupsUnitW, h, 38 * k, (leftText + how).c_str(), t.coins == 1 ? "cup" : "cups");
             continue;
         }
         SetClass("cuA" + n, "hide", over);
@@ -2989,7 +3001,7 @@ void DrawTable(bool over) {
                       (over ? "" : "+") + std::to_string(t.coins));
             SetBox("cuI" + n, edge - room - icon + (over ? 14 : 0), (h - icon) / 2 - 2, icon, icon);
         }
-        const int total = over ? x(1080) : x(1310);
+        const int total = over ? x(1080) - grown(t.total == 1 ? 29 : 43) : x(1310);
         PlaceText("cuO" + n, total - 110, 110, h, 63 * k, (right + st).c_str(), std::to_string(t.total));
         PlaceText("cuU" + n, total + 9, 70, h, 38 * k, (leftText + st).c_str(), t.total == 1 ? "pt" : "pts");
         SetClass("cuG" + n, "hide", over);
