@@ -331,6 +331,37 @@ uint32_t DualDisplayCellOf(uint32_t screens, uint32_t screen) {
     }
     return static_cast<uint32_t>(cellOf[screen]);
 }
+// The split with n[d] screens on display d: screens with a choice (half) in screen order, the others in the cells left.
+void FillDualSplit(const GridShape& base, const std::array<int32_t, kMaxScreens>& half, const std::array<uint32_t, 2>& n) {
+    const uint32_t screens = base.screens;
+    g_split.count = n;
+    g_split.cols = {DisplayGridColumns(n[0]), DisplayGridColumns(n[1])};
+    std::array<uint32_t, 2> next{0, 0};
+    for (uint32_t s = 0; s < screens; ++s) {
+        if (half[s] >= 0) {
+            g_split.side[s] = static_cast<uint8_t>(half[s]);
+            g_split.index[s] = static_cast<uint8_t>(next[static_cast<uint32_t>(half[s])]++);
+        }
+    }
+    for (uint32_t s = 0; s < screens; ++s) {
+        if (half[s] < 0) {
+            const uint32_t d = next[0] < n[0] ? 0u : 1u;
+            g_split.side[s] = static_cast<uint8_t>(d);
+            g_split.index[s] = static_cast<uint8_t>(next[d]++);
+        }
+    }
+    uint32_t col = 0;
+    for (uint32_t d = 0; d < 2; ++d) {
+        for (uint32_t c = 0; c < g_split.cols[d]; ++c) {
+            g_split.columnRows[col++] = static_cast<uint8_t>(DisplayGridRows(n[d]));
+        }
+    }
+    g_split.grid = base;
+    g_split.grid.columns = col;
+    g_split.grid.rows = std::max(DisplayGridRows(n[0]), DisplayGridRows(n[1]));
+    g_split.grid.columnRows = g_split.columnRows.data(); // (so the dividers are drawn line by line, DrawGridDividers)
+    g_split.uneven = true;
+}
 // The uneven split (above) for this race, from Screen Settings' choices: worked out at race setup (Activate), when
 // a display's choices pass its half of the even grid (`base`, doc 91's 4x2 or 6x2). Screens with a choice go to their
 // display in screen order; the others (CPUs' and TV screens) fill the left display's free cells, then the right's,
@@ -367,33 +398,30 @@ void ComputeDualSplit(const GridShape& base) {
         }
         ++n[d];
     }
-    g_split.count = n;
-    g_split.cols = {DisplayGridColumns(n[0]), DisplayGridColumns(n[1])};
-    std::array<uint32_t, 2> next{0, 0};
-    for (uint32_t s = 0; s < screens; ++s) {
-        if (half[s] >= 0) {
-            g_split.side[s] = static_cast<uint8_t>(half[s]);
-            g_split.index[s] = static_cast<uint8_t>(next[static_cast<uint32_t>(half[s])]++);
-        }
+    FillDualSplit(base, half, n);
+}
+// 2-4 players on two displays from our front end: only their own screens, each on the display its player chose, no CPU's
+// or TV screen (ActivateSmallSplit). False when a display has nobody or a player has no choice: nothing is split.
+bool ComputeSmallSplit(uint32_t players) {
+    g_split = {};
+    if (!DualDisplay() || EightViewMenuPlayers() > kNativeLocals || players < 2 || players > kNativeLocals) {
+        return false;
     }
-    for (uint32_t s = 0; s < screens; ++s) {
-        if (half[s] < 0) {
-            const uint32_t d = next[0] < n[0] ? 0u : 1u;
-            g_split.side[s] = static_cast<uint8_t>(d);
-            g_split.index[s] = static_cast<uint8_t>(next[d]++);
+    std::array<int32_t, kMaxScreens> half{};
+    std::array<uint32_t, 2> count{};
+    for (uint32_t s = 0; s < players; ++s) {
+        half[s] = EightViewMenuScreenChoice(s);
+        if (half[s] != 0 && half[s] != 1) {
+            return false;
         }
+        ++count[static_cast<uint32_t>(half[s])];
     }
-    uint32_t col = 0;
-    for (uint32_t d = 0; d < 2; ++d) {
-        for (uint32_t c = 0; c < g_split.cols[d]; ++c) {
-            g_split.columnRows[col++] = static_cast<uint8_t>(DisplayGridRows(n[d]));
-        }
+    if (count[0] == 0 || count[1] == 0) {
+        return false;
     }
-    g_split.grid = base;
-    g_split.grid.columns = col;
-    g_split.grid.rows = std::max(DisplayGridRows(n[0]), DisplayGridRows(n[1]));
-    g_split.grid.columnRows = g_split.columnRows.data(); // (so the dividers are drawn line by line, DrawGridDividers)
-    g_split.uneven = true;
+    // (The game's own 4-player sizes: DisplayHud.)
+    FillDualSplit(GridShape{players, 2, 2, 1.0f, 1.0f, 1.0f, 0.70f, 0.0f, false}, half, count);
+    return true;
 }
 CellPos CellAt(const GridShape& g, uint32_t screen) {
     if (UnevenSplit() && g.screens == g_state.screens && screen < g.screens) {
@@ -594,7 +622,8 @@ void WithScreenCountCapped(Fn&& fn) {
         fn();
         return;
     }
-    const mkw::ScopedGuestWrite<uint8_t> capped(mkw::RaceScenario(scenario).ScreenCount(), 4);
+    const mkw::ScopedGuestWrite<uint8_t> capped(mkw::RaceScenario(scenario).ScreenCount(),
+                                                static_cast<uint8_t>(std::min(g_state.screens, kNativeLocals)));
     fn();
 }
 
@@ -673,6 +702,9 @@ void AssignSpectatorScreens() {
         }
     }
     g_state.assigned = true;
+    if (g_state.spectatedCount == 0) {
+        return;
+    }
     RT_LOGF("eight-view", "assigned screens %u-%u to spectated racers\n", g_state.nativeScreens,
             g_state.nativeScreens + g_state.spectatedCount - 1);
 }
@@ -910,6 +942,31 @@ void Activate() {
     MakeSpectatorsLocalAtBuild();
 }
 
+// 2-4 players on two TVs (ComputeSmallSplit): the race keeps the game's own racers and as many screens as players (the
+// game's fourth screen of a 3-player race too), each a cell of its player's display. False: not split, as before.
+bool ActivateSmallSplit() {
+    const mkw::RaceScenario race(RaceScenario());
+    if (!race.Valid() || !ModeSupported(race.Settings().GameMode().Get()) || !ComputeSmallSplit(race.LocalCount().Get())) {
+        return false;
+    }
+    State state;
+    state.nativeScreens = state.screens = race.LocalCount().Get();
+    state.active = true;
+    g_state = state;
+    race.ScreenCount().Set(static_cast<uint8_t>(state.screens));
+    AuroraSetDualCanvas(true);
+    g_tvFirst = 0xFF;
+    std::string cells;
+    for (uint32_t s = 0; s < state.screens; ++s) {
+        cells += std::to_string(g_split.side[s] + 1u) + "." + std::to_string(g_split.index[s]) + " ";
+    }
+    RT_LOGF("eight-view", "dual display: %u screens, players only: %u left (%ux%u), %u right (%ux%u), on display.cell %s%c", state.screens,
+            g_split.count[0], g_split.cols[0], DisplayGridRows(g_split.count[0]), g_split.count[1], g_split.cols[1],
+            DisplayGridRows(g_split.count[1]), cells.c_str(), 10);
+    BuildRaceTable(g_state, g_tvFirst);
+    return true;
+}
+
 int32_t CurrentScreenIndex(uint32_t renderer) {
     const mkw::GameScreen screen = mkw::RendererNode(renderer).Screen();
     return screen.Valid() ? screen.Index().Get() : -1;
@@ -956,7 +1013,7 @@ extern "C" void Racedata_InitRace_805302c4(CpuContext* ctx) {
     if (g_twistRace) {
         RT_LOGF("cup-twist", "race set up with a twist: no minimap%c", 10);
     }
-    if (Enabled()) {
+    if (!ActivateSmallSplit() && Enabled()) {
         Activate();
     }
     // aurora sizes its per-frame uniform staging for this race's screens now, while the race loads, so a race
@@ -1134,7 +1191,7 @@ extern "C" void GameScreen_CalcDimensions_80566e38(CpuContext* ctx) {
         return;
     }
     // The 4x2 grid for any count of 8 (as before); the others only in an 8-view race of that count.
-    const GridShape* grid = GridFor(count);
+    const GridShape* grid = UnevenSplit() && count == g_state.screens ? &g_split.grid : GridFor(count);
     if (grid == nullptr || (count != kBankedScreens && !(g_state.active && g_state.screens == count))) {
         MKW_GUEST_NEXT(80566E38)(ctx);
         return;
@@ -1283,7 +1340,7 @@ std::pair<uint32_t, uint32_t> RaceCellGrid() {
         const uint32_t cols = std::max(g_split.cols[0], g_split.cols[1]);
         return {2u * cols, std::max(DisplayGridRows(g_split.count[0]), DisplayGridRows(g_split.count[1]))};
     }
-    if (g_state.active && GridFor(g_state.screens) != nullptr) {
+    if (g_state.active && GridFor(g_state.screens) != nullptr) { // (2-4 split players: UnevenSplit, above)
         const GridShape& g = RaceGrid();
         return {g.columns, g.rows};
     }
