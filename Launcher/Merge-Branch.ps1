@@ -10,10 +10,12 @@
 #   .\Launcher\Merge-Branch.ps1 -Branch w/no-cpu-vs
 #   .\Launcher\Merge-Branch.ps1 -Branch 1470adca -Message "Merge w/twelve-m3 step (b2): ..." -Checks M8,B8,M12,SOLO12
 #   .\Launcher\Merge-Branch.ps1 -Branch w/docs-index -NoBuild          # docs or test-script only
+#   .\Launcher\Merge-Branch.ps1 -Branch w/my-task -Checks auto         # the cases the changed files need (Pick-Checks.ps1,
+#                                                                      # doc 118); -Checks auto,CUP8 adds CUP8
 param(
     [Parameter(Mandatory = $true)][string]$Branch,     # branch name or commit
     [string]$Message = '',                             # merge commit subject (default: "Merge <Branch>")
-    [string[]]$Checks = @('M8', 'B8', 'M12'),
+    [string[]]$Checks = @('M8', 'B8', 'M12'),          # 'auto': picked by what changed, plus any others named with it
     [switch]$Full,                                     # force a full LocalBuild
     [switch]$NoBuild,                                  # merge only (docs, scripts)
     [switch]$NoMergePlay,                              # build and check, but leave MergePlay alone
@@ -41,6 +43,19 @@ try {
     if (@(git status --porcelain --ignore-submodules=all --untracked-files=no).Count) { Fail 'main checkout has uncommitted changes' }
     $tip = git rev-parse --verify --quiet "$Branch^{commit}"; if (-not $tip) { Fail "unknown branch or commit $Branch" }
     if (-not $Message) { $Message = "Merge $Branch" }
+    # -Checks auto: picked before anything is merged, so a picker that can't answer stops here with the tree untouched.
+    $Checks = @($Checks | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if (-not $NoBuild -and $Checks -contains 'auto') {
+        $pick = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Pick-Checks.ps1'), '-Branch', $tip, '-Repo', $R)
+        $more = @($Checks | Where-Object { $_ -ne 'auto' })
+        if ($more.Count) { $pick += @('-Add', ($more -join ',')) }
+        $picked = @(& powershell @pick 2>&1 | ForEach-Object { "$_" })
+        $pickCode = $LASTEXITCODE
+        $picked
+        $line = @($picked | Where-Object { $_ -match '^CHECKS: \w+(,\w+)*$' })
+        if ($pickCode -ne 0 -or $line.Count -ne 1) { Fail 'picking the checks (Pick-Checks.ps1 above; name them with -Checks instead)' }
+        $Checks = @($line[0].Substring(8) -split ',')
+    }
 
     # 1. aurora first
     $want = ((git ls-tree $tip aurora-main) -split '\s+')[2]
