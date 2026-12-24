@@ -214,7 +214,9 @@ void UpdateTvBoard(CpuContext* ctx) {
     std::array<int32_t, kPlayerCount> rowOf;
     rowOf.fill(-1);
     uint32_t count = 0;
-    for (uint32_t r = 0; r < kPlayerCount; ++r) {
+    // (Raceinfo's list has one entry per racer of the race: scenario +0x4.)
+    const uint32_t racers = std::min<uint32_t>(Memory::Read8(scenario + 4), kPlayerCount);
+    for (uint32_t r = 0; r < racers; ++r) {
         const mkw::RaceinfoPlayer info = raceinfo.Player(r);
         if (!info.Valid() || race.Player(r).PlayerType().Get() == mkw::ScenarioPlayer::kTypeNone) {
             continue;
@@ -425,7 +427,8 @@ void EightViewRaceTick(CpuContext* ctx) {
         s_steps = raceStage == 2 ? s_steps + 1 : 0;
         if (s_trace && raceStage == 2 && s_steps % 60 == 0) {
             std::string line;
-            for (uint32_t r = 0; raceinfo.PlayersArray() != 0 && r < kPlayerCount; ++r) {
+            const uint32_t racers = RaceScenario() != 0 ? std::min<uint32_t>(Memory::Read8(RaceScenario() + 4), kPlayerCount) : 0u;
+            for (uint32_t r = 0; raceinfo.PlayersArray() != 0 && r < racers; ++r) {
                 const mkw::RaceinfoPlayer info = raceinfo.Player(r);
                 if (!info.Valid()) {
                     continue;

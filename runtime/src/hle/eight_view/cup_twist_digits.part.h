@@ -279,7 +279,9 @@ Tile Render(const Shape& s, float ph) {
     return t;
 }
 
-// The eight tiles one above the other in guest memory (IA8: 4x4 tiles of alpha, intensity).
+// The eight tiles one above the other in guest memory (IA8: 4x4 tiles of alpha, intensity); in two columns of four when one
+// would be taller than a GX texture can be (2 players at 1080p: 1056, which wrapped to 32 and drew a black bar).
+constexpr uint32_t kMaxTexSide = 1024;
 struct Atlas {
     uint32_t image = 0, w = 0, h = 0;
     float ph = 0;                       // the tiles' ink height in pixels
@@ -316,12 +318,18 @@ const Atlas* AtlasFor(CpuContext* ctx, float ph) {
     std::array<Tile, kTiles> tiles;
     Atlas a;
     a.ph = ph;
-    uint32_t w = 0, h = 0;
+    uint32_t w = 0, h = 0, column = 0;
     for (uint32_t i = 0; i < kTiles; ++i) {
         tiles[i] = Render(*g_shapes[i], ph);
-        a.slots[i] = {0, h, tiles[i].w, tiles[i].h};
-        w = std::max(w, tiles[i].w);
-        h += tiles[i].h + 2;
+        column += tiles[i].h + 2;
+    }
+    const uint32_t perColumn = column > kMaxTexSide ? kTiles / 2 : kTiles;
+    for (uint32_t i = 0, x = 0, y = 0; i < kTiles; ++i) {
+        if (i != 0 && i % perColumn == 0) x = w + 2, y = 0;
+        a.slots[i] = {x, y, tiles[i].w, tiles[i].h};
+        w = std::max(w, x + tiles[i].w);
+        y += tiles[i].h + 2;
+        h = std::max(h, y);
     }
     w = (w + 3) & ~3u;
     h = (h + 3) & ~3u;

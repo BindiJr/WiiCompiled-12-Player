@@ -203,6 +203,11 @@ constexpr uint32_t kScenarioSize = mkw::Racedata::kMenuScenarioOffset - mkw::Rac
 constexpr uint32_t kScenarioCompared = mkw::RaceScenario::kSettingsOffset + 0x34; // racers and settings (not the ghost pointers after)
 constexpr uint32_t kStateBytes = mkw::input::RaceInputState::kDataSize;
 constexpr uint32_t kMaxRacers = mkw::kRacerCount;
+// The race's racers: Raceinfo's list has one entry each (race scenario +0x4, u8) and past them is the next heap block.
+uint32_t RaceRacers() {
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    return racedata.Valid() ? std::min<uint32_t>(Memory::Read8(racedata.Race().Address() + 4), kMaxRacers) : 0u;
+}
 
 std::array<uint8_t, kStateBytes> ReadInput(const mkw::input::RaceInputState& state) {
     std::array<uint8_t, kStateBytes> s{};
@@ -680,7 +685,7 @@ void WriteStateTrace(const InputTape& tape, int32_t stage, const mkw::Raceinfo& 
         return;
     }
     std::fprintf(out, "%d %u %d", tape.race, tape.tick, stage);
-    for (uint32_t i = 0; i < kMaxRacers; ++i) {
+    for (uint32_t i = 0, racers = RaceRacers(); i < racers; ++i) {
         const mkw::RaceinfoPlayer player = raceinfo.Player(i);
         if (!player) {
             break;
@@ -785,7 +790,7 @@ void RaceInputsAfterInputUpdate(uint32_t manager) {
     // A real controller holder's vtable: the first of the manager's own (players 5-8's are built the same way).
     const uint32_t realHolderVtable = mkw::input::ControllerHolder(input.RealHolder(0).Address()).Vtable().Get();
     uint32_t humans = 0;
-    for (uint32_t i = 0; i < kMaxRacers; ++i) {
+    for (uint32_t i = 0, racers = RaceRacers(); i < racers; ++i) {
         if (!raceinfo.Player(i)) {
             break;
         }

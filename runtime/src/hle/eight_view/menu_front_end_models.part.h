@@ -16,7 +16,8 @@
 // race start sets them, SetMenuState).
 void* GuestToHostPtr(uint32_t addr, size_t len); // hle/gx (the EFB copies' destinations, as GXCopyTex gets them)
 namespace front_end {
-uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height); // below
+uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height); // below, as
+bool PoseFits(uint32_t port, bool riding);
 }
 
 #include <optional>
@@ -37,7 +38,11 @@ bool FrontEndModelCopiesWanted() {
     static const bool s_on = EnvU("MKW_FRONT_END_MODEL_COPIES", 1) != 0;
     return s_on && FrontEndModels() && CurrentSection() == kSectionMultiMenus;
 }
-uint32_t FrontEndModelCopyPlayers() { return g_fe.players; }
+// How many players our section's models are made for. After sudden death everyone is back, but only once the section is up
+// (SuddenEnd): made for its racers alone, players 5-12 had no models on the end page, and none on Characters & Vehicles after it.
+uint32_t FrontEndModelCopyPlayers() {
+    return SuddenOn() ? std::clamp<uint32_t>(static_cast<uint32_t>(std::popcount(g_sudden.joined)), g_fe.players, kMaxLocals) : g_fe.players;
+}
 
 // The character asked for in each player's model (port p: model p), -1 none yet.
 std::array<int32_t, kMaxLocals> g_feModel = FilledArray<int32_t, kMaxLocals>(-1);
@@ -409,7 +414,8 @@ void DropMiiModel(CpuContext* ctx, uint32_t p) {
 // goes on: Last cup before the n-th; before that B after the first (to Join, Go, everyone picks: TVs, character, vehicle,
 // drift, teams), else Next cup; until n cups are done. With MKW_CAPTURE_DIR a
 // picture of each return (fe-return-NN).
-// Test switch MKW_TEST_LEAVE=<player> (with the sets test, two sets or more): that player leaves at Join before the second.
+// Test switch MKW_TEST_LEAVE=<player> (with the sets test, two sets or more): that player leaves at Join before the second;
+// two of them as 100 * one + the other (307: players 3 and 7; with MKW_TEST_NIGHT_LEVEL=68 and three sets a tied night).
 // Test switch MKW_TEST_CUP_RULES=1 (with the sets test, two races a cup): after the first race Join instead of the standings,
 // as after a Quit; there Races, the twist and Mode are changed and put back by player 1's presses, a picture of each
 // (fe-cup-rules-N), then Go: the cup must go on. Returns true while it runs.
@@ -468,7 +474,10 @@ void FrontEndSetsTest() {
     if (f < 90 || f % 30 != 0 || PageChanging()) return;
     if (g_fe.screen == 0) {
         static uint32_t s_leave = EnvU("MKW_TEST_LEAVE", 0);
-        if (s_leave > 1 && s_leave <= PAD_MAX_CONTROLLERS) return (void)LobbyPress(std::exchange(s_leave, 0u) - 1, PAD_BUTTON_B);
+        if (const uint32_t port = s_leave % 100; port > 1 && port <= PAD_MAX_CONTROLLERS) {
+            s_leave /= 100;
+            return (void)LobbyPress(port - 1, PAD_BUTTON_B);
+        }
         RT_LOGF("eight-view", "front end: test: set %u: player 1's A on Go%c", s_set, 10);
         (void)LobbyPress(Picker(), PAD_BUTTON_A);
         return;
@@ -622,6 +631,14 @@ void FrontEndModelsStep(CpuContext* ctx) {
     // time the karts).
     static const bool s_karts = EnvU("MKW_TEST_FRONT_END_MODELS", 0) != 5;
     if (s_karts) FrontEndKartsStep(ctx, mgr);
+    // Sudden death and the night's end: when everyone's model is up, since the page came (they must be there as it opens).
+    static bool s_posed = false;
+    bool posed = g_fe.screen == kScreenSudden || (g_fe.screen == kScreenCupOver && g_night.over);
+    for (uint32_t p = 0; p < kMaxLocals; ++p) {
+        posed = posed && ((g_fe.joined >> p & 1u) == 0 || (g_feModel[p] >= 0 && front_end::PoseFits(p, g_fe.stage[p] != 0)));
+    }
+    if (posed && !s_posed) RT_LOGF("eight-view", "front end: page %u: %u models up after %u frames%c", g_fe.screen, JoinedCount(), g_fe.pageFrames, 10);
+    s_posed = posed;
     // (MKW_TEST_FRONT_END_MII_GAME with MKW_CAPTURE_DIR: pictures of players 1 and 2 standing, then riding, each once
     // they have held that pose 30 frames: fe-mii-cmp-stand, fe-mii-cmp-ride.)
     if (EnvU("MKW_TEST_FRONT_END_MII_GAME", 0) != 0 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
@@ -652,10 +669,10 @@ void FrontEndModelsBeforeSection(uint32_t section) {
 
 } // namespace
 
-// The front end's models on, our page up, and not on Characters & Vehicles: RendererMenu::DrawModels' hook
-// (menu_models.part.h) draws none (about 1 ms a frame at 12).
+// The front end's models on, our page up, and it shows none: only Characters & Vehicles, Sudden death and the night's
+// winner do. RendererMenu::DrawModels' hook (menu_models.part.h) then draws none (about 1 ms a frame at 12).
 bool FrontEndModelsIdle() {
-    if (!FrontEndModels() || CurrentSection() != kSectionMultiMenus || g_fe.screen == 1) return false;
+    if (!FrontEndModels() || CurrentSection() != kSectionMultiMenus || g_fe.screen == 1 || g_fe.screen == kScreenSudden || (g_fe.screen == kScreenCupOver && g_night.over)) return false;
     const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
     return IsGuestPointer(mgr);
 }
@@ -672,9 +689,10 @@ extern "C" void ModelRenderer_OnInit_805f5230(CpuContext* ctx) {
     // MKW_TEST_FRONT_END_MODELS=4: players 1-4's models only (no banks), to tell their costs and troubles apart.
     static const bool s_four = EnvU("MKW_TEST_FRONT_END_MODELS", 0) == 4;
     if (!s_four) {
-        EightViewFrontEndSetPlayers(g_fe.players);
+        const uint32_t players = FrontEndModelCopyPlayers();
+        EightViewFrontEndSetPlayers(players);
         for (uint32_t i = 0; i < kExtraLocals; ++i) {
-            g_extrasRegistered[i] = kNativeLocals + i < g_fe.players;
+            g_extrasRegistered[i] = kNativeLocals + i < players;
         }
     }
     const mkw::SectionParams params = mkw::SectionParams::Get();
@@ -695,7 +713,7 @@ extern "C" void ModelRenderer_OnInit_805f5230(CpuContext* ctx) {
     g_feModelPtr.fill(0);
     uint32_t holders = 0;
     for (uint32_t i = 0; i < kMaxLocals; ++i) holders += FrontEndModelHolder(i) != 0 ? 1u : 0u;
-    RT_LOGF("eight-view", "front end: models: %u textures for %u players%c", holders, g_fe.players, 10);
+    RT_LOGF("eight-view", "front end: models: %u textures for %u players%c", holders, FrontEndModelCopyPlayers(), 10);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x805F5230, ModelRenderer_OnInit_805f5230, "ModelRenderer_OnInit_805f5230");
 

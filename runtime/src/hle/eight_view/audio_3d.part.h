@@ -104,7 +104,10 @@ void LogFinishVoices() {
     if (!IsGuestPointer(players) || !IsGuestPointer(voices) || !IsGuestPointer(karts)) {
         return;
     }
-    for (uint32_t r = 0; r < kMaxLocals; ++r) {
+    // (Raceinfo's list has one entry per racer of the race: scenario +0x4.)
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    const uint32_t racers = racedata.Valid() ? std::min<uint32_t>(Memory::Read8(racedata.Race().Address() + 4), kMaxLocals) : 0u;
+    for (uint32_t r = 0; r < racers; ++r) {
         const uint32_t info = Memory::Read32(players + r * 4);
         const bool finished = IsGuestPointer(info) && (Memory::Read32(info + 0x38) & 0x2u) != 0;
         if (!finished) {

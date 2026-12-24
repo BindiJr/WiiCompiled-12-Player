@@ -328,9 +328,21 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
   next one the last. Everyone then goes through Characters & Vehicles again.
 - **After a last cup** the page shows the night: cups won, points, the winner. A goes to Join and a new night starts at cup 1.
   "Cups won" on Cup is over says "Everyone 1" or "6 players: 1" when more are level than it has lines. "Most coins" names two who are level if both names are short ("Rio, Juno: 5"), else says how many ("3 players: 5").
+- **The night's page reads: who won, why, everyone else** (the user, Dec 24). Cups decide the night, so they have the big spot at the
+  right, the winner's in gold; "0 cups" is faded, and a small gap parts those with a cup from those without. Points only order people level on
+  cups, so they are small and greyer, before the cups. Leaders ordered by the sudden death race say "sudden death" there instead of points,
+  and a leader who had left before it says "left"; the winner's says "won sudden death", in gold. The plate says how they won and under it, smaller, the
+  detail: "Won sudden death / Tied on 3 cups", "Last leader here / Tied on 3 cups", "3 cups / Last cup counted double", a tie "3 cups each / They left before sudden death". "Last cup" stays
+  on the plate, smaller and dimmer than the winner. `NightColumnsFor` and `CupRowsFor` (`front_end_layout.h`), `DrawTable`. The other tables
+  (after each race, Cup is over) are as they were: points do decide those.
+- **Winners' rows are larger too** (the user, Dec 24: "not just highlighted but also bigger", and "everyone who has won a cup"). On The night
+  is over a winner's row is 25% higher than the lowest, anyone else's with a cup 12%, wider with it; everyone with a cup: one size, only the
+  winner larger. On Cup N is over only the cup's winners grow. The heights share the table's room (`EndRowsFor`), a normal row 56 px at most;
+  none goes under 38 px: past that the differences shrink evenly for all. The points or "sudden death" before the cups stay small. The
+  table after each race is as it was.
 - **Sudden death** (the user, Dec 23: "the night shouldn't end til there's a sudden death race between those two people"): a night level on
   **cups** isn't over. After the last cup's ceremony the "Sudden death" page shows the leaders for 5 seconds (the first of them can skip it
-  with A), they race each other once, that race has its ceremony, and The night is over names its winner ("3 cups, then sudden death").
+  with A), they race each other once, that race has its ceremony, and The night is over names its winner ("Won sudden death").
   Points no longer decide a night; they only order the rows under its leaders.
   Everyone still playing has a row in The night is over, with no points and no cups too; someone who left only if they scored (Dec 24).
   16 rows fit there and in the standings; past that those who left go first, from the bottom (`Listed`, `Trim` in `cup_score.h`).
@@ -340,6 +352,10 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
     seats 1 to N but keep their own number's colours on the HUD, balloons, map, results and podium rows (`front_end::OwnNumber`; doc 11). The
     controllers' player lights show the seat, as does the P-tag in the reconnect window during the race (known, left as it is: Dec 24).
     With 2 to 4 racers both TVs show the same picture, as in any race that small.
+  - Its page shows each racer's 3D model on their vehicle, one size for all (the user, Dec 24: the icons "clearly weren't made to be that
+    big"), as does the plate on The night is over for a single winner who is still here. They are the pick pages' models (doc 102),
+    drawn on these two pages only; "front end: page 8: 3 models up after N frames" in the log says when. No model: the icon near its own size.
+    The section after the race is made for everyone, not its racers alone (`FrontEndModelCopyPlayers`), or players 5-12 have no model.
   - Everyone else sits out: their controllers read nothing until the end page. Then every seat, rule, team and split is as it was
     (`SuddenBegin`, `SuddenEnd` in `menu_front_end_cups.part.h`).
   - A leader who left before the last race isn't in it. Only one leader still here: they win with no race. None here: the tie stands, and
@@ -366,6 +382,28 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
   the points themselves, which only that page counts). Without our front end all of the game's pages are as they were.
 - **Team numbers:** racer team 0 is red on screen, 1 is blue.
 - **VR columns** aren't there: the functions for them don't exist yet.
+- **Carry on without them** (the user, Dec 24): a controller gone on our pages holds the page behind the reconnect window; any other player
+  there now holds Y for 1.5 s ("Hold Y: carry on without P6", under the window) and it goes on. Not A: a spare controller's A takes the place.
+  Menus only: a race still pauses and waits, sudden death's too.
+  - The missing player leaves as on Join (`CarryOnWithout`, `menu_front_end_cups.part.h`): points and cups stay in the night's list, the
+    tables say "left", the same name tag gets them back on Join. Everyone else keeps seat, number and colour until the next race starts.
+  - Two missing: one window after the other, each with its own hold. Player 1 missing: the next player leads.
+  - Courses: their vote goes with them; everyone else's in, the vote is drawn (again, if the light was running; once decided it stands).
+  - One player left: Join, the cup kept (Cup is over stays up until its button). A team left empty with no CPUs: Teams, someone changes over.
+  - Sudden death page: they count as having left. Two or more still race; one has won ("Last leader here").
+  - Sitting out of sudden death, a controller still counts as taken: its A took the missing racer's place before (`SeatsIn`).
+  - The next race's starting order is the last one's places, and the game needs exactly 1 to N. With no CPUs, someone leaving or joining
+    mid-cup broke that (2 left of 4, places 3 and 4: a write through address 0). `WriteStartOrder` lines up those here again.
+  - The last leader wins without a race, so everyone is back in their seat with the page still up: seats 5-12 load their karts again
+    (a driver riding a replaced kart archive crashed the game).
+  - Tests: `MKW_TEST_FE_PAD_DROP=carry,<page>:<frame>:<player>,...`; cases CARRY8, CARRYTEAM, SUDDENCARRY, SUDDENCARRY2.
+  - Raceinfo's racer list is only as long as the race (race scenario +0x4). A cup's twist wrote its coin counts over 12 entries, so with
+    CPUs off and few players it wrote into the next heap block (a crash mid-race). Every loop over the list now stops at that count; cases
+    TWIST2, TWIST12. (Racedata's scenario players are a fixed 12.)
+  - The coin count's digits are one picture per size; 2 players' was 1056 texels tall, over GX's 1024, and drew as a black bar. It takes
+    two columns when one is too tall (TWIST2 has 3 and 5, one from each).
+  - In a race, nothing of ours: case FERACEDROP drops player 2's controller, then player 6's, in a race started from our pages
+    (`MKW_TEST_PADS` with OFF: the front end's test mode then no longer has ports 1-4 read as connected).
 - **A messy night in one run:** `MKW_TEST_NIGHT=1` (Pre-Playtest-Check's NIGHT10, `menu_front_end_night_test.part.h`): 12 races with two
   quits, people leaving, joining and coming back, a character changed, VS, Team VS and Balloon Battle, a last cup and a new night. At each return
   it checks the cup, its race, everyone's points, cups and controller; in each race the racers, teams, mode and twist; and logs the free memory.

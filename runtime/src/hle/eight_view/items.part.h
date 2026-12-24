@@ -563,7 +563,9 @@ void KeepAudioPlayersRacing() {
     }
     uint32_t locals = 0;
     uint32_t racing = 0;
-    for (uint32_t r = 0; r < kPlayerCount; ++r) {
+    // (Raceinfo's list has one entry per racer of the race: scenario +0x4.)
+    const uint32_t racers = RaceScenario() != 0 ? std::min<uint32_t>(Memory::Read8(RaceScenario() + 4), kPlayerCount) : 0u;
+    for (uint32_t r = 0; r < racers; ++r) {
         const mkw::RaceinfoPlayer info = raceinfo.Player(r);
         if (!IsLocalRacer(r) || !info.Valid()) {
             continue;

@@ -587,22 +587,63 @@ struct CupRows {
 };
 // Sudden death: a card a player (2 to 12), one row for up to 6, else two; the words' plate under them.
 struct SuddenCards {
-    int across, w, h, step, face; // (step: from one card, or row, to the next, past its size: 20)
+    int across, w, h, step, model; // (step: from one card, or row, to the next, past its size: 20; model: its square picture)
     int plate = 776, plateH = 116;
 };
-constexpr SuddenCards SuddenCardsFor(const CupPage& at, int players) {
+constexpr int kSuddenStrip = 84;   // the name's, along the card's foot
+constexpr int kSuddenIcon = 112;   // (without a model: the 64 px icon, near its own size)
+constexpr int kWinnerHigh = 178;   // the night's winner on the side plate, over the wheels
+constexpr SuddenCards SuddenCardsFor(const CupPage& at, int players, int tall = 71) { // (tall: the tallest one's TallPercent)
     const int across = players > 6 ? (players + 1) / 2 : std::max(players, 1), rows = players > 6 ? 2 : 1;
     const int w = std::min(440, (at.w + 20) / across - 20), h = rows == 2 ? 294 : 440;
-    return {across, w, h, 20, std::min(w - 40, h - 120)};
+    // (A figure on its vehicle takes up to 74% of its picture's width, and `tall`% of its height over the wheels.)
+    return {across, w, h, 20, std::min(w * 100 / 78, (h - kSuddenStrip - 14) * 100 / tall)};
 }
 constexpr Rect SuddenCard(const CupPage& at, const SuddenCards& c, int players, int i) {
     const int row = i / c.across, inRow = std::min(c.across, players - row * c.across), wide = inRow * (c.w + c.step) - c.step;
     const int top = players > 6 ? kCupTop : kCupTop + 80;
     return {at.x + (at.w - wide) / 2 + i % c.across * (c.w + c.step), top + row * (c.h + c.step), c.w, c.h};
 }
-constexpr CupRows CupRowsFor(int rows) {
-    const int pitch = std::min(62, (kCupBottom - kCupTop) / std::max(rows, 1));
+constexpr CupRows CupRowsFor(int rows, int gap = 0) { // (gap: left free somewhere between them)
+    const int pitch = std::min(62, (kCupBottom - kCupTop - gap) / std::max(rows, 1));
     return {pitch, pitch - 6};
+}
+// The end tables (a cup's, the night's): three heights by weight, the winners' most, then on the night's anyone else with a cup,
+// then the rest; the lowest there are weigh 1 (everyone with a cup: one size, only the winner larger). They share the table's
+// height, a weight-1 row at most today's 56. Where that would make one lower than kRowLeast (names 38 px at 1080 lines, a
+// 16-row table with many cups), the differences shrink evenly for all; everyone won: all alike.
+constexpr int kWinnerOut = 8, kCupOut = 4;           // (and wider: this far out on each side)
+constexpr int kWinnerWeight = 125, kCupWeight = 112; // (%)
+constexpr int kRowLeast = 38;
+struct EndRows {
+    int low, cup, win; // heights; each row 6 above the next
+};
+constexpr EndRows EndRowsFor(int winners, int cups, int rest, int gap) {
+    const int rows = winners + cups + rest, room = kCupBottom - kCupTop - gap - 6 * rows;
+    if (cups == 0 && rest == 0) winners = 0; // (nothing to stand out from)
+    for (int spread = 100; spread > 0; spread -= 5) {
+        const int win = 100 + (kWinnerWeight - 100) * spread / 100, cup = rest > 0 ? 100 + (kCupWeight - 100) * spread / 100 : 100;
+        const int low = std::min(56, room * 100 / std::max(winners * win + cups * cup + rest * 100, 1));
+        if (low >= kRowLeast && winners > 0) return {low, low * cup / 100, low * win / 100};
+    }
+    const int even = CupRowsFor(rows, gap).h;
+    return {even, even, even};
+}
+// The night is over: across a row past the name, what ordered those level on cups (points, or words), then the cups, big.
+constexpr int kNightGap = 16; // (between those who won a cup and those who didn't)
+struct NightColumns {
+    int name = 272, points, unit, words, right, cups, cupsUnit; // (points and cups: their numbers' right edges)
+    static constexpr int kPointsW = 76, kUnitW = 46, kCupsW = 66, kCupsUnitW = 86;
+};
+constexpr NightColumns NightColumnsFor(int tableW) {
+    NightColumns c{};
+    c.cups = std::min(1080 * tableW / 1190, tableW - NightColumns::kCupsUnitW - 18);
+    c.cupsUnit = c.cups + 9;
+    c.right = std::max(850 * tableW / 1190, std::min(850, c.cups - NightColumns::kCupsW - 10));
+    c.unit = c.right - 34; // ("pts" ends where the words do; its box has some to spare)
+    c.points = c.unit - 7;
+    c.words = c.right - std::min(250, (c.right - c.name) * 47 / 100);
+    return c;
 }
 
 } // namespace front_end_layout

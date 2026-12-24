@@ -206,7 +206,9 @@ void WriteTvRacer(uint32_t cameras, uint32_t racer) {
     const mkw::Raceinfo raceinfo = mkw::Raceinfo::Get();
     std::array<std::pair<uint32_t, uint32_t>, kPlayerCount> byPlace{}; // (place, racer)
     uint32_t n = 0;
-    for (uint32_t r = 0; r < kPlayerCount && raceinfo.PlayersArray() != 0; ++r) {
+    // (Raceinfo's list has one entry per racer of the race: scenario +0x4.)
+    const uint32_t racers = RaceScenario() != 0 ? std::min<uint32_t>(Memory::Read8(RaceScenario() + 4), kPlayerCount) : 0u;
+    for (uint32_t r = 0; r < racers && raceinfo.PlayersArray() != 0; ++r) {
         const mkw::RaceinfoPlayer info = raceinfo.Player(r);
         if (r != racer && info.Valid()) {
             byPlace[n++] = {info.Position().Get(), r};
@@ -273,7 +275,9 @@ bool DirectTvCamera(uint32_t scenario, uint32_t cameras, uint32_t players) {
     std::array<bool, kPlayerCount> racing{};
     std::array<int32_t, kPlayerCount + 1> atPosition;
     atPosition.fill(-1);
-    for (uint32_t r = 0; r < kPlayerCount; ++r) {
+    // (Raceinfo's list has one entry per racer of the race: scenario +0x4.)
+    const uint32_t racers = std::min<uint32_t>(Memory::Read8(scenario + 4), kPlayerCount);
+    for (uint32_t r = 0; r < racers; ++r) {
         const mkw::RaceinfoPlayer info = raceinfo.Player(r);
         if (!info) {
             continue;

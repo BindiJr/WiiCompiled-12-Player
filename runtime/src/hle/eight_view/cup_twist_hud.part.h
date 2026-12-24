@@ -71,8 +71,12 @@ void WithCoinsAsScores(Fn&& fn) {
         fn();
         return;
     }
+    // Raceinfo's list has one entry per racer of the race (race scenario +0x4, u8): past them it is the next heap block, and
+    // with CPUs off this wrote through what lay there (2 racers: into the course's ambient sound, a crash mid-race).
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    const uint32_t racers = racedata.Valid() ? std::min<uint32_t>(Memory::Read8(racedata.Race().Address() + 4), kPlayerCount) : 0u;
     std::array<uint16_t, kPlayerCount> saved{};
-    for (uint32_t r = 0; r < kPlayerCount; ++r) {
+    for (uint32_t r = 0; r < racers; ++r) {
         const mkw::RaceinfoPlayer p = info.Player(r);
         if (!p.Valid()) continue;
         saved[r] = Memory::Read16(p.Address() + kRaceinfoBattleScore);
@@ -84,7 +88,7 @@ void WithCoinsAsScores(Fn&& fn) {
         Memory::Write16(p.Address() + kRaceinfoBattleScore, static_cast<uint16_t>(coins));
     }
     fn();
-    for (uint32_t r = 0; r < kPlayerCount; ++r) {
+    for (uint32_t r = 0; r < racers; ++r) {
         const mkw::RaceinfoPlayer p = info.Player(r);
         if (p.Valid()) Memory::Write16(p.Address() + kRaceinfoBattleScore, saved[r]);
     }

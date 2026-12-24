@@ -68,6 +68,13 @@ uint32_t SuddenSeatOf(uint32_t port) { // (where the player of a number on the p
     for (const auto& [a, b] : g_sudden.trades) port = port == a ? b : port == b ? a : port;
     return port;
 }
+// Who is in, by seat: sudden death's racers and everyone sitting out (their controllers are theirs all the while).
+uint32_t SeatsIn() {
+    if (!g_sudden.on) return g_fe.joined;
+    uint32_t seats = 0;
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) seats |= (g_sudden.joined >> p & 1u) << SuddenSeatOf(p);
+    return seats;
+}
 uint32_t SuddenPortOf(uint32_t seat) { // (and back)
     for (auto t = g_sudden.trades.rbegin(); t != g_sudden.trades.rend(); ++t) seat = seat == t->first ? t->second : seat == t->second ? t->first : seat;
     return seat;
@@ -139,6 +146,7 @@ void SuddenEnd() {
             log.empty() ? "everyone in their own seat" : "NOT in their own seat:", log.c_str(), 10);
 }
 
+void CarryOnWithout(uint32_t seat); // below
 bool PanelScreen() { return g_fe.screen == kScreenTeams || g_fe.screen == kScreenTvs; }
 bool CupScreen() { return g_fe.screen >= kScreenTwist; }
 
@@ -162,7 +170,26 @@ uint32_t TwistLit() {
 }
 
 // Everyone's picks are in, or the next race or cup follows: the cup the race belongs to, its twist, then the course.
+void ToJoinAgain() {
+    g_feNext = nullptr;
+    g_fe.nextIn = 0;
+    g_fe.screen = kScreenLobby;
+    g_fe.rulesOpen = false;
+    g_cup.resumed = true;
+    if (Picker() < PAD_MAX_CONTROLLERS) PointerPlace(Picker(), front_end::kPointGo);
+    RT_LOGF("eight-view", "front end: one player left: Join%c", 10);
+}
+// Teams with no CPUs to fill a side: nobody on one of them (its last player has gone).
+bool TeamEmpty() {
+    if (!TeamsMode() || !CpusOff()) return false;
+    uint32_t on[2] = {};
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) on[g_fe.team[p] % 2] += g_fe.joined >> p & 1u;
+    return on[0] == 0 || on[1] == 0;
+}
 void NextRace() {
+    // (Someone gone from the standings or Cup is over: too few to race, or a team with nobody.)
+    if (JoinedCount() < 2) return ToJoinAgain();
+    if (TeamEmpty()) return ToTeams();
     bool fresh = false;
     SeatCupPlayers();
     {
@@ -341,6 +368,34 @@ void BackFromRace(bool finished) {
 
 // The game's own totals (menu racers +0xD8 / +0xDA) when a cup goes on with other racers in the slots: the players' from
 // the cup, a CPU's from 0.
+// The starting order is the places of the race before, by racer, and must be 1 to N: GMData::HandlePositionTracking
+// (0x8052EB90) files each racer under theirs. With no CPUs, 2 left of 4 with places 3 and 4 had it write through a racer who
+// isn't there; someone who wasn't in that race has place 0. Then those here line up by their own last places, the rest after.
+void WriteStartOrder(const mkw::RaceScenario& menu) {
+    const uint32_t n = CpusOff() ? std::min<uint32_t>(g_fe.players, mkw::kRacerCount) : mkw::kRacerCount;
+    const auto at = [&](uint32_t r) { return menu.Player(r).Address() + kRacerPlaces; };
+    uint32_t seen = 0;
+    for (uint32_t r = 0; r < n; ++r) seen |= 1u << (Memory::Read16(at(r)) & 0x1Fu);
+    if (seen == ((1u << n) - 1u) << 1) return;
+    std::array<uint32_t, mkw::kRacerCount> was{};
+    uint32_t ports = g_fe.joined;
+    for (uint32_t r = 0; r < n; ++r, ports &= ports - 1) {
+        was[r] = 100 + r; // (a CPU, or not in the last race: behind those who were)
+        if (r >= g_fe.players || ports == 0) continue;
+        const uint32_t port = static_cast<uint32_t>(std::countr_zero(ports));
+        for (const cup_score::Row& row : g_night.cup.rows) {
+            if (g_cup.id[port] != 0 && row.id == g_cup.id[port] && row.place > 0) was[r] = static_cast<uint32_t>(row.place);
+        }
+    }
+    std::string log;
+    for (uint32_t r = 0; r < n; ++r) {
+        uint32_t place = 1;
+        for (uint32_t o = 0; o < n; ++o) place += was[o] < was[r] ? 1u : 0u;
+        Memory::Write16(at(r), static_cast<uint16_t>(place << 8 | place));
+        log += " " + std::to_string(place);
+    }
+    RT_LOGF("eight-view", "front end: not the race before's racers: they line up%s%c", log.c_str(), 10);
+}
 void WriteCupTotals(const mkw::RaceScenario& menu) {
     if (!g_cup.resumed) { // (the total before the race: what it is now, so WatchPoints sees only this race's)
         for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
@@ -447,5 +502,100 @@ void CupPagesStep() {
         if (g_fe.screenFrames >= kSuddenFrames) CupPageDone();
     } else if (g_fe.screen == kScreenStandings && g_fe.screenFrames >= kStandingsFrames) {
         CupPageDone();
+    }
+}
+
+// ---- Carry on without them (the user, Dec 24, 2026: one controller gone held everyone's page for good) ----------------------
+// The reconnect window's way out (PadWait): the missing player leaves as on Join. Their points and cups stay in the night's
+// list and their name tag gets them back there; everyone else keeps their seat, number and colour until the next race.
+void SuddenLeave(uint32_t seat) { // (they have left before it: with one leader still here, the night is theirs)
+    Sudden& s = g_sudden;
+    const uint32_t was = s.joined, n = JoinedCount();
+    s.joined &= ~(1u << SuddenPortOf(seat));
+    if (s.teamsFor == was) s.teamsFor = s.joined;
+    if (s.tvsFor == was) s.tvsFor = s.joined;
+    if (n < 3) {
+        const uint32_t id = g_cup.id[seat == 0 ? 1 : 0];
+        {
+            const std::lock_guard<std::mutex> lock(g_nightMutex);
+            g_night.RecordSudden({{id, 1, 0, 0, 0}});
+        }
+        RT_LOGF("eight-view", "front end: the night won by %u (the only leader still here)%c", id, 10);
+        SuddenEnd();
+        // Everyone is back in their seat with the page still up (after a race the section is made again). The game has one driver
+        // model a character, riding the kart archive of the seat that loaded it last: a leader back in seat 5-12, whose karts
+        // passed for loaded, rode the seat they raced in's, just replaced, and the game crashed. So those seats load theirs again.
+        for (uint32_t p = kNativeLocals; p < kMaxLocals; ++p) {
+            const BankScope bank((p - kNativeLocals) / kNativeLocals);
+            Bank().kartCharacter[(p - kNativeLocals) % kNativeLocals] = -1;
+        }
+        g_fe.seriesRaces = 0;
+        g_cup.pick = 0;
+        ToCupScreen(kScreenCupOver);
+        return;
+    }
+    // The racers' seats close up, their places on the grid with them.
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    const auto at = [&](uint32_t r) { return racedata.Menu().Player(r).Address() + kRacerPlaces; };
+    std::vector<uint32_t> places;
+    for (uint32_t r = 0; r < n && racedata.Valid(); ++r) places.push_back(Memory::Read16(at(r)) & 0xFFu);
+    for (uint32_t r = seat; r + 1 < n; ++r) {
+        SwapSeats(r + 1, r);
+        s.trades.emplace_back(r + 1, r);
+        if (!places.empty()) std::swap(places[r], places[r + 1]);
+    }
+    g_fe.joined = (1u << (n - 1)) - 1u;
+    for (uint32_t r = 0; r < places.size(); ++r) {
+        const uint32_t place = r + 1 == n ? n : places[r] - (places[r] > places[n - 1] ? 1u : 0u);
+        Memory::Write16(at(r), static_cast<uint16_t>(place << 8 | place));
+    }
+    if (g_fe.tvsFor != 0) {
+        uint32_t tvs = 0;
+        for (uint32_t r = 0; r + 1 < n; ++r) tvs |= 1u << g_fe.tvOf[r] % 2;
+        g_fe.tvsFor = tvs == 3 ? g_fe.joined : 0u;
+    }
+    RT_LOGF("eight-view", "front end: sudden death goes on with %u%c", JoinedCount(), 10);
+}
+void CarryOnWithout(uint32_t seat) {
+    const uint32_t bit = 1u << seat, was = g_fe.joined;
+    {
+        const std::lock_guard<std::mutex> lock(g_nightMutex);
+        for (cup_score::Row& r : g_night.cup.rows) r.here = r.here && (g_cup.id[seat] == 0 || r.id != g_cup.id[seat]); // (the tables: "left")
+    }
+    g_tags[seat].list = g_tags[seat].letters = false;
+    g_mii[seat].choosing = false;
+    if (SuddenOn()) return SuddenLeave(seat);
+    g_fe.joined &= ~bit;
+    g_fe.ready &= ~bit;
+    g_fe.allDone = 0;
+    g_cup.resumed = true; // (the racers after them move up a slot: the game's totals are written again)
+    if (g_fe.mousePort == seat) g_fe.mousePort = Picker();
+    // The others' teams and TVs as they were, unless a TV has nobody now: then the even split.
+    if (g_fe.teamsFor == was) g_fe.teamsFor = g_fe.joined;
+    if (g_fe.tvsFor == was) {
+        uint32_t before = 0, now = 0;
+        for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+            before |= (was >> p & 1u) << g_fe.tvOf[p] % 2;
+            now |= (g_fe.joined >> p & 1u) << g_fe.tvOf[p] % 2;
+        }
+        g_fe.tvsFor = now == before ? g_fe.joined : 0u;
+        if (g_fe.tvsFor == 0 && g_fe.screen == kScreenTvs) EvenTvs(), g_fe.ready = 0;
+    }
+    RT_LOGF("eight-view", "front end: player %u has left (%u in)%c", seat + 1, JoinedCount(), 10);
+    if (JoinedCount() < 2) {
+        if (g_fe.screen == kScreenLobby) g_feNext = nullptr, g_fe.nextIn = 0; // (Go was on its way)
+        else if (g_fe.screen != kScreenCupOver && g_fe.screen != kScreenStandings) ToJoinAgain(); // (those two: NextRace)
+    } else if (TeamEmpty() && (g_fe.screen == kScreenCourses || g_fe.screen == kScreenTwist)) {
+        g_fe.startWanted = false;
+        ToTeams();
+    } else if (TeamEmpty() && g_fe.screen == kScreenTeams) {
+        g_fe.ready = 0; // (someone must change over)
+    } else if (g_fe.screen == kScreenCourses && !g_fe.decided) {
+        // Their vote goes with them; everyone else's in, one of those is drawn (again, if the light was running).
+        g_fe.vote[seat] = -1;
+        g_fe.voteOrder[seat] = 0;
+        g_fe.roulette = false;
+        g_fe.drawn = -1;
+        DrawWhenAllIn();
     }
 }

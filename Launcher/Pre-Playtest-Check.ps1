@@ -402,9 +402,41 @@ $cases = @(
     @{ Name = 'FEDROP2'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '6'; MKW_TEST_FRONT_END_DEMO = '1'; MKW_TEST_FE_PAD_DROP = '200,2' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 6; Timeout = 240; Until = 'front end: start: '
        Expect = @('front end: test: port 2 unplugged', 'front end: player 2''s controller went away', 'front end: page: reconnect window \(TV 1\): \d+ texts, text inside its boxes', 'front end: player 2 pressed A; the window closes', 'front end: player 2''s reconnect window let go \(A pressed\)', 'front end: characters and vehicles \(6 players\)'); Forbid = @('text past its box') }
+    # Carry on without them (doc 115): controllers gone for good on our pages, another player holds Y. CARRY8: on Join, Characters &
+    # Vehicles, a vote not cast, the standings (player 1), a vote cast (the light running), two at once on Cup is over: one left, so
+    # Join. CARRYTEAM: a team left with nobody and no CPUs (back to Teams). SUDDENCARRY: one of three in sudden death, and the A of
+    # someone sitting out doesn't take their place; SUDDENCARRY2: one of two, so the other has won.
+    @{ Name = 'CARRY8'; CapSub = 'carry8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '300'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_SETS = '201'; MKW_TEST_FE_PAD_DROP = 'carry,0:20:8,1:5:3,2:5:4,6:60:1,2:100:2,7:60:1,7:60:2' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 900; Until = 'front end: one player left: Join'
+       Expect = @('player 8 has left .7 in', 'player 3 has left .6 in', 'player 4 has left .5 in', 'front end: start: 5 players', 'player 2 held Y: carry on without player 1\s', 'player 1 has left .4 in', 'player 2 has left .3 in', 'the vote draws', 'front end: start: 3 players', 'cup is over .cup 1', 'player 1 has left .2 in', 'player 2 has left .1 in', 'one player left: Join'); Forbid = @('text past its box', 'TEXT PAST', 'took the place') }
+    @{ Name = 'CARRYTEAM'; CapSub = 'carryteam'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '4'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_SETS = '201'; MKW_TEST_FRONT_END_MODE = '1'; MKW_TEST_FRONT_END_VS_RULES = '30'; MKW_TEST_FE_PAD_DROP = 'carry,6:60:3,2:40:2' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 700; Until = 'cup is over .cup 1'
+       Expect = @('player 3 has left .3 in', 'player 2 has left .2 in', 'they line up', 'front end: teams .2 players, ', 'front end: start: 2 players, 1 TV, teams', 'cup is over .cup 1'); Forbid = @('text past its box', 'TEXT PAST', 'NOT the picks') }
+    @{ Name = 'SUDDENCARRY'; CapSub = 'suddencarry'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_SETS = '200'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_NIGHT_LEVEL = '1042'; MKW_TEST_FE_PAD_DROP = 'carry,8:40:5' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 700; Until = 'front end: test: all \d sets done'
+       Expect = @('sudden death: P2 P5 P11 race, 9 sit out', 'sitting out, presses A', 'pressed A at the window; it is someone.s already', 'carry on without player 5\s', 'sudden death goes on with 2', 'front end: start: 2 players', 'the night won by (2|11)\D', 'sudden death is over: 11 players, mode 0, 1 races, everyone in their own seat', 'front end: the night is over'); Forbid = @('took the place', 'NOT in their own seat', 'text past its box', 'TEXT PAST') }
+    @{ Name = 'SUDDENCARRY2'; CapSub = 'suddencarry2'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_SETS = '200'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_NIGHT_LEVEL = '68'; MKW_TEST_FE_PAD_DROP = 'carry,8:40:3' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 700; Until = 'front end: page 7: 7 models up'
+       Expect = @('sudden death: P3 P7 race, 6 sit out', 'it is someone.s already', 'carry on without player 3\s', 'the night won by 7 .the only leader still here', 'sudden death is over: 7 players, mode 0, 1 races, everyone in their own seat', 'front end: the night is over'); Forbid = @('took the place', 'NOT in their own seat', 'text past its box', 'TEXT PAST') }
+    # A controller gone in a race from our own pages (nothing of ours there): player 2's, then player 6's. The game's window
+    # comes up, the race waits, and it goes on once they are back and press A. Pictures with MKW_CAPTURE_DIR.
+    @{ Name = 'FERACEDROP'; CapSub = 'feracedrop'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '60'; $e }) + @{ MKW_EIGHT_VIEW_PADS = '1'; MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'
+                                                                  MKW_TEST_PADS = '1800:2:OFF,2400:2:ON,2460:2:A,2520:2:A,3000:6:OFF,3600:6:ON,3660:6:A,3720:6:A'; MKW_CAPTURE_FRAMES = '1700,1900,2300,2700,3100,3500,3900,4200,4400' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 400; Until = 'frame-004400'
+       Expect = @('front end: start: 8 players', 'controller slot 2 not fine', 'controller slot 2 fine again', "racer 6's pad disconnected", "racer 6's pad is back"); Forbid = @('carry on without') }
     @{ Name = 'FE8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: start: 8 players, 1 TV', 'front end: test: Quit', 'front end: drift \(M Modern, C Classic\): [MC]( [MC]){7}') ; Forbid = @('Dual display canvas on') }
+    # A cup's twist (its coin counts are written over the race's racers while the HUD draws): 2 players without CPUs, where
+    # Raceinfo's list is only 2 long (60 s of race: it wrote past the list and crashed mid-race), and 12 players on two TVs.
+    @{ Name = 'TWIST2'; CapSub = 'twist2'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '60'; $e }) + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '2'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'
+                                                                  MKW_TEST_FRONT_END_VS_RULES = '30'; MKW_TEST_FRONT_END_TWIST = '4'; MKW_TEST_TWIST_COINS = '3,5'; MKW_CAPTURE_FRAMES = '1900,2500,3500' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 2; Timeout = 400; Until = 'front end: our page \(visit 2\)'
+       Expect = @('front end: start: 2 players', 'CPUs off', 'race: twist \w+, 2 racers', 'digits: 0-5.* px: \d{1,3}x\d{1,3} texels', 'race end: twist') }
+    @{ Name = 'TWIST12'; CapSub = 'twist12'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '30'; $e }) + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2'
+                                                                  MKW_TEST_FRONT_END_TWIST = '4'; MKW_TEST_TWIST_COINS = '0,1,3,5'; MKW_CAPTURE_FRAMES = '1900,2300,2700' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 400; Until = 'front end: our page \(visit 2\)'
+       Expect = @('front end: start: 12 players, 2 TVs', 'race: twist \w+, 12 racers', 'race end: twist') }
     # The front end's other modes and counts (doc 102 s1.4, the hidden-state pass): team VS to its results, battle and Coin
     # Runners quit mid-round, 2 players (the 2-local race section 0x21).
     @{ Name = 'FETEAM12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_MODE = '1'; MKW_TEST_DISPLAYS = '2' }
