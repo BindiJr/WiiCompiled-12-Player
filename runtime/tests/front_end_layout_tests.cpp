@@ -88,6 +88,13 @@ int main() {
         for (int k = 0; k < kCupRowsMost; ++k) over.push_back({cp.x, kCupTop + k * rows.pitch, cp.tableW, rows.h});
         Check("cup twist", s, 0, twist, 250);
         Check("cup over", s, 0, over, 440);
+        for (int n = 1; n <= kCupRowsMost; ++n) { // the night is over: the rows with their gap, and what is across them
+            const CupRows r2 = CupRowsFor(n, kNightGap);
+            if (n * r2.pitch + kNightGap > kCupBottom - kCupTop || r2.h < 38) Fail("night over: the rows", width, n, {});
+        }
+        const NightColumns nc = NightColumnsFor(cp.tableW);
+        if (nc.points - NightColumns::kPointsW < nc.name + 200 || nc.words < nc.name + 200 || nc.right - nc.words < 190 || nc.right > nc.cups - NightColumns::kCupsW ||
+            nc.cupsUnit + NightColumns::kCupsUnitW > cp.tableW) Fail("night over: the columns", width, 0, {nc.words, 0, nc.right - nc.words, 0});
         const Join j = JoinFor(s);
         std::vector<Rect> boxes, page, keys{j.keyboard};
         for (int k = 0; k < 12; ++k) {

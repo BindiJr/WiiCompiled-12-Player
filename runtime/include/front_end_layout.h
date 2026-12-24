@@ -600,9 +600,25 @@ constexpr Rect SuddenCard(const CupPage& at, const SuddenCards& c, int players, 
     const int top = players > 6 ? kCupTop : kCupTop + 80;
     return {at.x + (at.w - wide) / 2 + i % c.across * (c.w + c.step), top + row * (c.h + c.step), c.w, c.h};
 }
-constexpr CupRows CupRowsFor(int rows) {
-    const int pitch = std::min(62, (kCupBottom - kCupTop) / std::max(rows, 1));
+constexpr CupRows CupRowsFor(int rows, int gap = 0) { // (gap: left free somewhere between them)
+    const int pitch = std::min(62, (kCupBottom - kCupTop - gap) / std::max(rows, 1));
     return {pitch, pitch - 6};
+}
+// The night is over: across a row past the name, what ordered those level on cups (points, or words), then the cups, big.
+constexpr int kNightGap = 16; // (between those who won a cup and those who didn't)
+struct NightColumns {
+    int name = 272, points, unit, words, right, cups, cupsUnit; // (points and cups: their numbers' right edges)
+    static constexpr int kPointsW = 76, kUnitW = 46, kCupsW = 66, kCupsUnitW = 86;
+};
+constexpr NightColumns NightColumnsFor(int tableW) {
+    NightColumns c{};
+    c.cups = std::min(1080 * tableW / 1190, tableW - NightColumns::kCupsUnitW - 18);
+    c.cupsUnit = c.cups + 9;
+    c.right = std::max(850 * tableW / 1190, std::min(850, c.cups - NightColumns::kCupsW - 10));
+    c.unit = c.right - NightColumns::kUnitW;
+    c.points = c.unit - 7;
+    c.words = c.right - std::min(250, (c.right - c.name) * 47 / 100);
+    return c;
 }
 
 } // namespace front_end_layout
