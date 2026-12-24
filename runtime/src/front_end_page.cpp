@@ -562,8 +562,8 @@ img.model { width: 116dp; height: 116dp; }
 /* Under it, ours: carry on without them, filling as Y is held (one of our buttons: the stripes, the gold frame). */
 #pw-go { left: 460dp; top: 934dp; width: 1000dp; height: 88dp; border: 3dp #b7a800;
          decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012f2 #0c0c0ef2); }
-#pw-held { left: 0dp; top: 0dp; height: 88dp; width: 0dp; background-color: #c86a00; }
-#pw-say { left: 0dp; top: 0dp; width: 1000dp; height: 88dp; line-height: 88dp; text-align: center; font-size: 52dp; color: #ffffff; }
+#pw-held { left: 0dp; top: 0dp; height: 82dp; width: 0dp; background-color: #c86a00; }
+#pw-say { left: 0dp; top: 0dp; width: 994dp; height: 82dp; line-height: 82dp; text-align: center; font-size: 52dp; color: #ffffff; }
 )RCSS";
 #undef STRIPES
 
@@ -1513,7 +1513,7 @@ void DrawPadWindow(bool step) { // (step: once a frame, the first TV's draw)
         const bool can = front_end::CanCarryOn();
         SetClass("pw-go", "hide", !can);
         if (can) SetText("pw-say", "Hold Y: carry on without P" + std::to_string(p + 1));
-        prop("pw-held", "width", std::to_string(static_cast<int>(1000.0f * std::min(front_end::CarryOnHeld(), 1.0f))) + "dp");
+        prop("pw-held", "width", std::to_string(static_cast<int>(994.0f * std::min(front_end::CarryOnHeld(), 1.0f))) + "dp");
     }
     prop("pw-con", "image-color", back ? std::string("#ffffff") : std::string("#323232"));
     const uint32_t since = s_frame - s_backAt;
