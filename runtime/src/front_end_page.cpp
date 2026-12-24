@@ -107,6 +107,9 @@ uint32_t CupTwist();     // this cup's: 0 off, 1-5
 uint32_t CupTwistLit();  // the twist page's lit card (Random runs over them)
 bool CupTwistPicked();
 uint32_t CupOverPick();
+bool SuddenDeath();                 // from its page to the end of its race's ceremony
+uint32_t SuddenSeat(uint32_t port); // the port a player of a number sits on now (their own, but for sudden death)
+uint32_t OwnNumber(uint32_t seat);  // and back: the number of the player on a port
 std::string CupHint();
 std::string CupRuleNote(uint32_t row); // (a pick that starts the cup under way over, or waits for the next)
 enum : int {
@@ -495,6 +498,8 @@ img.model { width: 116dp; height: 116dp; }
 #tplate.lastcup #tname { top: 6dp; font-size: 100dp; line-height: 108dp; }
 #tplate.lastcup #trule { top: 116dp; }
 #tdouble { font-size: 92dp; line-height: 100dp; }
+#page.sudden #twist .tcard, #page.sudden #tplate { display: none; }
+.sdc { text-align: center; }
 #tplate #tpays { top: 288dp; right: auto; text-align: left; font-size: 64dp; line-height: 72dp; white-space: pre; }
 .crow .cr { top: 0dp; text-align: right; }
 .crow .cl { top: 0dp; text-align: left; }
@@ -998,6 +1003,10 @@ std::string PageRml() {
     constexpr const char* kCoin = "game://Scene/UI/MenuMulti.szs/button/timg/st_battle_icon_coin.tpl";
     twist += "<div class=\"opt\" id=\"tplate\"><div class=\"t-lit\" id=\"tname\"></div><div class=\"t-white\" id=\"trule\"></div>"
              "<img id=\"tcoin\" src=\"" + std::string(kCoin) + "\"/><div class=\"t-white\" id=\"tpays\">1 coin = 1 point in the cup.  Up to 5 a race.</div></div>";
+    for (int k = 0; k < 12; ++k) { // (sudden death: a card a player)
+        std::snprintf(buf, sizeof(buf), "<div class=\"sdc hide\" id=\"sdC%d\"><img id=\"sdF%d\" src=\"\"/><div class=\"tag\" id=\"sdT%d\"></div><div id=\"sdN%d\"></div></div>\n", k, k, k, k);
+        twist += buf;
+    }
     twist += "<div class=\"opt t-lit hide\" id=\"tdouble\">The last cup counts double</div>";
     std::string table;
     for (int k = 0; k < front_end_layout::kCupRowsMost; ++k) {
@@ -1477,10 +1486,10 @@ void DrawPadWindow(bool step) { // (step: once a frame, the first TV's draw)
     // (its colour and its text at the controller's 50 / 255, over the stripes at its 160 / 255 alpha).
     {
         if (Rml::Element* e = Find("pw-tag"); e != nullptr) {
-            const std::string text = "P" + std::to_string(p + 1);
+            const std::string text = "P" + std::to_string(front_end::OwnNumber(p) + 1);
             if (e->GetInnerRML() != text) e->SetInnerRML(text);
         }
-        const uint8_t* c = kColours[p];
+        const uint8_t* c = kColours[front_end::OwnNumber(p) % 12];
         const double k = back ? 1.0 : 50.0 / 255.0;
         prop("pw-tag", "background-color", hex(static_cast<int>(c[0] * k), static_cast<int>(c[1] * k), static_cast<int>(c[2] * k)));
         prop("pw-tag", "color", back ? std::string("#ffffff") : std::string("#323232"));
@@ -2708,6 +2717,8 @@ void DrawTwist() {
     const cup_score::Night night = front_end::NightNow();
     const cup_score::Cup& cup = night.cup;
     PlaceFrame(at.w + 60);
+    for (int i = 0; i < 12; ++i) SetClass("sdC" + std::to_string(i), "hide", true);
+    SetText("tdouble", "The last cup counts double");
     // A last cup says so in a plate of its own, from the start: between the cards and the twist, or alone where there is no
     // twist (Off, battle; the user, Dec 23: everyone must know).
     const bool twist = front_end::CupTwist() != 0;
@@ -2753,6 +2764,59 @@ void DrawTwist() {
     FitBand(at.w + 60);
 }
 
+// Sudden death: the leaders level on cups who are here, each a card in their colour, and what is about to happen.
+void DrawSudden() {
+    using namespace front_end_layout;
+    const CupPage at = CupFor(g_shape);
+    const cup_score::Night night = front_end::NightNow();
+    std::vector<const cup_score::Player*> who;
+    for (const cup_score::Player& p : night.players) {
+        const std::vector<uint32_t> ids = night.SuddenDeath();
+        if (std::find(ids.begin(), ids.end(), p.id) != ids.end()) who.push_back(&p);
+    }
+    std::sort(who.begin(), who.end(), [](const cup_score::Player* a, const cup_score::Player* b) { return a->port < b->port; });
+    const int count = std::min(static_cast<int>(who.size()), 12);
+    PlaceFrame(at.w + 60);
+    SetText("title", "Sudden death");
+    const SuddenCards c = SuddenCardsFor(at, count);
+    float size = 72.0f; // (one size for all: the longest name's)
+    for (int i = 0; i < 12; ++i) {
+        const std::string n = std::to_string(i);
+        SetClass("sdC" + n, "hide", i >= count);
+        if (i >= count) continue;
+        const cup_score::Player& p = *who[static_cast<size_t>(i)];
+        cup_score::Player seated = p; // (their face and Mii are where they sit now)
+        seated.port = front_end::SuddenSeat(p.port);
+        const Rect r = SuddenCard(at, c, count, i);
+        SetClasses("sdC" + n, "sdc pl p" + std::to_string(p.port + 1));
+        SetBox("sdC" + n, r.x, r.y, r.w, r.h);
+        SetBox("sdF" + n, (r.w - c.face) / 2, 24, c.face, c.face);
+        SetSrc("sdF" + n, NightFace(seated, true));
+        SetClasses("sdT" + n, "tag p" + std::to_string(p.port + 1));
+        SetBox("sdT" + n, 12, 12);
+        SetText("sdT" + n, "P" + std::to_string(p.port + 1));
+        const std::string name = "sdN" + n;
+        SetBox(name, 12, r.h - 84, r.w - 24, 72);
+        SetProp(name, "line-height", "72dp");
+        SetClasses(name, "t-lit");
+        SetText(name, NightName(seated, true));
+        if (Rml::Element* e = Find(name); e != nullptr && e->IsVisible()) { // (as FitText measures)
+            const float now = e->GetComputedValues().font_size();
+            const int width = Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML());
+            if (width > 0 && now > 0.0f) size = std::min(size, now * static_cast<float>(r.w - 28) * 0.95f / static_cast<float>(width));
+        }
+    }
+    for (int i = 0; i < count; ++i) SetProp("sdN" + std::to_string(i), "font-size", std::to_string(static_cast<int>(size)) + "dp");
+    const int cups = count > 0 ? who[0]->cups : 0;
+    SetClass("tdouble", "hide", false);
+    SetBox("tdouble", at.x, c.plate, at.w, c.plateH);
+    SetProp("tdouble", "line-height", std::to_string(c.plateH - 8) + "dp");
+    SetText("tdouble", "Level on " + std::to_string(cups) + (cups == 1 ? " cup" : " cups") + ".  One race for the night.");
+    FitText("tdouble", at.w - 80, 92.0f);
+    SetText("band", "No CPUs, no coins.  First over the line wins the night.");
+    FitBand(at.w + 60);
+}
+
 struct TableRow {
     int team = -1;                            // a team's own row
     const cup_score::Row* row = nullptr;      // a player's
@@ -2772,6 +2836,7 @@ void DrawTable(bool over) {
     std::vector<TableRow> rows;
     const std::vector<cup_score::Player> standing = night.Standing();
     const int canWin = night.CanWinCount();
+    const int nightLeaders = night.over ? night.NightLeaders() : 0; // (more than one: the night is a tie)
     if (over && night.over) { // the night: cups won, then points
         for (const cup_score::Player& p : standing) {
             if (p.points == 0 && p.cups == 0) continue;
@@ -2780,8 +2845,10 @@ void DrawTable(bool over) {
             t.playing = night.Playing(p.id);
             t.coins = p.cups;
             t.total = p.points;
-            // (Level on cups and points: the same place.)
-            t.rank = !rows.empty() && rows.back().coins == t.coins && rows.back().total == t.total ? rows.back().rank : static_cast<int>(rows.size()) + 1;
+            // (Level on cups and points: the same place. A tie nobody is here to settle: all first. Sudden death settled the rest.)
+            const int place = static_cast<int>(rows.size()) + 1;
+            const bool same = !rows.empty() && rows.back().coins == t.coins && rows.back().total == t.total && place > static_cast<int>(night.sudden.rows.size());
+            t.rank = nightLeaders > 1 && place <= nightLeaders ? 1 : same ? rows.back().rank : place;
             t.live = t.lit = t.rank == 1;
             rows.push_back(t);
         }
@@ -2897,7 +2964,7 @@ void DrawTable(bool over) {
     SetText("band", night.over ? std::string("A: back to Join.") : std::string("Another cup, or the last one?  B: join or change characters."));
     FitBand(at.w + 60);
     SetBox("cuS", at.sideX, 148, at.sideW, 492);
-    const int leaders = night.over ? night.NightLeaders() : 0; // (more than one: the night is a tie)
+    const int leaders = nightLeaders;
     for (int i = 0; i < 12; ++i) SetClass("cuW" + std::to_string(i), "hide", i >= leaders);
     SetClass("cuWN", "hide", !night.over);
     SetClass("cuWC", "hide", !night.over);
@@ -2949,7 +3016,7 @@ void DrawTable(bool over) {
             FitText("cuWN", at.sideW - 40, 83.0f);
             const std::vector<uint32_t>& last = night.won.back().winners;
             const bool twice = std::find(last.begin(), last.end(), best->id) != last.end();
-            SetText("cuWC", std::to_string(best->cups) + (leaders > 1 ? (best->cups == 1 ? " cup each" : " cups each") : best->cups == 1 ? " cup won" : twice ? " cups, the last one twice" : " cups won"));
+            SetText("cuWC", std::to_string(best->cups) + (leaders > 1 ? (best->cups == 1 ? " cup each" : " cups each") : night.sudden.rows.size() > 1 ? (best->cups == 1 ? " cup, then sudden death" : " cups, then sudden death") : best->cups == 1 ? " cup won" : twice ? " cups, the last one twice" : " cups won"));
             FitText("cuWC", at.sideW - 40, 54.0f);
         }
         if (!night.won.empty()) {
@@ -3414,8 +3481,8 @@ struct Seen {
 Seen g_seen;
 // The pages in the order they come (lobby, Screens, characters, Teams, the twist, courses), for which way a page slides in.
 int PageOrder(int screen) {
-    static constexpr int kOrder[8] = {0, 2, 6, 3, 1, 5, 4, 7}; // (then the cup's: the standings, the twist before Courses)
-    return screen >= 0 && screen < 8 ? kOrder[screen] : screen;
+    static constexpr int kOrder[9] = {0, 2, 6, 3, 1, 5, 4, 7, 8}; // (then the cup's: the standings, the twist before Courses)
+    return screen >= 0 && screen < 9 ? kOrder[screen] : screen;
 }
 void Watch(uint32_t joined) {
     const int screen = static_cast<int>(front_end::Screen());
@@ -3431,17 +3498,17 @@ void Watch(uint32_t joined) {
     if (screen != g_seen.screen) {
         // The page change (doc 108 fix 2): the old page slides off one side, then the new one in from the other
         // (forward: out to the left, in from the right; back: the other way). When our page first shows, only the in.
-        static const char* const kScreens[8] = {"lobby", "chars", "courses", "panels", "panels", "twist", "ctable", "ctable"};
+        static const char* const kScreens[9] = {"lobby", "chars", "courses", "panels", "panels", "twist", "ctable", "ctable", "twist"};
         const float dir = g_seen.screen < 0 || g_seen.screen >= 5 && screen != 0 || PageOrder(screen) > PageOrder(g_seen.screen) ? 1.0f : -1.0f; // (Cup is over to the next cup: on)
         float wait = 0;
-        if (g_seen.screen >= 0 && std::strcmp(kScreens[g_seen.screen % 8], kScreens[screen % 8]) != 0) {
-            const std::string old = kScreens[g_seen.screen % 8];
+        if (g_seen.screen >= 0 && std::strcmp(kScreens[g_seen.screen % 9], kScreens[screen % 9]) != 0) {
+            const std::string old = kScreens[g_seen.screen % 9];
             SetClass("page", ("out-" + old).c_str(), true);
             Animate(old, kAnimPageOut, -dir * PageSlide(), 0, "out-" + old);
             wait = kPageOutFrames + kPageGapFrames;
             g_pageChangeAt = now;
         }
-        Animate(kScreens[screen % 8], kAnimPageIn, dir * PageSlide(), wait);
+        Animate(kScreens[screen % 9], kAnimPageIn, dir * PageSlide(), wait);
         g_seen.screen = screen;
         g_seen.focusId.clear();
         for (uint32_t p = 0; p < 12; ++p) {
@@ -3617,7 +3684,8 @@ bool DrawRml(bool active) {
         SetClass("page", "on-courses", screen == 2);
         SetClass("page", "on-teams", screen == 3);
         SetClass("page", "on-tvs", screen == 4);
-        SetClass("page", "on-twist", screen == 5);
+        SetClass("page", "on-twist", screen == 5 || screen == 8);
+        if (screen != g_seen.screen || screen == 8) SetClass("page", "sudden", screen == 8);
         SetClass("page", "on-ctable", screen == 6 || screen == 7);
         // (No Back where it does nothing: the twist, the standings and the night's end go on by themselves or by A.)
         const bool backShown = screen < 5 || (screen == 7 && !front_end::NightNow().over);
@@ -3643,6 +3711,8 @@ bool DrawRml(bool active) {
             }
         } else if (screen == 5) {
             DrawTwist();
+        } else if (screen == 8) {
+            DrawSudden();
         } else if (screen == 6 || screen == 7) {
             DrawTable(screen == 7);
         } else if (screen >= 3) {

@@ -143,7 +143,7 @@ struct FrontEnd {
     uint32_t waitFrames = 0;
     // Characters & Vehicles (doc 102 redo mockup 2): everyone at once. Per port: the card their cursor is on
     // (kCards), their stage (kStage*), vehicle slot (0-5 karts, 6-11 bikes) and drift (0 Modern, 1 Classic).
-    uint32_t screen = 0; // 0 the lobby, 1 Characters & Vehicles, 2 Courses, 3 Teams, 4 Screens, 5-7 the cup's pages (kScreen*)
+    uint32_t screen = 0; // 0 the lobby, 1 Characters & Vehicles, 2 Courses, 3 Teams, 4 Screens, 5-8 the cup's pages (kScreen*)
     std::array<uint32_t, PAD_MAX_CONTROLLERS> card{8, 9, 10, 12, 11, 4, 0, 5, 19, 18, 16, 22};
     std::array<uint32_t, PAD_MAX_CONTROLLERS> stage{};
     std::array<uint32_t, PAD_MAX_CONTROLLERS> slot{};
@@ -205,7 +205,7 @@ std::function<void()> g_feNext; // the page change waiting for the OK animation 
 // The lobby's rows, top to bottom.
 enum : uint32_t { kRowMode, kRowClass, kRowCpu, kRowItems, kRowCourses, kRowRaces, kRowTwist, kRowScreens, kRowStart, kRows };
 // The pages (g_fe.screen).
-enum : uint32_t { kScreenLobby, kScreenChars, kScreenCourses, kScreenTeams, kScreenTvs, kScreenTwist, kScreenStandings, kScreenCupOver };
+enum : uint32_t { kScreenLobby, kScreenChars, kScreenCourses, kScreenTeams, kScreenTvs, kScreenTwist, kScreenStandings, kScreenCupOver, kScreenSudden };
 // A player's steps on Characters & Vehicles.
 enum : uint32_t { kStageCharacter, kStageVehicle, kStageDrift, kStageDone };
 constexpr uint32_t kCpuNone = 3;
@@ -678,7 +678,8 @@ bool TeamsMode() { return g_fe.mode != 0; } // Team VS and the battles: the Team
 void TagsStartPicks(); // menu_front_end_tags.part.h, as the two below
 void TagsKeepPicks();
 void SwapTags(uint32_t a, uint32_t b);
-void SwapCupIds(uint32_t a, uint32_t b); // menu_front_end_cups.part.h, as the two below
+void SwapCupIds(uint32_t a, uint32_t b);
+bool SuddenOn(); // (menu_front_end_cups.part.h) // menu_front_end_cups.part.h, as the two below
 void SeatCupPlayers();
 void MarkLastRace(bool loading = false);
 uint32_t PodiumSection(uint32_t from, uint32_t to);                          // menu_front_end_podium.part.h
@@ -1480,6 +1481,20 @@ void SetDrifts(CpuContext* ctx) {
     RT_LOGF("eight-view", "front end: drift (M Modern, C Classic):%s%c", log.c_str(), 10);
 }
 
+// Two players' places traded: their controllers, and everything they picked with them.
+void SwapSeats(uint32_t from, uint32_t r) {
+    PAD_HLE_TradePorts(from, r);
+    std::swap(g_fe.card[from], g_fe.card[r]);
+    std::swap(g_mii[from], g_mii[r]);
+    std::swap(g_fe.slot[from], g_fe.slot[r]);
+    std::swap(g_fe.drift[from], g_fe.drift[r]);
+    std::swap(g_fe.stage[from], g_fe.stage[r]);
+    std::swap(g_fe.last[from], g_fe.last[r]);
+    std::swap(g_fe.team[from], g_fe.team[r]);
+    std::swap(g_fe.tvOf[from], g_fe.tvOf[r]);
+    SwapTags(from, r);
+    SwapCupIds(from, r);
+}
 // Players 1-N with no gaps (one left mid-lobby: the ones after move down, their controllers and picks with them).
 void CloseGaps() {
     const uint32_t n = JoinedCount();
@@ -1487,17 +1502,7 @@ void CloseGaps() {
     for (uint32_t r = 0; r < n; ++r) {
         if ((g_fe.joined >> r & 1u) != 0) continue;
         const uint32_t from = static_cast<uint32_t>(std::countr_zero(g_fe.joined & ~((1u << r) - 1u)));
-        PAD_HLE_TradePorts(from, r);
-        std::swap(g_fe.card[from], g_fe.card[r]);
-        std::swap(g_mii[from], g_mii[r]);
-        std::swap(g_fe.slot[from], g_fe.slot[r]);
-        std::swap(g_fe.drift[from], g_fe.drift[r]);
-        std::swap(g_fe.stage[from], g_fe.stage[r]);
-        std::swap(g_fe.last[from], g_fe.last[r]);
-        std::swap(g_fe.team[from], g_fe.team[r]);
-        std::swap(g_fe.tvOf[from], g_fe.tvOf[r]);
-        SwapTags(from, r);
-        SwapCupIds(from, r);
+        SwapSeats(from, r);
         g_fe.joined = (g_fe.joined & ~(1u << from)) | (1u << r);
         RT_LOGF("eight-view", "front end: player %u is now player %u (port %u)%c", from + 1, r + 1, r + 1, 10);
     }
@@ -1506,8 +1511,10 @@ void CloseGaps() {
 }
 
 void StartRace(CpuContext* ctx) {
-    CloseGaps();
-    SeatCupPlayers();
+    if (!SuddenOn()) { // (its players have their seats already, and keep their numbers on the pages)
+        CloseGaps();
+        SeatCupPlayers();
+    }
     g_fe.players = std::clamp<uint32_t>(JoinedCount(), 2, kMaxLocals);
     g_fe.teams = g_fe.mode != 0;
     TagsKeepPicks();
@@ -2725,6 +2732,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         PadWindowLetGo("left the page");
     }
     g_fe.onPage = false;
+    if (SuddenOn()) SuddenQuietPads(statuses);
     if (PodiumStep(ctx, section, statuses) || !g_fe.racing || !IsRaceSection(section)) {
         return;
     }
@@ -2770,7 +2778,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         }
     }
     if (g_fe.testStart > 0 && g_fe.raceFrames == 420 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
-        FrameCaptureNamed("fe-race");
+        FrameCaptureNamed(SuddenOn() ? "fe-sudden-race" : "fe-race");
     }
     NightTestRace();
     if (ctx != nullptr) {
@@ -2784,7 +2792,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         }
     }
     // (Pictures of the results and their buttons after a cup's last race, just before each of the test's presses.)
-    if (g_fe.testBack == 1 && g_fe.endFrames > 90 && g_fe.endFrames % 90 == 84 && g_night.cup.race + 1 == g_night.cup.length && !g_cup.recorded &&
+    if (g_fe.testBack == 1 && g_fe.endFrames > 90 && g_fe.endFrames % 90 == 84 && RaceCup().race + 1 == RaceCup().length && !g_cup.recorded &&
         EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
         char name[24];
         std::snprintf(name, sizeof(name), "fe-last-%02u", g_fe.endFrames / 90);
@@ -2868,6 +2876,9 @@ uint32_t CupTwist() { return g_cup.twist; }
 uint32_t CupTwistLit() { return TwistLit(); }
 bool CupTwistPicked() { return !TwistRuns() || g_fe.screenFrames >= HopFrame(kTwistHops); }
 uint32_t CupOverPick() { return g_cup.pick; }
+bool SuddenDeath() { return SuddenOn(); }
+uint32_t SuddenSeat(uint32_t port) { return SuddenSeatOf(port); }
+uint32_t OwnNumber(uint32_t seat) { return SuddenPortOf(seat); }
 // The Rules page's line on what a pick does to the cup under way (empty: nothing).
 std::string CupRuleNote(uint32_t row) {
     const std::lock_guard<std::mutex> lock(g_nightMutex);

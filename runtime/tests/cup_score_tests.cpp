@@ -45,7 +45,7 @@ int main() {
         n.Start(1, false, false, true);
         n.Record(Results{{a, 1, 15, 9}, {b, 4, 8, 0}});
         Expect(n.cup.rows[0].Total() == 20, "at most 5 coins a race");
-        Expect(n.Standing()[0].cups == 1 && n.Standing()[1].cups == 1 && n.Standing()[0].id == a && n.Standing()[0].points == 35, "level: the night's points");
+        Expect(n.Standing()[0].cups == 1 && n.Standing()[1].cups == 1 && n.Standing()[0].id == a && n.Standing()[0].points == 35, "level: listed by the night's points");
     }
     { // Most coins: everyone level, in the cup's order.
         Night n;
@@ -106,7 +106,7 @@ int main() {
         n.Record(Results{{a, 1, 5, 0, 1}, {b, 2, 2, 0, 0}, {c, 3, 3, 0, 0}});
         Expect(n.over && n.won[1].team == cup_score::kBothTeams && n.Find(a)->cups == 3 && n.Find(b)->cups == 3 && n.Find(c)->cups == 3,
                "a tied last cup counts twice for both teams");
-        Expect(n.NightLeaders() == 1, "level on cups, not on points: one winner");
+        Expect(n.NightLeaders() == 3 && n.SuddenDeath().size() == 3, "level on cups: points don't decide it, all three race");
         Expect(n.Standing()[0].id == a && n.Standing()[1].id == c && n.Find(a)->points == 5, "the night: level on cups, then points");
     }
     { // A night level on cups and points is a tie: everyone, then only the two in front.
@@ -122,6 +122,72 @@ int main() {
         Expect(!n.over && !n.IsNextLast() && !n.cup.last, "a new night has its last cup still to pick");
         n.Record(Results{{a, 1, 4, 0, 1}, {b, 2, 4, 0, 1}, {c, 3, 1, 0, 0}});
         Expect(n.NightLeaders() == 2 && n.Standing()[2].id == c, "two level in front, the third not");
+    }
+    { // Sudden death: the leaders on cups who are here; the race's winner has the night, cups and points as they were.
+        Night n;
+        const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 0), c = n.Enter(0, "", 2, 0);
+        const auto cup = [&](uint32_t winner, bool last) {
+            n.NextIsLast(last);
+            n.Start(1, false, false, false);
+            Results r{{winner, 1, 15, 0}};
+            for (const uint32_t id : {a, b, c}) {
+                if (id != winner) r.push_back({id, static_cast<int>(r.size()) + 1, 10, 0});
+            }
+            n.Record(r);
+        };
+        cup(a, false), cup(a, false);
+        Expect(n.SuddenDeath().empty(), "the night isn't over");
+        cup(c, true); // a 2, c 2, b 0
+        Expect(n.NightLeaders() == 2 && n.SuddenDeath() == std::vector<uint32_t>{c, a}, "two level on cups race, the third doesn't");
+        Expect(n.Standing()[0].id == a, "until then: listed by points");
+        n.RecordSudden(Results{{a, 2, 12, 0}, {c, 1, 15, 0}});
+        Expect(n.NightLeaders() == 1 && n.Standing()[0].id == c && n.Standing()[1].id == a && n.SuddenDeath().empty(), "the race's winner has the night, with fewer points");
+        Expect(n.Find(a)->points == 40 && n.Find(c)->points == 35 && n.Find(c)->cups == 2 && n.won.size() == 3 && n.cup.rows[0].id == c && n.cup.rows[0].Total() == 15,
+               "the race gives no cup and no points");
+        n.NewNight();
+        Expect(n.sudden.rows.empty() && !n.sudden.Over() && n.NightLeaders() == 3, "a new night");
+        cup(b, true);
+        Expect(n.NightLeaders() == 1 && n.SuddenDeath().empty(), "one ahead on cups: no race");
+    }
+    { // A leader who has left: the one still here wins without a race; three level with one gone: the two race.
+        for (const int gone : {1, 2, 3}) { // (the last `gone` of the leaders leave)
+            Night n;
+            const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 0), c = n.Enter(0, "", 2, 0), d = n.Enter(0, "", 3, 0);
+            n.Start(1, true, false, false); // (a, b and c on red win two cups; the last one goes to d alone)
+            n.Record(Results{{a, 1, 15, 0, 0}, {b, 2, 9, 0, 0}, {c, 3, 5, 0, 0}, {d, 4, 1, 0, 1}});
+            n.Start(1, true, false, false);
+            n.Record(Results{{a, 1, 15, 0, 0}, {b, 2, 9, 0, 0}, {c, 3, 5, 0, 0}, {d, 4, 1, 0, 1}});
+            n.NextIsLast(true);
+            n.Start(1, false, false, false);
+            Results r{{d, 1, 15, 0}};
+            if (gone < 3) r.push_back({a, 2, 12, 0});
+            if (gone < 2) r.push_back({b, 3, 10, 0});
+            n.Record(r);
+            if (gone == 1) {
+                Expect(n.NightLeaders() == 4 && n.SuddenDeath() == std::vector<uint32_t>{d, a, b}, "one of four gone: three race");
+                n.RecordSudden(Results{{d, 3, 10, 0}, {a, 2, 12, 0}, {b, 1, 15, 0}});
+                Expect(n.Standing()[0].id == b && n.Standing()[2].id == d && n.Standing()[3].id == c, "who left is last of those level");
+            } else {
+                Expect(gone == 2 ? n.SuddenDeath() == std::vector<uint32_t>{d, a} : n.SuddenDeath().empty(), "two left race; one left doesn't");
+                if (gone == 3) Expect(n.NightLeaders() == 1 && n.sudden.Over() && n.Standing()[0].id == d, "the only one here wins the night");
+            }
+        }
+        Night n; // none of the leaders here: the tie stands
+        const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 0), c = n.Enter(0, "", 2, 0);
+        n.Start(2, false, false, false);
+        n.Record(Results{{a, 1, 15, 0}, {c, 2, 1, 0}});
+        n.Record(Results{{b, 1, 9, 0}, {c, 2, 1, 0}});
+        n.Start(2, false, false, false);
+        n.Record(Results{{b, 1, 15, 0}, {c, 2, 1, 0}});
+        n.Record(Results{{c, 1, 1, 0}});
+        n.Start(1, true, false, false);
+        n.Record(Results{{a, 1, 9, 0, 0}, {b, 2, 9, 0, 0}, {c, 3, 1, 0, 1}});
+        n.NextIsLast(true);
+        n.Start(2, true, false, false); // (a and b win the last cup's first race, then are gone)
+        n.Record(Results{{a, 1, 9, 0, 0}, {b, 2, 9, 0, 0}, {c, 3, 1, 0, 1}});
+        n.Record(Results{{c, 1, 1, 0, 1}});
+        Expect(n.over && n.Find(a)->cups == 2 && n.Find(b)->cups == 2 && n.Find(c)->cups == 0 && n.NightLeaders() == 2 && n.SuddenDeath().empty() && !n.sudden.Over(),
+               "none of them here: the tie stands, no race");
     }
     { // Rules changed in the middle of a cup: it would start over; put back, it goes on with its points.
         Night n;

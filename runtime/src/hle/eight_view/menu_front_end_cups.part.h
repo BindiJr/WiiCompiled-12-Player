@@ -3,17 +3,22 @@
 //   - the twist, before a cup's first race (kTwistFrames). With the twist off, and in battle, only before a last cup: the
 //     same page then just says that it counts double;
 //   - the standings after every race but the last (kStandingsFrames);
+//   - Sudden death, when the night ends level on cups (kSuddenFrames): the leaders who are here, then one race between
+//     them, its ceremony, and The night is over with its winner (Sudden, below);
 //   - Cup is over after the last: player 1 picks Next cup or Last cup (counts twice), or B: to Join first, so people can
 //     join, leave or change characters (the pick holds). After the last cup: who won the night, and A to Join.
-// The first two go on by themselves; player 1's A skips them.
+// The first three go on by themselves; player 1's A skips them.
 // Quit from pause: that race doesn't count and the cup goes on from Join, unless Mode or Races is changed there.
 // Test switch MKW_TEST_CUP_COINS=1: made-up coins (the page's pictures while the race counts none).
 // 2 to 6, with teams: made-up points instead, that many of the red team level at the top (a night that ends in a tie).
+// Test switch MKW_TEST_NIGHT_LEVEL=<bits>: as the night ends, these players (by id: bit 0 the first who joined) are level on
+// cups in front of the others.
 
 constexpr uint32_t kTwistOff = 0, kTwistRandom = 1, kTwistRules = 7; // the row's values; 2-6: the twists 1-5 by name
-constexpr uint32_t kTwistFrames = 240, kStandingsFrames = 385;       // (with the 25 the page takes to slide in)
+constexpr uint32_t kTwistFrames = 240, kStandingsFrames = 385, kSuddenFrames = 330; // (with the 25 the page takes to slide in)
 constexpr uint32_t kTwistHops = 11, kTwistFirstHop = 28;
 
+void NightTestSettle(); // menu_front_end_night_test.part.h
 std::mutex g_nightMutex; // (the page copies the night: front_end::NightNow)
 cup_score::Night g_night;
 struct CupFlow {
@@ -40,6 +45,100 @@ void SeatCupPlayers() {
         g_cup.id[p] = (g_fe.joined >> p & 1u) != 0 ? g_night.Enter(g_cup.id[p], g_tags[p].name, p, g_fe.card[p]) : 0u;
     }
 }
+
+// ---- Sudden death (the user, Dec 23, 2026: "the night shouldn't end til there's a sudden death race") ----------------------
+// A night level on cups (cup_score.h SuddenDeath): the leaders who are here race once, VS, with no CPUs, coins or VR, on a
+// random course, items on (Balanced if the night has none). Everyone else sits out: for the page, the race and its
+// ceremony the racers have the first seats (their controllers, characters, tags and TVs with them: SwapSeats), the others
+// aren't in the race and their controllers read nothing. As the end page comes up every seat, rule and split is put back.
+// Quit from pause: the page and the race again. A tied player who had left isn't in it; with one left they have won.
+struct Sudden {
+    bool on = false;
+    std::vector<std::pair<uint32_t, uint32_t>> trades; // the seats traded, in order
+    uint32_t joined = 0, mode = 0, cpu = 0, items = 0, races = 0, courses = 0, twist = 0, teamsFor = 0, tvsFor = 0;
+    std::array<uint16_t, mkw::kRacerCount> places{};   // the menu scenario's (the next race's starting order)
+    cup_score::Cup cup;                                // the race as a cup of one, for its results and ceremony
+};
+Sudden g_sudden;
+constexpr uint32_t kRacerPlaces = 0xE0; // (+0xE0 the place before the race, +0xE1 after it)
+bool SuddenOn() { return g_sudden.on; }
+// The cup the race on now belongs to.
+const cup_score::Cup& RaceCup() { return g_sudden.on ? g_sudden.cup : g_night.cup; }
+uint32_t SuddenSeatOf(uint32_t port) { // (where the player of a number on the pages sits now)
+    for (const auto& [a, b] : g_sudden.trades) port = port == a ? b : port == b ? a : port;
+    return port;
+}
+uint32_t SuddenPortOf(uint32_t seat) { // (and back)
+    for (auto t = g_sudden.trades.rbegin(); t != g_sudden.trades.rend(); ++t) seat = seat == t->first ? t->second : seat == t->second ? t->first : seat;
+    return seat;
+}
+void SuddenQuietPads(PADStatus* statuses) {
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        if ((g_fe.joined >> p & 1u) != 0) continue;
+        statuses[p].button = 0;
+        statuses[p].stickX = statuses[p].stickY = statuses[p].substickX = statuses[p].substickY = 0;
+        statuses[p].triggerL = statuses[p].triggerR = 0;
+    }
+}
+void SuddenBegin() {
+    const std::vector<uint32_t> ids = g_night.SuddenDeath(); // (in the last cup's order)
+    std::vector<uint32_t> ports;
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        if ((g_fe.joined >> p & 1u) != 0 && std::find(ids.begin(), ids.end(), g_cup.id[p]) != ids.end()) ports.push_back(p);
+    }
+    if (ports.size() < 2) return;
+    Sudden& s = g_sudden;
+    s = {};
+    s.on = true;
+    s.joined = g_fe.joined, s.mode = g_fe.mode, s.cpu = g_fe.cpu, s.items = g_fe.items, s.races = g_fe.races, s.courses = g_fe.courses;
+    s.twist = g_cup.twist, s.teamsFor = g_fe.teamsFor, s.tvsFor = g_fe.tvsFor;
+    s.cup.number = g_night.cup.number;
+    s.cup.length = 1;
+    std::string log;
+    for (uint32_t seat = 0; seat < ports.size(); ++seat) { // (seat <= the port, so nobody still to move is moved away)
+        log += " P" + std::to_string(ports[seat] + 1);
+        if (ports[seat] == seat) continue;
+        SwapSeats(ports[seat], seat);
+        s.trades.emplace_back(ports[seat], seat);
+    }
+    g_fe.joined = (1u << ports.size()) - 1u;
+    g_fe.mode = 0, g_fe.cpu = kCpuNone, g_fe.races = 0, g_fe.courses = kCoursesRandom, g_fe.seriesRaces = 0;
+    if (g_fe.items == 3) g_fe.items = 0;
+    g_cup.twist = 0;
+    // Each on the TV they picked, unless that leaves a TV with nobody: then the even split.
+    uint32_t tvs = 0;
+    for (uint32_t seat = 0; seat < ports.size(); ++seat) tvs |= 1u << g_fe.tvOf[seat] % 2;
+    g_fe.tvsFor = s.tvsFor == s.joined && tvs == 3 ? g_fe.joined : 0u;
+    // The starting order: the last cup's.
+    if (const mkw::Racedata racedata = mkw::Racedata::Get(); racedata.Valid()) {
+        for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+            const uint32_t at = racedata.Menu().Player(r).Address() + kRacerPlaces;
+            const auto place = r < ports.size() ? static_cast<uint32_t>(std::find(ids.begin(), ids.end(), g_cup.id[r]) - ids.begin()) + 1 : r + 1;
+            s.places[r] = Memory::Read16(at);
+            Memory::Write16(at, static_cast<uint16_t>(place << 8 | place));
+        }
+    }
+    RT_LOGF("eight-view", "front end: sudden death:%s race, %u sit out%c", log.c_str(), static_cast<uint32_t>(std::popcount(s.joined)) - JoinedCount(), 10);
+}
+void SuddenEnd() {
+    Sudden& s = g_sudden;
+    for (auto t = s.trades.rbegin(); t != s.trades.rend(); ++t) SwapSeats(t->first, t->second);
+    g_fe.joined = s.joined, g_fe.mode = s.mode, g_fe.cpu = s.cpu, g_fe.items = s.items, g_fe.races = s.races, g_fe.courses = s.courses;
+    g_cup.twist = s.twist, g_fe.teamsFor = s.teamsFor, g_fe.tvsFor = s.tvsFor;
+    g_fe.players = std::clamp<uint32_t>(JoinedCount(), 2, kMaxLocals);
+    if (const mkw::Racedata racedata = mkw::Racedata::Get(); racedata.Valid()) {
+        for (uint32_t r = 0; r < mkw::kRacerCount; ++r) Memory::Write16(racedata.Menu().Player(r).Address() + kRacerPlaces, s.places[r]);
+    }
+    std::string log;
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        const cup_score::Player* const x = (g_fe.joined >> p & 1u) != 0 ? g_night.Find(g_cup.id[p]) : nullptr;
+        if (x != nullptr && x->port != p) log += " P" + std::to_string(p + 1);
+    }
+    s = {};
+    RT_LOGF("eight-view", "front end: sudden death is over: %u players, mode %u, %u races, %s%s%c", JoinedCount(), g_fe.mode, SeriesLength(),
+            log.empty() ? "everyone in their own seat" : "NOT in their own seat:", log.c_str(), 10);
+}
+
 bool PanelScreen() { return g_fe.screen == kScreenTeams || g_fe.screen == kScreenTvs; }
 bool CupScreen() { return g_fe.screen >= kScreenTwist; }
 
@@ -48,7 +147,7 @@ void ToCupScreen(uint32_t screen) {
     g_fe.screenFrames = 0;
     g_fe.allDone = 0;
     RT_LOGF("eight-view", "front end: %s (cup %d, race %d of %d done)%c",
-            screen == kScreenTwist ? (g_cup.twist != 0 ? "the twist" : "the last cup counts double") : screen == kScreenStandings ? "standings" : g_night.over ? "the night is over" : "cup is over",
+            screen == kScreenTwist ? (g_cup.twist != 0 ? "the twist" : "the last cup counts double") : screen == kScreenStandings ? "standings" : screen == kScreenSudden ? "sudden death" : g_night.over ? "the night is over" : "cup is over",
             g_night.cup.number, g_night.cup.race, g_night.cup.length, 10);
 }
 
@@ -131,7 +230,7 @@ void WatchPoints() {
 void SkipSecondResults(CpuContext* ctx) {
     constexpr uint32_t kSectionPages = 8, kPageIdAt = 4, kGetNextPage = 16, kFillRows = 104; // (the last two: vtable)
     const uint32_t section = mkw::SectionMgr::Get().Section().Address(), id = ctx->gpr[3];
-    if (!FrontEndOn() || !g_fe.racing || !RaceEnded() || !g_night.cup.Running() || g_cup.recorded || section == 0) return;
+    if (!FrontEndOn() || !g_fe.racing || !RaceEnded() || !RaceCup().Running() || g_cup.recorded || section == 0) return;
     const uint32_t page = Memory::Read32(section + kSectionPages + id * 4);
     if (!IsGuestPointer(page) || Memory::Read32(page + kPageIdAt) != id) return;
     const CpuContext saved = *ctx;
@@ -152,7 +251,7 @@ void SkipSecondResults(CpuContext* ctx) {
 void RecordRace() {
     const mkw::Racedata racedata = mkw::Racedata::Get();
     const mkw::Raceinfo info = mkw::Raceinfo::Get();
-    if (!racedata.Valid() || !g_night.cup.Running()) return;
+    if (!racedata.Valid() || !RaceCup().Running()) return;
     static const uint32_t s_testCoins = EnvU("MKW_TEST_CUP_COINS", 0);
     uint32_t level = s_testCoins;
     g_cup.recorded = true;
@@ -178,9 +277,21 @@ void RecordRace() {
         log += " P" + std::to_string(port + 1) + ":" + std::to_string(x.place) + "/" + std::to_string(x.points) + "+" + std::to_string(x.coins);
         results.push_back(x);
     }
+    if (SuddenOn()) {
+        const std::lock_guard<std::mutex> lock(g_nightMutex);
+        g_night.RecordSudden(results);
+        g_sudden.cup = g_night.sudden;
+        RT_LOGF("eight-view", "front end: sudden death (seat:place/points+coins):%s; the night won by %u%c", log.c_str(), g_night.sudden.rows[0].id, 10);
+        return;
+    }
     {
         const std::lock_guard<std::mutex> lock(g_nightMutex);
         g_night.Record(results);
+        if (static const uint32_t s_level = EnvU("MKW_TEST_NIGHT_LEVEL", 0); s_level != 0 && g_night.over) {
+            for (cup_score::Player& p : g_night.players) p.cups = (s_level >> (p.id - 1) & 1u) != 0 ? 3 : std::min(p.cups, 2);
+            g_night.Settle();
+        }
+        NightTestSettle(); // (its run has no sudden death)
     }
     RT_LOGF("eight-view", "front end: cup %d, race %d of %d (player:place/points+coins):%s%c", g_night.cup.number, g_night.cup.race,
             g_night.cup.length, log.c_str(), 10);
@@ -199,13 +310,22 @@ void RecordRace() {
             const std::vector<cup_score::Player> standing = g_night.Standing();
             winners.clear();
             for (int i = 0; i < leaders; ++i) winners += " " + std::to_string(standing[static_cast<size_t>(i)].id);
-            RT_LOGF("eight-view", "front end: the night %s%s%c", leaders > 1 ? "is a tie:" : "won by", winners.c_str(), 10);
+            const size_t racing = g_night.SuddenDeath().size();
+            RT_LOGF("eight-view", "front end: the night %s%s%s%c", leaders > 1 ? "is level on cups:" : "won by", winners.c_str(),
+                    leaders < 2 ? g_night.sudden.Over() ? " (the only leader still here)" : "" : racing != 0 ? "; sudden death" : "; none of them is here, a tie", 10);
         }
     }
 }
 
 // Back on our page from a race.
 void BackFromRace(bool finished) {
+    if (SuddenOn()) {
+        if (!finished) return ToCupScreen(kScreenSudden); // (Quit: once more)
+        SuddenEnd();
+    } else if (finished && !g_night.SuddenDeath().empty()) {
+        SuddenBegin();
+        if (SuddenOn()) return ToCupScreen(kScreenSudden);
+    }
     if (finished && g_night.cup.number > 0) {
         g_fe.seriesRaces = g_night.cup.Over() ? 0u : static_cast<uint32_t>(g_night.cup.race);
         if (g_night.cup.Over()) RT_LOGF("eight-view", "front end: the series is over%c", 10);
@@ -249,21 +369,22 @@ void WriteCupTotals(const mkw::RaceScenario& menu) {
 void MarkLastRace(bool loading) {
     const mkw::SectionParams params = mkw::SectionParams::Get();
     if (loading || !RaceEnded()) g_cup.recorded = false;
-    if (!params.Valid() || !g_night.cup.Running() || g_cup.recorded) return; // (recorded: the cup is a race further)
+    const cup_score::Cup& cup = RaceCup();
+    if (!params.Valid() || !cup.Running() || g_cup.recorded) return; // (recorded: the cup is a race further)
     const uint32_t wins = params.BattleWins(0).Get() + params.BattleWins(1).Get();
     if (g_fe.mode >= 2) { // (once the last battle's win is counted: no more balls to win than the most won)
-        const bool last = g_night.cup.race + 1 >= g_night.cup.length;
+        const bool last = cup.race + 1 >= cup.length;
         if (loading) {
             if (last) params.RaceLimit().Set(std::max(params.BattleWins(0).Get(), params.BattleWins(1).Get()));
         } else if (!RaceEnded()) {
             g_cup.winsBefore = wins;
-            if (g_fe.raceFrames > 60) params.RaceLimit().Set(static_cast<uint32_t>(g_night.cup.length));
+            if (g_fe.raceFrames > 60) params.RaceLimit().Set(static_cast<uint32_t>(cup.length));
         } else if (last && wins > g_cup.winsBefore) {
             params.RaceLimit().Set(std::max(params.BattleWins(0).Get(), params.BattleWins(1).Get()));
         }
     } else {
-        Memory::Write32(params.Address() + 96, static_cast<uint32_t>(g_night.cup.race) + 1);
-        params.RaceLimit().Set(static_cast<uint32_t>(g_night.cup.length));
+        Memory::Write32(params.Address() + 96, static_cast<uint32_t>(cup.race) + 1);
+        params.RaceLimit().Set(static_cast<uint32_t>(cup.length));
     }
 }
 
@@ -272,7 +393,10 @@ void LeaveCupOver(bool toJoin) {
     ChangeAfterOk([last, over, toJoin] {
         {
             const std::lock_guard<std::mutex> lock(g_nightMutex);
-            if (over) g_night.NewNight();
+            if (over) {
+                g_night.NewNight();
+                g_cup.twistCup = 0; // (cup 1 again: its own twist, also after a night of one cup)
+            }
             g_night.NextIsLast(last);
         }
         if (toJoin || over) {
@@ -284,8 +408,8 @@ void LeaveCupOver(bool toJoin) {
         }
     });
 }
-void CupPageDone() { // the twist or the standings, timed out or skipped
-    if (g_fe.screen == kScreenTwist) NextCourse();
+void CupPageDone() { // the twist, the standings or Sudden death, timed out or skipped
+    if (g_fe.screen == kScreenTwist || g_fe.screen == kScreenSudden) NextCourse();
     else NextRace();
 }
 void CupPagePress(uint32_t port, uint16_t now) {
@@ -318,6 +442,9 @@ void CupPagesStep() {
         }
         if (g_fe.testStart > 0 && g_fe.screenFrames == 200 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed("fe-twist");
         if (g_fe.screenFrames >= kTwistFrames + (TwistRuns() ? 45u : 0u)) CupPageDone();
+    } else if (g_fe.screen == kScreenSudden) {
+        if (g_fe.testStart > 0 && g_fe.screenFrames == 120 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed("fe-sudden");
+        if (g_fe.screenFrames >= kSuddenFrames) CupPageDone();
     } else if (g_fe.screen == kScreenStandings && g_fe.screenFrames >= kStandingsFrames) {
         CupPageDone();
     }

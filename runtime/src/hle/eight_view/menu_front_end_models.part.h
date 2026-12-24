@@ -409,6 +409,7 @@ void DropMiiModel(CpuContext* ctx, uint32_t p) {
 // goes on: Last cup before the n-th; before that B after the first (to Join, Go, everyone picks: TVs, character, vehicle,
 // drift, teams), else Next cup; until n cups are done. With MKW_CAPTURE_DIR a
 // picture of each return (fe-return-NN).
+// Test switch MKW_TEST_LEAVE=<player> (with the sets test, two sets or more): that player leaves at Join before the second.
 // Test switch MKW_TEST_CUP_RULES=1 (with the sets test, two races a cup): after the first race Join instead of the standings,
 // as after a Quit; there Races, the twist and Mode are changed and put back by player 1's presses, a picture of each
 // (fe-cup-rules-N), then Go: the cup must go on. Returns true while it runs.
@@ -466,6 +467,8 @@ void FrontEndSetsTest() {
     }
     if (f < 90 || f % 30 != 0 || PageChanging()) return;
     if (g_fe.screen == 0) {
+        static uint32_t s_leave = EnvU("MKW_TEST_LEAVE", 0);
+        if (s_leave > 1 && s_leave <= PAD_MAX_CONTROLLERS) return (void)LobbyPress(std::exchange(s_leave, 0u) - 1, PAD_BUTTON_B);
         RT_LOGF("eight-view", "front end: test: set %u: player 1's A on Go%c", s_set, 10);
         (void)LobbyPress(Picker(), PAD_BUTTON_A);
         return;

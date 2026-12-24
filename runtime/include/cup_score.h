@@ -68,6 +68,10 @@ public:
     std::vector<Player> players;
     std::vector<Won> won;
     bool over = false; // its last cup is done
+    // Sudden death (the user, Dec 23): level on cups at the end, the leaders who are still here race each other once, and
+    // the first over the line wins the night. A record of its own: neither cups nor points come from it. Its rows best
+    // first; with only one leader still here, that one alone and no race.
+    Cup sudden;
 
     // The player on a port: their tag's, else the guest `guest` (0: a new one). Returns their id.
     uint32_t Enter(uint32_t guest, const std::string& tag, uint32_t port, uint32_t card) {
@@ -193,33 +197,65 @@ public:
         }
         return most;
     }
-    // The night so far, best first: cups won (the last one twice), then points, then the last cup's order.
+    // The night so far, best first: cups won (the last one twice), then the sudden death race, then points, then the last
+    // cup's order. (Points order the table only: level on cups is settled by the race.)
     std::vector<Player> Standing() const {
         std::vector<Player> all = players;
-        const auto at = [this](uint32_t id) {
-            for (size_t i = 0; i < cup.rows.size(); ++i) {
-                if (cup.rows[i].id == id) return i;
+        const auto at = [](const Cup& c, uint32_t id) {
+            for (size_t i = 0; i < c.rows.size(); ++i) {
+                if (c.rows[i].id == id) return i;
             }
-            return cup.rows.size();
+            return c.rows.size();
         };
         std::stable_sort(all.begin(), all.end(), [&](const Player& a, const Player& b) {
             if (a.cups != b.cups) return a.cups > b.cups;
+            if (at(sudden, a.id) != at(sudden, b.id)) return at(sudden, a.id) < at(sudden, b.id);
             if (a.points != b.points) return a.points > b.points;
-            return at(a.id) < at(b.id);
+            return at(cup, a.id) < at(cup, b.id);
         });
         return all;
     }
-    // How many lead the night, level on cups and points: 1 is its winner, more is a tie (the user, Dec 23).
+    // How many lead the night: 1 is its winner. More: level on cups, sudden death still to come, or nobody of them is here
+    // to race (then the tie stands).
     int NightLeaders() const {
         const std::vector<Player> all = Standing();
+        if (sudden.Over()) return 1;
         int n = 0;
-        for (const Player& p : all) n += p.cups == all[0].cups && p.points == all[0].points ? 1 : 0;
+        for (const Player& p : all) n += p.cups == all[0].cups ? 1 : 0;
         return n;
+    }
+    // The night over and level on cups, one of them still here: theirs, without a race.
+    void Settle() {
+        const std::vector<uint32_t> here = LeadersHere();
+        if (here.size() == 1 && NightLeaders() > 1) RecordSudden({{here[0], 1, 0, 0, 0}});
+    }
+    // Who races in sudden death, in the last cup's order: the leaders who were in the last race. Empty: none to race.
+    std::vector<uint32_t> SuddenDeath() const {
+        const std::vector<uint32_t> ids = LeadersHere();
+        return ids.size() < 2 ? std::vector<uint32_t>{} : ids;
+    }
+    std::vector<uint32_t> LeadersHere() const {
+        std::vector<uint32_t> ids;
+        if (!over || sudden.Over()) return ids;
+        int best = 0;
+        for (const Player& p : players) best = std::max(best, p.cups);
+        for (const Row& r : cup.rows) {
+            const Player* const p = Find(r.id);
+            if (r.here && p != nullptr && p->cups == best) ids.push_back(r.id);
+        }
+        return ids;
+    }
+    void RecordSudden(const std::vector<Result>& results) {
+        sudden = {};
+        sudden.number = cup.number;
+        sudden.length = sudden.race = 1;
+        for (const Result& x : results) sudden.rows.push_back({x.id, x.points, 0, x.points, 0, x.place, 0, true});
+        std::stable_sort(sudden.rows.begin(), sudden.rows.end(), [](const Row& a, const Row& b) { return (a.place == 0 ? 99 : a.place) < (b.place == 0 ? 99 : b.place); });
     }
     void NewNight() {
         for (Player& p : players) p.cups = p.points = 0;
         won.clear();
-        cup = {};
+        cup = sudden = {};
         over = m_nextIsLast = false;
     }
 
@@ -244,6 +280,7 @@ private:
         won.push_back(std::move(w));
         over = cup.last;
         m_nextIsLast = false;
+        Settle();
     }
 };
 
