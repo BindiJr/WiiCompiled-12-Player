@@ -809,13 +809,21 @@ void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl) {
     if (pop && g_twistDigitFont != 0) SetTwistText(ctx, ctrl, pane, paneName, text, kPopStyle);
 
     const uint32_t shown = static_cast<uint32_t>(std::max<int32_t>(0, g_twistLastShown[o]));
-    float centreX = std::numeric_limits<float>::quiet_NaN();
+    // Both centred across on the coins' column (the pop's text box is far wider than its "+1": its centre isn't the
+    // text's), the pop on the count's last one.
+    static std::array<float, kMaxScreens> s_column = [] {
+        std::array<float, kMaxScreens> a{};
+        a.fill(std::numeric_limits<float>::quiet_NaN());
+        return a;
+    }();
+    float centreX = pop ? s_column[o] : std::numeric_limits<float>::quiet_NaN();
     if (!pop) {
         twist_coins::Show(ctx, ctrl, root, PlaceRootOf(owner), shown);
         // Under the coins: the stack's centre (twist_coins::kPointX across the count's race_null), at any count.
         if (const uint32_t null = FindChildPane(root, "race_null"); null != 0) {
             const twist_digits::Mtx2 m = twist_digits::Glb(null);
             centreX = m.a * twist_coins::kPointX + m.tx;
+            s_column[o] = centreX;
         }
     }
     const uint32_t tile = pop ? (g_twistPopText[o][0] == '-' ? twist_digits::kMinusOne : twist_digits::kPlusOne) : std::min(shown, 5u);
