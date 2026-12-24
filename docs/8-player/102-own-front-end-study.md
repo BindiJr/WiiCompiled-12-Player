@@ -520,7 +520,9 @@ menu size. Show the karts of the players picking right now, or 4 at a time in tu
     screen: the other side.
   - It stands still while the reconnect window is up, and starts over if someone joins or the page is opened again.
 - **Look:** the game's digits (`tt_d_number_3d_*`, from the player's disc), its shadow, slide and colours, above the bottom
-  band in the middle, on every TV.
-- **Checks:** COUNTDOWN12 (two idle players on all four pages, two TVs), COUNTDROP (a controller gone while it runs),
+  band in the middle, on every TV; under the band in a 4:3 or ultrawide window and on the arena vote, where the players or
+  votes reach the band.
+- **Checks:** COUNTDOWN12 and COUNTBATTLE12 (two idle players on all four pages, races and battles; the countdown over none of the
+  page's texts; run at 16:9, 4:3 and 21:9), COUNTDROP (a controller gone while it runs),
   COUNTNOBODY (nobody's time runs out), COUNTNOTHING (one on the Mii card, one on a Mii that never comes);
   `MKW_TEST_PICK_IDLE=<players>`; unit test `pick_countdown`.

@@ -3480,6 +3480,31 @@ constexpr float kPageOutFrames = 11, kPageGapFrames = 3, kPageInFrames = 11;
 float PageSlide() { return static_cast<float>(std::max(1920, g_shape.width)); }
 template <size_t N> float Curve(const Key (&keys)[N], float f) { return Curve(keys, N, f); }
 
+// For the checks: does the countdown lie over any of the page's texts? (Once each time it comes, on each TV.)
+void CheckClockClear() {
+    Rml::Element* const clock = Find("clock");
+    if (clock == nullptr) return;
+    const Rml::Vector2f c = clock->GetAbsoluteOffset(Rml::BoxArea::Padding), cs = clock->GetBox().GetSize(Rml::BoxArea::Padding);
+    int over = 0;
+    std::vector<Rml::Element*> stack{g_doc};
+    while (!stack.empty()) {
+        Rml::Element* e = stack.back();
+        stack.pop_back();
+        for (int i = 0; i < e->GetNumChildren(); ++i) stack.push_back(e->GetChild(i));
+        auto* text = dynamic_cast<Rml::ElementText*>(e);
+        Rml::Element* owner = text != nullptr ? e->GetParentNode() : nullptr;
+        if (owner == nullptr || text->GetText().find_first_not_of(" \n") == Rml::String::npos || !owner->IsVisible(true)) continue;
+        const Rml::Vector2f at = owner->GetAbsoluteOffset(Rml::BoxArea::Content), size = owner->GetBox().GetSize(Rml::BoxArea::Content);
+        const float width = static_cast<float>(Rml::ElementUtilities::GetStringWidth(owner, text->GetText()));
+        const auto align = owner->GetComputedValues().text_align();
+        const float left = align == Rml::Style::TextAlign::Center ? at.x + (size.x - width) / 2.0f : align == Rml::Style::TextAlign::Right ? at.x + size.x - width : at.x;
+        const float font = owner->GetComputedValues().font_size(), middle = at.y + owner->GetComputedValues().line_height().value / 2.0f;
+        if (left >= c.x + cs.x || left + width <= c.x || middle - 0.36f * font >= c.y + cs.y || middle + 0.36f * font <= c.y) continue;
+        ++over;
+        RT_LOGF("front-end", "front end: page: countdown over \"%s\"%c", text->GetText().c_str(), 10);
+    }
+    RT_LOGF("front-end", "front end: page: countdown (TV %u, %d dp wide): %s%c", g_tv + 1, g_shape.width, over == 0 ? "clear of the texts" : "OVER THE TEXTS", 10);
+}
 // The countdown for people who haven't picked (menu_front_end_countdown.part.h), as the game's own: seconds, then
 // thousandths; it flies in from the right over 10 frames and out again (wifi_timer_fadein, _fadeout; here it fades too, the
 // screen's edge being further off); in its last 10 s wifi_timer_color_anim: a little redder each second, red for the last 5
@@ -3499,8 +3524,17 @@ void DrawCountdown(bool step) { // (step: once a frame, the first TV's draw)
     static constexpr Key kIn[] = {{0, 200, 0}, {10, 0, 17.159f}}, kOut[] = {{0, 0, -17.093f}, {10, 200, 0}};
     const float f = NowFrames() - s_at;
     const bool shown = s_in || f < 10.0f;
+    static uint32_t s_checked = 0; // (a bit a TV)
     SetClass("clock", "hide", !shown);
+    if (!shown || f < 1.0f) s_checked = 0;
     if (!shown) return;
+    // (16:9: over the bottom band. The arena votes and other shapes' players or votes reach down to the band: under it.)
+    const bool arenas = front_end::Screen() == 2 && front_end::Mode() >= 2;
+    SetBox("clock", 783, g_shape.exact && !arenas ? 839 : 1000, 354, 76);
+    if (s_in && f >= 20.0f && (s_checked >> g_tv & 1u) == 0) {
+        s_checked |= 1u << g_tv;
+        CheckClockClear();
+    }
     if (Rml::Element* e = Find("clock")) {
         char buf[48];
         std::snprintf(buf, sizeof(buf), "translateX(%.1fdp)", (s_in ? Curve(kIn, f) : Curve(kOut, f)) * 2.368f);
