@@ -62,9 +62,11 @@ try {
     Assert 'what does not fit is not run, and is listed' ($r.checks -notcontains 'LONG' -and $r.left.Count -eq 1 -and $r.left[0].cases -contains 'LONG') ($r.left | ConvertTo-Json -Compress)
     $text = (& $picker -ChangedFiles 'src/z.cpp' -Map $map -MaxMinutes 5) -join "`n"
     Assert 'and the printed report says so' ($text -match 'LEFT FOR THE OVERNIGHT RUN[\s\S]*LONG') $text
-    $tight = [Math]::Round((Pick 'src/crashed.cpp').minutes, 1) + 0.1
-    $r = Pick @('src/crashed.cpp', 'src/shared.cpp') @{ MaxMinutes = $tight }
+    $tight = @{ MaxMinutes = (Pick 'docs/a.md' @{ Add = 'DEAR' }).minutes + 0.1 }
+    $r = Pick @('src/crashed.cpp', 'src/shared.cpp') $tight.Clone()
     Assert "a rule's first case is taken before all the others" ($r.checks -contains 'DEAR' -and $r.left.Count -gt 0) $r.checks
+    $r = Pick @('src/x.cpp', 'src/shared.cpp') $tight.Clone()
+    Assert 'which it would not be otherwise' ($r.checks -notcontains 'DEAR') $r.checks
     $r = Pick 'src/z.cpp' @{ MaxMinutes = 0 }
     Assert '-MaxMinutes 0 lifts the limit' ($r.checks -contains 'LONG' -and $r.left.Count -eq 0) $r.checks
     $r = Pick 'src/z.cpp' @{ MaxMinutes = 5; Add = 'long,w1' }
