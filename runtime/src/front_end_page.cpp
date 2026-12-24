@@ -2845,7 +2845,7 @@ void DrawTable(bool over) {
     const int nightLeaders = night.over ? night.NightLeaders() : 0; // (more than one: the night is a tie)
     if (over && night.over) { // the night: cups won, then points
         for (const cup_score::Player& p : standing) {
-            if (p.points == 0 && p.cups == 0) continue;
+            if (!night.Listed(p)) continue;
             TableRow t;
             t.player = &p;
             t.playing = night.Playing(p.id);
@@ -2896,6 +2896,8 @@ void DrawTable(bool over) {
             for (size_t i = 0; i < cup.rows.size(); ++i) add(cup.rows[i], static_cast<int>(i) + 1, cup.rows[0].Total(), over ? i == 0 : night.CanWin(i));
         }
     }
+    // More rows than fit: whoever left goes first, from the bottom, never someone playing (or a team's row).
+    cup_score::Trim(rows, static_cast<size_t>(kCupRowsMost), [](const TableRow& t) { return t.team < 0 && !t.playing; });
     const int count = std::min(static_cast<int>(rows.size()), kCupRowsMost);
     const bool levelTop = cup.teams ? cup.TeamTotal(0) == cup.TeamTotal(1) : cup.rows.size() > 1 && cup.rows[0].Total() == cup.rows[1].Total();
     const CupRows size = CupRowsFor(count);

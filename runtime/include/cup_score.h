@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -62,6 +63,14 @@ struct Cup {
     int TeamTotal(int t) const { return teamPoints[static_cast<size_t>(t)] + teamCoins[static_cast<size_t>(t)]; }
 };
 
+// A table with more rows than fit: those `left` says have left go, from the bottom; the others stay.
+template <typename Row, typename Left>
+void Trim(std::vector<Row>& rows, size_t most, Left left) {
+    for (size_t i = rows.size(); i-- > 0 && rows.size() > most;) {
+        if (left(rows[i])) rows.erase(rows.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+}
+
 class Night {
 public:
     Cup cup;
@@ -107,6 +116,8 @@ public:
         }
         return false;
     }
+    // In the night's table: everyone still playing, with nothing scored too; someone who left only with points or a cup.
+    bool Listed(const Player& p) const { return p.points != 0 || p.cups != 0 || Playing(p.id); }
     // A cup with a race done goes on under these rules; if not, it starts over (its points are lost: Join and the Rules
     // page say so while the picks stand).
     bool UnderWay() const { return cup.Running() && cup.race > 0; }

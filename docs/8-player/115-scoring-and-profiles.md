@@ -332,6 +332,8 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
   **cups** isn't over. After the last cup's ceremony the "Sudden death" page shows the leaders for 5 seconds (the first of them can skip it
   with A), they race each other once, that race has its ceremony, and The night is over names its winner ("3 cups, then sudden death").
   Points no longer decide a night; they only order the rows under its leaders.
+  Everyone still playing has a row in The night is over, with no points and no cups too; someone who left only if they scored (Dec 24).
+  16 rows fit there and in the standings; past that those who left go first, from the bottom (`Listed`, `Trim` in `cup_score.h`).
   - The race: VS (also after a battle or Team VS night; a tied team all race each other), no CPUs, no coins, no VR, a random course, the
     night's class and items (Balanced if the night has none), last cup's order on the grid. It gives no cup and no points.
   - The racers keep their controllers, characters, vehicles, tags and, if both TVs still have someone, their TVs. For the race they sit in

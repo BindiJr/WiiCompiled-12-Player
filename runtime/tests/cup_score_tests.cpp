@@ -224,6 +224,24 @@ int main() {
         n.Record(Results{{a, 1, 15, 0}, {c, 2, 12, 0}, {back, 3, 10, 0}});
         Expect(back == b && n.Playing(b), "back: a number again");
     }
+    { // The night's table: everyone playing, with nothing too; who left only with something.
+        Night n;
+        const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 1), c = n.Enter(0, "", 2, 2), d = n.Enter(0, "", 3, 3);
+        n.NextIsLast(false);
+        n.Start(1, false, false, false);
+        n.Record(Results{{a, 1, 15, 0}, {b, 2, 12, 0}, {c, 3, 0, 0}, {d, 4, 0, 0}});
+        n.NextIsLast(true);
+        n.Start(1, false, false, false);
+        n.Record(Results{{a, 1, 15, 0}, {c, 2, 0, 0}});
+        Expect(n.over && n.Listed(*n.Find(c)), "still playing, no points and no cups: listed");
+        Expect(n.Listed(*n.Find(b)) && !n.Listed(*n.Find(d)), "left: listed with points, not without");
+        std::vector<int> rows; // (12 playing, the last with nothing, and 6 who left among them (below 0): 16 fit)
+        for (int i = 0; i < 18; ++i) rows.push_back(i % 3 == 1 ? -i : i);
+        Trim(rows, 16, [](int r) { return r < 0; });
+        Expect(rows.size() == 16 && rows.back() == 17 && std::count_if(rows.begin(), rows.end(), [](int r) { return r >= 0; }) == 12 &&
+                   std::find(rows.begin(), rows.end(), -10) != rows.end() && std::find(rows.begin(), rows.end(), -13) == rows.end(),
+               "too many rows: who left goes, the lowest first");
+    }
     for (uint32_t before = 0; before <= 5; ++before) {
         uint32_t seen = 0;
         for (uint32_t r = 0; r < 40; ++r) seen |= 1u << PickTwist(r, before);
