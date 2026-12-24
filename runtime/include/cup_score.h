@@ -42,6 +42,7 @@ struct Player { // the night's
     std::string tag; // empty: a guest
     uint32_t port = 0, card = 0; // their colour and face, as last raced
     int cups = 0, points = 0;    // (the last cup counts twice)
+    bool renamedOver = false;    // someone else took this (deleted) name: not who the name brings back
 };
 struct Won {
     int number = 0;
@@ -82,11 +83,21 @@ public:
     // first; with only one leader still here, that one alone and no race.
     Cup sudden;
 
+    // A name tag got a new name: its player keeps everything. Someone who left tonight and whose name was deleted may have
+    // been called that: they keep their own row, and aren't who the name means (until it is renamed again).
+    void Rename(const std::string& from, const std::string& to) {
+        if (from == to || from.empty() || to.empty()) return;
+        for (Player& x : players) {
+            if (x.tag == to) x.renamedOver = true;
+            else if (x.tag == from && !x.renamedOver) x.tag = to;
+            else if (x.tag == from) x.renamedOver = false;
+        }
+    }
     // The player on a port: their tag's, else the guest `guest` (0: a new one). Returns their id.
     uint32_t Enter(uint32_t guest, const std::string& tag, uint32_t port, uint32_t card) {
         Player* p = nullptr;
         for (Player& x : players) {
-            if (!tag.empty() && x.tag == tag) p = &x;
+            if (!tag.empty() && x.tag == tag && !x.renamedOver) p = &x;
         }
         if (p == nullptr) {
             for (Player& x : players) {

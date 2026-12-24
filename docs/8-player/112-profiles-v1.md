@@ -180,3 +180,9 @@ https://www.nintendo.com/eu/media/downloads/support_1/wii_21/Wii_Channels_Settin
 - It covers Go and Change rules while anyone types. Player 1's Start then says who is still naming, and a pointer that
   was under it goes back to its box.
 - Back leaves for the list. Del, or B, takes a letter; B with nothing typed also leaves.
+
+## 10. The Players button and a rename (Dec 24, 2026)
+
+Join has a third button, Players, under Change rules: player 1's D-pad goes box, Go, Change rules, Players. A name is
+renamed there on this same keyboard, for one player at a time (doc 115 section 7.4). Join's own list of names is unchanged:
+five rows and small up / down arrows, no scroll bar.

@@ -6,6 +6,7 @@
 // 12 returns done, N wrong" at the end; "night: memory" at each return. Pictures fe-night-NN and fe-night-race-NN.
 
 } // namespace
+#include "hle/vr.h" // (at file scope)
 #ifdef _WIN32
 // (psapi.h's PROCESS_MEMORY_COUNTERS_EX and its function, without windows.h's macros in this file.)
 struct NightProcessCounters {
@@ -16,6 +17,10 @@ extern "C" __declspec(dllimport) int __stdcall K32GetProcessMemoryInfo(void* pro
 extern "C" __declspec(dllimport) void* __stdcall GetCurrentProcess();
 #endif
 namespace {
+// MKW_TEST_NIGHT=2 (with a tag file of the Players checks): in the middle of cup 1 player 3 renames themself on the Players
+// screen; their id, points, VR and controller must be the same after it, and the next race and its return have the new name.
+bool NightRenames() { return EnvU("MKW_TEST_NIGHT", 0) == 2; }
+constexpr const char* kNightNewName = "Zed";
 uint64_t NightProcessKb() {
 #ifdef _WIN32
     NightProcessCounters c{};
@@ -163,6 +168,7 @@ void NightPlan(uint32_t visit) {
     auto& todo = g_nightTest.todo;
     todo.clear();
     g_nightTest.next = 0;
+    if (NightRenames() && visit > 2) return; // (all it is for)
     const auto add = [&](std::function<void()> f) { todo.push_back(std::move(f)); };
     const auto lobby = [](uint32_t port, uint16_t b) { (void)LobbyPress(port, b); };
     const auto rules = [&] { add([] { OpenRules(Picker()); }); };
@@ -183,7 +189,29 @@ void NightPlan(uint32_t visit) {
         add([] {});
     };
     const auto change = [&](uint32_t want) { add([=] { NightCheck(RulesChange() == want, "the cup under way: " + std::to_string(RulesChange()) + ", not " + std::to_string(want)); }); };
-    if (visit == 2) { // class and CPU changed: the cup carries on; Races changed and put back
+    if (visit == 2 && NightRenames()) {
+        add([] { OpenPlayers(Picker()); });
+        add([] { PlayersPress(2, PAD_BUTTON_A); });
+        add([] { PlayersPress(2, PAD_BUTTON_A); });
+        add([] {
+            NightCheck(PlayersRenaming() == 2, "player 3 isn't renaming");
+            const std::string was = g_tags[2].name, id = front_end_profiles::IdOf(was);
+            const uint32_t player = g_cup.id[2];
+            const int points = NightTotal(g_night, player), vr = vr::VrOf(2, false);
+            const bool remembered = front_end_profiles::LastOf(PadKey(2)) == was;
+            g_tags[2].text = kNightNewName;
+            RenameOk(2);
+            NightCheck(g_tags[2].name == kNightNewName, "player 3 isn't the new name");
+            NightCheck(!id.empty() && front_end_profiles::IdOf(kNightNewName) == id && vr::VrOf(2, false) == vr, "the id or the VR didn't stay");
+            NightCheck(remembered && front_end_profiles::LastOf(PadKey(2)) == kNightNewName, "the controller's memory didn't stay");
+            const cup_score::Player* p = g_night.Find(player);
+            NightCheck(p != nullptr && p->tag == kNightNewName && points > 0 && NightTotal(g_night, player) == points, "the cup points didn't stay");
+            RT_LOGF("eight-view", "night: %s is %s now: id %u, %d points, VR %d%c", was.c_str(), kNightNewName, player, points, vr, 10);
+        });
+        add([] { PlayersPress(Picker(), PAD_BUTTON_B); });
+        add([] { NightCheck(!PlayersOpen(), "the Players screen is still open"); });
+        go();
+    } else if (visit == 2) { // class and CPU changed: the cup carries on; Races changed and put back
         rules(), pick(kRowClass, 1), pick(kRowCpu, 0), change(kRulesKeepCup), pick(kRowRaces, 2), change(kRulesCupOver), pick(kRowRaces, 1), change(kRulesKeepCup), close(), go();
     } else if (visit == 3) { // Ann (player 3) leaves, two join, player 1 changes character
         over(false, true);
@@ -242,12 +270,19 @@ bool NightTestStep(CpuContext* ctx) {
     if (g_fe.visits == 1) {
         if (f + 2 == g_fe.testStart) { // (before the first Go; the page's own test makes everyone's picks)
             g_fe.mode = 0, g_fe.races = 1, g_fe.twist = kTwistRandom, g_fe.courses = kCoursesChoose, g_fe.rulesOpen = false;
-            TagSet(2, "Ann");
+            if (!NightRenames()) TagSet(2, "Ann");
         }
     } else if (f == 60) {
         t.visit = g_fe.visits - 1;
         NightMemory(ctx);
         if (t.visit <= kNightCount) NightCheckReturn(kNightReturns[t.visit - 1]);
+        if (NightRenames() && t.visit == 3) {
+            const cup_score::Player* p = g_night.Find(g_cup.id[2]);
+            const cup_score::Player* was = t.before.Find(g_cup.id[2]);
+            NightCheck(p != nullptr && was != nullptr && p->tag == kNightNewName && was->tag != p->tag, "the return's name for player 3");
+            RT_LOGF("eight-view", "night: rename test done: %s has %d points, %d cups, VR %d; %zu players tonight; %u wrong%c", p != nullptr ? p->tag.c_str() : "?",
+                    p != nullptr ? p->points : 0, p != nullptr ? p->cups : 0, vr::VrOf(2, false), g_night.players.size(), t.wrong, 10);
+        }
         t.before = g_night;
         NightPlan(t.visit);
         NightPicture("", t.visit);
@@ -300,6 +335,17 @@ void NightTestRace() {
         } else if (g_fe.mode == 0) {
             NightCheck(team == 0, "CPU racer " + n(r + 1) + " has a team in VS");
         }
+    }
+    if (NightRenames() && race == 3) {
+        std::string shown;
+        if (const uint32_t m = EightViewTagMessage(2, 9501); m != 0) {
+            for (const auto c : g_customTexts[(m & ~kPositiveIdFlag) - kCustomMessageBase].text) {
+                if (c == 0) break;
+                shown += static_cast<char>(c);
+            }
+        }
+        NightCheck(shown == kNightNewName, "the race calls player 3 \"" + shown + "\"");
+        RT_LOGF("eight-view", "night: the race calls player 3 %s%c", shown.c_str(), 10);
     }
     const bool battle = g_fe.mode >= 2;
     NightCheck((scenario.Settings().ModeFlags().Get() & mkw::Settings::kModeFlagTeams) == (g_fe.mode != 0 ? mkw::Settings::kModeFlagTeams : 0u), "the race's team mode is wrong");

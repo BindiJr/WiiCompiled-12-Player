@@ -39,10 +39,20 @@ bool Add(std::string_view name);              // false: empty, there already, or
 void SetPicks(std::string_view name, const Picks& picks);
 // A tag's permanent id (16 hex digits), or empty for no such tag. The ids are in their own file beside the tags'
 // (<tags file stem>-ids.txt, "id <hex> <name>" or "gone <hex> <name>"), so a build that doesn't know them keeps the tags
-// file as it was and they survive it. A rename or delete (not built yet) must go through the ids file too: a rename edits
-// the live row's name and keeps the id; a delete marks the row gone (its id is never given again).
+// file as it was and they survive it.
 std::string IdOf(std::string_view name);
 // The tag a controller last played with (by its serial number or port), or empty.
 std::string LastOf(std::string_view pad);
 void SetLast(std::string_view pad, std::string_view name); // (empty: it played with no tag)
+// The Players screen's changes (doc 115 section 7). Each is saved before it returns: Ok means it is on disk. A name's id,
+// and with it its VR and history, stays through all three; a crash at any moment leaves the name as it was or as it was
+// meant to be, never neither (front_end_profiles.cpp's note on the ids file).
+enum class Change { Ok, Empty, Taken, None, NotSaved };
+Change Rename(std::string_view name, std::string_view to); // keeps the picks and the controllers that played as it
+Change Delete(std::string_view name);                      // its id is retired: a new tag of that name starts fresh
+struct Deleted {
+    std::string id, name;
+};
+std::vector<Deleted> AllDeleted();      // A to Z; two of one name can be there
+Change Restore(std::string_view id);    // Taken: another tag has the name now
 } // namespace front_end_profiles

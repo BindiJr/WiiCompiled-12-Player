@@ -118,7 +118,7 @@ std::string CupRuleNote(uint32_t row); // (a pick that starts the cup under way 
 enum : int {
     kClickOption, kClickRuleLeft, kClickRuleRight, kClickStart, kClickCard, kClickBox, kClickVehicleLeft,
     kClickVehicleRight, kClickVehicle, kClickDriftLeft, kClickDriftRight, kClickDrift, kClickBack, kClickCup, kClickCourse,
-    kClickRules, kClickCupOver
+    kClickRules, kClickCupOver, kClickPlayers, kClickPlayerCard, kClickPlayerFlip, kClickPlayerButton
 };
 void Clicked(int kind, uint32_t index);
 } // namespace front_end
@@ -126,6 +126,9 @@ void* GuestToHostPtr(uint32_t addr, size_t len); // hle/gx: an EFB copy's destin
 
 #include "front_end_movie.h"
 #include "front_end_pointer.h"
+#include "player_stats_reader.h"
+#include "players_page.h"
+#include "vr_file.h"
 namespace front_end_art {
 void Register(); // front_end_art.cpp
 }
@@ -328,11 +331,35 @@ img.plr { top: 147dp; width: 64dp; height: 64dp; }
 .kbkey .kbf, .kbkey.wide .kbf { color: #b4ff28; opacity: 0; }
 #page.join #lstack { display: none; }
 #page.rules #jstack { display: none; }
+/* The Players screen (doc 115 section 7.3), over Join as the rules are. */
+#page.players .jb, #page.players .nplate, #page.players .npanel, #page.players #jstack, #page.players #lstack { display: none; }
+#page.players #kb { background-color: #0a0a0cf0; } /* (over the last cards at 4:3 and 16:10) */
+#plscr { display: none; left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
+#page.players #plscr { display: block; }
+.pcard { border: 2dp #808088; }
+#lobby .pcard.lit { border-width: 2dp; }
+.pcard.many { decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#48484ee1 #36363ae1); }
+.pcard img { left: 10dp; top: 11dp; width: 84dp; height: 84dp; }
+.parrow { width: 72dp; height: 122dp; }
+.parrow .arrow { left: 7dp; top: -4dp; width: 54dp; height: 126dp; image-color: #e2e4a0; }
+#pp { border: 5dp #808088; }
+#pp img { width: 84dp; height: 84dp; }
+.t-soft { font-family: "Kart"; color: #a8a8b0; } /* (the plain style, which takes a colour) */
+.pcard.pl .t-soft, .pcard.many .t-soft { color: #d4d4da; }
+.ca { text-align: center; }
+.ra { text-align: right; }
+.prow { background-color: #9d2a00; }
+#ybh { left: 0dp; bottom: 0dp; height: 14dp; background-color: #ffd400; }
+#kbname { left: 175dp; top: 488dp; width: 420dp; height: 64dp; border: 3dp #808088; background-color: #0a0a0c; }
+#kbname .tag { left: 8dp; top: 12dp; }
+#kbtyped { left: 100dp; top: 3dp; width: 300dp; height: 52dp; line-height: 52dp; font-size: 58dp; white-space: pre; }
+#kbcaret { top: 9dp; width: 4dp; height: 40dp; background-color: #ffd400; }
 #go { left: 1212dp; top: 372dp; width: 570dp; height: 152dp; line-height: 146dp; text-align: center; font-size: 108dp; }
 #go.okb { line-height: 140dp; }
 #go.off { opacity: 0.45; }
 #rulesbtn { left: 1242dp; top: 562dp; width: 512dp; height: 134dp; line-height: 128dp; text-align: center; font-size: 75dp; }
 #rulesbtn.okb { line-height: 122dp; }
+#playersbtn { left: 1242dp; top: 736dp; width: 512dp; height: 134dp; line-height: 128dp; text-align: center; font-size: 75dp; }
 #rsum1 { left: 1160dp; top: 168dp; width: 680dp; height: 84dp; line-height: 84dp; font-size: 75dp; }
 #rsum2, #rsum3 { left: 1160dp; width: 680dp; height: 50dp; line-height: 50dp; font-size: 41dp; }
 #rsum2 { top: 252dp; }
@@ -781,6 +808,9 @@ std::string PadWindowRml() {
     return r + "</div></div>";
 }
 
+namespace players {
+std::string Markup(); // (below: the Players screen)
+}
 std::string PageRml() {
     front_end::g_join = {}; // (the page is written as at 16:9; PlaceJoin moves it)
     std::string css = kStyle;
@@ -872,13 +902,15 @@ std::string PageRml() {
     lobby += "<div class=\"stack\" id=\"jstack\">"
              "<div class=\"t-lit\" id=\"rsum1\"></div><div class=\"t-white\" id=\"rsum2\"></div><div class=\"t-white\" id=\"rsum3\"></div>"
              "<div class=\"rvb t-revise\" id=\"rulesbtn\">Change rules<div class=\"sd l\"></div><div class=\"sd r\"></div></div>"
+             "<div class=\"rvb t-revise\" id=\"playersbtn\">Players<div class=\"sd l\"></div><div class=\"sd r\"></div></div>"
              "<div class=\"okb t-ok\" id=\"go\">Go<div class=\"sd l\"></div><div class=\"sd r\"></div></div><div class=\"frame\" id=\"jfr\"></div></div>";
+    lobby += players::Markup();
     for (int p = 0; p < 12; ++p) {
         const front_end::PointerRect r = front_end::NamePanel(p);
         std::snprintf(buf, sizeof(buf), "<div class=\"npanel hide\" id=\"nl%d\" style=\"left: %.0fdp; top: %.0fdp;\"></div>", p, r.x, r.y);
         lobby += buf;
     }
-    lobby += "<div class=\"hide\" id=\"kb\"><div class=\"kbhead t-lit\">Type your name</div>";
+    lobby += "<div class=\"hide\" id=\"kb\"><div class=\"kbhead t-lit\" id=\"kbhead\">Type your name</div>";
     for (int k = 0; k < front_end::kKeys; ++k) {
         // (Drawn 2 dp inside its place; the panel's 3 dp frame is outside its children's origin.)
         const front_end::PointerRect r = front_end::KeyRect(k);
@@ -893,6 +925,7 @@ std::string PageRml() {
                       k, w, h - 4, text.c_str(), k, w, h - 4, text.c_str());
         lobby += buf;
     }
+    lobby += "<div class=\"hide\" id=\"kbname\"><div class=\"tag\" id=\"kbtag\"></div><div id=\"kbtyped\"></div><div id=\"kbcaret\"></div></div>";
     lobby += "<div class=\"kbhint t-white\">A: press   B: delete   Y: Shift for everyone   Start: OK</div></div>";
     // Characters & Vehicles (mockup 2): the cards in the middle (5 x 5, pictures only), the players in rows down both
     // sides (odd left, even right): tag, character and name; the vehicle, then the drift, each a step with arrows.
@@ -1133,6 +1166,10 @@ public:
             uint32_t n = 0;
             if (id == "start" || id == "go") return front_end::Clicked(front_end::kClickStart, 0);
             if (id == "rulesbtn") return front_end::Clicked(front_end::kClickRules, 0);
+            if (id == "playersbtn") return front_end::Clicked(front_end::kClickPlayers, 0);
+            if (IdNumber(id, "yc", n)) return front_end::Clicked(front_end::kClickPlayerCard, n);
+            if (IdNumber(id, "pal", n)) return front_end::Clicked(front_end::kClickPlayerFlip, n);
+            if (IdNumber(id, "yb", n)) return front_end::Clicked(front_end::kClickPlayerButton, n);
             if (id == "back") return front_end::Clicked(front_end::kClickBack, 0);
             if (IdNumber(id, "cubtn", n)) return front_end::Clicked(front_end::kClickCupOver, n);
             if (IdNumber(id, "o", n)) return front_end::Clicked(front_end::kClickOption, n);
@@ -1313,8 +1350,8 @@ void CheckClicks(const char* page) {
         for (int i = 0; i < e->GetNumChildren(); ++i) stack.push_back(e->GetChild(i));
         const Rml::String& id = e->GetId();
         uint32_t n = 0;
-        bool button = id == "start" || id == "go" || id == "rulesbtn" || id == "back";
-        for (const char* prefix : {"o", "rl", "rr", "vl", "vr", "al", "ar", "dc", "dm", "row", "card", "course", "arena", "cubtn"}) {
+        bool button = id == "start" || id == "go" || id == "rulesbtn" || id == "playersbtn" || id == "back";
+        for (const char* prefix : {"o", "rl", "rr", "vl", "vr", "al", "ar", "dc", "dm", "row", "card", "course", "arena", "cubtn", "yc", "pal", "yb"}) {
             button = button || IdNumber(id, prefix, n);
         }
         if (!button || !e->IsVisible(true)) continue;
@@ -1390,7 +1427,7 @@ void CheckTextFits(const char* page) {
         Rml::Element* parent = owner->GetParentNode();
         // (Text straight on the page: inside the window, whose sides a wide or narrow window has elsewhere than the
         // page's 1920 dp box.)
-        for (const char* whole : {"page", "lobby", "chars", "courses", "panels", "twist", "ctable", "cstack", "pstack", "cgrid", "agrid", "lcol", "rcol", "lstack", "jstack"}) {
+        for (const char* whole : {"page", "lobby", "chars", "courses", "panels", "twist", "ctable", "cstack", "pstack", "cgrid", "agrid", "lcol", "rcol", "lstack", "jstack", "plscr"}) {
             if (parent != nullptr && parent->GetId() == whole) parent = g_doc;
         }
         if (!inside(owner, top, bottom, left, left + width) || (parent != nullptr && !inside(parent, top, bottom, left, left + width))) {
@@ -1860,17 +1897,21 @@ void DrawNames(uint32_t joined) {
 // Join's pieces at this window's shape (front_end_layout.h Join): moved once a page and shape. The page is written at
 // 16:9's places, so there nothing moves.
 void PlaceJoin() {
-    front_end::g_join = front_end_layout::JoinFor(g_shape);
+    // (The Players screen's rename has the keyboard over its panel, clear of the cards.)
+    const bool renaming = front_end::PlayersShown();
+    front_end::g_join = renaming ? front_end_layout::JoinForPlayers(g_shape) : front_end_layout::JoinFor(g_shape);
     const front_end_layout::Join& j = front_end::g_join;
     struct Placed {
         Rml::ElementDocument* doc = nullptr;
         int width = 1920;
+        bool renaming = false;
     };
     static std::array<Placed, 2> s_placed{};
     Placed& placed = s_placed[g_tv % 2];
     if (placed.doc != g_doc) placed = {g_doc, 1920};
-    if (placed.width == g_shape.width) return;
+    if (placed.width == g_shape.width && placed.renaming == renaming) return;
     placed.width = g_shape.width;
+    placed.renaming = renaming;
     const auto dp = [](float v) {
         char t[24];
         std::snprintf(t, sizeof(t), "%.1fdp", v);
@@ -1889,6 +1930,7 @@ void PlaceJoin() {
     const auto button = [&](const char* id, const front_end_layout::Rect& r) { SetBox(id, r.x, r.y, r.w, r.h); };
     button("go", j.go);
     button("rulesbtn", j.rules);
+    button("playersbtn", j.players);
     SetBox("rsum1", j.sumX, j.sumY, j.sumW, 84);
     SetBox("rsum2", j.sumX, j.sumY + 84, j.sumW, 50);
     SetBox("rsum3", j.sumX, j.sumY + 134, j.sumW, 50);
@@ -1927,10 +1969,253 @@ void PlaceJoin() {
         hint->SetProperty("line-height", low ? "36dp" : "44dp");
     }
 }
+int TextWidth(const std::string& id); // below
+// The Players screen (doc 115 section 7.3; menu_front_end_players.part.h): the names as cards, a cursor each as Courses
+// draws them, and the one chosen beside them with their numbers (player_stats_reader.h: read on another thread, so a
+// number not there yet is blank).
+namespace players {
+constexpr int kCards = 5 * front_end_layout::kPlayerRows;
+using players_page::Zone;
+std::string Markup() {
+    std::string m = "<div id=\"plscr\">";
+    char buf[400];
+    for (int i = 0; i < kCards; ++i) {
+        std::snprintf(buf, sizeof(buf), "<div class=\"pcard glass hide\" id=\"yc%d\"><img id=\"yci%d\" src=\"\"/><div id=\"ycn%d\"></div><div id=\"ycv%d\"></div><div class=\"tag\" id=\"yct%d\"></div></div>\n", i, i, i, i, i);
+        m += buf;
+    }
+    m += "<div class=\"parrow opt\" id=\"pal0\"><div class=\"arrow\"></div></div><div class=\"parrow opt\" id=\"pal1\"><div class=\"arrow right\"></div></div>"
+         "<div id=\"ppg\"></div><div id=\"pnone\"></div><div class=\"glass\" id=\"pp\"><div class=\"tag\" id=\"ppt\"></div><div id=\"ppl\"></div><img id=\"ppi\" src=\"\"/>"
+         "<div id=\"ppn\"></div><div class=\"tag\" id=\"pps\"></div><div id=\"ppv\"></div><div id=\"ppu\"></div><div id=\"ppb\"></div>";
+    for (int k = 0; k < 3; ++k) m += "<div id=\"ppa" + std::to_string(k) + "\"></div><div id=\"ppc" + std::to_string(k) + "\"></div>";
+    for (int k = 0; k < 4; ++k) m += "<div id=\"ppr" + std::to_string(k) + "\"></div><div id=\"ppw" + std::to_string(k) + "\"></div>";
+    for (int k = 0; k < players_page::kListRows; ++k) m += "<div id=\"ppd" + std::to_string(k) + "\"></div>";
+    m += "<div id=\"ppq\"></div><div class=\"opt\" id=\"yb0\"></div><div class=\"opt\" id=\"yb1\"></div><div class=\"hide\" id=\"ybh\"></div></div>";
+    m += who::Markup("pf", kCards, "pfm");
+    for (int p = 0; p < 12; ++p) m += "<div class=\"tag tab hide\" id=\"pk" + std::to_string(p) + "\"></div>";
+    return m + "</div>";
+}
+// A line of words, its middle at `mid`; "" hides it.
+void Words(const std::string& id, int x, int mid, int w, float size, const std::string& classes, const std::string& text) {
+    SetClasses(id, text.empty() ? "hide" : classes);
+    if (text.empty()) return;
+    const int h = static_cast<int>(size * 0.9f);
+    SetBox(id, x, mid - h / 2, w, h);
+    SetProp(id, "line-height", std::to_string(h) + "dp");
+    SetText(id, text);
+    FitText(id, w, size);
+}
+void SeatTag(const std::string& id, int player, int cx, int cy) { // (player -1: hidden)
+    SetClasses(id, player < 0 ? std::string("hide") : "tag p" + std::to_string(player + 1));
+    if (player < 0) return;
+    SetText(id, "P" + std::to_string(player + 1));
+    SetBox(id, cx - 39, cy - 17);
+}
+void Icon(const std::string& id, int card) {
+    const bool shown = card >= 0 && card < kCardCount;
+    SetClass(id, "hide", !shown);
+    if (shown) SetSrc(id, std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[card].code + "_64x64.tpl");
+}
+std::string VrText(const std::string& id) { return player_stats::Version() == 0 ? std::string() : std::to_string(player_stats::VrOf(id).value_or(vr_file::kStart)); }
+// The rival they have most of, by the name they go by now; "-" none.
+std::string Rival(const std::map<std::string, int>& counts) {
+    std::map<std::string, int> known;
+    for (const auto& [id, n] : counts) if (!front_end::PlayerNameOf(id).empty()) known[id] = n;
+    const std::string most = player_stats::Most(known);
+    return most.empty() ? "-" : front_end::PlayerNameOf(most);
+}
+struct Numbers {
+    std::string id, now;
+    uint32_t version = ~0u;
+    std::string vr, best, stats[3], rows[4];
+};
+const Numbers& NumbersOf(const std::string& id) { // (worked out again when there is something new to read)
+    static std::array<Numbers, 2> s_numbers;
+    Numbers& n = s_numbers[g_tv % 2];
+    const uint32_t version = player_stats::Version();
+    if (n.id == id && n.version == version) return n;
+    n = {};
+    n.id = id;
+    n.version = version;
+    n.vr = VrText(id);
+    const std::optional<player_stats::Stats> s = player_stats::Of(id);
+    if (!s && !player_stats::Ready()) return n;
+    const player_stats::Stats none, &at = s ? *s : none;
+    if (!n.vr.empty()) n.best = "best " + std::to_string(std::max(at.best, std::atoi(n.vr.c_str())));
+    n.stats[0] = std::to_string(at.races);
+    n.stats[1] = std::to_string(at.wins);
+    n.stats[2] = std::to_string(at.top3);
+    const std::string when = player_stats::When(at.last, player_stats::Now()), most = player_stats::Most(at.characters);
+    n.rows[0] = when.empty() ? "Not yet" : when;
+    n.rows[1] = most.empty() ? "-" : most;
+    n.rows[2] = Rival(at.beats);
+    n.rows[3] = Rival(at.hitBy);
+    return n;
+}
+void DrawPanel(const front_end::PlayersView& v, const front_end_layout::PlayersPage& at) {
+    const Zone zone = static_cast<Zone>(v.zone);
+    SetClass("pp", "hide", v.by < 0 || (v.names == 0 && !v.onDeleted) || zone == Zone::Keys);
+    if (v.by < 0 || zone == Zone::Keys) return;
+    // (Inside its 5 dp frame.)
+    const front_end_layout::Rect& r = at.panel;
+    const int w = r.w - 10;
+    const float k = std::min(1.0f, static_cast<float>(r.w) / 620.0f + 0.08f);
+    SetBox("pp", r.x, r.y, r.w, r.h);
+    SetProp("pp", "border-color", HexRgb(kColours[v.by][0], kColours[v.by][1], kColours[v.by][2]));
+    SeatTag("ppt", v.by, 57, 29);
+    Words("ppl", 101, 30, w - 120, 47, "t-soft", "is looking at");
+    const bool list = v.onDeleted, ask = zone == Zone::Confirm;
+    SetClass("ppi", "hide", true);
+    if (!list) {
+        Icon("ppi", v.card);
+        SetBox("ppi", 19, 63);
+    }
+    SeatTag("pps", list ? -1 : v.seat, w - 51, 105);
+    const int nameX = list || v.card < 0 ? 23 : 115;
+    Words("ppn", nameX, 105, w - nameX - (list || v.seat < 0 ? 20 : 100), 102, "t-lit", list ? "Deleted names" : v.name);
+    static const Numbers s_none;
+    const Numbers& n = list ? s_none : NumbersOf(v.id);
+    Words("ppv", 23, 193, 240, 94.5f, "t-white", n.vr);
+    Words("ppu", 35 + TextWidth("ppv"), 203, 90, 53, "t-white", n.vr.empty() ? "" : "VR");
+    Words("ppb", w - 243, 201, 220, 45, "t-soft ra", n.best);
+    static const char* const kStats[3] = {"Races", "Wins", "Top 3s"};
+    for (int i = 0; i < 3; ++i) {
+        const int cell = w / 3, x = w * i / 3;
+        Words("ppa" + N(i), x + 5, 277, cell - 10, 83, "t-lit ca", n.stats[i]);
+        Words("ppc" + N(i), x + 5, 327, cell - 10, 43.5f, "t-soft ca", list ? "" : kStats[i]);
+    }
+    static const char* const kRows[4] = {"Last race", "Most picked", "Beats most often", "Hit most by"};
+    for (int i = 0; i < 4; ++i) {
+        Words("ppr" + N(i), 23, 389 + 48 * i, w * 55 / 100 - 23, 47 * k, "t-soft", list || ask ? "" : kRows[i]);
+        Words("ppw" + N(i), w * 55 / 100, 389 + 48 * i, w * 45 / 100 - 23, 51 * k, "t-white ra", ask ? "" : n.rows[i]);
+    }
+    if (ask) { // (in the rows' place)
+        Words("ppr0", 23, 405, w - 46, 75, "t-lit ca", "Delete " + v.name + "?");
+        Words("ppr1", 23, 470, w - 46, 45, "t-white ca", "Every race stays saved.");
+        Words("ppr2", 23, 518, w - 46, 45, "t-white ca", "Deleted brings the name back.");
+    }
+    const int m = w / 2;
+    const bool on = zone == Zone::Buttons || ask;
+    for (int i = 0; i < 2; ++i) {
+        const std::string id = "yb" + N(i);
+        const bool focus = on && v.focus == i, may = ask || (i == 0 ? v.mayRename : v.mayDelete);
+        SetClasses(id, list ? std::string("hide") : std::string("opt") + (focus ? " picked t-white" : may ? " t-dim" : " t-grey"));
+        SetBox(id, i == 0 ? 19 : m + 7, 593, m - 26, 128);
+        SetProp(id, "line-height", focus ? "122dp" : "124dp");
+        SetText(id, !ask ? (i == 0 ? "Rename" : "Delete") : i == 0 ? "Keep" : "Hold A");
+        FitText(id, m - 46, 68);
+    }
+    SetClass("ybh", "hide", !ask || v.held <= 0);
+    SetBox("ybh", m + 10, 704, std::max(1, static_cast<int>(static_cast<float>(m - 32) * std::min(v.held, 1.0f))), 14);
+    // The deleted names, as many as fit, on the page of the one picked.
+    const bool picking = zone == Zone::Deleted;
+    const int per = players_page::kListRows, count = static_cast<int>(v.deleted.size()), first = picking ? v.focus / per * per : 0;
+    for (int i = 0; i < per; ++i) {
+        const int at2 = first + i;
+        const bool here = picking && at2 == v.focus;
+        Words("ppd" + N(i), 19, 193 + 58 * i, w - 38, 56.7f, here ? "prow t-lit ca" : "t-white ca", list && at2 < count ? v.deleted[static_cast<size_t>(at2)] : "");
+    }
+    std::string foot;
+    if (list) foot = !v.mayRename ? "Player " + std::to_string(front_end::PickerPort() + 1) + " can bring one back." : !picking ? "A: choose one to bring back." : count > per ? std::to_string(first / per + 1) + " / " + std::to_string((count + per - 1) / per) + "   A: bring it back." : "A: bring it back.   B: done.";
+    Words("ppq", 19, 690, w - 38, 47, "t-soft ca", foot);
+}
+int g_zone[2] = {-1, -1}; // (what Check checks)
+void Draw(uint32_t joined) {
+    const front_end::PlayersView v = front_end::PlayersNow(g_tv);
+    const front_end_layout::PlayersPage at = front_end_layout::PlayersFor(g_shape);
+    front_end::SetPlayersColumns(static_cast<uint32_t>(at.columns));
+    g_zone[g_tv % 2] = v.open ? v.onDeleted && v.zone == static_cast<int>(Zone::Names) ? 6 : v.zone : -1;
+    PlaceJoin();
+    PlaceFrame(at.reach);
+    if (!v.open || static_cast<int>(v.columns) != at.columns) return; // (the window just took another shape: the next frame's)
+    SetText("title", "Players (" + std::to_string(v.names) + ")");
+    uint32_t shown = 0;
+    int mores = 0;
+    for (int i = 0; i < kCards; ++i) {
+        const std::string n = N(static_cast<uint32_t>(i)), id = "yc" + n;
+        const bool here = i < static_cast<int>(v.cards.size());
+        const front_end::PlayersView::Card c = here ? v.cards[static_cast<size_t>(i)] : front_end::PlayersView::Card{};
+        const front_end_layout::Rect r = front_end_layout::PlayerCard(at, here ? i : 0);
+        who::Draw("pf", static_cast<uint32_t>(i), {r.x + 2, r.y + 2, r.w - 4, r.h - 4}, c.on, 0, here && c.on != 0, "pk", "pfm", 12, mores);
+        shown |= c.on;
+        const int many = std::popcount(c.on);
+        SetClasses(id, !here ? std::string("pcard glass hide") : many == 1 ? "pcard pl lit p" + std::to_string(std::countr_zero(c.on) + 1) : many > 1 ? "pcard glass many" : c.deleted > 0 ? "pcard opt" : "pcard glass");
+        if (!here) continue;
+        SetBox(id, r.x, r.y, r.w, r.h);
+        SeatTag("yct" + n, c.seat, r.w - 50, r.h - 30);
+        const char* const lit = many > 0 ? "t-lit" : c.deleted > 0 ? "t-dim" : "t-white";
+        if (c.deleted > 0) {
+            Icon("yci" + n, -1);
+            Words("ycn" + n, 8, r.h / 2 - 2, r.w - 20, 56.7f, std::string(lit) + " ca", "Deleted (" + std::to_string(c.deleted) + ")");
+            Words("ycv" + n, 0, 0, 10, 10, "", "");
+            continue;
+        }
+        Icon("yci" + n, c.card);
+        const int x = c.card < 0 ? 18 : 104;
+        const std::string vr = VrText(c.id);
+        Words("ycn" + n, x, r.h / 2 - 15, r.w - x - 8, 52, lit, c.name);
+        Words("ycv" + n, x, r.h / 2 + 24, std::min(r.w - 104 - 92, 134), 39.7f, "t-soft", vr.empty() ? "" : vr + " VR");
+    }
+    who::EndMores("pfm", mores);
+    for (uint32_t p = 0; p < 12; ++p) if ((shown >> p & 1u) == 0) SetClass("pk" + N(p), "hide", true);
+    SetClass("pal0", "hide", v.page == 0);
+    SetClass("pal1", "hide", v.page + 1 >= v.pages);
+    SetBox("pal0", at.arrowL - 36, at.arrowY - 61);
+    SetBox("pal1", at.arrowR - 36, at.arrowY - 61);
+    Words("ppg", (at.x + at.CardsRight()) / 2 - 100, 876, 200, 53, "t-white ca", v.pages > 1 ? std::to_string(v.page + 1) + " / " + std::to_string(v.pages) : "");
+    Words("pnone", at.x, 400, at.CardsRight() - at.x, 75, "t-white ca", v.cards.empty() ? "No names yet.  Make one on Join." : "");
+    DrawPanel(v, at);
+    // A rename: Join's keyboard and that player's pointer, on their TV only.
+    const bool keys = v.by >= 0 && v.zone == static_cast<int>(Zone::Keys);
+    DrawKeyboard(joined);
+    if (!keys) SetClass("kb", "hide", true);
+    SetClass("pointers", "hide", !keys);
+    if (keys) {
+        const front_end::KeyboardView kb = front_end::KeyboardOf(static_cast<uint32_t>(v.by));
+        SetText("kbhead", "Rename " + v.name);
+        SetProp("kbname", "border-color", HexRgb(kColours[v.by][0], kColours[v.by][1], kColours[v.by][2]));
+        SetClasses("kbtag", "tag p" + std::to_string(v.by + 1));
+        SetText("kbtag", "P" + std::to_string(v.by + 1));
+        SetText("kbtyped", kb.text);
+        SetClasses("kbtyped", kb.refused ? "t-red" : "t-white");
+        FitText("kbtyped", 296, 58);
+        SetBox("kbcaret", 103 + (kb.text.empty() ? 0 : TextWidth("kbtyped")), 9);
+        SetClass("kbcaret", "hide", std::fmod(NowFrames(), 60.0f) >= 35.0f);
+    }
+    std::string band = v.news;
+    if (band.empty()) { // (player 1's, or whoever is first here once they have gone)
+        const std::string first = "P" + std::to_string(front_end::PickerPort() + 1);
+        band = g_shape.kind == front_end_layout::Kind::Narrow ? (v.twoTvs ? "A: your name.  Y: other TV." : "A: your name.  B: cursor off.")
+               : v.twoTvs ? "A: your name.  B: cursor off.  Y: other TV.  " + first + "'s B: Join."
+                          : "A: your name's buttons.  B: cursor off.  " + first + "'s B: back to Join.";
+    }
+    SetText("band", band);
+    FitBand(at.reach);
+}
+// The text and click checks, once a TV for each of its states (cards, buttons, delete, keyboard, deleted names).
+void Check() {
+    static int s_zone[2] = {-1, -1};
+    static uint32_t s_frames[2] = {}, s_checked[2] = {};
+    const uint32_t tv = g_tv % 2;
+    const int zone = front_end::PlayersShown() ? g_zone[tv] : -1;
+    s_frames[tv] = zone == s_zone[tv] ? s_frames[tv] + 1 : 0;
+    s_zone[tv] = zone;
+    if (zone < 0 || s_frames[tv] != 6 || (s_checked[tv] >> zone & 1u) != 0) return;
+    s_checked[tv] |= 1u << zone;
+    static const char* const kStates[7] = {"players (off)", "players", "players (buttons)", "players (delete)", "players (keyboard)", "players (deleted)", "players (deleted card)"};
+    CheckTextFits(kStates[zone]);
+    if (tv == 0 && zone == static_cast<int>(Zone::Names)) CheckClicks("players");
+}
+} // namespace players
 
 void DrawLobby(uint32_t joined, uint32_t count) {
     char text[96];
     std::snprintf(text, sizeof(text), "Multiplayer (%uP)", count);
+    const bool players = front_end::PlayersShown();
+    SetClass("page", "players", players);
+    SetClass("kbname", "hide", !players);
+    if (!players) SetText("kbhead", "Type your name");
+    if (players) return players::Draw(joined);
+    SetClass("pointers", "hide", false);
     SetText("title", front_end::RulesOpen() ? std::string("Rules") : std::string(text));
     DrawJoinBoxes(joined);
     DrawNames(joined);
@@ -2011,9 +2296,15 @@ void DrawLobby(uint32_t joined, uint32_t count) {
         const bool goFocus = target == front_end::kPointGo;
         SetClasses("go", std::string(goFocus ? "okb t-ok" : "rvb t-revise") + (count < 2 ? " off" : ""));
         SetClasses("rulesbtn", target == front_end::kPointRules ? "okb t-ok" : "rvb t-revise");
+        SetClasses("playersbtn", target == front_end::kPointPlayers ? "okb t-ok" : "rvb t-revise");
+        // (Their words in the middle at any height: the lit plate's edges are 6 dp, the dark one's 3.)
+        const auto middle = [](const char* id, int h, bool lit) { SetProp(id, "line-height", std::to_string(h - (lit ? 12 : 6)) + "dp"); };
+        middle("go", front_end::g_join.go.h, goFocus);
+        middle("rulesbtn", front_end::g_join.rules.h, target == front_end::kPointRules);
+        middle("playersbtn", front_end::g_join.players.h, target == front_end::kPointPlayers);
         SetClass("jfr", "hide", true);
         const std::string hint = front_end::CupHint();
-        std::string band = hint.empty() ? std::string("A: join.  Player 1: Go, or change the rules.") : "A: join.  " + hint;
+        std::string band = hint.empty() ? "A: join.  Player " + std::to_string(front_end::PickerPort() + 1) + ": Go, or change the rules." : "A: join.  " + hint;
         if (front_end::Refused()) {
             band = "2 players or more to start.";
         } else if (const uint32_t naming = front_end::Naming(); naming != 0) {
@@ -3763,7 +4054,8 @@ void Watch(uint32_t joined) {
         const std::array<uint32_t, 5> rules = front_end::Rules();
         const uint32_t picked[8] = {front_end::Mode(), rules[0], rules[1], rules[2], rules[4], 0, 0, front_end::Tvs() >= 2 ? 1u : 0u};
         const int target = front_end::PointerTarget(front_end::PickerPort());
-        if (!front_end::RulesOpen()) focusId = target == front_end::kPointGo ? "go" : target == front_end::kPointRules ? "rulesbtn" : "";
+        if (front_end::PlayersShown()) focusId.clear();
+        else if (!front_end::RulesOpen()) focusId = target == front_end::kPointGo ? "go" : target == front_end::kPointRules ? "rulesbtn" : target == front_end::kPointPlayers ? "playersbtn" : "";
         else focusId = focus == kRowStart ? "start" : focus == kRowRaces ? "races" : focus == kRowTwist ? "twistv" : "o" + std::to_string(focus * 8 + picked[focus]);
     }
     if (screen == 5 && front_end::CupTwist() != 0) focusId = "tcard" + std::to_string((front_end::CupTwistLit() + 4) % 5);
@@ -4008,6 +4300,7 @@ bool DrawRml(bool active) {
                 CheckClicks("rules");
             }
         }
+        if (screen == 0) players::Check();
     }
     g_doc = main;
     g_tv = 0;

@@ -160,6 +160,11 @@ int FirstKey(uint32_t port) {
 }
 std::array<uint32_t, front_end::kKeys> g_keyPresses{};
 bool g_capitals = true; // the one Shift everyone shares: on as the keyboard comes up, then as it was last left
+// The Players screen's rename (menu_front_end_players.part.h): this keyboard, for its one player.
+int PlayersRenaming(); // the port, -1 nobody
+void PlayersKeyPressed(uint32_t port);
+void RenameOk(uint32_t port);
+void RenameBack(uint32_t port);
 bool KeyboardUp() {
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
         if ((g_fe.joined >> p & 1u) != 0 && g_tags[p].letters) return true;
@@ -203,9 +208,11 @@ void LettersType(char c, uint32_t port) {
     }
     t.text += c;
     t.refused = 0;
+    PlayersKeyPressed(port);
     Sfx(kSndOk, port);
 }
 void LettersToList(uint32_t port) {
+    if (PlayersRenaming() == static_cast<int>(port)) return RenameBack(port); // (no list there)
     LettersClose(port);
     ListOpen(port);
     ListHop(port);
@@ -218,9 +225,11 @@ void LettersDelete(uint32_t port) {
     }
     t.text.pop_back();
     t.refused = 0;
+    PlayersKeyPressed(port);
     Sfx(kSndBack, port);
 }
 void LettersOk(uint32_t port) {
+    if (PlayersRenaming() == static_cast<int>(port)) return RenameOk(port); // (menu_front_end_players.part.h)
     TagState& t = g_tags[port];
     const std::string name = front_end_profiles::Clean(t.text);
     if (!front_end_profiles::Add(name)) {
