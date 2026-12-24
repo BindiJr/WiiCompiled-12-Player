@@ -352,6 +352,7 @@ void PlayersTestPads(PADStatus* statuses) {
         const auto at = std::find_if(g_players.names.begin(), g_players.names.end(), name);
         const int to = *s.name == 0 ? static_cast<int>(g_players.names.size()) : at == g_players.names.end() ? -1 : static_cast<int>(at - g_players.names.begin());
         const players_page::Cursor& c = g_players.cursors[s.port];
+        if (c.item == to && g_players.now - g_players.tvs[c.tv].flipAt < players_page::kFlipHold) break; // (no A so soon after a flip)
         if (c.item == to || to < 0 || s_tries > 60) {
             if (c.item != to) RT_LOGF("eight-view", "front end: players test: player %u NEVER reached \"%s\"%c", s.port + 1, s.name, 10);
             done = true;

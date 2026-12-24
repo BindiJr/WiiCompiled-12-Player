@@ -167,6 +167,7 @@ constexpr PlayersPage PlayersFor(const Shape& s) {
     int panel = 620;
     while (panel > 490 && columns(panel) < columns(490)) panel -= 10;
     p.columns = std::clamp(columns(panel), 1, 5);
+    while (panel > 490 && (w - 60 - panel - 112 - 122 + p.gap) / p.columns - p.gap < 318) panel -= 10; // (the VR beside a P tag)
     p.cardW = std::min((w - 60 - panel - 112 - 122 + p.gap) / p.columns - p.gap, 330);
     p.x = l + 122;
     p.arrowL = p.x - 50;

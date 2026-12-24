@@ -333,6 +333,7 @@ img.plr { top: 147dp; width: 64dp; height: 64dp; }
 #page.rules #jstack { display: none; }
 /* The Players screen (doc 115 section 7.3), over Join as the rules are. */
 #page.players .jb, #page.players .nplate, #page.players .npanel, #page.players #jstack, #page.players #lstack { display: none; }
+#page.players #kb { background-color: #0a0a0cf0; } /* (over the last cards at 4:3 and 16:10) */
 #plscr { display: none; left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
 #page.players #plscr { display: block; }
 .pcard { border: 2dp #808088; }
@@ -2152,7 +2153,7 @@ void Draw(uint32_t joined) {
         const int x = c.card < 0 ? 18 : 104;
         const std::string vr = VrText(c.id);
         Words("ycn" + n, x, r.h / 2 - 15, r.w - x - 8, 52, lit, c.name);
-        Words("ycv" + n, x, r.h / 2 + 24, std::min(r.w - x - 8, 134), 39.7f, "t-soft", vr.empty() ? "" : vr + " VR");
+        Words("ycv" + n, x, r.h / 2 + 24, std::min(r.w - 104 - 92, 134), 39.7f, "t-soft", vr.empty() ? "" : vr + " VR");
     }
     who::EndMores("pfm", mores);
     for (uint32_t p = 0; p < 12; ++p) if ((shown >> p & 1u) == 0) SetClass("pk" + N(p), "hide", true);
