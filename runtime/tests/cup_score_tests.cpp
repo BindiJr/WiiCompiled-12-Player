@@ -41,11 +41,24 @@ int main() {
         const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 0);
         n.Start(1, false, false, true);
         n.Record(Results{{a, 1, 15, 0}, {b, 2, 12, 5}});
-        Expect(n.cup.rows[0].id == b && n.cup.rows[0].Total() == 17 && n.MostCoins() == 0, "coins win a cup");
+        Expect(n.cup.rows[0].id == b && n.cup.rows[0].Total() == 17 && n.MostCoins() == std::vector<size_t>{0}, "coins win a cup");
         n.Start(1, false, false, true);
         n.Record(Results{{a, 1, 15, 9}, {b, 4, 8, 0}});
         Expect(n.cup.rows[0].Total() == 20, "at most 5 coins a race");
         Expect(n.Standing()[0].cups == 1 && n.Standing()[1].cups == 1 && n.Standing()[0].id == a && n.Standing()[0].points == 35, "level: the night's points");
+    }
+    { // Most coins: everyone level, in the cup's order.
+        Night n;
+        const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 0), c = n.Enter(0, "", 2, 0);
+        n.Start(4, false, false, true);
+        n.Record(Results{{a, 1, 15, 0}, {b, 2, 12, 0}, {c, 3, 10, 0}});
+        Expect(n.MostCoins().empty(), "nobody has a coin");
+        n.Record(Results{{a, 1, 15, 2}, {b, 2, 12, 3}, {c, 3, 10, 3}});
+        Expect(n.MostCoins() == std::vector<size_t>{1, 2}, "two level on coins");
+        n.Record(Results{{a, 1, 15, 4}, {b, 2, 12, 3}, {c, 3, 10, 3}});
+        Expect(n.MostCoins() == std::vector<size_t>{0, 1, 2}, "three level on coins");
+        n.Record(Results{{a, 1, 15, 0}, {b, 2, 12, 0}, {c, 3, 10, 1}});
+        Expect(n.MostCoins() == std::vector<size_t>{2}, "one ahead");
     }
     { // Late arrivals, leavers, who can still win.
         Night n;

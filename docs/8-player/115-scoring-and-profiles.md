@@ -328,7 +328,7 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
   next one the last. Everyone then goes through Characters & Vehicles again.
 - **After a last cup** the page shows the night: cups won, points, the winner. A goes to Join and a new night starts at cup 1.
   Leaders level on cups and points are a tie: the plate says "Tonight is a tie" with all their faces and names ("6 players" for more than
-  three, "Everyone" when all are level), and the table gives them all 1st. `Night::NightLeaders` counts them. "Cups won" on Cup is over says "Everyone 1" or "6 players: 1" when more are level than it has lines.
+  three, "Everyone" when all are level), and the table gives them all 1st. `Night::NightLeaders` counts them. "Cups won" on Cup is over says "Everyone 1" or "6 players: 1" when more are level than it has lines. "Most coins" names two who are level if both names are short ("Rio, Juno: 5"), else says how many ("3 players: 5").
 - **Everyone knows it's the last cup** (the user, Dec 23). Before its first race a last cup shows the twist's page with a big "The last cup
   counts double" between the cards and the twist. With the twist Off, and in battle, the page has that line alone: the same 4 seconds, and
   player 1's A skips it.
@@ -341,6 +341,10 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
   results' menu picks its layout while the section loads), and each frame of the race (the button's own test when it is pressed).
 - **A race's points** are only in the menu scenario's racers (+0xDA after, +0xD8 before), and the game makes the two equal during its results
   pages. `WatchPoints` reads them each frame after the finish; reading on the way out gives 0.
+- **One results page:** after a race of a cup the game's second results page is left out (the user, Dec 23): the standings in VS, the
+  teams' totals in Team VS, the battles' totals. Ours comes right after it, with the coins. `SkipSecondResults` changes what the first page
+  goes on to (`GetNextPage`), after the second page has done its part unseen (`FillRows`: the places, the winning team, and in battle
+  the points themselves, which only that page counts). Without our front end all of the game's pages are as they were.
 - **Team numbers:** racer team 0 is red on screen, 1 is blue.
 - **VR columns** aren't there: the functions for them don't exist yet.
 - **A messy night in one run:** `MKW_TEST_NIGHT=1` (Pre-Playtest-Check's NIGHT10, `menu_front_end_night_test.part.h`): 12 races with two

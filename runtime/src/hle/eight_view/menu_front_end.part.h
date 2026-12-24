@@ -2804,6 +2804,18 @@ void EightViewFrontEndRead(PADStatus* statuses) {
     }
 }
 
+// The first results page after a race (VS and team VS; battle): what comes after it (menu_front_end_cups.part.h).
+extern "C" void GPVSLeaderboardUpdate_GetNextPage_8085c974(CpuContext* ctx) {
+    MKW_GUEST_NEXT(8085C974)(ctx);
+    SkipSecondResults(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x8085C974, GPVSLeaderboardUpdate_GetNextPage_8085c974, "GPVSLeaderboardUpdate_GetNextPage_8085c974");
+extern "C" void BattleLeaderboardUpdate_GetNextPage_8085ede4(CpuContext* ctx) {
+    MKW_GUEST_NEXT(8085EDE4)(ctx);
+    SkipSecondResults(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x8085EDE4, BattleLeaderboardUpdate_GetNextPage_8085ede4, "BattleLeaderboardUpdate_GetNextPage_8085ede4");
+
 // SectionMgr::SetNextSection(mgr, section, animation): out of a race we started, back to our page.
 extern "C" void SectionMgr_SetNextSection_80635a3c(CpuContext* ctx) {
     if (FrontEndOn()) {

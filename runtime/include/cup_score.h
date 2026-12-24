@@ -183,13 +183,15 @@ public:
         for (size_t i = 0; i < cup.rows.size(); ++i) n += CanWin(i) ? 1 : 0;
         return n;
     }
-    // The row with the most coins of the cup (-1 none has any; level: the higher in the cup).
-    int MostCoins() const {
-        int best = -1;
+    // The rows with the most coins of the cup, all that are level, in the cup's order (none when nobody has any).
+    std::vector<size_t> MostCoins() const {
+        std::vector<size_t> most;
         for (size_t i = 0; i < cup.rows.size(); ++i) {
-            if (cup.rows[i].coins > (best < 0 ? 0 : cup.rows[static_cast<size_t>(best)].coins)) best = static_cast<int>(i);
+            const int best = most.empty() ? 1 : cup.rows[most[0]].coins;
+            if (cup.rows[i].coins > best) most.clear();
+            if (cup.rows[i].coins >= best) most.push_back(i);
         }
-        return best;
+        return most;
     }
     // The night so far, best first: cups won (the last one twice), then points, then the last cup's order.
     std::vector<Player> Standing() const {

@@ -2979,9 +2979,13 @@ void DrawTable(bool over) {
             put(used++, 308 + 44 * shown, shown == 0 ? "Cups won" : "", "", NightName(p, night.Playing(p.id)) + " " + std::to_string(p.cups), p.cups == standing[0].cups ? "t-focus" : "t-white");
             ++shown;
         }
-        if (const int most = night.MostCoins(); cup.coins && most >= 0) {
-            const cup_score::Row& x = cup.rows[static_cast<size_t>(most)];
-            put(used++, 440, "Most coins", "", NightName(*night.Find(x.id), x.here) + " " + std::to_string(x.coins), "t-focus");
+        if (const std::vector<size_t> most = night.MostCoins(); cup.coins && !most.empty()) {
+            // (Two level: both names, if they stay big enough to read across a room; else how many, as the cups won above.)
+            constexpr size_t kTwoNames = 12; // (letters)
+            const auto name = [&](size_t i) { return NightName(*night.Find(cup.rows[most[i]].id), cup.rows[most[i]].here); };
+            const std::string who = most.size() == 1 ? name(0) + " " : most.size() == 2 && name(0).size() + name(1).size() <= kTwoNames ? name(0) + ", " + name(1) + ": "
+                                  : most.size() == cup.rows.size() ? std::string("Everyone ") : std::to_string(most.size()) + " players: ";
+            put(used++, 440, "Most coins", "", who + std::to_string(cup.rows[most[0]].coins), "t-focus");
         }
     }
     for (; used < 7; ++used) put(used, 110, "", "", "", "t-white");

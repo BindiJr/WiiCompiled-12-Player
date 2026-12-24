@@ -24,6 +24,7 @@ struct CupFlow {
     bool shown = false;                             // its page has been
     bool resumed = false;                           // the game's own totals need writing (the cup goes on after a Quit)
     bool recorded = false;                          // this race is in the cup (its way out has begun)
+    bool secondPageDone = false;                    // the game's second results page has done its part (SkipSecondResults)
     uint32_t winsBefore = 0;                        // battle: both teams' wins before this battle's
     std::array<int, mkw::kRacerCount> points{};     // this race's, by racer, once the game has given them (WatchPoints)
     uint32_t pick = 0;                              // Cup is over: 0 Next cup, 1 Last cup
@@ -102,6 +103,7 @@ uint32_t RulesChange() {
 void WatchPoints() {
     if (!RaceEnded()) {
         g_cup.points = {};
+        g_cup.secondPageDone = false;
         return;
     }
     const mkw::Racedata racedata = mkw::Racedata::Get();
@@ -119,6 +121,31 @@ void WatchPoints() {
         g_cup.points = points;
         return;
     }
+}
+
+// The game's second results page (the standings so far; team VS: the teams' totals; battle: the set's) is left out when our
+// own table comes right after it: it has the game's totals without coins, and its rows would show the VR a second time
+// (user, Dec 23, 2026). `ctx`: the first page's GetNextPage, its answer in r3. What the second page does as it opens is
+// still done, by the page itself, unseen: its FillRows writes each racer's place in the standings, team VS's winner, and in
+// battle counts the points (UpdatePoints: the coins' and stats' race end too). Then what it would go on to comes next.
+void SkipSecondResults(CpuContext* ctx) {
+    constexpr uint32_t kSectionPages = 8, kPageIdAt = 4, kGetNextPage = 16, kFillRows = 104; // (the last two: vtable)
+    const uint32_t section = mkw::SectionMgr::Get().Section().Address(), id = ctx->gpr[3];
+    if (!FrontEndOn() || !g_fe.racing || !RaceEnded() || !g_night.cup.Running() || g_cup.recorded || section == 0) return;
+    const uint32_t page = Memory::Read32(section + kSectionPages + id * 4);
+    if (!IsGuestPointer(page) || Memory::Read32(page + kPageIdAt) != id) return;
+    const CpuContext saved = *ctx;
+    const auto call = [&](uint32_t method) {
+        ctx->gpr[3] = page;
+        InvokeIndirectCpu(Memory::Read32(Memory::Read32(page) + method), ctx);
+        return ctx->gpr[3];
+    };
+    if (!g_cup.secondPageDone) call(kFillRows); // (once a race: battle's counts the points)
+    g_cup.secondPageDone = true;
+    const uint32_t next = call(kGetNextPage);
+    *ctx = saved;
+    ctx->gpr[3] = next;
+    RT_LOGF("eight-view", "front end: the game's results page %u left out, %u comes next (our table follows)%c", id, next, 10);
 }
 
 // The race's way out (SectionMgr::SetNextSection's hook, the results done): its points and coins into the cup.
