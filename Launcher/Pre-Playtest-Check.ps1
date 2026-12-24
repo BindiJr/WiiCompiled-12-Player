@@ -421,8 +421,8 @@ $cases = @(
     # A controller gone in a race from our own pages (nothing of ours there): player 2's, then player 6's. The game's window
     # comes up, the race waits, and it goes on once they are back and press A. Pictures with MKW_CAPTURE_DIR.
     @{ Name = 'FERACEDROP'; CapSub = 'feracedrop'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '60'; $e }) + @{ MKW_EIGHT_VIEW_PADS = '1'; MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'
-                                                                  MKW_TEST_PADS = '1800:2:OFF,2400:2:ON,2460:2:A,2520:2:A,3000:6:OFF,3600:6:ON,3660:6:A,3720:6:A'; MKW_CAPTURE_FRAMES = '1700,1900,2300,2700,3100,3500,3900' }
-       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 400; Until = 'frame-003900'
+                                                                  MKW_TEST_PADS = '1800:2:OFF,2400:2:ON,2460:2:A,2520:2:A,3000:6:OFF,3600:6:ON,3660:6:A,3720:6:A'; MKW_CAPTURE_FRAMES = '1700,1900,2300,2700,3100,3500,3900,4200,4400' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 400; Until = 'frame-004400'
        Expect = @('front end: start: 8 players', 'controller slot 2 not fine', 'controller slot 2 fine again', "racer 6's pad disconnected", "racer 6's pad is back"); Forbid = @('carry on without') }
     @{ Name = 'FE8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
@@ -430,9 +430,9 @@ $cases = @(
     # A cup's twist (its coin counts are written over the race's racers while the HUD draws): 2 players without CPUs, where
     # Raceinfo's list is only 2 long (60 s of race: it wrote past the list and crashed mid-race), and 12 players on two TVs.
     @{ Name = 'TWIST2'; CapSub = 'twist2'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '60'; $e }) + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '2'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'
-                                                                  MKW_TEST_FRONT_END_VS_RULES = '30'; MKW_TEST_FRONT_END_TWIST = '4'; MKW_TEST_TWIST_COINS = '0,1,3,5'; MKW_CAPTURE_FRAMES = '1900,2500,3500' }
+                                                                  MKW_TEST_FRONT_END_VS_RULES = '30'; MKW_TEST_FRONT_END_TWIST = '4'; MKW_TEST_TWIST_COINS = '3,5'; MKW_CAPTURE_FRAMES = '1900,2500,3500' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 2; Timeout = 400; Until = 'front end: our page \(visit 2\)'
-       Expect = @('front end: start: 2 players', 'CPUs off', 'race: twist \w+, 2 racers', 'race end: twist') }
+       Expect = @('front end: start: 2 players', 'CPUs off', 'race: twist \w+, 2 racers', 'digits: 0-5.* px: \d{1,3}x\d{1,3} texels', 'race end: twist') }
     @{ Name = 'TWIST12'; CapSub = 'twist12'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '30'; $e }) + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2'
                                                                   MKW_TEST_FRONT_END_TWIST = '4'; MKW_TEST_TWIST_COINS = '0,1,3,5'; MKW_CAPTURE_FRAMES = '1900,2300,2700' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 400; Until = 'front end: our page \(visit 2\)'

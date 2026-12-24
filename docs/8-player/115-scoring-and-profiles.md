@@ -400,6 +400,8 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
   - Raceinfo's racer list is only as long as the race (race scenario +0x4). A cup's twist wrote its coin counts over 12 entries, so with
     CPUs off and few players it wrote into the next heap block (a crash mid-race). Every loop over the list now stops at that count; cases
     TWIST2, TWIST12. (Racedata's scenario players are a fixed 12.)
+  - The coin count's digits are one picture per size; 2 players' was 1056 texels tall, over GX's 1024, and drew as a black bar. It takes
+    two columns when one is too tall (TWIST2 has 3 and 5, one from each).
   - In a race, nothing of ours: case FERACEDROP drops player 2's controller, then player 6's, in a race started from our pages
     (`MKW_TEST_PADS` with OFF: the front end's test mode then no longer has ports 1-4 read as connected).
 - **A messy night in one run:** `MKW_TEST_NIGHT=1` (Pre-Playtest-Check's NIGHT10, `menu_front_end_night_test.part.h`): 12 races with two
