@@ -21,7 +21,9 @@
 //     appended to the count's text pane so it moves, scales and pops with it; every frame it takes the lap pane's own
 //     colours (its corners' vertex colours and its material colours), so the player's gradient runs top to bottom as on
 //     the lap, and the text's alpha (fades, pause). The text itself is kept (the layout's box, the game's pop
-//     animation) but drawn clear. Same height on screen as the lap digit; the count centred under the coins by its ink.
+//     animation) but drawn clear. Same height on screen as the lap digit (1.5 times it on the compact grids, 8 screens
+//     and up, where the lap shrinks to "1/3": cup_twist_hud's kCompactDigits); the count centred under the coins by its
+//     ink. The picture is drawn at the size shown.
 //   - kArt below names the pictures: another set (say the lap's own tt_d_number_3d_0x) is a change of names there.
 namespace {
 namespace twist_digits {
@@ -397,13 +399,14 @@ std::map<uint32_t, uint32_t> g_panes;   // by control: its digit pane
 std::array<float, kMaxScreens> g_countH{}, g_countTextH{}; // per screen: the count's digit and text heights (global units)
 
 // Before `ctrl` draws: its text pane `text` shown as `tile` in the lap's finish, coloured as `lap` (that screen's lap
-// digit, its race_null picture). `centreX`: a global x to centre on (the coins), else NaN. `owner` the screen, `pop`
-// for the "+1" / "-1". False (the text left as the game draws it) when the digits can't be shown.
-bool Show(CpuContext* ctx, uint32_t ctrl, uint32_t text, uint32_t lap, uint32_t tile, float centreX, size_t owner, bool pop) {
+// digit, its race_null picture), `scale` times the lap digit's height. `centreX`: a global x to centre on (the coins),
+// else NaN. `owner` the screen, `pop` for the "+1" / "-1". False (the text left as the game draws it) when the digits
+// can't be shown.
+bool Show(CpuContext* ctx, uint32_t ctrl, uint32_t text, uint32_t lap, uint32_t tile, float centreX, size_t owner, bool pop, float scale) {
     if (!IsGuestPointer(text) || !IsGuestPointer(lap) || KindOf(lap) != PaneKind::Picture || tile >= kTiles || owner >= kMaxScreens) return false;
     // The size: the lap digit's ink on screen; the pop as much smaller as its text is than the count's.
     const Mtx2 lapM = Glb(lap), textM = Glb(text);
-    const float lapH = kLapInk * Pane(lap).Height().Get() * ScaleY(lapM);
+    const float lapH = kLapInk * Pane(lap).Height().Get() * ScaleY(lapM) * scale;
     float h = lapH;
     if (pop) {
         const float popTextH = Memory::ReadFloat32(text + kTextBoxFontH) * ScaleY(textM);

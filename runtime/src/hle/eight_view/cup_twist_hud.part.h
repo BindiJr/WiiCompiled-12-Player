@@ -827,7 +827,11 @@ void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl) {
         }
     }
     const uint32_t tile = pop ? (g_twistPopText[o][0] == '-' ? twist_digits::kMinusOne : twist_digits::kPlusOne) : std::min(shown, 5u);
-    if (!twist_digits::Show(ctx, ctrl, pane, LapDigitOf(owner), tile, centreX, o, pop)) {
+    // On the compact grids (8 screens and up: the lap shrunk to "1/3") the lap digit is too small to read the count by:
+    // 1.5 times it there, about the height the count had in Coin Runners' text (conductor, Dec 24).
+    constexpr float kCompactDigits = 1.5f;
+    const float digitScale = HudGrid(owner).compact ? kCompactDigits : 1.0f;
+    if (!twist_digits::Show(ctx, ctrl, pane, LapDigitOf(owner), tile, centreX, o, pop, digitScale)) {
         // (Without the digits: the text as the game draws it.)
         Memory::Write32(pane + kTextBoxColorTop, Memory::Read32(pane + kTextBoxColorTop) | 0xFFu);
         Memory::Write32(pane + kTextBoxColorBottom, Memory::Read32(pane + kTextBoxColorBottom) | 0xFFu);
