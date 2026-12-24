@@ -16,7 +16,8 @@
 // race start sets them, SetMenuState).
 void* GuestToHostPtr(uint32_t addr, size_t len); // hle/gx (the EFB copies' destinations, as GXCopyTex gets them)
 namespace front_end {
-uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height); // below
+uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height); // below, as
+bool PoseFits(uint32_t port, bool riding);
 }
 
 #include <optional>
@@ -640,6 +641,13 @@ void FrontEndModelsStep(CpuContext* ctx) {
     }
 }
 
+bool SuddenPosed() { // (Sudden death's page: its racers sit on the first seats)
+    for (uint32_t p = 0; p < JoinedCount(); ++p) {
+        if (g_feModel[p] < 0 || !front_end::PoseFits(p, g_fe.stage[p] != 0)) return false;
+    }
+    return true;
+}
+
 // The move into a section (SectionMgr::SetNextSection's hook, menu_front_end.part.h): into ours, a count of 4.
 void FrontEndModelsBeforeSection(uint32_t section) {
     const mkw::SectionParams params = mkw::SectionParams::Get();
@@ -652,10 +660,10 @@ void FrontEndModelsBeforeSection(uint32_t section) {
 
 } // namespace
 
-// The front end's models on, our page up, and not on Characters & Vehicles: RendererMenu::DrawModels' hook
-// (menu_models.part.h) draws none (about 1 ms a frame at 12).
+// The front end's models on, our page up, and it shows none: only Characters & Vehicles, Sudden death and the night's
+// winner do. RendererMenu::DrawModels' hook (menu_models.part.h) then draws none (about 1 ms a frame at 12).
 bool FrontEndModelsIdle() {
-    if (!FrontEndModels() || CurrentSection() != kSectionMultiMenus || g_fe.screen == 1) return false;
+    if (!FrontEndModels() || CurrentSection() != kSectionMultiMenus || g_fe.screen == 1 || g_fe.screen == kScreenSudden || (g_fe.screen == kScreenCupOver && g_night.over)) return false;
     const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
     return IsGuestPointer(mgr);
 }

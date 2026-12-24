@@ -1228,6 +1228,24 @@ std::string FaceSrc(uint32_t p) {
     }
     return std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOf(p) % kCardCount].code + "_64x64.tpl";
 }
+// The player's 3D model as the game draws it (its texture's EFB copy), registered once; "" while there is none.
+std::string ModelSrc(uint32_t p) {
+    uint32_t width = 0, height = 0;
+    const uint32_t model = p < 12 && front_end::ModelShown(p) ? front_end::ModelBuffer(p, &width, &height) : 0u;
+    if (model == 0) return "";
+    char source[40];
+    std::snprintf(source, sizeof(source), "efb://model%u-%08x", p, model);
+    static std::array<uint32_t, 12> s_registered{};
+    if (s_registered[p] != model) {
+        s_registered[p] = model;
+        aurora::rmlui::register_copy_texture(source, GuestToHostPtr(model, 0), width, height);
+    }
+    return source;
+}
+// The model for a page that only shows it (Sudden death, the night's winner): "" till it is posed, on their kart or standing.
+std::string PosedModel(uint32_t p) {
+    return front_end::PoseFits(p, front_end::StageOf(p) != 0) ? ModelSrc(p) : std::string();
+}
 // A player's name line: the character's, or the Mii's.
 std::string WhoText(uint32_t p) {
     if (!front_end::OnMii(p)) return kCardArt[front_end::CardOf(p) % kCardCount].name;
@@ -2336,19 +2354,10 @@ void DrawChars(uint32_t joined) {
         SetSrc("face" + n, FaceSrc(p));
         // The driver's model in place of the face, once the game draws it (its texture's EFB copy, aurora's
         // register_copy_texture; the source names the address: a new scene's models have new textures).
-        uint32_t width = 0, height = 0;
         // (A Mii too, once its own model is built (doc 104 section 10); its face until then.)
-        const uint32_t model = front_end::ModelShown(p) ? front_end::ModelBuffer(p, &width, &height) : 0u;
-        if (model != 0) {
-            char source[40];
-            std::snprintf(source, sizeof(source), "efb://model%u-%08x", p, model);
-            static std::array<uint32_t, 12> s_registered{};
-            if (s_registered[p] != model) {
-                s_registered[p] = model;
-                aurora::rmlui::register_copy_texture(source, GuestToHostPtr(model, 0), width, height);
-            }
-            SetSrc("mdl" + n, source);
-        }
+        const std::string modelSource = ModelSrc(p);
+        const bool model = !modelSource.empty();
+        if (model) SetSrc("mdl" + n, modelSource);
         // Its place: a row's spot (PlaceRow), a card's (PlaceCard).
         if (cards) {
             SetBox("mdl" + n, modelBox.x, modelBox.y, modelBox.w, modelBox.h);
@@ -2365,7 +2374,7 @@ void DrawChars(uint32_t joined) {
         if (!cards) {
             // A player's own page (PlaceRow): the model once there, on their kart from the vehicle step; else the flat
             // pictures. The pieces of the other steps hidden; the plate-row pieces never shown.
-            const bool shown = model != 0 && front_end::PoseFits(p, stage != 0);
+            const bool shown = model && front_end::PoseFits(p, stage != 0);
             LogPicture(p, shown ? 1 : stage == 0 ? 2 : 3);
             const std::string col = " p" + N(p + 1);
             SetClass("mdl" + n, "hide", !shown);
@@ -2412,7 +2421,7 @@ void DrawChars(uint32_t joined) {
         }
         LogPicture(p, model != 0 ? 1 : stage == 0 || far ? 2 : 3);
         SetClass("vn" + n, "hide", stage == 0);
-        SetClass("mdl" + n, "hide", model == 0);
+        SetClass("mdl" + n, "hide", !model);
         SetClass("face" + n, "hide", model != 0);
         SetClasses("who" + n, stage == 0 ? "name t-dim" : "name t-white");
         SetClass("ride" + n, "hide", stage == 0 || far);
@@ -2782,8 +2791,14 @@ void DrawSudden() {
     const int count = std::min(static_cast<int>(who.size()), 12);
     PlaceFrame(at.w + 60);
     SetText("title", "Sudden death");
-    const SuddenCards c = SuddenCardsFor(at, count);
+    int tall = kTallPercent;
+    for (int i = 0; i < count; ++i) {
+        const uint32_t seat = front_end::SuddenSeat(who[static_cast<size_t>(i)]->port);
+        tall = std::max(tall, TallPercent(front_end::CardOf(seat), front_end::VehicleOf(seat)));
+    }
+    const SuddenCards c = SuddenCardsFor(at, count, tall);
     float size = 72.0f; // (one size for all: the longest name's)
+    int models = 0;
     for (int i = 0; i < 12; ++i) {
         const std::string n = std::to_string(i);
         SetClass("sdC" + n, "hide", i >= count);
@@ -2794,12 +2809,15 @@ void DrawSudden() {
         const Rect r = SuddenCard(at, c, count, i);
         SetClasses("sdC" + n, "sdc pl p" + std::to_string(p.port + 1));
         SetBox("sdC" + n, r.x, r.y, r.w, r.h);
-        // The picture's outermost half texel is cut off: scaled up, it blends with the opposite edge (a faint line).
-        const int cut = c.face / 100 + 1;
-        constexpr int kStrip = 84; // the name's, along the card's foot: the picture's flat lower edge stands on it
-        SetBox("sdB" + n, (r.w - c.face) / 2 + cut, r.h - kStrip - c.face + 2 * cut, c.face - 2 * cut, c.face - 2 * cut);
-        SetBox("sdF" + n, -cut, -cut, c.face, c.face);
-        SetSrc("sdF" + n, NightFace(seated, true));
+        // Their 3D model on their vehicle (the user, Dec 24: the icons aren't made to be that big), one size for all, its
+        // wheels (91% down its picture) on the name's strip. No model: the icon, near its own size.
+        constexpr int kStrip = kSuddenStrip;
+        SetBox("sdB" + n, 0, 0, r.w - 4, r.h - 4);
+        const std::string model = PosedModel(seated.port);
+        const int s = model.empty() ? kSuddenIcon : c.model;
+        SetBox("sdF" + n, (r.w - 4 - s) / 2, r.h - kStrip - 4 - (model.empty() ? s : s * 91 / 100), s, s);
+        SetSrc("sdF" + n, model.empty() ? NightFace(seated, true) : model);
+        models += model.empty() ? 0 : 1;
         SetClasses("sdT" + n, "tag p" + std::to_string(p.port + 1));
         SetBox("sdT" + n, 12, 12);
         SetText("sdT" + n, "P" + std::to_string(p.port + 1));
@@ -2815,6 +2833,9 @@ void DrawSudden() {
         }
     }
     for (int i = 0; i < count; ++i) SetProp("sdN" + std::to_string(i), "font-size", std::to_string(static_cast<int>(size)) + "dp");
+    static int s_models = -1; // (the check: every model up)
+    if (models != s_models) RT_LOGF("front-end", "front end: sudden death: %d of %d on their models%c", models, count, 10);
+    s_models = models;
     const int cups = count > 0 ? who[0]->cups : 0;
     SetClass("tdouble", "hide", false);
     SetBox("tdouble", at.x, c.plate, at.w, c.plateH);
@@ -3041,6 +3062,15 @@ void DrawTable(bool over) {
             const int pitch = std::min(faces > 6 ? 90 : 190, (at.sideW - 30) / across), face = pitch - (faces > 1 ? 6 : 10);
             for (int i = 0; i < faces; ++i) {
                 const int row = i / across, inRow = row == 0 ? across : faces - across;
+                // (One winner here: their 3D model on their vehicle, over the plate's middle; its picture's edges are empty.)
+                const cup_score::Player& w1 = standing[static_cast<size_t>(i)];
+                const std::string model = faces == 1 && night.Playing(w1.id) && front_end::CardOf(w1.port) == w1.card ? PosedModel(w1.port) : std::string();
+                if (!model.empty()) {
+                    const int s = std::min((at.sideW - 20) * 100 / 72, kWinnerHigh * 100 / TallPercent(w1.card, front_end::VehicleOf(w1.port)));
+                    SetBox("cuW0", at.sideW / 2 - s / 2, 264 - s * 91 / 100, s, s);
+                    SetSrc("cuW0", model);
+                    break;
+                }
                 const int top = faces > 6 ? 168 - pitch + row * pitch : 168 - face / 2;
                 SetBox("cuW" + std::to_string(i), at.sideW / 2 - inRow * pitch / 2 + i % across * pitch + (pitch - face) / 2, top, face, face);
                 SetSrc("cuW" + std::to_string(i), NightFace(standing[static_cast<size_t>(i)], night.Playing(standing[static_cast<size_t>(i)].id)));

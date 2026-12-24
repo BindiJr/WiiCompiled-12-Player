@@ -18,6 +18,7 @@ constexpr uint32_t kTwistOff = 0, kTwistRandom = 1, kTwistRules = 7; // the row'
 constexpr uint32_t kTwistFrames = 240, kStandingsFrames = 385, kSuddenFrames = 330; // (with the 25 the page takes to slide in)
 constexpr uint32_t kTwistHops = 11, kTwistFirstHop = 28;
 
+bool SuddenPosed();     // menu_front_end_models.part.h: the racers' models on their karts (the page shows those)
 void NightTestSettle(); // menu_front_end_night_test.part.h
 std::mutex g_nightMutex; // (the page copies the night: front_end::NightNow)
 cup_score::Night g_night;
@@ -436,6 +437,8 @@ void CupClick(uint32_t button) { // (the mouse: 0 Next cup or the night's OK, 1 
 }
 // Each frame on our page (g_fe.screenFrames already counted).
 void CupPagesStep() {
+    static bool s_posed = false;
+    if (g_fe.screen != kScreenSudden) s_posed = false;
     if (g_fe.screen == kScreenTwist) {
         for (uint32_t h = 1; h <= kTwistHops && TwistRuns(); ++h) {
             if (g_fe.screenFrames == HopFrame(h)) Sfx(h == kTwistHops ? kSndDecide : kSndHop, Picker() % PAD_MAX_CONTROLLERS);
@@ -443,6 +446,9 @@ void CupPagesStep() {
         if (g_fe.testStart > 0 && g_fe.screenFrames == 200 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed("fe-twist");
         if (g_fe.screenFrames >= kTwistFrames + (TwistRuns() ? 45u : 0u)) CupPageDone();
     } else if (g_fe.screen == kScreenSudden) {
+        const bool posed = SuddenPosed();
+        if (posed && !s_posed) RT_LOGF("eight-view", "front end: sudden death: %u models ready after %u frames%c", JoinedCount(), g_fe.screenFrames, 10);
+        s_posed = posed;
         if (g_fe.testStart > 0 && g_fe.screenFrames == 120 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed("fe-sudden");
         if (g_fe.screenFrames >= kSuddenFrames) CupPageDone();
     } else if (g_fe.screen == kScreenStandings && g_fe.screenFrames >= kStandingsFrames) {

@@ -587,13 +587,17 @@ struct CupRows {
 };
 // Sudden death: a card a player (2 to 12), one row for up to 6, else two; the words' plate under them.
 struct SuddenCards {
-    int across, w, h, step, face; // (step: from one card, or row, to the next, past its size: 20)
+    int across, w, h, step, model; // (step: from one card, or row, to the next, past its size: 20; model: its square picture)
     int plate = 776, plateH = 116;
 };
-constexpr SuddenCards SuddenCardsFor(const CupPage& at, int players) {
+constexpr int kSuddenStrip = 84;   // the name's, along the card's foot
+constexpr int kSuddenIcon = 112;   // (without a model: the 64 px icon, near its own size)
+constexpr int kWinnerHigh = 188;   // the night's winner on the side plate, over the wheels
+constexpr SuddenCards SuddenCardsFor(const CupPage& at, int players, int tall = 71) { // (tall: the tallest one's TallPercent)
     const int across = players > 6 ? (players + 1) / 2 : std::max(players, 1), rows = players > 6 ? 2 : 1;
     const int w = std::min(440, (at.w + 20) / across - 20), h = rows == 2 ? 294 : 440;
-    return {across, w, h, 20, std::min(w - 40, h - 120)};
+    // (A figure on its vehicle takes 72% of its picture's width at most, and `tall`% of its height over the wheels.)
+    return {across, w, h, 20, std::min(w * 100 / 72, (h - kSuddenStrip - 14) * 100 / tall)};
 }
 constexpr Rect SuddenCard(const CupPage& at, const SuddenCards& c, int players, int i) {
     const int row = i / c.across, inRow = std::min(c.across, players - row * c.across), wide = inRow * (c.w + c.step) - c.step;
