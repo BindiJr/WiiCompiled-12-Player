@@ -125,3 +125,5 @@ characters), `MKW_TEST_PODIUM_MEASURE=1` (section 3).
 - Players only, and always the winners' version, are our choices, for the user to confirm.
 - The racers InitAwards picks to drive show in the losers' version. None was seen in 40 seconds of the winners'; whether
   the original shows them there wasn't checked.
+- **The long row is USA only.** The places and the camera of a row of seven or more go through addresses known only on
+  the USA disc; on a PAL or Japanese disc the first six stand in the game's places and the rest are in the rows only.

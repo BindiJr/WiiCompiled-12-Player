@@ -229,13 +229,19 @@ void PodiumPullBack(float rowZ) {
     }
 }
 
+// The places of a row of seven or more, and its camera, are written through the ceremony's own objects, whose addresses
+// are only known on the USA disc (guest_versions.inc has no range for them): on the others the first six get the game's
+// places, and the rest are in the rows only.
+bool PodiumLongRowHere() { return GuestRegion::Current() == GuestRegion::Id::NtscU; }
+
 // The manager has put its first six in their places by now, once, and the figures stay where they are put: ours, as it
 // does it (0x807D3768: the figure and its shadow, two models each, ScnObj::SetMtx of the local matrix).
 void PodiumPlaceStand() {
     constexpr uint32_t kAwardsMgr = 0x809BF758, kOrigin = 0x809BF768, kStandAt = 0x809BF780, kModels = 132, kShadows = 468, kVariant = 1140,
                        kOnStand = 1184, kStandCount = 1340, kSlots = 42;
+    if (g_podium.stand.figures.empty() || !PodiumLongRowHere()) return;
     const uint32_t mgr = Memory::Read32(kAwardsMgr);
-    if (mgr == 0 || g_podium.stand.figures.empty() || Memory::Read32(mgr + kStandCount) != g_podium.stand.figures.size()) return;
+    if (mgr == 0 || Memory::Read32(mgr + kStandCount) != g_podium.stand.figures.size()) return;
     const auto value = [](uint32_t a) { return std::bit_cast<float>(Memory::Read32(a)); };
     const auto put = [](uint32_t director, float scale, const std::array<float, 3>& at) {
         for (uint32_t m = 0; m < 2 && director != 0; ++m) {
@@ -414,6 +420,7 @@ void PodiumStand() {
     std::stable_sort(stand.begin(), stand.end(), [&](uint32_t a, uint32_t b) {
         return Memory::Read8(rows.Player(a).Address() + kRacerPrevPlace) < Memory::Read8(rows.Player(b).Address() + kRacerPrevPlace);
     });
+    if (stand.size() > kStandPlaces && !PodiumLongRowHere()) stand.resize(kStandPlaces);
     if (level && stand.size() > kSmallStand && stand.size() <= kStandPlaces) {
         // The game's own places, red's players in the leftmost: from the left they are its 6th, 2nd, 4th, 3rd, 1st, 5th.
         std::vector<uint32_t> placed(stand.size()), sorted = stand;

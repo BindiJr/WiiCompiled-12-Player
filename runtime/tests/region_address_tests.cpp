@@ -59,6 +59,9 @@ struct RawAllowed {
 };
 const RawAllowed kRawAllowed[] = {
     {"reconnect.part.h", 0x808C5E10u, "USA vtable, compared only when GuestRegion::Current() is NtscU (D8)"},
+    {"menu_front_end_podium.part.h", 0x809BF758u, "USA award manager, read only when GuestRegion::Current() is NtscU"},
+    {"menu_front_end_podium.part.h", 0x809BF768u, "USA award stand, read only when GuestRegion::Current() is NtscU"},
+    {"menu_front_end_podium.part.h", 0x809BF780u, "USA award stand, read only when GuestRegion::Current() is NtscU"},
     {"gx_dl.cpp", 0x80808081u, "a division magic number, not an address"},
     {"shadows.part.h", 0x805B8E70u, "template identity of the hook (unused); the call uses MKW_GUEST_NEXT"},
     {"shadows.part.h", 0x805B8F40u, "template identity of the hook (unused); the call uses MKW_GUEST_NEXT"},
