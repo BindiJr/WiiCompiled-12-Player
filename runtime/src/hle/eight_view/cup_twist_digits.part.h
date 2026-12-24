@@ -4,14 +4,17 @@
 //
 // The user's pick (Dec 24, "B"): Coin Runners' digit shapes with the lap counter's finish. So:
 //   - The shapes: Coin Runners' own pictures, read from the player's disc at run time (Race.szs game_image/timg:
-//     tt_mario_battle_font_red_00..05 for the count, tt_red_plus / tt_red_minus, which are "+1" and "-1" whole, for the
-//     pop; RGB5A3, nothing of the game's in the repo). Of each, only its shape is kept: its black outline, its pale rim
-//     and its fill (the red-to-yellow fill's colours and its soft drop shadow are dropped).
+//     tt_mario_battle_font_red_00..05 for the count; for the pop, the sign of tt_red_plus / tt_red_minus (which are "+1"
+//     and "-1" whole, at half the digits' detail) beside the digits' own sharper 1; RGB5A3, nothing of the game's in the
+//     repo). Of each, only its shape is kept: its black outline, its pale rim and its fill (the red-to-yellow fill's
+//     colours and its soft drop shadow are dropped). Each sample takes the nearest of the three, not a blend, so the
+//     thin line between rim and fill stays whole.
 //   - The finish: the lap digits' (tt_d_number_3d_0x, measured from their texels Dec 24): grey, tinted by the lap
 //     pane's colours. The fill eases from 0.47 at the top up to 0.96 in the middle and back to about 0.56 at the bottom,
 //     no steps, its highlight leaning slightly across the digit (the lap's 115 / 238 / 115 of 255); the rim near white;
-//     the outline black; a solid 3D side down and to the right (0.14 and 0.12 of the face's height, as the lap's
-//     7 and 6 texels of its 46), in the lap's two tones: 156 where it faces down, 98 where it faces right.
+//     the outline black; a solid 3D side down and to the right, 0.12 of the face's height each way (no deeper than the
+//     lap's: 6 texels under its 46-high face), coloured as the lap's (156) where it faces right and on the diagonal
+//     facets, black where it faces straight down.
 //   - Drawn once per game at the size the lap's digit has on screen (4x supersampled), into one grey IA8 picture of
 //     the eight tiles on the system heap; nothing with the twist Off.
 //   - Each count and pop gets a picture pane copied from that screen's lap digit (its race_null: material, GX setup),
@@ -33,8 +36,8 @@ constexpr std::array<const char*, kTiles> kArt{
     "game_image/timg/tt_red_plus.tpl",                 "game_image/timg/tt_red_minus.tpl"};
 
 // The lap digits' finish (tt_d_number_3d_0x's texels, Dec 24).
-constexpr float kSideX = 0.14f, kSideY = 0.12f;            // the 3D side's depth, in face heights
-constexpr float kSideDown = 156.0f / 255.0f, kSideRight = 98.0f / 255.0f;
+constexpr float kSideX = 0.12f, kSideY = 0.12f;            // the 3D side's depth, in face heights
+constexpr float kSide = 156.0f / 255.0f;                   // its colour facing right or on a diagonal; black facing down
 constexpr float kLapInk = 54.0f / 64.0f;                   // the lap digit's ink (face and side): rows 4-57 of its 64
 constexpr uint32_t kSuper = 4;
 
@@ -48,6 +51,12 @@ float FillGrey(float t, float u) {
     return 0.47f + 0.49f * Smooth(s, 0.14f, 0.50f) - 0.40f * Smooth(s, 0.62f, 0.96f);
 }
 float RimGrey(float t) { return 0.80f + 0.20f * Smooth(t, 0.10f, 0.50f); }
+// The side's grey for the face edge it comes from, its outward direction (nx, ny; y down): 0 degrees facing right,
+// 90 facing down. Coloured up to 55 degrees, black from 78.
+float SideGrey(float nx, float ny) {
+    const float deg = std::atan2(ny, nx) * 57.29578f;
+    return kSide * (1.0f - Smooth(deg, 55.0f, 78.0f));
+}
 
 // One picture's shape: per texel, solid (its outline, rim and fill), fill and rim, 0 or 1; `soft` the solid part
 // softened (about a 1.4-texel blur), for the directions of its edges (the side's tones: the texels' steps would stripe it).
@@ -58,6 +67,32 @@ struct Shape {
 };
 uint16_t Be16(const Bytes& b, size_t at) { return at + 2 <= b.size() ? static_cast<uint16_t>(b[at] << 8 | b[at + 1]) : 0; }
 
+// The solid part's box and its softened copy, once the masks are set; none when it has no solid part.
+std::optional<Shape> Finish(Shape s) {
+    const size_t n = size_t(s.w) * s.h;
+    s.x0 = s.w, s.y0 = s.h, s.x1 = 0, s.y1 = 0;
+    for (uint32_t y = 0; y < s.h; ++y)
+        for (uint32_t x = 0; x < s.w; ++x) {
+            if (s.solid[size_t(y) * s.w + x] < 0.5f) continue;
+            s.x0 = std::min(s.x0, x), s.x1 = std::max(s.x1, x), s.y0 = std::min(s.y0, y), s.y1 = std::max(s.y1, y);
+        }
+    if (s.x0 > s.x1 || s.y0 > s.y1) return std::nullopt;
+    s.soft = s.solid;
+    std::vector<float> tmp(n);
+    for (int pass = 0; pass < 3; ++pass) { // (three 3-texel box blurs, across then down; clear outside)
+        for (uint32_t y = 0; y < s.h; ++y)
+            for (uint32_t x = 0; x < s.w; ++x) {
+                const size_t k = size_t(y) * s.w + x;
+                tmp[k] = (s.soft[k] + (x > 0 ? s.soft[k - 1] : 0.0f) + (x + 1 < s.w ? s.soft[k + 1] : 0.0f)) / 3.0f;
+            }
+        for (uint32_t y = 0; y < s.h; ++y)
+            for (uint32_t x = 0; x < s.w; ++x) {
+                const size_t k = size_t(y) * s.w + x;
+                s.soft[k] = (tmp[k] + (y > 0 ? tmp[k - s.w] : 0.0f) + (y + 1 < s.h ? tmp[k + s.w] : 0.0f)) / 3.0f;
+            }
+    }
+    return s;
+}
 std::optional<Shape> LoadShape(const char* path) {
     const Bytes d = front_end_art::ReadFile(kArchive, path);
     if (d.size() < 0x40 || twist_coins::Be32(d, 0) != 0x0020AF30u) return std::nullopt;
@@ -69,7 +104,6 @@ std::optional<Shape> LoadShape(const char* path) {
     const size_t n = size_t(s.w) * s.h;
     s.solid.assign(n, 0.0f), s.fill.assign(n, 0.0f), s.rim.assign(n, 0.0f);
     const uint32_t bw = (s.w + 3) / 4, bh = (s.h + 3) / 4;
-    s.x0 = s.w, s.y0 = s.h;
     for (uint32_t by = 0; by < bh; ++by) {
         for (uint32_t bx = 0; bx < bw; ++bx) {
             for (uint32_t i = 0; i < 16; ++i) {
@@ -92,26 +126,10 @@ std::optional<Shape> LoadShape(const char* path) {
                 } else if (hi > 95) {
                     s.rim[k] = 1.0f;
                 }
-                s.x0 = std::min(s.x0, x), s.x1 = std::max(s.x1, x), s.y0 = std::min(s.y0, y), s.y1 = std::max(s.y1, y);
             }
         }
     }
-    if (s.x0 > s.x1 || s.y0 > s.y1) return std::nullopt;
-    s.soft = s.solid;
-    std::vector<float> tmp(n);
-    for (int pass = 0; pass < 3; ++pass) { // (three 3-texel box blurs, across then down; clear outside)
-        for (uint32_t y = 0; y < s.h; ++y)
-            for (uint32_t x = 0; x < s.w; ++x) {
-                const size_t k = size_t(y) * s.w + x;
-                tmp[k] = (s.soft[k] + (x > 0 ? s.soft[k - 1] : 0.0f) + (x + 1 < s.w ? s.soft[k + 1] : 0.0f)) / 3.0f;
-            }
-        for (uint32_t y = 0; y < s.h; ++y)
-            for (uint32_t x = 0; x < s.w; ++x) {
-                const size_t k = size_t(y) * s.w + x;
-                s.soft[k] = (tmp[k] + (y > 0 ? tmp[k - s.w] : 0.0f) + (y + 1 < s.h ? tmp[k + s.w] : 0.0f)) / 3.0f;
-            }
-    }
-    return s;
+    return Finish(std::move(s));
 }
 // Bilinear, texel centres at i + 0.5; 0 outside.
 float At(const Shape& s, const std::vector<float>& m, float x, float y) {
@@ -122,6 +140,70 @@ float At(const Shape& s, const std::vector<float>& m, float x, float y) {
         return cx < 0 || cy < 0 || cx >= static_cast<int>(s.w) || cy >= static_cast<int>(s.h) ? 0.0f : m[size_t(cy) * s.w + size_t(cx)];
     };
     return (v(ix, iy) * (1 - ax) + v(ix + 1, iy) * ax) * (1 - ay) + (v(ix, iy + 1) * (1 - ax) + v(ix + 1, iy + 1) * ax) * ay;
+}
+
+// "+1" / "-1": the sign of `art` (tt_red_plus / minus: its left shape, each solid texel going to the nearer of the
+// picture's two inner shapes) scaled to `one` (the digits' 1) as much as that picture's own 1 is smaller, and put where it
+// sits beside that 1; the 1 is `one` itself.
+std::optional<Shape> Signed(const Shape& art, const Shape& one) {
+    const uint32_t w = art.w, h = art.h;
+    const auto inner = [&](uint32_t x, uint32_t y) { const size_t k = size_t(y) * w + x; return art.fill[k] + art.rim[k] > 0.0f; };
+    std::vector<uint32_t> occ(w, 0);
+    uint32_t xa = w, xb = 0;
+    for (uint32_t y = 0; y < h; ++y)
+        for (uint32_t x = 0; x < w; ++x)
+            if (inner(x, y)) ++occ[x], xa = std::min(xa, x), xb = std::max(xb, x);
+    if (xa + 12 > xb) return std::nullopt;
+    uint32_t mid = xa + 5;
+    for (uint32_t x = xa + 5; x < xb - 5; ++x)
+        if (occ[x] < occ[mid]) mid = x;
+    std::vector<std::pair<int, int>> left, right;
+    for (uint32_t y = 0; y < h; ++y)
+        for (uint32_t x = 0; x < w; ++x)
+            if (inner(x, y)) (x < mid ? left : right).push_back({static_cast<int>(x), static_cast<int>(y)});
+    if (left.empty() || right.empty()) return std::nullopt;
+    const auto nearest = [](const std::vector<std::pair<int, int>>& pts, int x, int y) {
+        int best = 1 << 30;
+        for (const auto& [px, py] : pts) best = std::min(best, (px - x) * (px - x) + (py - y) * (py - y));
+        return best;
+    };
+    Shape sign = art;
+    uint32_t sx0 = w, r0 = h, r1 = 0, c0 = w;
+    for (uint32_t y = 0; y < h; ++y)
+        for (uint32_t x = 0; x < w; ++x) {
+            const size_t k = size_t(y) * w + x;
+            if (art.solid[k] < 0.5f) continue;
+            const bool isSign = nearest(left, int(x), int(y)) < nearest(right, int(x), int(y));
+            if (isSign) {
+                sx0 = std::min(sx0, x);
+            } else {
+                sign.solid[k] = sign.fill[k] = sign.rim[k] = 0.0f;
+                r0 = std::min(r0, y), r1 = std::max(r1, y), c0 = std::min(c0, x);
+            }
+        }
+    if (sx0 >= c0 || r0 > r1) return std::nullopt;
+    const float k = static_cast<float>(one.y1 - one.y0 + 1) / static_cast<float>(r1 - r0 + 1);
+    const uint32_t pad = static_cast<uint32_t>(std::ceil(static_cast<float>(c0 - sx0) * k)) + 4;
+    Shape out;
+    out.w = one.w + pad, out.h = one.h;
+    const size_t n = size_t(out.w) * out.h;
+    out.solid.assign(n, 0.0f), out.fill.assign(n, 0.0f), out.rim.assign(n, 0.0f);
+    for (uint32_t y = 0; y < out.h; ++y)
+        for (uint32_t x = 0; x < out.w; ++x) {
+            const size_t o = size_t(y) * out.w + x;
+            if (x >= pad && one.solid[size_t(y) * one.w + (x - pad)] >= 0.5f) {
+                const size_t q = size_t(y) * one.w + (x - pad);
+                out.solid[o] = one.solid[q], out.fill[o] = one.fill[q], out.rim[o] = one.rim[q];
+                continue;
+            }
+            const float sx = static_cast<float>(c0) + (static_cast<float>(x) + 0.5f - static_cast<float>(pad) - static_cast<float>(one.x0)) / k;
+            const float sy = static_cast<float>(r0) + (static_cast<float>(y) + 0.5f - static_cast<float>(one.y0)) / k;
+            const float oneSolid = x >= pad ? one.solid[size_t(y) * one.w + (x - pad)] : 0.0f;
+            out.solid[o] = std::max(oneSolid, At(sign, sign.solid, sx, sy));
+            out.fill[o] = std::max(x >= pad ? one.fill[size_t(y) * one.w + (x - pad)] : 0.0f, At(sign, sign.fill, sx, sy));
+            out.rim[o] = std::max(x >= pad ? one.rim[size_t(y) * one.w + (x - pad)] : 0.0f, At(sign, sign.rim, sx, sy));
+        }
+    return Finish(std::move(out));
 }
 
 // One tile: grey and alpha, `ph` pixels high (its ink: face and side), 1 clear pixel round it.
@@ -147,14 +229,14 @@ Tile Render(const Shape& s, float ph) {
     for (uint32_t Y = 0; Y < H; ++Y) {
         for (uint32_t X = 0; X < W; ++X) {
             const float x = srcX(X), y = srcY(Y);
-            if (At(s, s.solid, x, y) < 0.5f) continue;
-            const float fill = At(s, s.fill, x, y), rim = At(s, s.rim, x, y);
-            const float line = std::max(0.0f, 1.0f - fill - rim), all = std::max(1e-3f, fill + rim + line);
+            const float solid = At(s, s.solid, x, y);
+            if (solid < 0.5f) continue;
+            const float fill = At(s, s.fill, x, y), rim = At(s, s.rim, x, y), line = std::max(0.0f, solid - fill - rim);
             const float tv = std::clamp((y - static_cast<float>(s.y0)) / hs, 0.0f, 1.0f);
             const float uv = std::clamp((x - static_cast<float>(s.x0)) / ws, 0.0f, 1.0f);
             const size_t k = size_t(Y) * W + X;
             state[k] = 1;
-            grey[k] = (fill * FillGrey(tv, uv) + rim * RimGrey(tv)) / all;
+            grey[k] = (fill > rim && fill > line) ? FillGrey(tv, uv) : (rim > line) ? RimGrey(tv) : 0.0f; // (the nearest band)
         }
     }
     const uint32_t steps = std::clamp(static_cast<uint32_t>(std::ceil(std::max(ex, ey) * fs)), 2u, 512u);
@@ -165,14 +247,14 @@ Tile Render(const Shape& s, float ph) {
             for (uint32_t X = static_cast<uint32_t>(std::max(0, dx)); X < W; ++X) {
                 const size_t k = size_t(Y) * W + X;
                 if (state[k] != 0 || state[size_t(Y - dy) * W + (X - dx)] != 1) continue;
-                // Its tone from the face's edge it comes from: facing right darker, facing down lighter.
+                // Its tone from the face's edge it comes from: coloured facing right, black facing down.
                 const float qx = srcX(X - dx), qy = srcY(Y - dy);
                 const float gx = At(s, s.soft, qx + 1.0f, qy) - At(s, s.soft, qx - 1.0f, qy);
                 const float gy = At(s, s.soft, qx, qy + 1.0f) - At(s, s.soft, qx, qy - 1.0f);
                 const float len = std::sqrt(gx * gx + gy * gy);
-                const float nx = len > 1e-4f ? -gx / len : 0.0f; // (outward: towards the clear side)
+                const float nx = len > 1e-4f ? -gx / len : 1.0f, ny = len > 1e-4f ? -gy / len : 0.0f; // (outward)
                 state[k] = 2;
-                grey[k] = kSideDown + (kSideRight - kSideDown) * Smooth(nx, 0.55f, 0.85f);
+                grey[k] = SideGrey(nx, ny);
             }
         }
     }
@@ -219,7 +301,10 @@ const Atlas* AtlasFor(CpuContext* ctx, float ph) {
     if (g_failed) return nullptr;
     const auto t0 = std::chrono::steady_clock::now();
     for (uint32_t i = 0; i < kTiles; ++i) {
-        if (!g_shapes[i]) g_shapes[i] = LoadShape(kArt[i]);
+        if (!g_shapes[i]) {
+            g_shapes[i] = LoadShape(kArt[i]);
+            if (g_shapes[i] && (i == kPlusOne || i == kMinusOne) && g_shapes[1]) g_shapes[i] = Signed(*g_shapes[i], *g_shapes[1]);
+        }
         if (!g_shapes[i]) {
             RT_LOGF("cup-twist", "digits: %s not read from the disc (or not RGB5A3): the game's own text%c", kArt[i], 10);
             g_failed = true;

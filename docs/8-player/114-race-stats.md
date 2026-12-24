@@ -373,15 +373,20 @@ twist is set. The rules as built:
 - **Player colours and look** (user, Dec 24, mockup "B"; `cup_twist_digits.part.h`): the number and its "+1"/"-1"
   are Coin Runners' digit shapes in the lap counter's finish, players 1-12 and Team VS alike: no colour of ours.
   - Shapes: Coin Runners' own pictures, read from the disc's Race.szs at run time (game_image/timg:
-    `tt_mario_battle_font_red_00..05`; `tt_red_plus` and `tt_red_minus`, which are "+1" and "-1" whole). Of each only
-    its shape is kept: the black outline, the pale rim and the fill. Its red-to-yellow colours and its soft drop shadow
-    (the texels at alpha 200 or less) are dropped.
+    `tt_mario_battle_font_red_00..05`). The pop's "+1" and "-1" take only the sign from `tt_red_plus` / `tt_red_minus`
+    (which are "+1"/"-1" whole at half the digits' detail; the sign split from its 1 by which inner shape each texel is
+    nearer), scaled as that picture's 1 is to the digits' 1, beside the digits' own sharper 1. Of each only its shape
+    is kept: the black outline, the pale rim and the fill. Its red-to-yellow colours and its soft drop shadow (the
+    texels at alpha 200 or less) are dropped. Each sample takes the nearest of the three bands rather than a blend,
+    so the thin line between rim and fill stays whole.
   - Finish: the lap digits' (`tt_d_number_3d_0x`, measured from their texels Dec 24: face 115 at the top, 238 in the
-    middle, 115 at the bottom; side 156 facing down, 98 facing right; side depth 7 and 6 texels on a 46-high face).
+    middle, 115 at the bottom; the side 156 facing right and on its diagonal facets, black facing straight down,
+    about 6 texels deep under a 46-high face).
     The fill is grey 0.47 at the top, easing to 0.96 in the middle and 0.56 at the bottom, no steps, its highlight
-    leaning slightly across the digit. The rim is 0.8-1.0, the outline black. A solid 3D side runs down and to the right
-    (0.14 and 0.12 of the face's height) in the lap's two tones, blended by the face edge it comes from. No see-through,
-    no drop shadow (in the game only the place has one).
+    leaning slightly across the digit. The rim is 0.8-1.0, the outline black. A solid 3D side runs down and to the right,
+    0.12 of the face's height each way (no deeper than the lap's): 156 where its face edge faces right or diagonally
+    (up to 55 degrees), easing to black by 78 degrees (straight down), as on the lap's digits. No see-through, no drop
+    shadow (in the game only the place has one).
   - Colour: the grey picture is tinted exactly as the lap digit is. Each count's and pop's picture pane is a copy of
     that screen's lap `race_null` (its material and GX setup); every frame it takes the lap pane's corner vertex
     colours and material colours, so the player's gradient runs top to bottom as on the lap. The text drawer couldn't
