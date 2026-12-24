@@ -173,7 +173,7 @@ try {
     Assert "every case of Pre-Playtest-Check.ps1 is in the map ($($tableNames.Count))" ($missing.Count -eq 0 -and $tableNames.Count -gt 50) ($missing -join ', ')
     $gone = @($names | Where-Object { $tableNames -notcontains $_ })
     Assert 'and the map has no others' ($gone.Count -eq 0) ($gone -join ', ')
-    $asked = @(@($real.always) + @($real.wide) + @($real.rules | Where-Object { $_.PSObject.Properties['need'] } | ForEach-Object { $_.need } | ForEach-Object { $_ }) | Select-Object -Unique)
+    $asked = @(@($real.always) + @($real.wide) + @($real.rules | Where-Object { $_.PSObject.Properties['need'] } | ForEach-Object { $_.need } | ForEach-Object { $_ }) + @($real.rules | Where-Object { $_.PSObject.Properties['first'] } | ForEach-Object { $_.first }) | Select-Object -Unique)
     $bad = @($asked | Where-Object { $names -notcontains $_ })
     Assert 'every case a rule names exists' ($bad.Count -eq 0) ($bad -join ', ')
     $all = @(& git -C $repo ls-files runtime/src runtime/include runtime/game Launcher docs translator projects | Where-Object { $_ })
@@ -185,6 +185,11 @@ try {
     Assert 'no rule names a source file that is gone' ($dead.Count -eq 0) ($dead -join ', ')
     $r = (& $picker -ChangedFiles 'runtime/src/hle/eight_view_counts.h' -AsJson) -join "`n" | ConvertFrom-Json
     Assert "the wide set fits the limit ($($r.minutes) min, $($r.checks.Count) cases)" ($r.left.Count -eq 0 -and $r.minutes -le 15) $r.minutes
+    # (the crash of Dec 24: someone left between cups; the late-join merge had left NIGHT10, which catches it, for the night)
+    foreach ($f in 'eight_view/menu_front_end.part.h', 'eight_view/menu_front_end_models.part.h', 'eight_view/menu_front_end_cups.part.h', 'eight_view/menu_models.part.h', 'eight_view_picks.cpp') {
+        $r = (& $picker -ChangedFiles "runtime/src/hle/$f", 'aurora-main' -AsJson) -join "`n" | ConvertFrom-Json
+        Assert "$f picks LEAVER10, even beside the wide set" ($r.checks -contains 'LEAVER10') $r.checks
+    }
 } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 "$($script:passed) passed, $($script:failed) failed"
 exit $(if ($script:failed) { 1 } else { 0 })
