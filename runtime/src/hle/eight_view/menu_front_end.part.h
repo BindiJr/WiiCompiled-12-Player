@@ -38,6 +38,7 @@
 #include "../../front_end_profiles.h"
 #include "../cup_twist.h"
 #include "cup_score.h"
+#include "pick_countdown.h"
 
 #include <mutex>
 
@@ -229,6 +230,8 @@ constexpr uint32_t kSndPadWinClose = 31; // race's pause 211; A closes it with 3
 constexpr uint32_t kSndVote = 68;    // SE_UI_CRS_VOTE: a course vote (the online vote)
 constexpr uint32_t kSndHop = 69;     // SE_UI_CRS_ROULETTE: the online vote's light moving to the next vote
 constexpr uint32_t kSndDecide = 70;  // SE_UI_CRS_ROULETTE_DECIDE: the light stops on the drawn vote
+constexpr uint32_t kSndCount = 65, kSndCountLast = 66, kSndCountZero = 67; // the online pages' countdown: a second gone (to 3),
+                                     // the last three, zero (CountDownTimerControl::OnUpdate, USA 0x805BB114)
 constexpr uint32_t kSndCharsIn = 86; // STRM_O_CRS_IN_FAN: the game starts it as its character page (107) opens
                                      // (SNDREF log, doc 108 fix 3)
 constexpr uint32_t kVoice = 0x10000; // | kind: the character's voice (PlayPickVoice: 0 character, 1 vehicle)
@@ -2553,6 +2556,7 @@ void FrontEndModelsStep(CpuContext* ctx);              // menu_front_end_models.
 void FrontEndModelsBeforeSection(uint32_t section);    // menu_front_end_models.part.h
 bool NightTestOn();                                    // menu_front_end_night_test.part.h, as the next
 void NightTestRace();
+#include "menu_front_end_countdown.part.h"
 } // namespace
 
 namespace title_hand_off {
@@ -2644,6 +2648,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             if (now == 0 || g_fe.pageFrames <= 30 || typing) {
                 continue;
             }
+            if (CountdownUp()) continue; // (time is up: the picks are being taken)
             if (PageChanging()) { // (the page is changing: dropped, as the game's pages drop them)
                 if ((now & PAD_BUTTON_A) != 0 && (g_fe.joined >> p & 1u) != 0) {
                     RT_LOGF("eight-view", "front end: player %u's A dropped: the page is changing (%u frames to the change, %u held)%c",
@@ -2665,7 +2670,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 }
             }
         }
-        TakeClicks(waiting || PageChanging());
+        TakeClicks(waiting || PageChanging() || CountdownUp());
         // The page change chosen with A, once its OK animation has played; then presses wait while the pages trade
         // places (doc 108 fix 1).
         if (g_fe.nextIn > 0 && !waiting && --g_fe.nextIn == 0) {
@@ -2674,7 +2679,8 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             if (change) change();
         }
         // Test: a few presses on each page (moves, picks, a vote), for the sounds and the moves in the log.
-        if (g_fe.testStart > 0 && g_fe.visits == 1) {
+        if (PickIdleTest() && !waiting) PickIdleStep();
+        if (g_fe.testStart > 0 && g_fe.visits == 1 && (g_fe.screen == 0 || !PickIdleTest())) {
             struct TestPress {
                 uint32_t screen, frame, port;
                 uint16_t buttons;
@@ -2744,25 +2750,26 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         // Test: on to Characters & Vehicles with a mix of stages (as mockup 2), a picture, then everyone done.
         if (g_fe.testStart > 0 && g_fe.visits == 1) {
             if (g_fe.pageFrames == g_fe.testStart) {
-                if (TvsPageShown()) ToTvs(); // (Screens first: its test below, then Characters & Vehicles)
+                if (PickIdleTest() && !TvsPageShown()) ToCharacters();
+                else if (TvsPageShown()) ToTvs(); // (Screens first: its test below, then Characters & Vehicles)
                 else EnterTestChars();
             }
             if (g_fe.screen == 1 && g_fe.pageFrames == g_fe.testCharsAt + TestHold() - 5 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
                 FrameCaptureNamed("fe-chars");
             }
-            if (g_fe.screen == 1 && g_fe.pageFrames == g_fe.testCharsAt + TestHold()) {
+            if (g_fe.screen == 1 && g_fe.pageFrames == g_fe.testCharsAt + TestHold() && !PickIdleTest()) {
                 g_fe.stage.fill(kStageDone);
             }
             // Teams / Screens: player 1 moves over to the other panel (one too many there), its players pick, so
             // player 1's pick is refused; one of them unpicks and moves back, player 1 picks; a picture; the rest pick.
-            if (PanelScreen() && !waiting) PanelsTest();
+            if (PanelScreen() && !waiting && !PickIdleTest()) PanelsTest();
         }
         const bool done = g_fe.screen == 1 ? AllDone() : PanelScreen() && PanelsDone();
         g_fe.allDone = done && !waiting ? g_fe.allDone + 1 : 0;
         if (g_fe.allDone == 40) {
             if (g_fe.screen == kScreenTvs) {
                 RT_LOGF("eight-view", "front end: screens: %s%c", PanelList(true).c_str(), 10);
-                if (g_fe.testStart > 0 && g_fe.visits == 1) EnterTestChars();
+                if (g_fe.testStart > 0 && g_fe.visits == 1 && !PickIdleTest()) EnterTestChars();
                 else ToCharacters();
             } else if (g_fe.screen == 1 && TeamsMode()) {
                 ToTeams();
@@ -2772,6 +2779,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 NextRace();
             }
         }
+        CountdownStep(waiting);
         ++g_fe.screenFrames;
         if (g_fe.screen == 2 && !waiting) {
             DecideStep();
@@ -2795,7 +2803,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             }
         }
         // Test: the course page (Choose), a picture, then the test's course.
-        if (g_fe.testStart > 0 && g_fe.screen == 2 && g_fe.seriesRaces == 0 && !NightTestOn()) {
+        if (g_fe.testStart > 0 && g_fe.screen == 2 && g_fe.seriesRaces == 0 && !NightTestOn() && !PickIdleTest()) {
             if (g_fe.screenFrames == 1) {
                 // MKW_TEST_FRONT_END_PILE=<course 0-31>: every cursor on that course (for a picture of a full tile).
                 static const int32_t s_pile = static_cast<int32_t>(EnvU("MKW_TEST_FRONT_END_PILE", 99));
@@ -3037,6 +3045,8 @@ uint32_t MiiFaceBuffer(uint32_t port, uint32_t* width, uint32_t* height) {
     return data;
 }
 uint32_t StageOf(uint32_t port) { return g_fe.stage[port]; }
+// The countdown for people who haven't picked: its frames left, -1 not shown.
+int32_t CountdownLeft() { return g_countdown.shown ? static_cast<int32_t>(g_countdown.left) : -1; }
 uint32_t ArrowPress(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_fe.arrowPress[port] : 0u; }
 uint32_t VehicleOf(uint32_t port) { return PortVehicle(port); }
 uint32_t MousePort() { return g_fe.mousePort; }

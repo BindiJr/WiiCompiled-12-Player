@@ -500,3 +500,31 @@ menu size. Show the karts of the players picking right now, or 4 at a time in tu
 - **Checks:** FEDEMO (now expecting sounds 69 and 70 and the draw), FE8 and FE12 pass.
 - **Pictures and clips:** `notes\front-end-1\step3-pile12.png` (12 cursors on Toad's Factory) and
   `step3-roulette.mp4`.
+
+### 8.8 The countdown for people who haven't picked (Dec 24, 2026)
+
+- **The game's own** (online; `CountDownTimerControl`, `Pages::SELECTStageMgr`): 30 s for character, vehicle and course
+  together. It slides in for the last 10 s. Sound 65 each second, 66 from 2 s on, 67 at zero. At zero the character and
+  vehicle under the cursor are taken; the course is a random vote.
+- **Ours** (`pick_countdown.h`, `menu_front_end_countdown.part.h`): one per page, on Screens, Characters & Vehicles, Teams
+  and Courses (the arena vote too). Never on Join, the rules, the cup pages, or with one player.
+  - It comes when half have picked, or after the wait, whichever is first. Then it counts:
+
+    | Page | Wait | Count |
+    |---|---|---|
+    | Characters & Vehicles | 75 s | 45 s |
+    | Screens, Teams, Courses | 60 s | 30 s |
+
+  - The times are the four `Times` lines at the top of `pick_countdown.h`, the only place.
+  - At zero everyone gets what they're on, the course too. A Mii that won't load becomes a random character. A full team or
+    screen: the other side.
+  - It stands still while the reconnect window is up, and starts over if someone joins or the page is opened again.
+- **Look:** the game's digits (`tt_d_number_3d_*`, from the player's disc), its shadow, slide and colours, above the bottom
+  band in the middle, on every TV; under the band in a 4:3 or ultrawide window and on the arena vote, where the players or
+  votes reach the band.
+- **Checks:** COUNTDOWN12 and COUNTBATTLE12 (two idle players on all four pages, races and battles; the countdown over none of the
+  page's texts; run at 16:9, 4:3 and 21:9), COUNTDROP (a controller gone while it runs),
+  COUNTNOBODY (nobody's time runs out), COUNTNOTHING (one on the Mii card, one on a Mii that never comes);
+  `MKW_TEST_PICK_IDLE=<players>`; unit test `pick_countdown`.
+  COUNTTV2 (`MKW_DUAL_DISPLAY=1` with `--headless`: the second TV's page really drawn, in a hidden window; its pictures are
+  `<name>-mirror.bmp`): the same digits on both TVs, clear of the texts on each. LATEJOINTV2: a late joiner on each TV.

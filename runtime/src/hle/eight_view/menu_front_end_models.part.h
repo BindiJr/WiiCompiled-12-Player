@@ -38,11 +38,10 @@ bool FrontEndModelCopiesWanted() {
     static const bool s_on = EnvU("MKW_FRONT_END_MODEL_COPIES", 1) != 0;
     return s_on && FrontEndModels() && CurrentSection() == kSectionMultiMenus;
 }
-// How many players our section's models are made for. After sudden death everyone is back, but only once the section is up
-// (SuddenEnd): made for its racers alone, players 5-12 had no models on the end page, and none on Characters & Vehicles after it.
-uint32_t FrontEndModelCopyPlayers() {
-    return SuddenOn() ? std::clamp<uint32_t>(static_cast<uint32_t>(std::popcount(g_sudden.joined)), g_fe.players, kMaxLocals) : g_fe.players;
-}
+// How many players our section's models are made for: every seat, whoever raced last. The scene's heaps only take them as it
+// starts, and people join later (Join between cups) or come back (after sudden death): made for the last race's players
+// alone, whoever joined past them had flat pictures till the next race. The race's own count is set at its start (SetMenuState).
+uint32_t FrontEndModelCopyPlayers() { return kMaxLocals; }
 
 // The character asked for in each player's model (port p: model p), -1 none yet.
 std::array<int32_t, kMaxLocals> g_feModel = FilledArray<int32_t, kMaxLocals>(-1);
@@ -416,6 +415,8 @@ void DropMiiModel(CpuContext* ctx, uint32_t p) {
 // picture of each return (fe-return-NN).
 // Test switch MKW_TEST_LEAVE=<player> (with the sets test, two sets or more): that player leaves at Join before the second;
 // two of them as 100 * one + the other (307: players 3 and 7; with MKW_TEST_NIGHT_LEVEL=68 and three sets a tied night).
+// 20 + N there: people join until N are in (28: up to 8; 3203: player 3 leaves, then up to 12), with a picture of
+// Characters & Vehicles before anyone picks (fe-late-join-NN).
 // Test switch MKW_TEST_CUP_RULES=1 (with the sets test, two races a cup): after the first race Join instead of the standings,
 // as after a Quit; there Races, the twist and Mode are changed and put back by player 1's presses, a picture of each
 // (fe-cup-rules-N), then Go: the cup must go on. Returns true while it runs.
@@ -471,12 +472,29 @@ void FrontEndSetsTest() {
         }
         if (g_fe.screen == kScreenCupOver && s_set >= s_sets) RT_LOGF("eight-view", "front end: test: all %u sets done%c", s_sets, 10);
     }
+    static const bool s_joins = EnvU("MKW_TEST_LEAVE", 0) > 20;
+    // (Everyone waits 240 frames on that page, so the picture has them standing, before their picks.)
+    if (s_joins && g_fe.screen == 1 && g_fe.screenFrames < 240) {
+        static uint32_t s_shot = 0;
+        if (g_fe.screenFrames >= 220 && s_shot != g_fe.visits && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+            s_shot = g_fe.visits;
+            FrameCaptureNamed(("fe-late-join-" + std::to_string(g_fe.visits)).c_str());
+        }
+        return;
+    }
     if (f < 90 || f % 30 != 0 || PageChanging()) return;
     if (g_fe.screen == 0) {
         static uint32_t s_leave = EnvU("MKW_TEST_LEAVE", 0);
         if (const uint32_t port = s_leave % 100; port > 1 && port <= PAD_MAX_CONTROLLERS) {
             s_leave /= 100;
             return (void)LobbyPress(port - 1, PAD_BUTTON_B);
+        } else if (port > 20 && port <= 20 + PAD_MAX_CONTROLLERS) {
+            if (JoinedCount() < port - 20) {
+                const uint32_t seat = static_cast<uint32_t>(std::countr_one(g_fe.joined));
+                RT_LOGF("eight-view", "front end: test: player %u joins, %u in before%c", seat + 1, JoinedCount(), 10);
+                return (void)LobbyPress(seat, PAD_BUTTON_A);
+            }
+            s_leave /= 100;
         }
         RT_LOGF("eight-view", "front end: test: set %u: player 1's A on Go%c", s_set, 10);
         (void)LobbyPress(Picker(), PAD_BUTTON_A);
@@ -632,8 +650,9 @@ void FrontEndModelsStep(CpuContext* ctx) {
     static const bool s_karts = EnvU("MKW_TEST_FRONT_END_MODELS", 0) != 5;
     if (s_karts) FrontEndKartsStep(ctx, mgr);
     // Sudden death and the night's end: when everyone's model is up, since the page came (they must be there as it opens).
+    // In a test on Characters & Vehicles too.
     static bool s_posed = false;
-    bool posed = g_fe.screen == kScreenSudden || (g_fe.screen == kScreenCupOver && g_night.over);
+    bool posed = g_fe.screen == kScreenSudden || (g_fe.screen == 1 && g_fe.testStart > 0) || (g_fe.screen == kScreenCupOver && g_night.over);
     for (uint32_t p = 0; p < kMaxLocals; ++p) {
         posed = posed && ((g_fe.joined >> p & 1u) == 0 || (g_feModel[p] >= 0 && front_end::PoseFits(p, g_fe.stage[p] != 0)));
     }

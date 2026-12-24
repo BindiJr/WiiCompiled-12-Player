@@ -56,6 +56,7 @@ uint32_t Tv(uint32_t port);
 uint32_t Screen();
 uint32_t CardOf(uint32_t port);
 uint32_t StageOf(uint32_t port);
+int32_t CountdownLeft(); // the countdown for people who haven't picked: frames left, -1 not shown
 uint32_t ArrowPress(uint32_t port); // the last arrow press: a count times 2, plus 1 for right
 // Miis (doc 104): card 24 (CardCount() 25 with Miis on), the chooser in the player's box, the Mii's face.
 uint32_t CardCount();
@@ -179,6 +180,11 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 /* (4 dp of padding each side, its right edge 4 dp further out, so the text stays where it was: the band's width is
    its text's as the layout measures it, up to 2 px under what the text measures, e.g. "L / R: change screen.  A: OK.
    B: undo." in a 1920x1080 window: 774 px of text in 772.) */
+/* The countdown for people who haven't picked (DrawCountdown): the game's own (its online pages' wifi_timer layout), at its
+   size: each digit 64 units at half scale, 75.8 dp, its black shadow 3 units left and 3.5 down. */
+#clock { left: 783dp; top: 839dp; width: 354dp; height: 76dp; }
+.dg { width: 75.8dp; height: 75.8dp; top: 0dp; }
+.dg.sh { image-color: #000000; }
 #band { right: 96dp; padding: 0dp 4dp; top: 929.65dp; line-height: 56.7dp; white-space: pre; }
 .glass { border: 2dp #808088; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); }
 .opt { border: 2dp #6b6900; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); text-align: center; }
@@ -725,6 +731,21 @@ std::string KeyText(int key, bool capital) {
     }
     return key == front_end::kKeyDelete ? "Del" : key == front_end::kKeyShift ? "Shift" : key == front_end::kKeyBack ? "Back" : key == front_end::kKeySpace ? "Space" : "OK";
 }
+std::string CountdownRml() {
+    // (wifi_timer.brlyt, 2.368 dp a unit: tens, ones, the dots, tenths, hundredths, thousandths; each with its shadow, the shadows all under the digits.)
+    static constexpr float kLeft[6] = {0.0f, 56.8f, 101.8f, 165.8f, 220.2f, 277.0f};
+    std::string shadows, digits;
+    char buf[160];
+    for (int k = 0; k < 6; ++k) {
+        const bool dots = k == 2;
+        std::snprintf(buf, sizeof(buf), "<div class=\"dg sh\" id=\"cks%d\" style=\"left: %.1fdp; top: 8.3dp;\"></div>", k, kLeft[k] - (dots ? 4.7f : 7.1f));
+        shadows += buf;
+        std::snprintf(buf, sizeof(buf), "<div class=\"dg\" id=\"ckd%d\" style=\"left: %.1fdp; top: %.1fdp;\"></div>", k,
+                      kLeft[k] + (dots ? 4.7f : 0.0f), dots ? -2.4f : 0.0f);
+        digits += buf;
+    }
+    return "<div id=\"clock\" class=\"hide\">" + shadows + digits + "</div>";
+}
 std::string PadWindowRml() {
     constexpr const char* kArt = "game://Scene/UI/MenuMulti.szs/pad_recognize/timg/";
     std::string r = "<div id=\"padwait\" class=\"hide\"><div id=\"pw-wash\">";
@@ -788,6 +809,11 @@ std::string PageRml() {
                       ".pbox.pad.picked.p%d { border: 3dp #ffffff; decorator: repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp), vertical-gradient(%s %s); }\n",
                       p + 1, Hex(c, 0.9, "").c_str(), p + 1, Hex(c, 0.95, "ff").c_str(), Hex(c, 0.68, "ff").c_str());
         css += buf;
+    }
+    for (int d = 0; d < 11; ++d) { // (the countdown's digits, and its dots)
+        char name[8];
+        std::snprintf(name, sizeof(name), d < 10 ? "%02d" : "coron", d);
+        css += ".dg.d" + std::to_string(d) + " { decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_d_number_3d_" + name + ".tpl); }\n";
     }
     // The lobby (mockup 1): the 12 controllers, then the rules rows (the game's Rules page), Races, Screens, Start.
     std::string lobby;
@@ -1048,7 +1074,7 @@ std::string PageRml() {
            // The game's Back button (its menus' bottom left): the arrow, the red B (the button pictures' font) and Back,
            // in the title's grey, on the white plate. A click is a B press (menu_front_end.part.h).
            "<div id=\"back-shadow\"></div><div id=\"back\"><div class=\"inner\"></div><div class=\"arrow-glyph\">&#x2190;</div>"
-           "<div class=\"b\"></div><div class=\"word\">Back</div></div><pointers id=\"pointers\"></pointers>" + PadWindowRml() + "</div></body></rml>";
+           "<div class=\"b\"></div><div class=\"word\">Back</div></div><pointers id=\"pointers\"></pointers>" + CountdownRml() + PadWindowRml() + "</div></body></rml>";
 }
 
 Rml::ElementDocument* g_doc = nullptr;
@@ -3454,6 +3480,93 @@ constexpr float kPageOutFrames = 11, kPageGapFrames = 3, kPageInFrames = 11;
 float PageSlide() { return static_cast<float>(std::max(1920, g_shape.width)); }
 template <size_t N> float Curve(const Key (&keys)[N], float f) { return Curve(keys, N, f); }
 
+// For the checks: does the countdown lie over any of the page's texts? (Once each time it comes, on each TV.)
+void CheckClockClear() {
+    Rml::Element* const clock = Find("clock");
+    if (clock == nullptr) return;
+    const Rml::Vector2f c = clock->GetAbsoluteOffset(Rml::BoxArea::Padding), cs = clock->GetBox().GetSize(Rml::BoxArea::Padding);
+    int over = 0;
+    std::vector<Rml::Element*> stack{g_doc};
+    while (!stack.empty()) {
+        Rml::Element* e = stack.back();
+        stack.pop_back();
+        for (int i = 0; i < e->GetNumChildren(); ++i) stack.push_back(e->GetChild(i));
+        auto* text = dynamic_cast<Rml::ElementText*>(e);
+        Rml::Element* owner = text != nullptr ? e->GetParentNode() : nullptr;
+        if (owner == nullptr || text->GetText().find_first_not_of(" \n") == Rml::String::npos || !owner->IsVisible(true)) continue;
+        const Rml::Vector2f at = owner->GetAbsoluteOffset(Rml::BoxArea::Content), size = owner->GetBox().GetSize(Rml::BoxArea::Content);
+        const float width = static_cast<float>(Rml::ElementUtilities::GetStringWidth(owner, text->GetText()));
+        const auto align = owner->GetComputedValues().text_align();
+        const float left = align == Rml::Style::TextAlign::Center ? at.x + (size.x - width) / 2.0f : align == Rml::Style::TextAlign::Right ? at.x + size.x - width : at.x;
+        const float font = owner->GetComputedValues().font_size(), middle = at.y + owner->GetComputedValues().line_height().value / 2.0f;
+        if (left >= c.x + cs.x || left + width <= c.x || middle - 0.36f * font >= c.y + cs.y || middle + 0.36f * font <= c.y) continue;
+        ++over;
+        RT_LOGF("front-end", "front end: page: countdown over \"%s\"%c", text->GetText().c_str(), 10);
+    }
+    RT_LOGF("front-end", "front end: page: countdown (TV %u, %d dp wide): %s%c", g_tv + 1, g_shape.width, over == 0 ? "clear of the texts" : "OVER THE TEXTS", 10);
+}
+// The countdown for people who haven't picked (menu_front_end_countdown.part.h), as the game's own: seconds, then
+// thousandths; it flies in from the right over 10 frames and out again (wifi_timer_fadein, _fadeout; here it fades too, the
+// screen's edge being further off); in its last 10 s wifi_timer_color_anim: a little redder each second, red for the last 5
+// frames of it, red on and off in the ninth, white and red in the last.
+void DrawCountdown(bool step) { // (step: once a frame, the first TV's draw)
+    static float s_at = -1000.0f;
+    static bool s_in = false;
+    static int32_t s_left = 0;
+    const int32_t left = front_end::CountdownLeft();
+    if (step) {
+        if ((left >= 0) != s_in) {
+            s_in = left >= 0;
+            s_at = NowFrames();
+        }
+        if (left >= 0) s_left = left;
+    }
+    static constexpr Key kIn[] = {{0, 200, 0}, {10, 0, 17.159f}}, kOut[] = {{0, 0, -17.093f}, {10, 200, 0}};
+    const float f = NowFrames() - s_at;
+    const bool shown = s_in || f < 10.0f;
+    static uint32_t s_checked = 0; // (a bit a TV)
+    SetClass("clock", "hide", !shown);
+    if (!shown || f < 1.0f) s_checked = 0;
+    if (!shown) return;
+    // (16:9: over the bottom band. The arena votes and other shapes' players or votes reach down to the band: under it.)
+    const bool arenas = front_end::Screen() == 2 && front_end::Mode() >= 2;
+    SetBox("clock", 783, g_shape.exact && !arenas ? 839 : 1000, 354, 76);
+    if (Rml::Element* e = Find("clock")) {
+        char buf[48];
+        std::snprintf(buf, sizeof(buf), "translateX(%.1fdp)", (s_in ? Curve(kIn, f) : Curve(kOut, f)) * 2.368f);
+        SetProp("clock", "transform", buf);
+        std::snprintf(buf, sizeof(buf), "%.2f", std::clamp(s_in ? f / 10.0f : 1.0f - f / 10.0f, 0.0f, 1.0f));
+        SetProp("clock", "opacity", buf);
+    }
+    const uint32_t ms = static_cast<uint32_t>(s_left) * 1000u / 60u;
+    const uint32_t digits[6] = {ms / 10000 % 10, ms / 1000 % 10, 10, ms / 100 % 10, ms / 10 % 10, ms % 10};
+    static constexpr int kPink[8] = {255, 240, 224, 208, 192, 176, 161, 146};
+    int pink = 255;
+    if (s_left < 600) {
+        const int32_t at = 600 - s_left, second = at / 60, in = at % 60;
+        pink = second < 8 ? (in >= 55 ? 0 : kPink[second]) : second == 8 ? (in % 10 < 5 ? 0 : 131) : in % 10 < 5 ? 255 : 0;
+    }
+    char colour[16];
+    std::snprintf(colour, sizeof(colour), "#ff%02x%02x", pink, pink);
+    for (int k = 0; k < 6; ++k) {
+        const std::string n = std::to_string(k), d = " d" + std::to_string(digits[k]);
+        SetClasses("ckd" + n, "dg" + d);
+        SetClasses("cks" + n, "dg sh" + d);
+        SetProp("ckd" + n, "image-color", colour);
+    }
+    static std::array<std::string, 2> s_shows; // (for the checks: the digits as each TV's page has them this frame)
+    const uint32_t tv = g_tv & 1u;
+    if (s_in && f >= 20.0f && (s_checked >> tv & 1u) == 0) {
+        s_shows[tv].clear();
+        for (int k = 0; k < 6; ++k) {
+            if (Rml::Element* e = Find("ckd" + std::to_string(k))) s_shows[tv] += e->GetClassNames() + (k < 5 ? "," : "");
+        }
+        s_checked |= 1u << tv;
+        CheckClockClear();
+        if (tv == 1) RT_LOGF("front-end", "front end: page: countdown: TV 2 shows %s%c", s_shows[1] == s_shows[0] ? "the same number" : "ANOTHER NUMBER", 10);
+    }
+}
+
 enum AnimKind { kAnimSelect, kAnimOk, kAnimPageIn, kAnimPageOut, kAnimArrow };
 struct Anim {
     Rml::Element* target = nullptr;
@@ -3880,6 +3993,7 @@ bool DrawRml(bool active) {
             s_checked |= bit;
             CheckTextFits(kNames[screen]);
         }
+        DrawCountdown(tv == 0);
         static uint32_t s_clicked = 0;
         if (tv == 0 && s_frames == 40 && screen < 8 && (s_clicked & bit) == 0) { // (the page has slid in: about 25 frames)
             s_clicked |= bit;

@@ -73,6 +73,11 @@ add_executable(mkw_cup_score_tests "${MKW_TEST_RUNTIME_DIR}/tests/cup_score_test
 target_include_directories(mkw_cup_score_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
 target_compile_features(mkw_cup_score_tests PRIVATE cxx_std_20)
 add_test(NAME mkw_cup_score_tests COMMAND mkw_cup_score_tests)
+
+add_executable(mkw_pick_countdown_tests "${MKW_TEST_RUNTIME_DIR}/tests/pick_countdown_tests.cpp")
+target_include_directories(mkw_pick_countdown_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
+target_compile_features(mkw_pick_countdown_tests PRIVATE cxx_std_20)
+add_test(NAME mkw_pick_countdown_tests COMMAND mkw_pick_countdown_tests)
 add_executable(mkw_team_counts_tests "${MKW_TEST_RUNTIME_DIR}/tests/team_counts_tests.cpp")
 target_include_directories(mkw_team_counts_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
 target_compile_features(mkw_team_counts_tests PRIVATE cxx_std_20)
