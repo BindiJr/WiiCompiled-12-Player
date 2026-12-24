@@ -108,7 +108,7 @@ try {
         if ($out | Select-String '^(PASS|FAIL) ') { $where = 'on Mark' } else { "Mark unavailable, checking here"; $out = $null }
     }
     if (-not $out) {
-        $out = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Pre-Playtest-Check.ps1') -ExeDir $exeDir -Only ($Checks -join ',') 2>&1
+        $out = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Pre-Playtest-Check.ps1') -ExeDir $exeDir -Only ($Checks -join ',') -Parallel 2 2>&1
         $code = $LASTEXITCODE
     }
     $out | Select-String 'PASS|FAIL|passed' | ForEach-Object { $_.Line }
