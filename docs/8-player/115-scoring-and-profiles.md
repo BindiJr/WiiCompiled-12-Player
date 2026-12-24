@@ -392,6 +392,8 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
   - One player left: Join, the cup kept (Cup is over stays up until its button). A team left empty with no CPUs: Teams, someone changes over.
   - Sudden death page: they count as having left. Two or more still race; one has won ("Last leader here").
   - Sitting out of sudden death, a controller still counts as taken: its A took the missing racer's place before (`SeatsIn`).
+  - The next race's starting order is the last one's places, and the game needs exactly 1 to N. With no CPUs, someone leaving or joining
+    mid-cup broke that (2 left of 4, places 3 and 4: a write through address 0). `WriteStartOrder` lines up those here again.
   - Tests: `MKW_TEST_FE_PAD_DROP=carry,<page>:<frame>:<player>,...`; cases CARRY8, CARRYTEAM, SUDDENCARRY, SUDDENCARRY2.
 - **A messy night in one run:** `MKW_TEST_NIGHT=1` (Pre-Playtest-Check's NIGHT10, `menu_front_end_night_test.part.h`): 12 races with two
   quits, people leaving, joining and coming back, a character changed, VS, Team VS and Balloon Battle, a last cup and a new night. At each return
