@@ -88,7 +88,7 @@ struct Join {
     Rect keyboard{1122, 168, 776, 632};
     int keyTop = 92, keyH = 76;                     // the keys' top in it, a key's height
     float keyW = 66;
-    Rect go{1212, 372, 570, 152}, rules{1242, 562, 512, 134};
+    Rect go{1212, 372, 570, 152}, rules{1242, 562, 512, 134}, players{1242, 736, 512, 134};
     int sumX = 1160, sumY = 168, sumW = 680;        // three lines: 84, 50, 50
     int reach = 1810;
     int left = 0, right = 1920, back = 136;
@@ -118,8 +118,9 @@ constexpr Join JoinFor(const Shape& s) {
         j.keyTop = 42;
         j.keyH = 52;
         j.keyW = 66.0f * static_cast<float>(kw - 24) / static_cast<float>(kKeysWide);
-        j.go = {960 + (in / 2 - 600) / 2, 576, 600, 160};
-        j.rules = {960 + (in / 2 - 512) / 2, 752, 512, 134};
+        j.go = {960 + (in / 2 - 600) / 2, 576, 600, 124};
+        j.rules = {960 + (in / 2 - 512) / 2, 710, 512, 90};
+        j.players = {j.rules.x, 808, 512, 90};
         j.sumX = l + 22;
         j.sumY = 640;
         j.sumW = in / 2 - 40;
@@ -134,6 +135,7 @@ constexpr Join JoinFor(const Shape& s) {
             j.keyW = 66.0f * static_cast<float>(kw - 24) / static_cast<float>(kKeysWide);
             j.go.x = j.keyboard.x + 80;
             j.rules.x = j.keyboard.x + 109;
+            j.players.x = j.rules.x;
             j.sumX = j.keyboard.x + 38;
         }
     }
@@ -144,6 +146,49 @@ constexpr Rect JoinBoxRect(const Join& j, int p) { return {j.boxX + p % j.column
 constexpr Rect JoinListRect(const Join& j, int p) {
     const Rect b = JoinBoxRect(j, p);
     return {b.x + (j.box - j.listW) / 2, b.y + j.listY, j.listW, j.listH};
+}
+
+// ---- The Players screen (doc 115 section 7.3) -------------------------------------------------------------------------
+
+// The names as cards, `columns` x kPlayerRows a page, an arrow at each side; the one chosen beside them.
+constexpr int kPlayerRows = 6;
+struct PlayersPage {
+    int columns = 3, x = 122, y = 146, cardW = 330, cardH = 110, gap = 8;
+    int arrowL = 72, arrowR = 1178, arrowY = 497; // (their middles)
+    Rect panel{1240, 146, 620, 750};
+    int reach = 1884;
+    constexpr int CardsRight() const { return x + columns * (cardW + gap) - gap; }
+};
+constexpr PlayersPage PlayersFor(const Shape& s) {
+    PlayersPage p;
+    const int w = s.exact ? 1920 : std::min(s.width, 2560), l = 960 - w / 2;
+    // (The widest panel that costs no column: 620 at 16:9, 490 at 4:3.)
+    const auto columns = [&](int panel) { return (w - 60 - panel - 112 - 122 + p.gap) / (296 + p.gap); };
+    int panel = 620;
+    while (panel > 490 && columns(panel) < columns(490)) panel -= 10;
+    p.columns = std::clamp(columns(panel), 1, 5);
+    while (panel > 490 && (w - 60 - panel - 112 - 122 + p.gap) / p.columns - p.gap < 318) panel -= 10; // (the VR beside a P tag)
+    p.cardW = std::min((w - 60 - panel - 112 - 122 + p.gap) / p.columns - p.gap, 330);
+    p.x = l + 122;
+    p.arrowL = p.x - 50;
+    p.arrowR = p.CardsRight() + 50;
+    p.panel.x = p.CardsRight() + 112;
+    p.panel.w = l + w - 60 - p.panel.x;
+    p.reach = w - 36;
+    return p;
+}
+constexpr Rect PlayerCard(const PlayersPage& p, int i) { return {p.x + i % p.columns * (p.cardW + p.gap), p.y + i / p.columns * (p.cardH + p.gap), p.cardW, p.cardH}; }
+// Join's keyboard over the panel, for a rename: 16:9's at every shape.
+constexpr Join JoinForPlayers(const Shape& s) {
+    Join j = JoinFor(s);
+    const Join wide;
+    const PlayersPage p = PlayersFor(s);
+    j.keyboard = wide.keyboard;
+    j.keyboard.x = std::min(p.panel.Right() + 48, s.right - 12) - wide.keyboard.w;
+    j.keyTop = wide.keyTop;
+    j.keyH = wide.keyH;
+    j.keyW = wide.keyW;
+    return j;
 }
 
 // ---- Characters & Vehicles -----------------------------------------------------------------------------------------

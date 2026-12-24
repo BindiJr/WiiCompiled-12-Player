@@ -39,7 +39,11 @@
 #include "../cup_twist.h"
 #include "cup_score.h"
 #include "pick_countdown.h"
+#include "players_page.h"
+#include "../../player_stats_reader.h"
 
+#include <chrono>
+#include <map>
 #include <mutex>
 
 #include <SDL3/SDL_gamepad.h>
@@ -54,7 +58,7 @@ void Start(); // below (the page's Start)
 enum : int {
     kClickOption, kClickRuleLeft, kClickRuleRight, kClickStart, kClickCard, kClickBox, kClickVehicleLeft,
     kClickVehicleRight, kClickVehicle, kClickDriftLeft, kClickDriftRight, kClickDrift, kClickBack, kClickCup, kClickCourse,
-    kClickRules, kClickCupOver
+    kClickRules, kClickCupOver, kClickPlayers, kClickPlayerCard, kClickPlayerFlip, kClickPlayerButton
 };
 void Clicked(int kind, uint32_t index);
 uint32_t Tv(uint32_t port); // below
@@ -1491,6 +1495,7 @@ void SetDrifts(CpuContext* ctx) {
     RT_LOGF("eight-view", "front end: drift (M Modern, C Classic):%s%c", log.c_str(), 10);
 }
 
+void SwapPlayers(uint32_t a, uint32_t b); // menu_front_end_players.part.h
 // Two players' places traded: their controllers, and everything they picked with them.
 void SwapSeats(uint32_t from, uint32_t r) {
     PAD_HLE_TradePorts(from, r);
@@ -1506,6 +1511,7 @@ void SwapSeats(uint32_t from, uint32_t r) {
     if (((g_fe.seen >> from ^ g_fe.seen >> r) & 1u) != 0) g_fe.seen ^= 1u << from | 1u << r;
     SwapTags(from, r);
     SwapCupIds(from, r);
+    SwapPlayers(from, r);
 }
 // Players 1-N with no gaps (one left mid-lobby: the ones after move down, their controllers and picks with them).
 void CloseGaps() {
@@ -1685,6 +1691,7 @@ bool LobbyPress(uint32_t port, uint16_t now);
 #include "menu_front_end_tags.part.h"
 #include "menu_front_end_pointer.part.h"
 #include "menu_front_end_cups.part.h"
+#include "menu_front_end_players.part.h"
 uint32_t CupTwist() { return g_cup.twist; }
 bool LobbyPress(uint32_t port, uint16_t now) { // (port: the player it moves to on a join)
     const uint32_t bit = 1u << port;
@@ -1818,10 +1825,18 @@ void TakeClicks(bool waiting) {
                 if (Picker() < PAD_MAX_CONTROLLERS) OpenRules(Picker());
             }
             break;
+        case front_end::kClickPlayers: // Join's Players
+            if (g_fe.screen == 0 && !g_fe.rulesOpen && !PlayersOpen() && Picker() < PAD_MAX_CONTROLLERS) OpenPlayers(Picker());
+            break;
+        case front_end::kClickPlayerCard:
+        case front_end::kClickPlayerFlip:
+        case front_end::kClickPlayerButton: PlayersClick(c.kind, c.index); break;
         case front_end::kClickCupOver: CupClick(c.index); break;
         case front_end::kClickBack: { // the Back button: a B press, as from the player the mouse acts for
             const uint32_t p = port < PAD_MAX_CONTROLLERS && (g_fe.joined >> port & 1u) != 0 ? port : Picker();
-            if (g_fe.screen == 0) {
+            if (PlayersOpen()) {
+                if (p < PAD_MAX_CONTROLLERS) PlayersPress(p, PAD_BUTTON_B);
+            } else if (g_fe.screen == 0) {
                 (void)LobbyPress(p, PAD_BUTTON_B); // (a joined player leaves, as their B)
             } else if (g_fe.screen == 1) {
                 if (p < PAD_MAX_CONTROLLERS) CharsStep(p, PAD_BUTTON_B);
@@ -2107,6 +2122,7 @@ void TagParty(PADStatus* statuses, uint32_t at) {
 void DemoPads(PADStatus* statuses) {
     static const bool s_on = EnvSwitches::Get("MKW_TEST_FRONT_END_DEMO") != nullptr;
     static uint32_t s_screen = 0xFFFFFFFFu, s_from = 0;
+    if (PlayersTest() != nullptr) return PlayersTestPads(statuses);
     if (!s_on || g_fe.visits != 1) {
         return;
     }
@@ -2641,10 +2657,11 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         }
         DemoPads(statuses);
         const bool waiting = PadWait(statuses); // (a controller gone: the page waits, its presses already read)
+        PlayersStep(statuses, waiting);
         PointersStep(statuses, waiting);
         const bool typing = !waiting && KeyboardTyping();
         for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS && !waiting; ++p) {
-            const uint16_t now = PadPresses(p, statuses[p], !PointersUp());
+            const uint16_t now = PadPresses(p, statuses[p], !PointerUp(p));
             if (now == 0 || g_fe.pageFrames <= 30 || typing) {
                 continue;
             }
@@ -2656,7 +2673,9 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 }
                 continue;
             }
-            if (g_fe.screen == 0) {
+            if (PlayersOpen()) {
+                if ((g_fe.joined >> p & 1u) != 0) PlayersPress(p, now); // (as it closes, the rest of this frame's are dropped: PageChanging)
+            } else if (g_fe.screen == 0) {
                 press |= LobbyPress(p, now);
             } else if ((g_fe.joined >> p & 1u) != 0) {
                 if (g_fe.screen == 1) {
@@ -2680,7 +2699,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         }
         // Test: a few presses on each page (moves, picks, a vote), for the sounds and the moves in the log.
         if (PickIdleTest() && !waiting) PickIdleStep();
-        if (g_fe.testStart > 0 && g_fe.visits == 1 && (g_fe.screen == 0 || !PickIdleTest())) {
+        if (g_fe.testStart > 0 && g_fe.visits == 1 && (g_fe.screen == 0 ? PlayersTest() == nullptr : !PickIdleTest())) {
             struct TestPress {
                 uint32_t screen, frame, port;
                 uint16_t buttons;
@@ -2748,7 +2767,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             statuses[p].triggerL = statuses[p].triggerR = 0;
         }
         // Test: on to Characters & Vehicles with a mix of stages (as mockup 2), a picture, then everyone done.
-        if (g_fe.testStart > 0 && g_fe.visits == 1) {
+        if (g_fe.testStart > 0 && g_fe.visits == 1 && PlayersTest() == nullptr) {
             if (g_fe.pageFrames == g_fe.testStart) {
                 if (PickIdleTest() && !TvsPageShown()) ToCharacters();
                 else if (TvsPageShown()) ToTvs(); // (Screens first: its test below, then Characters & Vehicles)
@@ -3103,7 +3122,7 @@ TagListView TagListOf(uint32_t port) {
     return v;
 }
 KeyboardView KeyboardOf(uint32_t port) {
-    if (port >= PAD_MAX_CONTROLLERS || !g_tags[port].letters || !PointersUp()) return {};
+    if (port >= PAD_MAX_CONTROLLERS || !g_tags[port].letters || !PointerUp(port)) return {};
     const TagState& t = g_tags[port];
     return {true, t.text, t.refused > 0};
 }
@@ -3111,10 +3130,75 @@ bool Capitals() { return g_capitals; }
 uint32_t KeyPresses(int key) { return key >= 0 && key < kKeys ? g_keyPresses[static_cast<size_t>(key)] : 0u; }
 uint32_t Naming() { return PointersUp() ? NamingPorts() : 0u; }
 bool NamingRefused() { return g_namingRefused > 0; }
+// The Players screen (menu_front_end_players.part.h).
+void SetPlayersColumns(uint32_t columns) { g_playersColumns = columns; }
+bool PlayersShown() { return g_fe.onPage && PlayersOpen(); }
+PlayersView PlayersNow(uint32_t tv) {
+    PlayersView v;
+    const std::lock_guard<std::mutex> lock(g_playersLock);
+    if (!g_playersOpen || tv > 1) return v;
+    const players_page::Page& g = g_players;
+    using players_page::Zone;
+    v.open = true;
+    v.names = static_cast<uint32_t>(g.names.size());
+    v.page = static_cast<uint32_t>(g.tvs[tv].page);
+    v.pages = static_cast<uint32_t>(g.Pages());
+    v.columns = static_cast<uint32_t>(g.columns);
+    v.twoTvs = g.twoTvs;
+    v.news = g.News(tv);
+    const auto card = [](const std::string& id) {
+        const auto it = g_playerCards.find(id);
+        return it == g_playerCards.end() ? -1 : it->second;
+    };
+    const int first = g.tvs[tv].page * g.PerPage();
+    for (int i = first; i < std::min(first + g.PerPage(), g.Items()); ++i) {
+        PlayersView::Card c;
+        for (uint32_t p = 0; p < players_page::kPlayers; ++p) {
+            const players_page::Cursor& at = g.cursors[p];
+            if (g.In(p) && at.zone != Zone::Off && at.tv == tv && at.item == i) c.on |= 1u << p;
+        }
+        if (g.OnDeletedCard(i)) {
+            c.deleted = static_cast<uint32_t>(g.deleted.size());
+        } else {
+            const players_page::Name& n = g.names[static_cast<size_t>(i)];
+            c.name = n.name;
+            c.id = n.id;
+            c.seat = n.seat;
+            c.card = card(n.id);
+        }
+        v.cards.push_back(std::move(c));
+    }
+    v.by = g.tvs[tv].panel;
+    if (v.by < 0) return v;
+    const uint32_t by = static_cast<uint32_t>(v.by);
+    const players_page::Cursor& at = g.cursors[by];
+    v.zone = static_cast<int>(at.zone);
+    v.focus = at.focus;
+    v.held = static_cast<float>(at.held) / static_cast<float>(players_page::kDeleteHold);
+    if (g.OnDeletedCard(at.item)) {
+        v.onDeleted = true;
+        v.mayRename = v.by == g.Host(); // (may bring one back)
+        for (const auto& d : g.deleted) v.deleted.push_back(d.second);
+    } else if (const players_page::Name* n = g.NameAt(by)) {
+        v.name = n->name;
+        v.id = n->id;
+        v.seat = n->seat;
+        v.card = card(n->id);
+        v.mayRename = !g.OthersChange(by) && g.MayRename(by, *n);
+        v.mayDelete = !g.OthersChange(by) && g.MayDelete(by, *n);
+    }
+    return v;
+}
+std::string PlayerNameOf(const std::string& id) { // (now; "" none by that id)
+    const std::lock_guard<std::mutex> lock(g_playersLock);
+    for (const players_page::Name& n : g_players.names) if (n.id == id) return n.name;
+    for (const auto& d : g_players.deleted) if (d.first == id) return d.second;
+    return {};
+}
 // The pointers on Join (menu_front_end_pointer.part.h).
 PointerView PointerOf(uint32_t port) {
     PointerView v;
-    if (port >= PAD_MAX_CONTROLLERS || !PointersUp() || (g_fe.joined >> port & 1u) == 0 || !g_pointers[port].placed) return v;
+    if (port >= PAD_MAX_CONTROLLERS || !PointerUp(port) || (g_fe.joined >> port & 1u) == 0 || !g_pointers[port].placed) return v;
     const Pointer& p = g_pointers[port];
     v.shown = true;
     v.x = p.x;

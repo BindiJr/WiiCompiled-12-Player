@@ -125,11 +125,20 @@ int main() {
             keys.push_back(l);
             if (b.w < 200 || l.h < 5 * j.rowH + 10) Fail("join: a box or its list too small", width, k, b);
         }
-        page.insert(page.end(), {j.go, j.rules, {j.sumX, j.sumY, j.sumW, 184}});
+        page.insert(page.end(), {j.go, j.rules, j.players, {j.sumX, j.sumY, j.sumW, 184}});
         Check("join boxes", s, 0, boxes, 190);
         Check("join", s, 0, page, 200);
         Check("join keyboard", s, 0, keys, 200);
         if (j.keyTop + 5 * j.keyH + 28 > j.keyboard.h || j.keyW < 60 || j.keyW * (static_cast<float>(kKeysWide) / 66.0f) + 24 > static_cast<float>(j.keyboard.w) + 1) Fail("join: the keys", width, 0, j.keyboard);
+        { // the Players screen: cards, arrows, the panel; the keyboard over the panel leaves the first column clear
+            const PlayersPage p = PlayersFor(s);
+            std::vector<Rect> all{p.panel, {p.arrowL - 36, p.arrowY - 61, 72, 122}, {p.arrowR - 36, p.arrowY - 61, 72, 122}};
+            for (int k = 0; k < p.columns * kPlayerRows; ++k) all.push_back(PlayerCard(p, k));
+            Check("players", s, 0, all, 72);
+            if (p.cardW < 296 || p.panel.w < 490 || p.columns < 2 || p.columns > 5) Fail("players: a card or the panel too small", width, p.columns, p.panel);
+            const Rect kb = JoinForPlayers(s).keyboard;
+            if (kb.x < PlayerCard(p, 0).Right() || kb.Right() > s.right) Fail("players: the keyboard", width, 0, kb);
+        }
         for (int n = 2; n <= 12; ++n) { // sudden death: the cards clear of each other and of the plate
             const CupPage at = CupFor(s);
             const SuddenCards c = SuddenCardsFor(at, n);
