@@ -551,7 +551,11 @@ uint32_t BlockSize(uint32_t p) {
 // Each count's pane: by count control.
 std::map<uint32_t, uint32_t> g_panes;
 
-uint32_t MakePane(CpuContext* ctx, uint32_t ctrl, uint32_t root, uint32_t source, const Atlas& atlas) {
+// A picture pane copied from `source` (its material and GX block too) showing `image` (w x h texels, GX format `format`),
+// appended to `parent` and given a PicturePaneManager entry at the end of `ctrl`'s layout list (drawn last). Its
+// material's colours are black 0 and white 255 (the texture as it is) unless `keepColours`.
+uint32_t MakePicture(CpuContext* ctx, uint32_t ctrl, uint32_t parent, uint32_t source, uint32_t image, uint32_t w, uint32_t h, uint32_t format,
+                     const char* name, bool keepColours) {
     const uint32_t srcMat = Memory::Read32(source + 0x28);
     const uint32_t srcGx = IsGuestPointer(srcMat) ? Memory::Read32(srcMat + kMatGxMem) : 0u;
     const uint32_t gxSize = IsGuestPointer(srcGx) ? BlockSize(srcGx) : 0u;
@@ -574,29 +578,29 @@ uint32_t MakePane(CpuContext* ctx, uint32_t ctrl, uint32_t root, uint32_t source
     Memory::Write32(pic + 0xB4, 0);
     Memory::Write8(pic + 0xB8, 255);
     Memory::Write8(pic + 0xBA, 4); // (origin: centre)
-    for (uint32_t i = 0; i < 16; ++i) Memory::Write8(pic + 0xBC + i, i < std::strlen(kPaneName) ? kPaneName[i] : 0);
+    for (uint32_t i = 0; i < 16; ++i) Memory::Write8(pic + 0xBC + i, i < std::strlen(name) ? name[i] : 0);
     for (uint32_t i = 0; i < 4; ++i) Memory::Write32(pic + kPicVtxColours + i * 4, 0xFFFFFFFFu);
     Memory::Write8(pic + kPicTexCoords, 1);
     Memory::Write8(pic + kPicTexCoords + 1, 1);
     Memory::Write32(pic + kPicTexCoords + 4, coords);
     // The material (+4 its animation list, +0x10 its colours, +0x40 its GX block, +0x44 its name): no animations, our
-    // GX block, its texture ours (RGBA8); its colours "black" 0 and "white" 255 (s10 each, as the place's are), so the
-    // texture passes through as it is.
+    // GX block, its texture ours; its colours "black" 0 and "white" 255 (s10 each, as the place's are), so the texture
+    // passes through as it is, unless kept.
     EmptyList(mat + 4);
-    for (uint32_t c = 0; c < 4; ++c) {
+    for (uint32_t c = 0; c < 4 && !keepColours; ++c) {
         Memory::Write16(mat + 0x10 + c * 2, 0);
         Memory::Write16(mat + 0x18 + c * 2, 255);
     }
     Memory::Write32(mat + kMatGxMem, gx);
     Memory::Write8(mat + kMatUserAllocated, 0);
-    for (uint32_t i = 0; i < 20; ++i) Memory::Write8(mat + 0x44 + i, i < std::strlen(kPaneName) ? kPaneName[i] : 0);
-    Memory::Write32(gx + 0x00, atlas.image);
+    for (uint32_t i = 0; i < 20; ++i) Memory::Write8(mat + 0x44 + i, i < std::strlen(name) ? name[i] : 0);
+    Memory::Write32(gx + 0x00, image);
     Memory::Write32(gx + 0x04, 0);
-    Memory::Write16(gx + 0x08, static_cast<uint16_t>(atlas.w));
-    Memory::Write16(gx + 0x0A, static_cast<uint16_t>(atlas.h));
-    Memory::Write32(gx + 0x18, (Memory::Read32(srcGx + 0x18) & 0x0FFFFFFFu) | 0x60000000u); // (format 6 RGBA8)
+    Memory::Write16(gx + 0x08, static_cast<uint16_t>(w));
+    Memory::Write16(gx + 0x0A, static_cast<uint16_t>(h));
+    Memory::Write32(gx + 0x18, (Memory::Read32(srcGx + 0x18) & 0x0FFFFFFFu) | (format << 28)); // (the texture's GX format)
     const CpuContext saved = *ctx;
-    ctx->gpr[3] = root;
+    ctx->gpr[3] = parent;
     ctx->gpr[4] = pic;
     MKW_GUEST_FUNC(80078C00)(ctx); // nw4r::lyt::Pane::AppendChild
     *ctx = saved;
@@ -619,6 +623,9 @@ uint32_t MakePane(CpuContext* ctx, uint32_t ctrl, uint32_t root, uint32_t source
     }
     Memory::Write32(layout + kHolderTail, entry);
     return pic;
+}
+uint32_t MakePane(CpuContext* ctx, uint32_t ctrl, uint32_t root, uint32_t source, const Atlas& atlas) {
+    return MakePicture(ctx, ctrl, root, source, atlas.image, atlas.w, atlas.h, 6 /*RGBA8*/, kPaneName, false);
 }
 
 // Hangs (once per count control) and sets the stack for `coins`: its size, place and texture coordinates in the

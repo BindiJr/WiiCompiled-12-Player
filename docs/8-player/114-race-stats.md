@@ -370,22 +370,33 @@ twist is set. The rules as built:
   the game's own controls, moved through their inner pane (the place measured as if its slide-in were done, the lap
   and item window as drawn once the race runs); 5-12: the HUD solver's cells and obstacles. Not avoided: the name
   balloons, which move with the karts. `MKW_TEST_TWIST_COINS=0,1,3,5` shows those counts instead (pictures).
-- **Player colours and look** (user, Dec 23): the number and its "+1"/"-1" are Coin Runners' own digits
-  (mario_font_number_red, its 3 RGB5A3 sheets), made as the place's own picture and tinted by that screen's place
-  gradient (the "position" pane's corner vertex colours), players 1-12 and Team VS alike: no colour of ours. The place
-  ("position", measured Dec 23) is an IA4 picture: a flat grey fill (170) whose alpha fades towards its top and bottom
-  (0.16 at the top, solid from 36% to 57% of its height, 0.30 at the bottom), a solid white rim and a solid black
-  outline; its shadow "position_sha" is the same picture in black at pane alpha 150, 6 left and 7 down in its 64-high
-  pane, on right-hand screens too. So each digit texel becomes: outline black and solid; the pale rim white (the
-  gradient's bright end); the red-to-yellow fill the place's grey with the place's fade down that digit's height; its
-  darker bevel solid and darker. The font's sheets are written so for the twist race and put back when it isn't
-  shown. MKW draws text through Text::GlyphDrawer, which takes only the text's top colour (TextBox +0xDC) for every
-  glyph, so no gradient reaches the digits (a red-top, blue-bottom test drew all red). The count therefore takes the
-  place's colour halfway down (the mean of its four corners; the place runs from its top colour to near white at the
-  bottom, e.g. player 3 FF277F to FFA9A7/FFFFCF), and its fill is 204 rather than 170. Matched by pixel colour against
-  the place on the same screen (player 3's middle band: place 182, 93, 114, count 174, 86, 107; before: 151, 25, 76). No drop shadow on the count or its pop (user, Dec 24): in the game only the place has one, not the lap counter or Coin Runners' own count. The "+1" pop is the game's own (message 1902's style); "-1" in the same.
-  Height: as Coin Runners' own at 12 (coin-3600). Coins stay gold. `MKW_CUP_TWIST_GREY=0`: the older balloon-font
-  text.
+- **Player colours and look** (user, Dec 24, mockup "B"; `cup_twist_digits.part.h`): the number and its "+1"/"-1"
+  are Coin Runners' digit shapes in the lap counter's finish, players 1-12 and Team VS alike: no colour of ours.
+  - Shapes: Coin Runners' own pictures, read from the disc's Race.szs at run time (game_image/timg:
+    `tt_mario_battle_font_red_00..05`; `tt_red_plus` and `tt_red_minus`, which are "+1" and "-1" whole). Of each only
+    its shape is kept: the black outline, the pale rim and the fill. Its red-to-yellow colours and its soft drop shadow
+    (the texels at alpha 200 or less) are dropped.
+  - Finish: the lap digits' (`tt_d_number_3d_0x`, measured from their texels Dec 24: face 115 at the top, 238 in the
+    middle, 115 at the bottom; side 156 facing down, 98 facing right; side depth 7 and 6 texels on a 46-high face).
+    The fill is grey 0.47 at the top, easing to 0.96 in the middle and 0.56 at the bottom, no steps, its highlight
+    leaning slightly across the digit. The rim is 0.8-1.0, the outline black. A solid 3D side runs down and to the right
+    (0.14 and 0.12 of the face's height) in the lap's two tones, blended by the face edge it comes from. No see-through,
+    no drop shadow (in the game only the place has one).
+  - Colour: the grey picture is tinted exactly as the lap digit is. Each count's and pop's picture pane is a copy of
+    that screen's lap `race_null` (its material and GX setup); every frame it takes the lap pane's corner vertex
+    colours and material colours, so the player's gradient runs top to bottom as on the lap. The text drawer couldn't
+    do this: MKW's Text::GlyphDrawer draws every glyph in the text's top colour only.
+  - Drawing: once per game, at the lap digit's size on screen (4x supersampled), the eight tiles go into one IA8
+    picture on the system heap. A new size (another player count) draws another, at most 4 a game.
+  - Placement: the pane is a child of the count's (or pop's) own text pane, so it moves, scales and pops with it, and
+    it takes the text's alpha (fades, pause). The text stays (the layout's box, the game's pop animation) but is drawn
+    clear (colour alpha 0). Same height on screen as the lap digit, its ink centred across under the coins and
+    vertically on the text's box; the pop is as much smaller as its text is than the count's. The pop's "-1" is set
+    in message 1902's style, like the game's "+1".
+  - Coin Runners itself is untouched: nothing runs outside a twist race. If the pictures can't be read, the game's own
+    text is shown. To use another set (say the lap's own digits) change the names in `kArt`.
+  - Replaces the place-style digits of Dec 23 (the recoloured font sheets, `MKW_CUP_TWIST_GREY`) and the drop shadow
+    (`MKW_CUP_TWIST_SHADOW`); both switches are gone.
 - **Coin stack** (Coin Runners' own coins): a stack of 1 to 5 coins over the count (none at 0). The game's own stack
   can't be built in VS (a VS race has no coin manager: `CoinMgr_Init` never runs), so it is drawn the way that object
   draws it, once, into a picture (`cup_twist_coins.part.h`):

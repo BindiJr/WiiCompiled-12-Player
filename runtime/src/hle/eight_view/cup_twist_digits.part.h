@@ -1,0 +1,395 @@
+// Part of eight_view_mode.cpp: the cup twist count's digits and its "+1" / "-1", in the lap counter's finish.
+// Included once from cup_twist_hud.part.h (after cup_twist_coins.part.h, whose pane helpers it uses), so it is compiled
+// in eight_view_mode.cpp. Not a standalone header. docs/8-player/114 section 7.4.
+//
+// The user's pick (Dec 24, "B"): Coin Runners' digit shapes with the lap counter's finish. So:
+//   - The shapes: Coin Runners' own pictures, read from the player's disc at run time (Race.szs game_image/timg:
+//     tt_mario_battle_font_red_00..05 for the count, tt_red_plus / tt_red_minus, which are "+1" and "-1" whole, for the
+//     pop; RGB5A3, nothing of the game's in the repo). Of each, only its shape is kept: its black outline, its pale rim
+//     and its fill (the red-to-yellow fill's colours and its soft drop shadow are dropped).
+//   - The finish: the lap digits' (tt_d_number_3d_0x, measured from their texels Dec 24): grey, tinted by the lap
+//     pane's colours. The fill eases from 0.47 at the top up to 0.96 in the middle and back to about 0.56 at the bottom,
+//     no steps, its highlight leaning slightly across the digit (the lap's 115 / 238 / 115 of 255); the rim near white;
+//     the outline black; a solid 3D side down and to the right (0.14 and 0.12 of the face's height, as the lap's
+//     7 and 6 texels of its 46), in the lap's two tones: 156 where it faces down, 98 where it faces right.
+//   - Drawn once per game at the size the lap's digit has on screen (4x supersampled), into one grey IA8 picture of
+//     the eight tiles on the system heap; nothing with the twist Off.
+//   - Each count and pop gets a picture pane copied from that screen's lap digit (its race_null: material, GX setup),
+//     appended to the count's text pane so it moves, scales and pops with it; every frame it takes the lap pane's own
+//     colours (its corners' vertex colours and its material colours), so the player's gradient runs top to bottom as on
+//     the lap, and the text's alpha (fades, pause). The text itself is kept (the layout's box, the game's pop
+//     animation) but drawn clear. Same height on screen as the lap digit; the count centred under the coins by its ink.
+//   - kArt below names the pictures: another set (say the lap's own tt_d_number_3d_0x) is a change of names there.
+namespace {
+namespace twist_digits {
+using twist_coins::Bytes;
+
+constexpr const char* kArchive = "/Scene/UI/Race.szs";
+constexpr uint32_t kTiles = 8, kPlusOne = 6, kMinusOne = 7; // 0-5, "+1", "-1"
+constexpr std::array<const char*, kTiles> kArt{
+    "game_image/timg/tt_mario_battle_font_red_00.tpl", "game_image/timg/tt_mario_battle_font_red_01.tpl",
+    "game_image/timg/tt_mario_battle_font_red_02.tpl", "game_image/timg/tt_mario_battle_font_red_03.tpl",
+    "game_image/timg/tt_mario_battle_font_red_04.tpl", "game_image/timg/tt_mario_battle_font_red_05.tpl",
+    "game_image/timg/tt_red_plus.tpl",                 "game_image/timg/tt_red_minus.tpl"};
+
+// The lap digits' finish (tt_d_number_3d_0x's texels, Dec 24).
+constexpr float kSideX = 0.14f, kSideY = 0.12f;            // the 3D side's depth, in face heights
+constexpr float kSideDown = 156.0f / 255.0f, kSideRight = 98.0f / 255.0f;
+constexpr float kLapInk = 54.0f / 64.0f;                   // the lap digit's ink (face and side): rows 4-57 of its 64
+constexpr uint32_t kSuper = 4;
+
+float Smooth(float x, float e0, float e1) {
+    const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+// The fill's grey at `t` down the face and `u` across it.
+float FillGrey(float t, float u) {
+    const float s = t + 0.16f * (u - 0.5f); // (the highlight leans, as the lap digits' does)
+    return 0.47f + 0.49f * Smooth(s, 0.14f, 0.50f) - 0.40f * Smooth(s, 0.62f, 0.96f);
+}
+float RimGrey(float t) { return 0.80f + 0.20f * Smooth(t, 0.10f, 0.50f); }
+
+// One picture's shape: per texel, solid (its outline, rim and fill), fill and rim, 0 or 1; `soft` the solid part
+// softened (about a 1.4-texel blur), for the directions of its edges (the side's tones: the texels' steps would stripe it).
+struct Shape {
+    uint32_t w = 0, h = 0;
+    std::vector<float> solid, fill, rim, soft;
+    uint32_t x0 = 0, x1 = 0, y0 = 0, y1 = 0; // the solid part's box (texels, inclusive)
+};
+uint16_t Be16(const Bytes& b, size_t at) { return at + 2 <= b.size() ? static_cast<uint16_t>(b[at] << 8 | b[at + 1]) : 0; }
+
+std::optional<Shape> LoadShape(const char* path) {
+    const Bytes d = front_end_art::ReadFile(kArchive, path);
+    if (d.size() < 0x40 || twist_coins::Be32(d, 0) != 0x0020AF30u) return std::nullopt;
+    const uint32_t header = twist_coins::Be32(d, twist_coins::Be32(d, 8));
+    Shape s;
+    s.h = Be16(d, header), s.w = Be16(d, header + 2);
+    const uint32_t format = twist_coins::Be32(d, header + 4), data = twist_coins::Be32(d, header + 8);
+    if (format != 5 || s.w == 0 || s.h == 0 || s.w > 512 || s.h > 512) return std::nullopt; // (RGB5A3)
+    const size_t n = size_t(s.w) * s.h;
+    s.solid.assign(n, 0.0f), s.fill.assign(n, 0.0f), s.rim.assign(n, 0.0f);
+    const uint32_t bw = (s.w + 3) / 4, bh = (s.h + 3) / 4;
+    s.x0 = s.w, s.y0 = s.h;
+    for (uint32_t by = 0; by < bh; ++by) {
+        for (uint32_t bx = 0; bx < bw; ++bx) {
+            for (uint32_t i = 0; i < 16; ++i) {
+                const uint32_t x = bx * 4 + i % 4, y = by * 4 + i / 4;
+                const size_t at = data + ((size_t(by) * bw + bx) * 16 + i) * 2;
+                if (x >= s.w || y >= s.h || at + 2 > d.size()) continue;
+                const uint16_t v = Be16(d, at);
+                uint32_t r, g, b, a;
+                if (v & 0x8000u) {
+                    r = ((v >> 10) & 31) * 255 / 31, g = ((v >> 5) & 31) * 255 / 31, b = (v & 31) * 255 / 31, a = 255;
+                } else {
+                    a = ((v >> 12) & 7) * 255 / 7, r = ((v >> 8) & 15) * 17, g = ((v >> 4) & 15) * 17, b = (v & 15) * 17;
+                }
+                if (a <= 200) continue; // (clear, or the soft drop shadow)
+                const uint32_t hi = std::max({r, g, b}), lo = std::min({r, g, b});
+                const size_t k = size_t(y) * s.w + x;
+                s.solid[k] = 1.0f;
+                if (hi - lo > 25) {
+                    s.fill[k] = 1.0f;
+                } else if (hi > 95) {
+                    s.rim[k] = 1.0f;
+                }
+                s.x0 = std::min(s.x0, x), s.x1 = std::max(s.x1, x), s.y0 = std::min(s.y0, y), s.y1 = std::max(s.y1, y);
+            }
+        }
+    }
+    if (s.x0 > s.x1 || s.y0 > s.y1) return std::nullopt;
+    s.soft = s.solid;
+    std::vector<float> tmp(n);
+    for (int pass = 0; pass < 3; ++pass) { // (three 3-texel box blurs, across then down; clear outside)
+        for (uint32_t y = 0; y < s.h; ++y)
+            for (uint32_t x = 0; x < s.w; ++x) {
+                const size_t k = size_t(y) * s.w + x;
+                tmp[k] = (s.soft[k] + (x > 0 ? s.soft[k - 1] : 0.0f) + (x + 1 < s.w ? s.soft[k + 1] : 0.0f)) / 3.0f;
+            }
+        for (uint32_t y = 0; y < s.h; ++y)
+            for (uint32_t x = 0; x < s.w; ++x) {
+                const size_t k = size_t(y) * s.w + x;
+                s.soft[k] = (tmp[k] + (y > 0 ? tmp[k - s.w] : 0.0f) + (y + 1 < s.h ? tmp[k + s.w] : 0.0f)) / 3.0f;
+            }
+    }
+    return s;
+}
+// Bilinear, texel centres at i + 0.5; 0 outside.
+float At(const Shape& s, const std::vector<float>& m, float x, float y) {
+    const float fx = x - 0.5f, fy = y - 0.5f;
+    const int ix = static_cast<int>(std::floor(fx)), iy = static_cast<int>(std::floor(fy));
+    const float ax = fx - static_cast<float>(ix), ay = fy - static_cast<float>(iy);
+    const auto v = [&](int cx, int cy) {
+        return cx < 0 || cy < 0 || cx >= static_cast<int>(s.w) || cy >= static_cast<int>(s.h) ? 0.0f : m[size_t(cy) * s.w + size_t(cx)];
+    };
+    return (v(ix, iy) * (1 - ax) + v(ix + 1, iy) * ax) * (1 - ay) + (v(ix, iy + 1) * (1 - ax) + v(ix + 1, iy + 1) * ax) * ay;
+}
+
+// One tile: grey and alpha, `ph` pixels high (its ink: face and side), 1 clear pixel round it.
+struct Tile {
+    uint32_t w = 0, h = 0;
+    std::vector<float> grey, alpha;
+};
+Tile Render(const Shape& s, float ph) {
+    const float hs = static_cast<float>(s.y1 - s.y0 + 1), ws = static_cast<float>(s.x1 - s.x0 + 1);
+    const float ex = kSideX * hs, ey = kSideY * hs;
+    const float f = ph / (hs + ey); // pixels a texel
+    Tile t;
+    t.w = static_cast<uint32_t>(std::ceil((ws + ex) * f)) + 2;
+    t.h = static_cast<uint32_t>(std::ceil((hs + ey) * f)) + 2;
+    t.grey.assign(size_t(t.w) * t.h, 0.0f), t.alpha.assign(size_t(t.w) * t.h, 0.0f);
+    // Supersampled: the face first, then the side (the face swept down and right, nearest first), then averaged.
+    const uint32_t W = t.w * kSuper, H = t.h * kSuper;
+    const float fs = f * static_cast<float>(kSuper); // samples a texel
+    const auto srcX = [&](uint32_t X) { return static_cast<float>(s.x0) + ((static_cast<float>(X) + 0.5f) / fs - 1.0f / f); };
+    const auto srcY = [&](uint32_t Y) { return static_cast<float>(s.y0) + ((static_cast<float>(Y) + 0.5f) / fs - 1.0f / f); };
+    std::vector<uint8_t> state(size_t(W) * H, 0); // 1 face, 2 side
+    std::vector<float> grey(size_t(W) * H, 0.0f);
+    for (uint32_t Y = 0; Y < H; ++Y) {
+        for (uint32_t X = 0; X < W; ++X) {
+            const float x = srcX(X), y = srcY(Y);
+            if (At(s, s.solid, x, y) < 0.5f) continue;
+            const float fill = At(s, s.fill, x, y), rim = At(s, s.rim, x, y);
+            const float line = std::max(0.0f, 1.0f - fill - rim), all = std::max(1e-3f, fill + rim + line);
+            const float tv = std::clamp((y - static_cast<float>(s.y0)) / hs, 0.0f, 1.0f);
+            const float uv = std::clamp((x - static_cast<float>(s.x0)) / ws, 0.0f, 1.0f);
+            const size_t k = size_t(Y) * W + X;
+            state[k] = 1;
+            grey[k] = (fill * FillGrey(tv, uv) + rim * RimGrey(tv)) / all;
+        }
+    }
+    const uint32_t steps = std::clamp(static_cast<uint32_t>(std::ceil(std::max(ex, ey) * fs)), 2u, 512u);
+    for (uint32_t j = 1; j <= steps; ++j) {
+        const float d = static_cast<float>(j) / static_cast<float>(steps);
+        const int dx = static_cast<int>(std::lround(d * ex * fs)), dy = static_cast<int>(std::lround(d * ey * fs));
+        for (uint32_t Y = static_cast<uint32_t>(std::max(0, dy)); Y < H; ++Y) {
+            for (uint32_t X = static_cast<uint32_t>(std::max(0, dx)); X < W; ++X) {
+                const size_t k = size_t(Y) * W + X;
+                if (state[k] != 0 || state[size_t(Y - dy) * W + (X - dx)] != 1) continue;
+                // Its tone from the face's edge it comes from: facing right darker, facing down lighter.
+                const float qx = srcX(X - dx), qy = srcY(Y - dy);
+                const float gx = At(s, s.soft, qx + 1.0f, qy) - At(s, s.soft, qx - 1.0f, qy);
+                const float gy = At(s, s.soft, qx, qy + 1.0f) - At(s, s.soft, qx, qy - 1.0f);
+                const float len = std::sqrt(gx * gx + gy * gy);
+                const float nx = len > 1e-4f ? -gx / len : 0.0f; // (outward: towards the clear side)
+                state[k] = 2;
+                grey[k] = kSideDown + (kSideRight - kSideDown) * Smooth(nx, 0.55f, 0.85f);
+            }
+        }
+    }
+    for (uint32_t py = 0; py < t.h; ++py) {
+        for (uint32_t px = 0; px < t.w; ++px) {
+            float sum = 0.0f, cover = 0.0f;
+            for (uint32_t sy = 0; sy < kSuper; ++sy) {
+                for (uint32_t sx = 0; sx < kSuper; ++sx) {
+                    const size_t k = size_t(py * kSuper + sy) * W + (px * kSuper + sx);
+                    if (state[k] == 0) continue;
+                    sum += grey[k];
+                    cover += 1.0f;
+                }
+            }
+            const size_t k = size_t(py) * t.w + px;
+            t.alpha[k] = cover / static_cast<float>(kSuper * kSuper);
+            t.grey[k] = cover > 0.0f ? sum / cover : 0.0f;
+        }
+    }
+    return t;
+}
+
+// The eight tiles one above the other in guest memory (IA8: 4x4 tiles of alpha, intensity).
+struct Atlas {
+    uint32_t image = 0, w = 0, h = 0;
+    float ph = 0;                       // the tiles' ink height in pixels
+    struct Slot {
+        uint32_t x = 0, y = 0, w = 0, h = 0; // texels, the ink and 1 clear texel round it
+    };
+    std::array<Slot, kTiles> slots{};
+};
+std::vector<Atlas> g_atlases; // by size (a few at most: the sizes a game's player counts need)
+bool g_failed = false;
+std::array<std::optional<Shape>, kTiles> g_shapes;
+
+// The atlas for an ink height of `ph` pixels (made once per size, within 12% of it; at most 4 sizes a game).
+const Atlas* AtlasFor(CpuContext* ctx, float ph) {
+    ph = std::clamp(ph, 16.0f, 128.0f);
+    const Atlas* best = nullptr;
+    for (const Atlas& a : g_atlases) {
+        if (best == nullptr || std::fabs(a.ph - ph) < std::fabs(best->ph - ph)) best = &a;
+    }
+    if (best != nullptr && (std::fabs(best->ph - ph) <= 0.12f * ph || g_atlases.size() >= 4 || g_failed)) return best;
+    if (g_failed) return nullptr;
+    const auto t0 = std::chrono::steady_clock::now();
+    for (uint32_t i = 0; i < kTiles; ++i) {
+        if (!g_shapes[i]) g_shapes[i] = LoadShape(kArt[i]);
+        if (!g_shapes[i]) {
+            RT_LOGF("cup-twist", "digits: %s not read from the disc (or not RGB5A3): the game's own text%c", kArt[i], 10);
+            g_failed = true;
+            return best;
+        }
+    }
+    std::array<Tile, kTiles> tiles;
+    Atlas a;
+    a.ph = ph;
+    uint32_t w = 0, h = 0;
+    for (uint32_t i = 0; i < kTiles; ++i) {
+        tiles[i] = Render(*g_shapes[i], ph);
+        a.slots[i] = {0, h, tiles[i].w, tiles[i].h};
+        w = std::max(w, tiles[i].w);
+        h += tiles[i].h + 2;
+    }
+    w = (w + 3) & ~3u;
+    h = (h + 3) & ~3u;
+    const uint32_t bytes = w * h * 2;
+    const uint32_t heap = twist_coins::SystemHeap(ctx);
+    const uint32_t room = IsGuestPointer(heap) && (Memory::Read16(heap + 28) & 1u) == 0 ? twist_coins::HeapCall(ctx, heap, 36, 4) : 0u;
+    const uint32_t image = room > bytes * 2 ? twist_coins::HeapAlloc(ctx, heap, bytes, 32) : 0u;
+    if (image == 0) {
+        RT_LOGF("cup-twist", "digits: no room for the digits' picture (%u bytes, %u free on the system heap %08X)%c", bytes, room, heap, 10);
+        g_failed = true;
+        return best;
+    }
+    std::vector<uint8_t> tex(bytes, 0);
+    for (uint32_t i = 0; i < kTiles; ++i) {
+        const Tile& t = tiles[i];
+        for (uint32_t yy = 0; yy < t.h; ++yy) {
+            for (uint32_t xx = 0; xx < t.w; ++xx) {
+                const uint32_t X = a.slots[i].x + xx, Y = a.slots[i].y + yy;
+                const size_t at = ((size_t(Y / 4) * (w / 4) + X / 4) * 16 + (Y % 4) * 4 + X % 4) * 2;
+                const size_t k = size_t(yy) * t.w + xx;
+                tex[at] = static_cast<uint8_t>(std::lround(std::clamp(t.alpha[k], 0.0f, 1.0f) * 255.0f));
+                tex[at + 1] = static_cast<uint8_t>(std::lround(std::clamp(t.grey[k], 0.0f, 1.0f) * 255.0f));
+            }
+        }
+    }
+    for (uint32_t i = 0; i < bytes; ++i) Memory::Write8(image + i, tex[i]);
+    a.image = image, a.w = w, a.h = h;
+    g_atlases.push_back(a);
+    RT_LOGF("cup-twist", "digits: 0-5, +1 and -1 drawn from Coin Runners' pictures at %.0f px: %ux%u texels, %u bytes at %08X (%.0f ms)%c", ph, w, h,
+            bytes, image, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), 10);
+    return &g_atlases.back();
+}
+
+// ---- the panes ----
+constexpr const char* kPaneName = "twist_digit";
+constexpr uint32_t kGlbMtx = 0x84;     // nw4r::lyt::Pane: its global matrix (3x4 floats, row by row)
+constexpr uint32_t kGlbAlpha = 0xB9;
+constexpr uint32_t kMatColours = 0x10, kMatColoursSize = 0x28; // Material: its 3 TEV colours (s10) and 4 constant colours
+struct Mtx2 {
+    float a = 1, b = 0, tx = 0, c = 0, d = 1, ty = 0; // x' = a x + b y + tx, y' = c x + d y + ty
+};
+Mtx2 Glb(uint32_t pane) {
+    Mtx2 m;
+    m.a = Memory::ReadFloat32(pane + kGlbMtx + 0), m.b = Memory::ReadFloat32(pane + kGlbMtx + 4), m.tx = Memory::ReadFloat32(pane + kGlbMtx + 12);
+    m.c = Memory::ReadFloat32(pane + kGlbMtx + 16), m.d = Memory::ReadFloat32(pane + kGlbMtx + 20), m.ty = Memory::ReadFloat32(pane + kGlbMtx + 28);
+    return m;
+}
+float ScaleY(const Mtx2& m) { return std::sqrt(m.b * m.b + m.d * m.d); }
+// A global point in `m`'s local units.
+void ToLocal(const Mtx2& m, float gx, float gy, float& x, float& y) {
+    const float det = m.a * m.d - m.b * m.c;
+    if (std::fabs(det) < 1e-9f) {
+        x = y = 0.0f;
+        return;
+    }
+    const float dx = gx - m.tx, dy = gy - m.ty;
+    x = (m.d * dx - m.b * dy) / det;
+    y = (-m.c * dx + m.a * dy) / det;
+}
+// The centre of a pane's box in its own units (its origin per its base position: +0xBA, 3 across x 3 down).
+void BoxCentre(uint32_t pane, float& x, float& y) {
+    const uint32_t base = Memory::Read8(pane + 0xBA);
+    const float w = Pane(pane).Width().Get(), h = Pane(pane).Height().Get();
+    x = (base % 3 == 0) ? 0.5f * w : (base % 3 == 2) ? -0.5f * w : 0.0f;
+    y = (base / 3 == 0) ? -0.5f * h : (base / 3 == 2) ? 0.5f * h : 0.0f;
+}
+bool ChainVisible(uint32_t pane) {
+    for (uint32_t p = pane, i = 0; IsGuestPointer(p) && i < 12; p = Memory::Read32(p + 0x0C), ++i) {
+        if ((Pane(p).Flags().Get() & Pane::kFlagVisible) == 0) return false;
+    }
+    return true;
+}
+
+std::map<uint32_t, uint32_t> g_panes;   // by control: its digit pane
+std::array<float, kMaxScreens> g_countH{}, g_countTextH{}; // per screen: the count's digit and text heights (global units)
+
+// Before `ctrl` draws: its text pane `text` shown as `tile` in the lap's finish, coloured as `lap` (that screen's lap
+// digit, its race_null picture). `centreX`: a global x to centre on (the coins), else NaN. `owner` the screen, `pop`
+// for the "+1" / "-1". False (the text left as the game draws it) when the digits can't be shown.
+bool Show(CpuContext* ctx, uint32_t ctrl, uint32_t text, uint32_t lap, uint32_t tile, float centreX, size_t owner, bool pop) {
+    if (!IsGuestPointer(text) || !IsGuestPointer(lap) || KindOf(lap) != PaneKind::Picture || tile >= kTiles || owner >= kMaxScreens) return false;
+    // The size: the lap digit's ink on screen; the pop as much smaller as its text is than the count's.
+    const Mtx2 lapM = Glb(lap), textM = Glb(text);
+    const float lapH = kLapInk * Pane(lap).Height().Get() * ScaleY(lapM);
+    float h = lapH;
+    if (pop) {
+        const float popTextH = Memory::ReadFloat32(text + kTextBoxFontH) * ScaleY(textM);
+        if (g_countH[owner] <= 0.0f || g_countTextH[owner] <= 0.0f) return false; // (the count first)
+        h = g_countH[owner] * popTextH / g_countTextH[owner];
+    } else {
+        g_countH[owner] = lapH;
+        g_countTextH[owner] = Memory::ReadFloat32(text + kTextBoxFontH) * ScaleY(textM);
+    }
+    if (!(h > 0.0f) || ScaleY(textM) <= 1e-6f) return false;
+    uint32_t sw = 0, sh = 0;
+    AuroraGetSurfaceSize(&sw, &sh);
+    const Atlas* atlas = AtlasFor(ctx, g_countH[owner] * static_cast<float>(sh != 0 ? sh : 1080u) / 456.0f);
+    if (atlas == nullptr) return false;
+    uint32_t& pane = g_panes[ctrl];
+    const auto named = [](uint32_t p) {
+        for (uint32_t i = 0; kPaneName[i] != 0; ++i) {
+            if (Memory::Read8(p + 0xBC + i) != static_cast<uint8_t>(kPaneName[i])) return false;
+        }
+        return true;
+    };
+    if (pane != 0 && (Memory::Read32(pane + 0x0C) != text || !named(pane))) pane = 0; // (its layout gone)
+    if (pane == 0) {
+        pane = twist_coins::MakePicture(ctx, ctrl, text, lap, atlas->image, atlas->w, atlas->h, 3 /*IA8*/, kPaneName, true);
+        RT_LOGF("cup-twist", "digits: pane %08X on %s %08X (from the lap's %08X)%c", pane, pop ? "pop" : "count", ctrl, lap, 10);
+        if (pane == 0) return false;
+    }
+    // The texture (the atlas for this size may be a new one).
+    const uint32_t gx = Memory::Read32(Memory::Read32(pane + 0x28) + twist_coins::kMatGxMem);
+    if (IsGuestPointer(gx) && Memory::Read32(gx) != atlas->image) {
+        Memory::Write32(gx + 0x00, atlas->image);
+        Memory::Write16(gx + 0x08, static_cast<uint16_t>(atlas->w));
+        Memory::Write16(gx + 0x0A, static_cast<uint16_t>(atlas->h));
+    }
+    // The lap's colours: its corners and its material's.
+    for (uint32_t i = 0; i < 16; i += 4) Memory::Write32(pane + twist_coins::kPicVtxColours + i, Memory::Read32(lap + twist_coins::kPicVtxColours + i));
+    const uint32_t lapMat = Memory::Read32(lap + 0x28), mat = Memory::Read32(pane + 0x28);
+    if (IsGuestPointer(lapMat) && IsGuestPointer(mat)) twist_coins::Copy(mat + kMatColours, lapMat + kMatColours, kMatColoursSize);
+    // Size and place, in the text's units: `h` high, centred on the text's box (across: on `centreX` when given).
+    const Atlas::Slot& s = atlas->slots[tile];
+    const float inkH = static_cast<float>(s.h - 2), unit = h / inkH / ScaleY(textM); // text units a texel
+    float cx = 0.0f, cy = 0.0f;
+    BoxCentre(text, cx, cy);
+    if (!std::isnan(centreX)) {
+        const float gy = textM.c * cx + textM.d * cy + textM.ty;
+        float lx = 0.0f, ly = 0.0f;
+        ToLocal(textM, centreX, gy, lx, ly);
+        cx = lx;
+    }
+    Pane p(pane);
+    p.Width().Set(static_cast<float>(s.w) * unit);
+    p.Height().Set(static_cast<float>(s.h) * unit);
+    p.TransX().Set(cx);
+    p.TransY().Set(cy);
+    p.ScaleX().Set(1.0f);
+    p.ScaleY().Set(1.0f);
+    const uint32_t tc = Memory::Read32(pane + twist_coins::kPicTexCoords + 4);
+    const float u0 = static_cast<float>(s.x) / atlas->w, u1 = static_cast<float>(s.x + s.w) / atlas->w;
+    const float v0 = static_cast<float>(s.y) / atlas->h, v1 = static_cast<float>(s.y + s.h) / atlas->h;
+    const float uv[8] = {u0, v0, u1, v0, u0, v1, u1, v1};
+    for (uint32_t i = 0; i < 8; ++i) Memory::WriteFloat32(tc + i * 4, uv[i]);
+    // Shown as the text is, with its alpha (written to the pane's global alpha too: this frame's is already worked out).
+    const bool shown = ChainVisible(text);
+    p.Flags().Set(static_cast<uint8_t>(shown ? (p.Flags().Get() | Pane::kFlagVisible) : (p.Flags().Get() & ~Pane::kFlagVisible)));
+    p.Alpha().Set(255);
+    Memory::Write8(pane + kGlbAlpha, Memory::Read8(text + kGlbAlpha));
+    // The text drawn clear (the glyph drawer multiplies its colour's alpha in).
+    Memory::Write32(text + kTextBoxColorTop, Memory::Read32(text + kTextBoxColorTop) & 0xFFFFFF00u);
+    Memory::Write32(text + kTextBoxColorBottom, Memory::Read32(text + kTextBoxColorBottom) & 0xFFFFFF00u);
+    return true;
+}
+void Forget(uint32_t ctrl) { g_panes.erase(ctrl); }
+} // namespace twist_digits
+} // namespace
