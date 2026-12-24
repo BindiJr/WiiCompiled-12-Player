@@ -346,6 +346,10 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
     seats 1 to N but keep their own number's colours on the HUD, balloons, map, results and podium rows (`front_end::OwnNumber`; doc 11). The
     controllers' player lights show the seat, as does the P-tag in the reconnect window during the race (known, left as it is: Dec 24).
     With 2 to 4 racers both TVs show the same picture, as in any race that small.
+  - Its page shows each racer's 3D model on their vehicle, one size for all (the user, Dec 24: the icons "clearly weren't made to be that
+    big"), as does the plate on The night is over for a single winner who is still here. They are the pick pages' models (doc 102),
+    drawn on these two pages only; "front end: page 8: 3 models up after N frames" in the log says when. No model: the icon near its own size.
+    The section after the race is made for everyone, not its racers alone (`FrontEndModelCopyPlayers`), or players 5-12 have no model.
   - Everyone else sits out: their controllers read nothing until the end page. Then every seat, rule, team and split is as it was
     (`SuddenBegin`, `SuddenEnd` in `menu_front_end_cups.part.h`).
   - A leader who left before the last race isn't in it. Only one leader still here: they win with no race. None here: the tie stands, and
