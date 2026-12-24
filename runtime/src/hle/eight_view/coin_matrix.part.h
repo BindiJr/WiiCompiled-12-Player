@@ -518,10 +518,12 @@ extern "C" void CoinStack_ct_80888620(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80888620, CoinStack_ct_80888620, "CoinStack_ct_80888620");
 
+void CupTwistPointUpdate(uint32_t ctrl, const std::function<void()>& next); // cup_twist_hud.part.h: a VS race's twist coins
+
 // CtrlRaceBattlePoint::OnUpdate (USA 0x807E3888): note the control by its HUD slot.
 extern "C" void CtrlRaceBattlePoint_OnUpdate_807ed134(CpuContext* ctx) {
     const uint32_t ctrl = ctx->gpr[3];
-    MKW_GUEST_NEXT(807ED134)(ctx);
+    CupTwistPointUpdate(ctx->gpr[3], [&] { MKW_GUEST_NEXT(807ED134)(ctx); });
     if (CoinMatrixOn() && IsGuestPointer(ctrl)) {
         const uint32_t slot = Memory::Read8(ctrl + kCtrlHudSlot);
         if (slot < kHudStacks) {

@@ -627,14 +627,17 @@ REGISTER_NATIVE_WRAPPER_AS(0x805E9268, MainLayout_Draw_805e9268, "MainLayout_Dra
 // in the race scenario), updated, drawn into that screen's cell, then pointed back and updated again.
 bool EightViewMenuBeforeControlDraw(uint32_t control); // eight_view_menu.cpp: false = not drawn now (per-TV pages)
 void EightViewMenuAfterControlDraw(uint32_t control);  // eight_view_menu.cpp
+void ResultsVrBeforeDraw(CpuContext* ctx, uint32_t ctrl); // results_music.part.h
 extern "C" void LayoutUIControl_Draw_8063db84(CpuContext* ctx) {
     const uint32_t ctrl = ctx->gpr[3];
     if (!EightViewMenuBeforeControlDraw(ctrl)) { // (the other TV's control in this pass, doc 92 stage 2)
         return;
     }
     const SavedRegs regs = SaveRegisters(ctx);
+    ResultsVrBeforeDraw(ctx, ctrl); // a results row's VR in place of its points (results_music.part.h)
     MKW_GUEST_NEXT(8063DB84)(ctx);
     EightViewMenuAfterControlDraw(ctrl);
+    CupTwistAfterControlDraw(ctx, ctrl, regs); // the cup twist's coin stack over a count (cup_twist_hud.part.h)
     if (g_wipeRedrawing || !HudForSpectators() || g_state.nativeScreens < 3) {
         return;
     }

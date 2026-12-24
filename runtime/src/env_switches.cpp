@@ -39,6 +39,10 @@ constexpr Entry kSwitches[] = {
     {"MKW_CAPTURE_STEPS", Tier::Diagnostic},
     {"MKW_CORE_PLACEMENT", Tier::Setting},
     {"MKW_CUP_TWIST", Tier::Test},
+    {"MKW_CUP_TWIST_GREY", Tier::Kill},
+    {"MKW_CUP_TWIST_PROBE", Tier::Diagnostic},
+    {"MKW_CUP_TWIST_SHADOW", Tier::Kill},
+    {"MKW_CUP_TWIST_STACK", Tier::Kill},
     {"MKW_DRAW_REPLAY", Tier::Kill},
     {"MKW_DRAW_REPLAY_BYREF", Tier::Kill},
     {"MKW_DRAW_REPLAY_NATIVE", Tier::Kill},
@@ -141,6 +145,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_MENU_INTERPOLATION", Tier::Test},
     {"MKW_MENU_LAYOUT_DATA", Tier::OptIn},
     {"MKW_MENU_RULES", Tier::Test},
+    {"MKW_MINIMAP_9P", Tier::Test},
     {"MKW_MIRROR_WINDOW", Tier::OptIn},
     {"MKW_MODS_DIR", Tier::OptIn},
     {"MKW_NIGHT_RACER_LIGHTING", Tier::Test},
@@ -240,6 +245,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_TEST_TEAM_PICKS", Tier::Test},
     {"MKW_TEST_TRIGGER", Tier::Test},
     {"MKW_TEST_TRIGGER_LOG", Tier::Diagnostic},
+    {"MKW_TEST_TWIST_COINS", Tier::Test},
     {"MKW_TEXTURE_DETAIL", Tier::Test},
     {"MKW_TIMEBASE_TRACE", Tier::Diagnostic},
     {"MKW_TRIGGER_CLICK", Tier::Setting},
@@ -256,6 +262,8 @@ constexpr Entry kSwitches[] = {
     {"MKW_VIEW_CHECK", Tier::Diagnostic},
     {"MKW_VIEW_MATRIX_BATCH", Tier::OptIn},
     {"MKW_VI_DISPLAY_LOCK", Tier::Kill},
+    {"MKW_VR_PROBE", Tier::Diagnostic},
+    {"MKW_VR_RESULTS", Tier::Kill},
 };
 
 // kSwitches is sorted by name (checked once in Apply), so this is a binary search.

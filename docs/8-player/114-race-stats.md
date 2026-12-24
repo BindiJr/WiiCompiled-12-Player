@@ -328,3 +328,90 @@ What the gaps need:
 - **Unnamed hits** (`other`: types 1, 6, 13, 17): course hazards. For Bounty, Giant killer and Revenge they never pay
   (no attacker). For Untouchable it's a rule to pick.
 
+
+### 7.4 As built (`w/cup-twist-race`, Dec 23, 2026)
+
+**The twist.** `runtime/src/hle/cup_twist.h`: `Twist` (Off, Bounty, GiantKiller, Revenge, Slipstream, Untouchable),
+`SetTwist` (the menus call it, after resolving Random), `CurrentTwist`, `TwistName`, `CoinsThisRace(racer)` (the final
+count stays readable after the race until the next one starts). Test switch `MKW_CUP_TWIST=<name>` forces one;
+`MKW_CUP_TWIST_PROBE=1` logs every coin and the HUD placement. VS and team VS only: off in battle.
+
+**Counting** (`runtime/include/cup_twist_rules.h`, pure, unit-tested by `runtime/tests/cup_twist_rules_tests.cpp`).
+Read only: it runs in the race recorder's hooks (`race_stats.cpp`), which now also run with `MKW_RACE_STATS=0` when a
+twist is set. The rules as built:
+- One throw pays once, at the most any of its hits is worth. A pooled item object's address seen again more than
+  3 s (`kThrowSpan`, 180 steps) after its last hit is a new throw.
+- Self-hits never pay. A teammate's hit (team VS) neither pays nor costs. 5 coins at most a race, 0 at least.
+- Bounty 1 an item hit. Giant killer 1 for hitting someone ahead, 2 if they are 1st (places read in the same step).
+  Revenge 2 for hitting anyone who hit you and whom you haven't paid back since (paying back clears it; their hit on
+  you is owed back). Slipstream 1 per 120 steps of rising slipstream charge.
+- Untouchable starts at 5 and loses 1 per item hit taken, a star/mega/bullet bump included and a self-hit included;
+  lightning and course hazards don't cost.
+- Lightning: paid to whoever used lightning within 3 steps of the hit (settled up to 3 steps late). POW: the last POW
+  used in the 4 s before. Star, mega and bullet bumps (damage type 3): the racer who used one of the three in the last
+  11 s and is nearest the victim by race completion, within 0.006 laps. **[run]** In a 12-player Bounty race with the
+  three given to everyone every 5 s, the chosen racer was 0.0001-0.0027 laps from the victim, other candidates
+  usually 0.01 or more: reliable enough to pay.
+- The race file gets `"twist"` in its header and `"twist","coins"` in each racer's summary when a twist is set.
+
+**Display** (`eight_view/cup_twist_hud.part.h`; nothing runs with the twist Off).
+- Your own count is the game's own Coin Runners count (`CtrlRaceBattlePoint`, its digits) and its "+1" pop
+  (`CtrlRaceBattleAddPoint`), built on the VS HUD pages by bit 0x80 of `GetEnabledCtrlRaceBases`, as battle builds them.
+  Both read RaceinfoPlayer `+0x22` (the battle score, unused in VS): during their update each racer's `+0x22` holds
+  its coins and is put back right after. The pop reads it only in a battle game mode (else a leftover register: junk
+  numbers), so its update runs with the mode set to battle and put back. The same bit builds the team score bar:
+  hidden. A fall in the count (Untouchable) pops "-1" by the game's own rule.
+- Placement (the user's rules, Dec 23): there is **no minimap while a twist is on** (doc 117), so every count goes
+  flush in the **bottom corner opposite the place**, at every player count, one TV or two: as far in from the side
+  and the bottom as the lower of the place and lap is from its own side and the bottom (level with the lap in the
+  small grids). Where a lap or item window is in that corner (2 players' bottom screen: the lap), it goes directly
+  above it, as long as the number and a full 5-coin stack fit in the cell (give or take a tenth of it). The number
+  sits at the same place whatever the coins; the stack rises above it, the "+1" pop-up above the stack. 1-4 screens:
+  the game's own controls, moved through their inner pane (the place measured as if its slide-in were done, the lap
+  and item window as drawn once the race runs); 5-12: the HUD solver's cells and obstacles. Not avoided: the name
+  balloons, which move with the karts. `MKW_TEST_TWIST_COINS=0,1,3,5` shows those counts instead (pictures).
+- **Player colours and look** (user, Dec 23): the number and its "+1"/"-1" are Coin Runners' own digits
+  (mario_font_number_red, its 3 RGB5A3 sheets), made as the place's own picture and tinted by that screen's place
+  gradient (the "position" pane's corner vertex colours), players 1-12 and Team VS alike: no colour of ours. The place
+  ("position", measured Dec 23) is an IA4 picture: a flat grey fill (170) whose alpha fades towards its top and bottom
+  (0.16 at the top, solid from 36% to 57% of its height, 0.30 at the bottom), a solid white rim and a solid black
+  outline; its shadow "position_sha" is the same picture in black at pane alpha 150, 6 left and 7 down in its 64-high
+  pane, on right-hand screens too. So each digit texel becomes: outline black and solid; the pale rim white (the
+  gradient's bright end); the red-to-yellow fill the place's grey with the place's fade down that digit's height; its
+  darker bevel solid and darker. The font's sheets are written so for the twist race and put back when it isn't
+  shown. The count's shadow is the place's. The "+1" pop is the game's own (message 1902's style); "-1" in the same.
+  Height: as Coin Runners' own at 12 (coin-3600). Coins stay gold. `MKW_CUP_TWIST_GREY=0`: the older balloon-font
+  text; `MKW_CUP_TWIST_SHADOW=0` drops the shadow.
+- **Coin stack** (Coin Runners' look): one flat gold coin per coin over the count, at most 5 (none at 0). The game's
+  own stack can't be used in VS: a VS race has no coin manager (`CoinMgr_Init` never runs), and the stack is placed and
+  drawn by it. So the count's own control is drawn again once per coin (`LayoutUIControl::Draw`, from the draw hook in
+  wipe.part.h), its text switched with `SetMessage` to the font's coin U+F068 through the name balloons' tag
+  processor (that reaches the extension font), squashed to an ellipse, a dark copy under each for the edge, then the
+  number put back. Nothing is loaded and nothing written to race memory; twist Off draws nothing. Draws: two per coin,
+  at most 10 per screen, 120 at 12 players, plus one shadow draw per count and pop-up (24). `MKW_CUP_TWIST_STACK=0`
+  turns the stack off.
+- **VR on the results page** (doc 115; `vr.h`): after a VS race each row shows the player's VR change in `get_point`,
+  the new VR in `total_score` and "VR" for its "pts", as the same row does online; untagged players and CPUs get
+  blank fields. Display only: the points are still counted. The game counts its points up in those fields
+  (CtrlRaceResult::OnUpdate), so the texts are set again with `SetTextBoxMessage` just before each row draws (the
+  draw hook in wipe.part.h), for rows filled by `CtrlRaceResult::Fill` while the race scene is live: not the TV
+  tower's rows, not battle, not the standings after the scene. Three shared custom text entries. Twist on or off.
+  `MKW_VR_RESULTS=0` turns it off.
+- **The VR file** `UserData\Stats\vr.txt` (`vr_file.h`, unit test `mkw_vr_file_tests`): a `vr\t1` header, then
+  "tag id, race VR, battle VR" a line, every line ending in a newline. Written whole to `vr.txt.new` and renamed over
+  the old one as the race ends, so closing the game right after the results loses nothing. A file that doesn't read
+  cleanly (a bad line, cut short) is copied to `vr.txt.unreadable-<time>`; once that copy is on disk at full size it is
+  repaired: the ratings that read are kept, a tag whose line didn't gets its last VR from its own race history (each
+  summary line in `Stats/tags/<id>.jsonl` carries `"vr"` and `"vrChange"` when the race counted for the tag: the last
+  "vs" line for race VR, the last "battle" line for battle VR), else 5000 (logged per tag), and the next race saves a
+  clean file. A later version's file, or one that couldn't be read or copied aside, is never written over that session.
+  (The tag ids file keeps its stricter rule: it says who is who.) Checked Dec 23 on copies: a second game started from
+  the first one's VR for every tag; a tag that sat out kept its VR; a file cut short (two tags lost) came back from the
+  history (4896 and 5026), the race built on them and saved a clean file, and a restart read it and went on.
+  Not avoided: the name balloons, which move with the karts.
+- The name balloon over each kart reads "name <coin>N": the player's tag (doc 112) if they have one, else the
+  character's name (English; a Mii reads "Medium Mii" and so on: its own name isn't read yet), the font's coin U+F068,
+  the count. One custom text entry per racer, rewritten when the count changes. (The balloon's second text box was
+  tried first: its message never lands, the coin seen there is its default glyph.)
+- Pictures: `D:/mariokart_8_player/notes/scoring/build/twist-bounty-*` (2, 4, 8, 12 players, Bounty,
+  `MKW_TEST_HUD_POPUP=1`).

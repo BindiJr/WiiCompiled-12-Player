@@ -89,6 +89,16 @@ target_include_directories(mkw_controller_mapping_rules_tests PRIVATE "${MKW_TES
 target_compile_features(mkw_controller_mapping_rules_tests PRIVATE cxx_std_17)
 add_test(NAME mkw_controller_mapping_rules_tests COMMAND mkw_controller_mapping_rules_tests)
 
+add_executable(mkw_cup_twist_rules_tests "${MKW_TEST_RUNTIME_DIR}/tests/cup_twist_rules_tests.cpp")
+target_include_directories(mkw_cup_twist_rules_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
+target_compile_features(mkw_cup_twist_rules_tests PRIVATE cxx_std_17)
+add_test(NAME mkw_cup_twist_rules_tests COMMAND mkw_cup_twist_rules_tests)
+
+add_executable(mkw_vr_file_tests "${MKW_TEST_RUNTIME_DIR}/tests/vr_file_tests.cpp")
+target_include_directories(mkw_vr_file_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
+target_compile_features(mkw_vr_file_tests PRIVATE cxx_std_17)
+add_test(NAME mkw_vr_file_tests COMMAND mkw_vr_file_tests)
+
 add_executable(mkw_discord_presence_protocol_tests
     "${MKW_TEST_RUNTIME_DIR}/tests/discord_presence_protocol_tests.cpp")
 target_include_directories(mkw_discord_presence_protocol_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")

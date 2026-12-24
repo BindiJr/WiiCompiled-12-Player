@@ -86,7 +86,7 @@ struct Row {
     uint32_t place = 0;
     int32_t finishMs = -1; // -1: no finish time (battle)
     uint32_t points = 0, total = 0;
-    int32_t team = -1; // 0 blue, 1 red, -1 no teams
+    int32_t team = -1; // 0 red, 1 blue, -1 no teams (as drawn: the game's own names for them mislead, menu_team_select.part.h)
 };
 
 struct Race {
@@ -156,7 +156,7 @@ std::string CsvRow(const std::string& mode, const Race& race, const Row& r) {
     line += std::to_string(r.racer + 1) + "," + Csv(DisplayName(r)) + "," + Csv(NameOf(kCharacters, r.character));
     line += "," + Csv(NameOf(kVehicles, r.vehicle)) + "," + std::to_string(r.place) + "," + TimeText(r.finishMs);
     line += "," + std::to_string(r.points) + "," + std::to_string(r.total) + ",";
-    line += r.team == 0 ? "Blue" : r.team == 1 ? "Red" : "";
+    line += r.team == 0 ? "Red" : r.team == 1 ? "Blue" : "";
     return line + "\n";
 }
 
@@ -199,7 +199,7 @@ std::string TableText(const Set& set) {
     }
     for (int32_t team = teams ? 0 : -1; team <= (teams ? 1 : -1); ++team) {
         if (teams) {
-            out += team == 0 ? "Blue #3070ff\n" : "\nRed #e03030\n";
+            out += team == 0 ? "Red #e03030\n" : "\nBlue #3070ff\n";
         }
         for (const Line& l : lines) {
             if (l.team == team) {
@@ -348,6 +348,9 @@ std::string ResultsExportSetId(uint32_t& race) {
     return results_export::g_set.csv.stem().string();
 }
 void RaceStatsOnPointsUpdated(uint32_t scenario); // race_stats.cpp
+namespace vr {
+void OnRaceEnd(CpuContext* ctx, uint32_t scenario); // vr.h
+}
 
 // RacedataScenario::UpdatePoints(scenario) (USA 0x80529E08, PAL 0x8052E950).
 extern "C" void RacedataScenario_UpdatePoints_8052e950(CpuContext* ctx) {
@@ -357,6 +360,7 @@ extern "C" void RacedataScenario_UpdatePoints_8052e950(CpuContext* ctx) {
         results_export::OnPointsUpdated(scenario);
     }
     if (mkw::IsGuestPointer(scenario)) {
+        vr::OnRaceEnd(ctx, scenario);       // name tags' VR (vr.h): first, so the race's summaries carry it
         RaceStatsOnPointsUpdated(scenario); // (does nothing with MKW_RACE_STATS=0)
     }
 }
