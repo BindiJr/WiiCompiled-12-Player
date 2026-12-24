@@ -2935,9 +2935,10 @@ void DrawTable(bool over) {
     const bool nightEnd = over && night.over;
     const int withCups = nightEnd ? static_cast<int>(std::count_if(rows.begin(), rows.begin() + count, [](const TableRow& t) { return t.coins > 0; })) : 0;
     const bool gapped = withCups > 0 && withCups < count;
-    // The end tables: each winner's row larger, not only lit (the user, Dec 24).
+    // The end tables: each winner's row larger, not only lit, and the night's a little for anyone with a cup (the user, Dec 24).
     const int winners = over ? static_cast<int>(std::count_if(rows.begin(), rows.begin() + count, [](const TableRow& t) { return t.live; })) : 0;
-    const EndRows size = EndRowsFor(count, winners, gapped ? kNightGap : 0);
+    const int others = std::max(withCups - winners, 0);
+    const EndRows size = EndRowsFor(winners, others, count - winners - others, gapped ? kNightGap : 0);
     const int w = over ? at.tableW : at.w;
     int top = kCupTop;
     const bool showCoins = cup.coins && !nightEnd;
@@ -2947,11 +2948,12 @@ void DrawTable(bool over) {
         SetClass("cuR" + n, "hide", i >= count);
         if (i >= count) continue;
         const TableRow& t = rows[static_cast<size_t>(i)];
-        // (`out`: a larger row's pieces stay where the others' are; `grown`: how far its last column's words start sooner, to
+        // (`out`: a larger row is wider, its pieces stay where the others' are; `grown`: how far its last column's words start sooner, to
         // end where the others' do. What ordered them, before the cups, stays small.)
-        const bool big = over && t.live && size.big > size.h;
-        const int h = big ? size.big : size.h, out = big ? kWinnerOut : 0;
-        const float small = static_cast<float>(size.h) / 56.0f, k = static_cast<float>(h) / 56.0f;
+        const int h = over && t.live ? size.win : nightEnd && t.coins > 0 ? size.cup : size.low;
+        const int out = h == size.low ? 0 : t.live ? kWinnerOut : kCupOut;
+        const int more = 100 * h / size.low - 100; // (% larger, up to 25: the place, face and tag closer together by it)
+        const float small = static_cast<float>(size.low) / 56.0f, k = static_cast<float>(h) / 56.0f;
         const auto grown = [&](int wide) { return static_cast<int>(static_cast<float>(wide) * (k - small)); };
         if (gapped && i == withCups) top += kNightGap;
         SetBox("cuR" + n, at.x - out, top, w + 2 * out, h);
@@ -2962,16 +2964,16 @@ void DrawTable(bool over) {
         // (Across: the places of the mockup, squeezed or spread with the page past the names.)
         const auto x = [&](int x16) { return over ? x16 * w / 1190 + out : at.At(x16); };
         const int name = (t.team >= 0 ? 124 : 272) + out, first = nightEnd ? (t.words != nullptr ? nc.words : nc.points - NightColumns::kPointsW) - 8 + out : over ? (showCoins ? x(780) : x(960)) : x(800);
-        PlaceText("cuP" + n, 0, 104 + out - (big ? 4 : 0), h, 52 * k, (right + st).c_str(), t.rank > 0 ? Ordinal(t.rank) : "");
+        PlaceText("cuP" + n, 0, 104 + out - more * 4 / 25, h, 52 * k, (right + st).c_str(), t.rank > 0 ? Ordinal(t.rank) : "");
         SetClass("cuF" + n, "hide", t.team >= 0);
         SetClass("cuT" + n, "hide", t.team >= 0 || !t.playing);
         if (t.team < 0) {
-            const int face = std::min(h * 52 / 56, 60), th = big ? std::min(40, h - 8) : std::min(34, h - 8), tw = big ? 90 : 78;
-            SetBox("cuF" + n, 146 + out - face / 2 - (big ? 2 : 0), (h - face) / 2 - 2, face, face);
+            const int face = std::min(h * 52 / 56, 60), th = std::min(34 + more * 6 / 25, h - 8), tw = 78 + more * 12 / 25;
+            SetBox("cuF" + n, 146 + out - face / 2 - more * 2 / 25, (h - face) / 2 - 2, face, face);
             SetSrc("cuF" + n, NightFace(*t.player, t.playing));
             SetClasses("cuT" + n, "tag p" + std::to_string(t.player->port + 1) + (t.playing ? "" : " hide"));
-            SetBox("cuT" + n, 180 + out - (big ? 6 : 0), (h - th) / 2 - 2, tw, th);
-            SetProp("cuT" + n, "font-size", th > 34 ? "42dp" : "36dp");
+            SetBox("cuT" + n, 180 + out - more * 6 / 25, (h - th) / 2 - 2, tw, th);
+            SetProp("cuT" + n, "font-size", std::to_string(36 + more * 6 / 25) + "dp");
             SetProp("cuT" + n, "line-height", std::to_string(th - 4) + "dp");
             SetText("cuT" + n, "P" + std::to_string(t.player->port + 1));
         }
@@ -3013,7 +3015,7 @@ void DrawTable(bool over) {
     // The line under the last one who can still win (when someone can't).
     const bool line = !over && canWin > 0 && canWin < count;
     SetClass("cuLine", "hide", !line);
-    if (line) SetBox("cuLine", at.x, kCupTop + canWin * size.pitch - 5, w, 5);
+    if (line) SetBox("cuLine", at.x, kCupTop + canWin * (size.low + 6) - 5, w, 5);
     for (const char* id : {"cuS", "cubtn0", "cubtn1"}) SetClass(id, "hide", !over || (id[2] == 'b' && id[5] == '1' && night.over));
     const std::string cupName = cup.last ? std::string("Last cup") : "Cup " + std::to_string(cup.number);
     const char* const race = cup.battle ? "battle" : "race";

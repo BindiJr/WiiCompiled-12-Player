@@ -334,6 +334,11 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
   and a leader who had left before it says "left"; with one leader still here the plate says "3 cups, the last leader here". "Last cup" stays
   on the plate, smaller and dimmer than the winner. `NightColumnsFor` and `CupRowsFor` (`front_end_layout.h`), `DrawTable`. The other tables
   (after each race, Cup is over) are as they were: points do decide those.
+- **Winners' rows are larger too** (the user, Dec 24: "not just highlighted but also bigger", and "everyone who has won a cup"). On The night
+  is over a winner's row is 25% higher than the lowest, anyone else's with a cup 12%, wider with it; everyone with a cup: one size, only the
+  winner larger. On Cup N is over only the cup's winners grow. The heights share the table's room (`EndRowsFor`), a normal row 56 px at most;
+  none goes under 38 px: past that the differences shrink evenly for all. The points or "sudden death" before the cups stay small. The
+  table after each race is as it was.
 - **Sudden death** (the user, Dec 23: "the night shouldn't end til there's a sudden death race between those two people"): a night level on
   **cups** isn't over. After the last cup's ceremony the "Sudden death" page shows the leaders for 5 seconds (the first of them can skip it
   with A), they race each other once, that race has its ceremony, and The night is over names its winner ("3 cups, then sudden death").

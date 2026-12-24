@@ -92,14 +92,25 @@ int main() {
             const CupRows r2 = CupRowsFor(n, kNightGap);
             if (n * r2.pitch + kNightGap > kCupBottom - kCupTop || r2.h < 38) Fail("night over: the rows", width, n, {});
         }
-        for (int n = 1; n <= kCupRowsMost; ++n) { // the end tables with 0 to n winners' rows larger
-            for (int big = 0; big <= n; ++big) {
-                for (const int gap : {0, kNightGap}) {
-                    const EndRows r3 = EndRowsFor(n, big, gap);
-                    if ((n - big) * r3.pitch + big * (r3.big + 6) + gap > kCupBottom - kCupTop || r3.h < 38 || r3.big < r3.h) Fail("end table: the rows", width, n, {big, gap, r3.h, r3.big});
-                    if (big == 1 && n > 1 && n <= 12 && r3.big < r3.h * 120 / 100) Fail("end table: the winner's row", width, n, {});
+        for (int won = 0; won <= kCupRowsMost; ++won) { // the end tables: every mix of winners, others with a cup, and the rest
+            for (int cups = 0; won + cups <= kCupRowsMost; ++cups) {
+                for (int rest = won + cups == 0 ? 1 : 0; won + cups + rest <= kCupRowsMost; ++rest) {
+                    const int n = won + cups + rest, gap = won + cups > 0 && rest > 0 ? kNightGap : 0;
+                    const EndRows e = EndRowsFor(won, cups, rest, gap);
+                    const Rect what{won, cups, e.low, e.win};
+                    if (won * e.win + cups * e.cup + rest * e.low + 6 * n + gap > kCupBottom - kCupTop) Fail("end table: too high", width, n, what);
+                    if (e.low < kRowLeast || e.low > 56 || e.cup < e.low || e.win < e.cup) Fail("end table: the heights", width, n, what);
+                    if (rest == 0 && e.cup != e.low) Fail("end table: everyone with a cup, one size", width, n, what);
+                    if (n <= 12 && won > 0 && won < n && (e.low < 44 || e.win * 100 < e.low * 122 || (rest > 0 && cups > 0 && e.cup * 100 < e.low * 109))) Fail("end table: the steps", width, n, what);
                 }
             }
+        }
+        // (1 of 12 with cups, 4 of 12, all 12, three level at the top, a team of 6, 2 players, all 12 level.)
+        struct Mix { int won, cups, rest; EndRows e; };
+        for (const Mix& m : {Mix{1, 0, 11, {53, 59, 66}}, Mix{1, 3, 8, {52, 58, 65}}, Mix{1, 11, 0, {54, 54, 67}}, Mix{3, 1, 8, {50, 56, 62}},
+                             Mix{6, 0, 6, {48, 53, 60}}, Mix{1, 0, 1, {56, 62, 70}}, Mix{12, 0, 0, {56, 56, 56}}}) {
+            const EndRows e = EndRowsFor(m.won, m.cups, m.rest, m.won + m.cups > 0 && m.rest > 0 ? kNightGap : 0);
+            if (e.low != m.e.low || e.cup != m.e.cup || e.win != m.e.win) Fail("end table: a mix", width, m.won, {m.cups, e.low, e.cup, e.win});
         }
         if (cp.x - kWinnerOut < s.left || cp.x + cp.tableW + kWinnerOut + 8 > cp.sideX) Fail("end table: the winner's row is wider", width, 0, {});
         const NightColumns nc = NightColumnsFor(cp.tableW);
