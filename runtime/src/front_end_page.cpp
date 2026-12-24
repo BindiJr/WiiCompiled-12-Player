@@ -3057,9 +3057,9 @@ void DrawTable(bool over) {
         const cup_score::Player* const best = standing.empty() ? nullptr : &standing[0];
         SetText("cuH", leaders > 1 ? "Tonight is a tie" : "Tonight's winner");
         if (best != nullptr && !night.won.empty()) {
-            // The winner's face, or all of theirs: one row of up to 6, else two.
+            // The winner's face, or all of theirs, near the icons' own size: one row of up to 6, else two.
             const int faces = std::min(leaders, 12), across = faces > 6 ? (faces + 1) / 2 : faces;
-            const int pitch = std::min(faces > 6 ? 90 : 190, (at.sideW - 30) / across), face = pitch - (faces > 1 ? 6 : 10);
+            const int pitch = std::min(faces > 6 ? 90 : kSuddenIcon + 10, (at.sideW - 30) / across), face = pitch - (faces > 1 ? 6 : 10);
             for (int i = 0; i < faces; ++i) {
                 const int row = i / across, inRow = row == 0 ? across : faces - across;
                 // (One winner here: their 3D model on their vehicle, over the plate's middle; its picture's edges are empty.)
