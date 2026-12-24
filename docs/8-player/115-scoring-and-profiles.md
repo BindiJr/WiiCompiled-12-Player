@@ -181,6 +181,86 @@ name then leaves the lists, and player 1 can bring it back under Deleted names.
 `w/race-stats`: the ids sit in their own file, `name-tag-ids.txt`, beside the names, so an older build can't drop them.
 A deleted name's id is marked `gone` and never given to a new player. Bringing the name back takes the same id again.
 
+### 7.1 Second round of mockups (Dec 24, 2026; waiting for the user's pick, nothing built)
+
+Pictures: `notes/scoring/build/53` to `58` (`115-scoring/mock_players.py`; names and numbers are examples).
+
+- **What it's for:** see who has played and how they're doing, and rename or delete a name tag.
+- **In and out:** a Players button under Change rules on Join; B goes back. Whoever pressed it steers, and the highlight has
+  their colour. Everyone else sees the same page, on every TV. If their controller goes, the reconnect window shows as usual.
+- **A (recommended):** a grid of names, 3 across and 18 at a time, with the highlighted one's details beside it. A goes to
+  Rename and Delete there. **B:** names only, 5 across and 30 at a time; A opens a second page with the details.
+- **Rename** opens the name keyboard we have, with the name in it. The permanent id and the history stay.
+- **Delete** asks first: Keep is selected, and Delete needs A held for 2 s. "Deleted (2)" is the last card: player 1 picks a
+  name there to bring it back.
+- **Who may:** as above. Otherwise both buttons are grey and the bottom line says why.
+- **Guests** have no card and no VR.
+- **Numbers, all recorded today** (doc 114): VR now and best, races, wins, top 3s, last race, most picked character, who they
+  finish ahead of most, who hits them most. **Cups won needs new recording**, so it isn't drawn.
+- **Later work it touches:** a button layout saved per name tag would fit as one more row beside the name. Names in the
+  results export should be written with the permanent id, so a rename doesn't split a player in two.
+
+### 7.2 Third round: pages instead of a scroll bar (Dec 24, 2026; mockups only)
+
+The user on 7.1: good, but the scroll bar "feels really out of place on a Wii". Pictures: `notes/scoring/build/60` to `64`.
+
+- **What the game does with long lists** (translated code and the layouts): whole pages, an arrow button at each side of the
+  list (`common_w016_yajirushi_left`, `common_w021_yajirushi_right`: `SheetSelectControl`) and, on the friend roster and the
+  ghost list, "1 / 6" as text (`common_w104_page_number`). Left and right on the D-pad press the arrows; a pointer clicks them.
+
+  | List | A page | At the ends | After a flip |
+  |---|---|---|---|
+  | Friend roster | 5 | No arrow | The first name |
+  | Mii select | 10 | No arrow | The first Mii |
+  | Ghost list | 1 ghost page at a time | Goes round to the start | Not checked |
+
+- **Layout A now:** 18 names a page (3 x 6), the game's arrows at the sides, "2 / 3" under the grid. No arrow where there is
+  no page; none at all, and no count, with one page. The last page's empty places stay empty: names never shift by a row.
+- **At a page's edge:** right from the last column goes to the next page, same row, first column; left from the first column
+  goes back to the same row, last column. No name there: the nearest one. The game always goes to the first name; keeping the
+  row is ours, since our grid has three columns. The pointer clicks an arrow and stays where it is.
+- **The character icon** is drawn at the cards' size, no longer blown up; the name and VR are bigger instead.
+- **Other scrolling lists in our menus:** no drawn scroll bar anywhere. One list scrolls: the name tag list on Join (5 rows,
+  small up and down arrows, a row at a time). Mockup 64 pages it: 3 names, New tag, then the arrows and the page. The cost:
+  a name fewer at a time, and left / right flips pages instead of jumping a letter. The settings window is a desktop
+  window with ordinary scroll bars, not one of the game's pages.
+
+### 7.3 Everyone browses at once, on one TV or two (Dec 24, 2026; mockups, nothing built)
+
+The user's decision: both TVs show the same page, each with only its own players' cursors, and nobody steers for the others.
+Pictures: `notes/scoring/build/67` to `71` (`115-scoring/mock_players_tv.py`).
+
+- **Cursors:** the course page's own: an edge in the player's colour with their number on top, the edge shared out when several
+  are on one card. A card is wide enough for all 12 numbers, so there is no "+3" (68).
+- **The order (new):** tonight's names first, in player order, then everyone else A to Z. Each cursor starts on its own name
+  (a guest's on the first card). All 12 are on page 1, so nobody flips a page to find themselves. The order stays as it is
+  until the page is opened again: a rename moves no card under anyone's cursor.
+- **Pages:** each TV has its own. Anyone flips it, for that TV; the others' cursors keep their place on the new page. For a
+  third of a second after a flip, A and further flips do nothing, so nobody acts on a name they didn't mean.
+- **The panel:** one a TV, "P9 is looking at" and an edge in P9's colour. It follows whoever moved last, but stays at least 2 s
+  on one player, or it would flicker with 12 moving. A takes it at once. It stays with a player who is on its buttons, until
+  B or 10 s without a press.
+- **One change at a time, both TVs:** rename, delete or bringing a name back. Meanwhile the buttons are grey everywhere and the
+  bottom line says "P4 is renaming Riley" (69). The keyboard is Join's, where it is on Join: over the panel, on that player's
+  TV only, with every card still in view. 30 s without a press cancels it, so nobody can hold it for the night.
+- **After a delete:** cursors and panels on that name go to the next one, or the one before if it was the last.
+- **Leaving:** B takes your cursor off; A puts it back. The page closes when the last cursor goes, or on player 1's B from the
+  names. Player 1's B is refused while someone else is changing a name.
+- **The clash with Join:** B on Join leaves the game. So no B on this page is passed on to Join, a second B with the cursor off
+  does nothing, and the B that closes the page must be let go before Join listens.
+- **Opening:** player 1, as Go and Change rules, and only once nobody is naming on Join: it covers Join for everyone. A
+  controller that hasn't joined does nothing here.
+- **A controller that drops:** its rename or delete is cancelled first (the name as it was, the others free to change
+  theirs); then the reconnect window, as on every page.
+
+**Which TV is yours.** Players opens from Join, and Screen Settings comes after it. Until then the game only guesses: the first
+half of the players on TV 1, the rest on TV 2 (later in the night, last time's picks if the same people are in). Someone
+watching the other TV wouldn't find their cursor. So **Y moves your cursor to the other TV**, for this page only. An uneven
+split needs nothing more: 8 and 4 is 8 cursors on one page and 4 on the other.
+
+**Other shapes:** 4:3 is 2 across, 12 a page, so tonight's 12 fill page 1 (70); its keyboard covers the second column. 21:9 is
+5 across, 30 a page (71). Two TVs of different shapes: TV 2 shows TV 1's layout with black bars, as all our pages do now.
+
 ## 8. Order to build
 
 1. The permanent id per name, before many races are recorded.
