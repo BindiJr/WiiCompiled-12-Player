@@ -506,8 +506,8 @@ img.model { width: 116dp; height: 116dp; }
 .crow .cr { top: 0dp; text-align: right; }
 .crow .cl { top: 0dp; text-align: left; }
 .crow.left { opacity: 0.55; }
-.crow .sub { opacity: 0.75; }
-.crow .none { opacity: 0.4; }
+.crow .sub { opacity: 0.88; }
+.crow .none { opacity: 0.65; }
 .crow.tred { border: 3dp #d23c32; }
 .crow.tblue { border: 3dp #3c8cf0; }
 #cuLine { height: 5dp; background-color: #ffe03c; }
@@ -2810,12 +2810,12 @@ void DrawSudden() {
         SetClasses("sdC" + n, "sdc pl p" + std::to_string(p.port + 1));
         SetBox("sdC" + n, r.x, r.y, r.w, r.h);
         // Their 3D model on their vehicle (the user, Dec 24: the icons aren't made to be that big), one size for all, its
-        // wheels (91% down its picture) on the name's strip. No model: the icon, near its own size.
+        // wheels (94% down its picture) on the name's strip. No model: the icon, near its own size.
         constexpr int kStrip = kSuddenStrip;
         SetBox("sdB" + n, 0, 0, r.w - 4, r.h - 4);
         const std::string model = PosedModel(seated.port);
         const int s = model.empty() ? kSuddenIcon : c.model;
-        SetBox("sdF" + n, (r.w - 4 - s) / 2, r.h - kStrip - 4 - (model.empty() ? s : s * 91 / 100), s, s);
+        SetBox("sdF" + n, (r.w - 4 - s) / 2, r.h - kStrip - 4 - (model.empty() ? s : s * 94 / 100), s, s);
         SetSrc("sdF" + n, model.empty() ? NightFace(seated, true) : model);
         models += model.empty() ? 0 : 1;
         SetClasses("sdT" + n, "tag p" + std::to_string(p.port + 1));
@@ -3066,8 +3066,8 @@ void DrawTable(bool over) {
                 const cup_score::Player& w1 = standing[static_cast<size_t>(i)];
                 const std::string model = faces == 1 && night.Playing(w1.id) && front_end::CardOf(w1.port) == w1.card ? PosedModel(w1.port) : std::string();
                 if (!model.empty()) {
-                    const int s = std::min((at.sideW - 20) * 100 / 72, kWinnerHigh * 100 / TallPercent(w1.card, front_end::VehicleOf(w1.port)));
-                    SetBox("cuW0", at.sideW / 2 - s / 2, 264 - s * 91 / 100, s, s);
+                    const int s = std::min((at.sideW - 20) * 100 / 78, kWinnerHigh * 100 / TallPercent(w1.card, front_end::VehicleOf(w1.port)));
+                    SetBox("cuW0", at.sideW / 2 - s / 2, 262 - s * 94 / 100, s, s);
                     SetSrc("cuW0", model);
                     break;
                 }

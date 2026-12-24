@@ -596,8 +596,8 @@ constexpr int kWinnerHigh = 188;   // the night's winner on the side plate, over
 constexpr SuddenCards SuddenCardsFor(const CupPage& at, int players, int tall = 71) { // (tall: the tallest one's TallPercent)
     const int across = players > 6 ? (players + 1) / 2 : std::max(players, 1), rows = players > 6 ? 2 : 1;
     const int w = std::min(440, (at.w + 20) / across - 20), h = rows == 2 ? 294 : 440;
-    // (A figure on its vehicle takes 72% of its picture's width at most, and `tall`% of its height over the wheels.)
-    return {across, w, h, 20, std::min(w * 100 / 72, (h - kSuddenStrip - 14) * 100 / tall)};
+    // (A figure on its vehicle takes up to 74% of its picture's width, and `tall`% of its height over the wheels.)
+    return {across, w, h, 20, std::min(w * 100 / 78, (h - kSuddenStrip - 14) * 100 / tall)};
 }
 constexpr Rect SuddenCard(const CupPage& at, const SuddenCards& c, int players, int i) {
     const int row = i / c.across, inRow = std::min(c.across, players - row * c.across), wide = inRow * (c.w + c.step) - c.step;
@@ -619,7 +619,7 @@ constexpr NightColumns NightColumnsFor(int tableW) {
     c.cups = std::min(1080 * tableW / 1190, tableW - NightColumns::kCupsUnitW - 18);
     c.cupsUnit = c.cups + 9;
     c.right = std::max(850 * tableW / 1190, std::min(850, c.cups - NightColumns::kCupsW - 10));
-    c.unit = c.right - NightColumns::kUnitW;
+    c.unit = c.right - 34; // ("pts" ends where the words do; its box has some to spare)
     c.points = c.unit - 7;
     c.words = c.right - std::min(250, (c.right - c.name) * 47 / 100);
     return c;
