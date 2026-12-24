@@ -537,14 +537,15 @@ $cases = @(
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: start: 8 players, 1 TV, teams, course 0x[0-9A-F]{2}, section 0x2B', 'front end: test: Quit', 'front end: battle vehicles: every player on a standard kart or bike',
                   'front end: teams: red 2 3 5 7, blue 1 4 6 8', 'front end: race teams: B R R B R B R B .*\(the picks\)'); Forbid = @('not a standard kart or bike', 'NOT the picks', 'front end: screens \(') }
-    # A battle start puts players 9-12 on the battle karts: their kart archives are loaded again with the drivers riding.
+    # A battle start puts players 9-12 on the battle karts. The closing menu loaded their kart archives again with the drivers riding.
     # Until Dec 22, 2026 the drivers kept the freed archives' animations and the game stopped there (menu_models.part.h,
-    # DriverOffKartAnims).
+    # DriverOffKartAnims). Since Dec 24 the closing menu leaves its models alone (FrontEndLeaving): no reload may show, and the
+    # battle's racers have everyone's own battle vehicle.
     @{ Name = 'FEBATTLE12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit'; MKW_TEST_FRONT_END_MODE = '2'; MKW_TEST_DISPLAYS = '2' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: start: 12 players, 2 TVs, teams, course 0x[0-9A-F]{2}, section 0x2B', 'front end: battle vehicles: every player on a standard kart or bike',
-                  'menu: player 9''s driver off the old karts'' animations', 'menu: player 12''s karts \(.*-allkart_BT\) loaded', 'race screens 4 -> 12', 'front end: test: Quit')
-       Forbid = @('not a standard kart or bike', 'NOT the picks') }
+                  'race screens 4 -> 12', 'front end: race racers: 00/01 07/01 02/14 0A/13 0F/01 08/00 06/12 0D/12 03/14 09/14 0B/14 16/14', 'front end: test: Quit')
+       Forbid = @('not a standard kart or bike', 'NOT the picks', 'driver off the old karts'' animations') }
     @{ Name = 'FECOIN8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit'; MKW_TEST_FRONT_END_MODE = '3' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: start: 8 players, 1 TV, teams, course 0x[0-9A-F]{2}, section 0x2B', 'front end: test: Quit') }
