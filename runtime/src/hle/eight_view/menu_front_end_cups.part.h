@@ -368,6 +368,34 @@ void BackFromRace(bool finished) {
 
 // The game's own totals (menu racers +0xD8 / +0xDA) when a cup goes on with other racers in the slots: the players' from
 // the cup, a CPU's from 0.
+// The starting order is the places of the race before, by racer, and must be 1 to N: GMData::HandlePositionTracking
+// (0x8052EB90) files each racer under theirs. With no CPUs, 2 left of 4 with places 3 and 4 had it write through a racer who
+// isn't there; someone who wasn't in that race has place 0. Then those here line up by their own last places, the rest after.
+void WriteStartOrder(const mkw::RaceScenario& menu) {
+    const uint32_t n = CpusOff() ? std::min<uint32_t>(g_fe.players, mkw::kRacerCount) : mkw::kRacerCount;
+    const auto at = [&](uint32_t r) { return menu.Player(r).Address() + kRacerPlaces; };
+    uint32_t seen = 0;
+    for (uint32_t r = 0; r < n; ++r) seen |= 1u << (Memory::Read16(at(r)) & 0x1Fu);
+    if (seen == ((1u << n) - 1u) << 1) return;
+    std::array<uint32_t, mkw::kRacerCount> was{};
+    uint32_t ports = g_fe.joined;
+    for (uint32_t r = 0; r < n; ++r, ports &= ports - 1) {
+        was[r] = 100 + r; // (a CPU, or not in the last race: behind those who were)
+        if (r >= g_fe.players || ports == 0) continue;
+        const uint32_t port = static_cast<uint32_t>(std::countr_zero(ports));
+        for (const cup_score::Row& row : g_night.cup.rows) {
+            if (g_cup.id[port] != 0 && row.id == g_cup.id[port] && row.place > 0) was[r] = static_cast<uint32_t>(row.place);
+        }
+    }
+    std::string log;
+    for (uint32_t r = 0; r < n; ++r) {
+        uint32_t place = 1;
+        for (uint32_t o = 0; o < n; ++o) place += was[o] < was[r] ? 1u : 0u;
+        Memory::Write16(at(r), static_cast<uint16_t>(place << 8 | place));
+        log += " " + std::to_string(place);
+    }
+    RT_LOGF("eight-view", "front end: not the race before's racers: they line up%s%c", log.c_str(), 10);
+}
 void WriteCupTotals(const mkw::RaceScenario& menu) {
     if (!g_cup.resumed) { // (the total before the race: what it is now, so WatchPoints sees only this race's)
         for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {

@@ -685,6 +685,7 @@ void MarkLastRace(bool loading = false);
 uint32_t PodiumSection(uint32_t from, uint32_t to);                          // menu_front_end_podium.part.h
 bool PodiumStep(CpuContext* ctx, uint32_t section, PADStatus* statuses); // (the award ceremony after a cup)
 void WriteCupTotals(const mkw::RaceScenario& menu);
+void WriteStartOrder(const mkw::RaceScenario& menu);
 uint32_t CupTwist();
 bool RaceEnded();
 void ToCharacters() {
@@ -1354,6 +1355,7 @@ void WriteScenario() {
     } else {
         WriteCupTotals(menu);
     }
+    WriteStartOrder(menu);
     // The teams' battle wins (the balls over the standings) are kept in SectionParams, and only the game's own main
     // menu clears them (MainMenu::OnActivate USA 0x8083179C), which we never pass: a second set began with the first
     // one's wins. As many balls as the set has battles (+100, the game's own "wins" rule).
