@@ -143,6 +143,8 @@ constexpr uint32_t kTextBoxFontH = 0xEC;    // font size: height
 constexpr uint32_t kTextBoxLength = 0xFE;   // u16
 } // namespace
 
+#include "cup_twist_coins.part.h" // the coin stack: Coin Runners' own coins
+
 // Each frame (CtrlRaceNameBalloon::UpdatePosition): the balloon's name text becomes "name <coin>N" (the player's tag,
 // else the character's name; ShowNameTag's player rule), set again when the count changes.
 void CupTwistBalloonCoins(CpuContext* ctx, uint32_t balloon) {
@@ -273,8 +275,12 @@ bool TwistGreyOn() {
     }();
     return on;
 }
-float TwistStackHeight(uint32_t /*owner*/, float countH) {
-    if (!TwistStackOn() || TwistGreyOn()) return 0.0f; // (no stack drawn over the game's digits yet: no room kept)
+// The room kept above the count's text for the stack (layout units): with the game's digits, up to the 5-coin stack's
+// top (twist_coins, root units above the count's root; `countTop` the text's top there, `scale` the root's scale);
+// with our own text, the old stack's.
+float TwistStackHeight(uint32_t /*owner*/, float countTop, float scale, float countH) {
+    if (!TwistStackOn()) return 0.0f;
+    if (TwistGreyOn()) return std::max(0.0f, twist_coins::FullTop() - countTop) * scale;
     return (kCoinGap + kCoinE + kCoinThick + kCoinStep * (kCoinStackMax - 1)) * countH;
 }
 } // namespace
@@ -430,7 +436,7 @@ void PlaceTwistCoins14(uint32_t ctrl) {
     const float bottom = r.top - r.h + endGap;
     const float sx = Pane(countPane).ScaleX().Get(), sy = Pane(countPane).ScaleY().Get();
     const float popH = popPane != 0 && !popBox.Empty() ? popBox.H() * Pane(popPane).ScaleY().Get() : 0.0f;
-    const float stackH = TwistStackHeight(owner, (count->y1 - count->y0) * sy); // room for the coin stack above the count
+    const float stackH = TwistStackHeight(owner, count->y1, sy, (count->y1 - count->y0) * sy); // room for the coin stack above the count
     const float edge = right ? r.x + r.w - sideGap : r.x + sideGap; // the count's outer side
     // The column: the count, the coin stack above it, the pop-up above the stack. `yy`: the column's bottom.
     const auto column = [&](float yy) {
@@ -562,7 +568,7 @@ bool PlaceTwistCoins(uint32_t pane, const HudControl& c, uint32_t owner, const R
     const float popScale = (g_twistBaseScale[owner][1] > 0.0f ? g_twistBaseScale[owner][1] : g_twistBaseScale[owner][0]) * element;
     const float innerX = outerLeft ? right - sideGap : left + sideGap;
     const float popH = popBox != nullptr ? popBox->H() * popScale : 0.0f;
-    const float stackH = TwistStackHeight(owner, countBox->H() * countScale);
+    const float stackH = TwistStackHeight(owner, countBox->y1, countScale, countBox->H() * countScale);
     // The column: the count, its coin stack above it, the pop-up above the stack.
     const auto column = [&](float y) {
         SolvedElem count = Pin(*countBox, countScale, !outerLeft, innerX, true, y);
@@ -616,6 +622,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x80633A90, VSHUD_GetEnabledCtrlRaceBases_80633a90, "
 
 // CtrlRaceBattlePoint::Init (USA 0x807E37EC): the count it starts from.
 extern "C" void CtrlRaceBattlePoint_Init_807ed098(CpuContext* ctx) {
+    twist_coins::Forget(ctx->gpr[3]); // (a new control: its stack pane is made again)
     WithCoinsAsScores([&] { MKW_GUEST_NEXT(807ED098)(ctx); });
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807ED098, CtrlRaceBattlePoint_Init_807ed098, "CtrlRaceBattlePoint_Init_807ed098");
@@ -970,6 +977,7 @@ void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl) {
     if (!TwistGreyOn()) return; // (Coin Runners' red digits)
     TintTwistText(root, PlaceRootOf(owner));
     SwapToGrey(ctx);
+    if (!pop) twist_coins::Show(ctx, ctrl, root, PlaceRootOf(owner), static_cast<uint32_t>(std::max<int32_t>(0, g_twistLastShown[o])));
     if (TwistProbe()) {
         static uint32_t s_swapLog = 0;
         if (s_swapLog++ < 40) {
@@ -995,7 +1003,12 @@ void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl) {
         MKW_GUEST_FUNC(8063DB84)(ctx); // LayoutUIControl::Draw(control, pass), the game's own (not this hook)
         *ctx = saved;
     };
+    // (The stack has no shadow in Coin Runners: hidden while the text's is drawn.)
+    const uint32_t coins = pop ? 0u : twist_coins::PaneOf(ctrl);
+    const uint8_t coinFlags = coins != 0 ? Pane(coins).Flags().Get() : 0;
+    if (coins != 0) Pane(coins).Flags().Set(static_cast<uint8_t>(coinFlags & ~Pane::kFlagVisible));
     layer(1.0f, -d * kShadowLeft, -d * kShadowDown, kShadowColour);
+    if (coins != 0) Pane(coins).Flags().Set(coinFlags);
     t.ScaleX().Set(sx);
     t.ScaleY().Set(sy);
     t.TransX().Set(tx);
