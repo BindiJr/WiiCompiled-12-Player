@@ -206,6 +206,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_TEST_SCREEN_CHOICE` | test | no | `runtime/src/hle/eight_view/menu_screen_settings.part.h` (doc 92 L6: `1,1,2,2,...` gives each player a display, 1 left or 2 right, as if chosen on Screen Settings; with `MKW_DUAL_DISPLAY=1` the race split follows it; a `b` in it: player 1 backs out of Screen Settings once, 2 s after it shows) |
 | `MKW_TEST_SHARED_PLAYER` | test |  | `runtime/src/hle/boot_menu.cpp` (2-12: on the shared menu pages the menu boot's presses come from that player's controller instead of port 1; L7) |
 | `MKW_TEST_DISPLAYS` | test | no | `runtime/src/hle/eight_view/menu_screen_settings.part.h` (doc 92 L6: the number of displays Screen Settings sees, instead of aurora's `AuroraDisplayCount`; `2` fakes a second display for headless tests) |
+| `MKW_TEST_PICK_IDLE` | test | no | `runtime/src/hle/eight_view/menu_front_end_countdown.part.h` (doc 102 8.8: `3,8` = the players who never pick, so the pick countdown runs to zero; `0` nobody; `4x` on a Mii that never loads; `6m` on the Mii card) |
 | `MKW_DUMP_FST` | diagnostic |  | `runtime/src/hle/storage/dvd.cpp:743` |
 | `MKW_EIGHT_VIEW_ALERTLOG` | diagnostic |  | `runtime/src/hle/eight_view/divider.part.h:203` |
 | `MKW_EIGHT_VIEW_AUDIOLOG` | diagnostic |  | `runtime/src/hle/eight_view/audio_2d.part.h:194` |
