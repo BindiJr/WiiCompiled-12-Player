@@ -317,6 +317,11 @@ void FreeExtraKarts(CpuContext* ctx) {
 // straight to the cup and course selects) don't have, so their pictures there stayed empty. Their picks
 // from earlier go into the new bank the same way, once it has started: the driver slot (the game's
 // MenuDriverModel::SetPlayerCharacter, what RequestDriverModel ends in) and the kart archive.
+// A slot that already shows someone (our front end's seats closed up): its driver off the kart's animations first. Loading
+// the new character's karts takes off whoever is in the slot by then, and the one before kept playing the freed archive's
+// (a crash as the race started: 10 players, one left between cups, Dec 24, 2026).
+void DetachExtraDriverAnims(CpuContext* ctx, uint32_t i); // menu_kart_select.part.h
+bool FrontEndLeaving();                                   // menu_front_end_models.part.h
 void PutEarlierPicks(CpuContext* ctx) {
     // Bank 2 (players 9-12) fills once their pick round has given them picks (it runs after players 1-8's pages).
     if (g_curBank > 0 && EightViewPicksPlayers() <= kEightLocals) {
@@ -334,6 +339,7 @@ void PutEarlierPicks(CpuContext* ctx) {
             continue;
         }
         if (GetBE32(Bank().driver.data() + i * 12) != character) {
+            DetachExtraDriverAnims(ctx, i);
             const CpuContext saved = *ctx;
             SwapDriverSlots(); // bank 1's slots in
             ctx->gpr[3] = drivers;
@@ -788,7 +794,7 @@ void UpdateBankModels(CpuContext* ctx, uint32_t mgr) {
     if (mgr != Bank().mgr || Bank().in || !BankReady() || Memory::Read8(mgr + 32) == 0) {
         return;
     }
-    if (!Bank().picksPut) {
+    if (!Bank().picksPut && !FrontEndLeaving()) { // (the picks just stored are the race's: this menu is on its way out)
         PutEarlierPicks(ctx);
     }
     const uint32_t drivers = DriverModels();
