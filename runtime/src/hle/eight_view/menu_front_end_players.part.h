@@ -87,9 +87,7 @@ void RenamedEverywhere(const std::string& from, const std::string& to) {
         if (t.name == from) t.name = to;
     }
     const std::lock_guard<std::mutex> lock(g_nightMutex);
-    for (cup_score::Player& p : g_night.players) {
-        if (p.tag == from) p.tag = to;
-    }
+    g_night.Rename(from, to);
 }
 void RenameOk(uint32_t port) { // (the keyboard's OK)
     TagState& t = g_tags[port];
@@ -276,11 +274,11 @@ void SwapPlayers(uint32_t a, uint32_t b) { // (two seats traded: SwapSeats)
 }
 
 // ---- The test's script ----
-// MKW_TEST_FRONT_END_DEMO=players (one screen, or MKW_TEST_DISPLAYS=2 with MKW_DUAL_DISPLAY=1), =players-drop, =players-idle,
+// MKW_TEST_FRONT_END_DEMO=players (one screen, or MKW_TEST_DISPLAYS=2 with MKW_DUAL_DISPLAY=1), =players-drop, =players-idle, =players-left,
 // with MKW_TEST_FRONT_END (everyone in) and MKW_TEST_FRONT_END_TAGS=<file>: the presses below on the players' controllers,
 // one step after another, each until it is there. Pictures fe-players-* with MKW_CAPTURE_DIR.
 struct PlayersTestStep {
-    enum Op : uint8_t { Wait, Press, Go, Hold, Shot, Drop, AllUp, AllB, End } op;
+    enum Op : uint8_t { Wait, Press, Go, Hold, Shot, Drop, Left, AllUp, AllB, End } op;
     uint32_t port = 0;
     uint16_t button = 0;     // Press, Hold
     uint32_t frames = 0;     // Wait, Hold, Shot (the button down so long first)
@@ -327,12 +325,21 @@ void PlayersTestPads(PADStatus* statuses) {
         {S::Go, 1, 0, 0, "Jamie"}, {S::Press, 1, kA}, {S::Press, 1, kA}, {S::Wait, 0, 0, 10}, {S::Press, 1, kStart}, {S::Wait, 0, 0, 10}, {S::Press, 0, kB}, {S::Wait, 0, 0, 30}, {S::End}};
     static const std::vector<S> s_idle = {{S::Wait, 0, 0, 40}, {S::Press, 0, kUp}, {S::Press, 0, kA}, {S::Wait, 0, 0, 30}, {S::Go, 3, 0, 0, "Riley"}, {S::Press, 3, kA}, {S::Press, 3, kA},
         {S::Press, 3, kB}, {S::Wait, 0, 0, 1830}, {S::Go, 1, 0, 0, "Jamie"}, {S::Press, 1, kA}, {S::Wait, 0, 0, 620}, {S::Press, 0, kB}, {S::Wait, 0, 0, 30}, {S::End}};
+    // Players 4 and 1 go for good (player 2 holds Y each time), one renaming, the other deleting; then player 2 is the first here:
+    // renames a name nobody uses, closes the page, and presses Go.
+    static const std::vector<S> s_left = {{S::Wait, 0, 0, 40}, {S::Press, 0, kUp}, {S::Press, 0, kA}, {S::Wait, 0, 0, 30}, {S::Go, 3, 0, 0, "Riley"}, {S::Press, 3, kA}, {S::Press, 3, kA},
+        {S::Press, 3, kB}, {S::Wait, 0, 0, 10}, {S::Left, 3}, {S::Wait, 0, 0, 20}, {S::Shot, 0, 0, 0, "fe-players-left4"},
+        {S::Go, 0, 0, 0, "Bailey"}, {S::Press, 0, kA}, {S::Press, 0, kRight}, {S::Press, 0, kA}, {S::Press, 0, kRight}, {S::Hold, 0, kA, 40}, {S::Left, 0}, {S::Wait, 0, 0, 150},
+        {S::Shot, 0, 0, 0, "fe-players-left1"}, {S::Go, 1, 0, 0, "Bailey"}, {S::Press, 1, kA}, {S::Press, 1, kA}, {S::Press, 1, kB}, {S::Press, 1, kStart}, {S::Wait, 0, 0, 20},
+        {S::Press, 1, kB}, {S::Wait, 0, 0, 30}, {S::Shot, 0, 0, 0, "fe-players-left-join"}, {S::Wait, 0, 0, 5}, {S::End}, {S::Press, 1, kUp}, {S::Press, 1, kUp}, {S::Press, 1, kA}, {S::Wait, 0, 0, 600}};
     const char* const test = PlayersTest();
-    if (test == nullptr || g_fe.visits != 1 || g_fe.screen != kScreenLobby) return;
-    const std::vector<S>& steps = std::strcmp(test, "players-drop") == 0 ? s_drop : std::strcmp(test, "players-idle") == 0 ? s_idle : s_all;
+    static uint32_t s_gone = 0;
+    if (test == nullptr || g_fe.visits != 1) return;
+    for (uint32_t p = 0; p < g_fe.players; ++p) statuses[p].err = (s_gone >> p & 1u) != 0 ? PAD_ERR_NO_CONTROLLER : PAD_ERR_NONE;
+    if (g_fe.screen != kScreenLobby) return;
+    const std::vector<S>& steps = std::strcmp(test, "players-drop") == 0 ? s_drop : std::strcmp(test, "players-idle") == 0 ? s_idle : std::strcmp(test, "players-left") == 0 ? s_left : s_all;
     static size_t s_step = 0;
     static uint32_t s_in = 0, s_tries = 0;
-    for (uint32_t p = 0; p < g_fe.players; ++p) statuses[p].err = PAD_ERR_NONE;
     if (s_step >= steps.size()) return;
     const S& s = steps[s_step];
     const uint32_t in = s_in++;
@@ -373,6 +380,13 @@ void PlayersTestPads(PADStatus* statuses) {
         statuses[s.port] = PADStatus{};
         statuses[s.port].err = PAD_ERR_NO_CONTROLLER;
         done = in >= s.frames;
+        break;
+    case S::Left: // (for good: player 2 holds Y in the window)
+        s_gone |= 1u << s.port;
+        statuses[s.port] = PADStatus{};
+        statuses[s.port].err = PAD_ERR_NO_CONTROLLER;
+        if (g_fe.waitPort >= 0 && g_fe.waitFrames >= 30) statuses[1].button |= kY;
+        done = (g_fe.joined >> s.port & 1u) == 0 || in > 600;
         break;
     case S::AllUp: // (every cursor to the first card)
         for (uint32_t p = 0; p < g_fe.players; ++p) {

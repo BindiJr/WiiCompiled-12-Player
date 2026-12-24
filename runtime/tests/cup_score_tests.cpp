@@ -17,6 +17,19 @@ using Results = std::vector<Result>;
 } // namespace
 
 int main() {
+    {
+        // Renamed in the middle of a night: the same player, with their cups and points.
+        Night n;
+        const uint32_t a = n.Enter(0, "Alex", 0, 8), s = n.Enter(0, "Sam", 1, 9);
+        n.players[0].cups = 2, n.players[0].points = 40, n.players[1].points = 15;
+        n.Rename("Alex", "Lex");
+        Expect(n.Enter(a, "Lex", 0, 8) == a && n.Enter(0, "Lex", 7, 8) == a && n.Find(a)->cups == 2 && n.Find(a)->points == 40, "rename: keeps cups and points, also on another controller");
+        // Sam left and was deleted; Lex takes the name, and not Sam's points.
+        n.Rename("Lex", "Sam");
+        Expect(n.Enter(a, "Sam", 0, 8) == a && n.Enter(0, "Sam", 3, 8) == a && n.Find(s)->points == 15 && n.players.size() == 2, "rename: to the name of someone who left");
+        n.Rename("Sam", "Kit");
+        Expect(n.Enter(0, "Kit", 0, 8) == a && n.Enter(0, "Sam", 1, 9) == s, "rename: away from it again, the name is the first one's");
+    }
     { // Points add up; level at the end: the last race decides.
         Night n;
         const uint32_t a = n.Enter(0, "Alex", 0, 8), b = n.Enter(0, "", 1, 9);

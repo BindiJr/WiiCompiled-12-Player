@@ -271,7 +271,10 @@ As drawn in 7.3, over Join as the rules are. What the drawings didn't settle:
 - **Deleting:** A on Delete asks "Delete Bailey?"; its Delete is held for 2 s. The name goes, its races and id stay.
 - **Deleted (N):** the last card, there only when a name is deleted. Player 1's A lists them in the panel; A on one brings
   it back with its races, VR and last picks. Refused if someone else has taken the name since.
-- **A rename** keeps the id (so races and VR), the last picks, the controller's memory and tonight's cup points.
+- **A rename** keeps the id (so races and VR), the last picks, the controller's memory and tonight's cup points and cups. A
+  new name that was a deleted player's who has left tonight doesn't bring their points (`cup_score.h` `Rename`).
+- **Carried on without** (Y held in the reconnect window): their cursor and their change go; the first player still here has
+  player 1's part (deleting, bringing back, closing, Go), and the bottom lines name them.
 - **Files:** a change writes `name-tags-ids.txt` with a mark, then `name-tags.txt`, then the ids without the mark; a change
   cut off halfway is finished when the files are next read (`front_end_profiles.cpp`).
 - **The numbers** (`player_stats.h`, `player_stats_reader.cpp`): read when the page opens, on a thread of their own, only the
@@ -282,7 +285,8 @@ As drawn in 7.3, over Join as the rules are. What the drawings didn't settle:
   part of the last column at 4:3 and 16:10.
 
 Code: `players_page.h` (the rules, unit-tested), `menu_front_end_players.part.h` (presses, changes, the test's script),
-`players` in `front_end_page.cpp` (the drawing). Checks: PLAYERS12, PLAYERS2 (two TVs), PLAYERSDROP, PLAYERSIDLE, PLAYERSMANY
+`players` in `front_end_page.cpp` (the drawing). Checks: PLAYERS12, PLAYERS2 (two TVs), PLAYERSDROP, PLAYERSIDLE, PLAYERSLEFT
+(players 4 and 1 carried on without), PLAYERSCUP (a rename in the middle of a cup, `MKW_TEST_NIGHT=2`), PLAYERSMANY
 (2000 saved races), on made-up files (`Launcher/New-PlayersFixture.ps1`), never the user's.
 
 Measured (PLAYERSMANY): the page opens in 0.06 ms of the game's thread; 2000 races are read in 0.12 s on the other one, the

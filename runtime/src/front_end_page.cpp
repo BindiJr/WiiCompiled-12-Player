@@ -2115,7 +2115,7 @@ void DrawPanel(const front_end::PlayersView& v, const front_end_layout::PlayersP
         Words("ppd" + N(i), 19, 193 + 58 * i, w - 38, 56.7f, here ? "prow t-lit ca" : "t-white ca", list && at2 < count ? v.deleted[static_cast<size_t>(at2)] : "");
     }
     std::string foot;
-    if (list) foot = !v.mayRename ? "Player 1 can bring one back." : !picking ? "A: choose one to bring back." : count > per ? std::to_string(first / per + 1) + " / " + std::to_string((count + per - 1) / per) + "   A: bring it back." : "A: bring it back.   B: done.";
+    if (list) foot = !v.mayRename ? "Player " + std::to_string(front_end::PickerPort() + 1) + " can bring one back." : !picking ? "A: choose one to bring back." : count > per ? std::to_string(first / per + 1) + " / " + std::to_string((count + per - 1) / per) + "   A: bring it back." : "A: bring it back.   B: done.";
     Words("ppq", 19, 690, w - 38, 47, "t-soft ca", foot);
 }
 int g_zone[2] = {-1, -1}; // (what Check checks)
@@ -2182,10 +2182,11 @@ void Draw(uint32_t joined) {
         SetClass("kbcaret", "hide", std::fmod(NowFrames(), 60.0f) >= 35.0f);
     }
     std::string band = v.news;
-    if (band.empty()) {
+    if (band.empty()) { // (player 1's, or whoever is first here once they have gone)
+        const std::string first = "P" + std::to_string(front_end::PickerPort() + 1);
         band = g_shape.kind == front_end_layout::Kind::Narrow ? (v.twoTvs ? "A: your name.  Y: other TV." : "A: your name.  B: cursor off.")
-               : v.twoTvs ? "A: your name.  B: cursor off.  Y: other TV.  P1's B: Join."
-                          : "A: your name's buttons.  B: cursor off.  P1's B: back to Join.";
+               : v.twoTvs ? "A: your name.  B: cursor off.  Y: other TV.  " + first + "'s B: Join."
+                          : "A: your name's buttons.  B: cursor off.  " + first + "'s B: back to Join.";
     }
     SetText("band", band);
     FitBand(at.reach);
@@ -2303,7 +2304,7 @@ void DrawLobby(uint32_t joined, uint32_t count) {
         middle("playersbtn", front_end::g_join.players.h, target == front_end::kPointPlayers);
         SetClass("jfr", "hide", true);
         const std::string hint = front_end::CupHint();
-        std::string band = hint.empty() ? std::string("A: join.  Player 1: Go, or change the rules.") : "A: join.  " + hint;
+        std::string band = hint.empty() ? "A: join.  Player " + std::to_string(front_end::PickerPort() + 1) + ": Go, or change the rules." : "A: join.  " + hint;
         if (front_end::Refused()) {
             band = "2 players or more to start.";
         } else if (const uint32_t naming = front_end::Naming(); naming != 0) {
