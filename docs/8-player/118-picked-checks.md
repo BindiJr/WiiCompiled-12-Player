@@ -33,7 +33,8 @@ one slow night now and then, and a reader for `llvm-profdata show`. Worth it if 
 1. M8, B8, M12.
 2. Cases the branch added or changed (at most 60% of the time to begin with; their worker has just run them).
 3. For each changed file, one case from each group of its rule. For each changed function, a case known to have printed
-   its log lines.
+   its log lines. A rule's `first` cases go before everything else: they catch a crash that really happened
+   there, so a merge that also touches shared files can't push them out.
 4. The cheapest set that covers all that, up to 15 minutes. **What doesn't fit is printed as "LEFT FOR THE OVERNIGHT
    RUN"**, never dropped quietly. Below 11 minutes, the time left goes to second cases.
 5. Cases added by hand come on top. They never push out a picked case, so the total can pass 15 minutes; the picked and

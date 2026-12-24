@@ -31,7 +31,7 @@ try {
             @{ files = @('docs/*'); use = 'none'; note = 'docs' }, @{ files = @('src/shared.cpp', 'aurora-main'); use = 'wide'; note = 'shared' }
             @{ files = @('src/table.cpp'); use = 'always'; note = 'every case' }, @{ files = @('src/settings.cpp'); use = 'always'; note = 'NO CASE COVERS THIS, here or overnight: look yourself' }
             @{ files = @('src/x.cpp'); need = @(, @('CHEAP', 'DEAR')) }, @{ files = @('src/y.cpp'); need = @(@('DEAR', 'BOTH'), @('CHEAP', 'BOTH')) }
-            @{ files = @('src/z.cpp'); need = @(, @('LONG')) }, @{ files = @('src/alone.cpp'); need = @(, @('ALONE', 'NEVER')) }, @{ files = @('src/new.cpp'); need = @(, @('NEW')) })
+            @{ files = @('src/z.cpp'); need = @(, @('LONG')) }, @{ files = @('src/crashed.cpp'); need = @(, @('CHEAP')); first = @('DEAR') }, @{ files = @('src/alone.cpp'); need = @(, @('ALONE', 'NEVER')) }, @{ files = @('src/new.cpp'); need = @(, @('NEW')) })
     }
     $map = Join-Path $tmp 'map.json'
     [IO.File]::WriteAllText($map, ($small | ConvertTo-Json -Depth 8), $utf8)
@@ -62,6 +62,9 @@ try {
     Assert 'what does not fit is not run, and is listed' ($r.checks -notcontains 'LONG' -and $r.left.Count -eq 1 -and $r.left[0].cases -contains 'LONG') ($r.left | ConvertTo-Json -Compress)
     $text = (& $picker -ChangedFiles 'src/z.cpp' -Map $map -MaxMinutes 5) -join "`n"
     Assert 'and the printed report says so' ($text -match 'LEFT FOR THE OVERNIGHT RUN[\s\S]*LONG') $text
+    $tight = [Math]::Round((Pick 'src/crashed.cpp').minutes, 1) + 0.1
+    $r = Pick @('src/crashed.cpp', 'src/shared.cpp') @{ MaxMinutes = $tight }
+    Assert "a rule's first case is taken before all the others" ($r.checks -contains 'DEAR' -and $r.left.Count -gt 0) $r.checks
     $r = Pick 'src/z.cpp' @{ MaxMinutes = 0 }
     Assert '-MaxMinutes 0 lifts the limit' ($r.checks -contains 'LONG' -and $r.left.Count -eq 0) $r.checks
     $r = Pick 'src/z.cpp' @{ MaxMinutes = 5; Add = 'long,w1' }

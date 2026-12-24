@@ -11,6 +11,7 @@
 # What has to be covered, most important first:
 #   1. cases the branch itself added or changed;
 #   2. each changed file, by the first rule in check-map.json that matches it: one case of each of the rule's groups.
+#      A rule's "first" cases are taken before everything else (a crash that has really happened there).
 #      "wide" files (shared by everything) ask for the wide set. A file with no rule goes by the log lines its cases
 #      printed, else by the files that include it, else it is UNMAPPED: the wide set runs and the file is named;
 #   3. each changed function's own log lines: a case that is known to have printed them.
@@ -186,7 +187,8 @@ function Resolve-File([string]$f, [string]$what, [int]$depth) {
     if ($rule) {
         $note = if ($rule.PSObject.Properties['note']) { $rule.note } else { '' }
         if ($note -like 'NO CASE COVERS*') { $script:notes.Add("${f}: $note") }
-        if ($rule.PSObject.Properties['need']) { foreach ($g in $rule.need) { Add-Need 2 $what @($g) }; return "rule: $((@($rule.need) | ForEach-Object { $_ -join '/' }) -join ' + ')" }
+        if ($rule.PSObject.Properties['first']) { foreach ($c in $rule.first) { Add-Need 0 $what @($c) } }
+        if ($rule.PSObject.Properties['need']) { foreach ($g in $rule.need) { Add-Need 2 $what @($g) }; return "rule: $(if ($rule.PSObject.Properties['first']) { "$($rule.first -join ' + ') first + " })$((@($rule.need) | ForEach-Object { $_ -join '/' }) -join ' + ')" }
         if ($rule.use -eq 'wide') { $script:wideFor.Add($f); return "wide ($note)" }
         if ($rule.use -eq 'always') { return "always set ($note)" }
         return "no game check ($note)"
@@ -237,7 +239,7 @@ function Test-Fits([string]$Name, [double]$Limit) { return $Limit -le 0 -or (Get
 $left = New-Object System.Collections.ArrayList
 # The branch's own new cases take at most 60% of the time first (its worker has just run them), so a branch with many
 # long ones still gets its files covered; whatever of them is left comes back at the end.
-foreach ($pass in @(1, 0.6), @(2, 1), @(3, 1), @(1, 1)) {
+foreach ($pass in @(0, 1), @(1, 0.6), @(2, 1), @(3, 1), @(1, 1)) {
     $rank = $pass[0]; $cap = $MaxMinutes * $pass[1]
     $open = @($needs | Where-Object { $_.Rank -eq $rank -and -not (Test-Covered $_) })
     while ($open.Count) {
