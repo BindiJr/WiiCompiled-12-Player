@@ -87,8 +87,9 @@ full run (Dec 22). For each: would the picker choose the case that shows it, at 
 | Controller page: NULL read at every menu load with 5+ players | In the logs for days; the check had no rule for NULL reads until Dec 22 | The cases, yes; the missing rule was the gap |
 
 **The cup twist bug, honestly.** It came in with fa418fd. That merge ran 25 cases and the next one 29, almost every cup
-case among them, and all passed. The picker would have missed it too, **and so would the full set overnight**: no case
-then had a twist that crashed with CPUs off and few racers for long enough. Only a new case found it. Picking cases
+case among them, and all passed. The picker would have missed it too, **and so would the full set overnight**: every
+twist race in those cases had 12 racers, the one count where the bug can't show. Only a new case found it (even now, just
+CARRYTEAM and TWIST2 race a twist with fewer). Picking cases
 well does not replace writing the missing ones; section 4.3 is the cheapest way to find those.
 
 ## 4. Could be shorter still (a list, nothing built)

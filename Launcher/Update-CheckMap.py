@@ -67,7 +67,8 @@ def settings(c, text):
                  'battle' if '=balloon' in a or 'mode=battle' in rules else 'teams' if 'mode=teams' in rules else 'race')
     cpus = set(re.findall(r'CPUs (on|off)', text))
     s['cpus'] = '/'.join(sorted(cpus, reverse=True)) if cpus else 'off' if 'cpu=none' in rules else 'on'
-    racers = sorted({int(x) for x in re.findall(r'race: twist \w+, (\d+) racers', text)})
+    # (only a race that reached its end line: the podium after a cup counts as a short "race" of its own)
+    racers = sorted({int(x) for x in re.findall(r'race: twist \w+, (\d+) racers(?:(?!race: twist)[\s\S])*?race end: twist', text)})
     s['twist'] = f"{', '.join(map(str, racers))} racers" if racers else 'no'
     return s
 
