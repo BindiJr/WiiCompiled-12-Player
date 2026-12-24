@@ -499,9 +499,9 @@ img.model { width: 116dp; height: 116dp; }
 #tplate.lastcup #trule { top: 116dp; }
 #tdouble { font-size: 92dp; line-height: 100dp; }
 #page.sudden #twist .tcard, #page.sudden #tplate { display: none; }
-.sdc { text-align: center; overflow: hidden; }
+.sdc { text-align: center; overflow: hidden; clip: always; }
 .sdn { background-color: #101014a0; }
-.sdb { position: absolute; overflow: hidden; }
+.sdb { position: absolute; overflow: hidden; clip: always; }
 #tplate #tpays { top: 288dp; right: auto; text-align: left; font-size: 64dp; line-height: 72dp; white-space: pre; }
 .crow .cr { top: 0dp; text-align: right; }
 .crow .cl { top: 0dp; text-align: left; }
@@ -2851,9 +2851,10 @@ void DrawTable(bool over) {
             t.playing = night.Playing(p.id);
             t.coins = p.cups;
             t.total = p.points;
-            // (Level on cups and points: the same place. A tie nobody is here to settle: all first. Sudden death settled the rest.)
+            // (Level on cups and points: the same place. A tie nobody is here to settle: all first. Sudden death settled the rest,
+            // also with one leader here and no race: nobody shares their first place.)
             const int place = static_cast<int>(rows.size()) + 1;
-            const bool same = !rows.empty() && rows.back().coins == t.coins && rows.back().total == t.total && place > static_cast<int>(night.sudden.rows.size());
+            const bool same = !rows.empty() && rows.back().coins == t.coins && rows.back().total == t.total && place > std::max(static_cast<int>(night.sudden.rows.size()), night.sudden.Over() ? 2 : 0);
             t.rank = nightLeaders > 1 && place <= nightLeaders ? 1 : same ? rows.back().rank : place;
             t.live = t.lit = t.rank == 1;
             rows.push_back(t);
