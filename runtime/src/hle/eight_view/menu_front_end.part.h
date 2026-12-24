@@ -2568,8 +2568,9 @@ void EightViewFrontEndRead(PADStatus* statuses) {
     const uint32_t section = CurrentSection();
     CpuContext* ctx = TryGetCpuContext();
     title_hand_off::Step(ctx, section); // the title's A: our page, not the license select (title_hand_off.cpp)
-    if (g_fe.testStart > 0) {
-        // Test: ports 1-N (up to 4) read as connected, as the menu boot's port 1 (headless has no pads there).
+    if (g_fe.testStart > 0 && !PAD_HLE_TestPadsUnplug()) {
+        // Test: ports 1-N (up to 4) read as connected, as the menu boot's port 1 (headless has no pads there). (Not when
+        // MKW_TEST_PADS unplugs one, case FERACEDROP: its virtual pads are all there but that one.)
         for (uint32_t p = 0; p < std::min<uint32_t>(g_fe.players, kNativeLocals); ++p) {
             statuses[p].err = PAD_ERR_NONE;
         }

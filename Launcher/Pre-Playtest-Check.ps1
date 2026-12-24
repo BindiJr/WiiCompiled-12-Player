@@ -418,6 +418,12 @@ $cases = @(
     @{ Name = 'SUDDENCARRY2'; CapSub = 'suddencarry2'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_SETS = '200'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_NIGHT_LEVEL = '68'; MKW_TEST_FE_PAD_DROP = 'carry,8:40:3' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 700; Until = 'front end: page 7: 7 models up'
        Expect = @('sudden death: P3 P7 race, 6 sit out', 'it is someone.s already', 'carry on without player 3\s', 'the night won by 7 .the only leader still here', 'sudden death is over: 7 players, mode 0, 1 races, everyone in their own seat', 'front end: the night is over'); Forbid = @('took the place', 'NOT in their own seat', 'text past its box', 'TEXT PAST') }
+    # A controller gone in a race from our own pages (nothing of ours there): player 2's, then player 6's. The game's window
+    # comes up, the race waits, and it goes on once they are back and press A. Pictures with MKW_CAPTURE_DIR.
+    @{ Name = 'FERACEDROP'; CapSub = 'feracedrop'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '60'; $e }) + @{ MKW_EIGHT_VIEW_PADS = '1'; MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'
+                                                                  MKW_TEST_PADS = '1800:2:OFF,2400:2:ON,2460:2:A,2520:2:A,3000:6:OFF,3600:6:ON,3660:6:A,3720:6:A'; MKW_CAPTURE_FRAMES = '1700,1900,2300,2700,3100,3500,3900' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 400; Until = 'frame-003900'
+       Expect = @('front end: start: 8 players', 'controller slot 2 not fine', 'controller slot 2 fine again', "racer 6's pad disconnected", "racer 6's pad is back"); Forbid = @('carry on without') }
     @{ Name = 'FE8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: start: 8 players, 1 TV', 'front end: test: Quit', 'front end: drift \(M Modern, C Classic\): [MC]( [MC]){7}') ; Forbid = @('Dual display canvas on') }
