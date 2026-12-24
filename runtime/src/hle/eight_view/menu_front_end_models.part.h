@@ -42,6 +42,9 @@ bool FrontEndModelCopiesWanted() {
 // starts, and people join later (Join between cups) or come back (after sudden death): made for the last race's players
 // alone, whoever joined past them had flat pictures till the next race. The race's own count is set at its start (SetMenuState).
 uint32_t FrontEndModelCopyPlayers() { return kMaxLocals; }
+// The race is starting from our page (StartRace) and the page's scene still draws: its models stay as they are. Their seats
+// may just have closed up, and the race loads its own karts from the menu racers.
+bool FrontEndLeaving() { return FrontEndModels() && g_fe.leaving && CurrentSection() == kSectionMultiMenus; }
 
 // The character asked for in each player's model (port p: model p), -1 none yet.
 std::array<int32_t, kMaxLocals> g_feModel = FilledArray<int32_t, kMaxLocals>(-1);
