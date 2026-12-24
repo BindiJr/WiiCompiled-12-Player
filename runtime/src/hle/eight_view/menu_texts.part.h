@@ -19,7 +19,9 @@ constexpr uint32_t kPositiveIdFlag = 0x8000;
 constexpr uint32_t kPositiveIndexTag = 0x20000000;
 constexpr uint32_t kCustomStyleMask = 0x0FFFFF00u; // the style index field of either tag
 constexpr uint32_t kCustomSlotBytes = 256;
-constexpr uint32_t kCustomSlots = 32;
+// At 12 players with a cup twist: 12 names with coins, 12 name tags, the coin, the count, VR (3), the TV story card (4),
+// the podium's line: 34, and the menus' own. (The lookup keeps a text's number in 8 bits: 256 at most.)
+constexpr uint32_t kCustomSlots = 64;
 struct CustomText {
     uint32_t styleMessage = 0;
     std::array<uint16_t, 120> text{}; // UTF-16, 0-terminated

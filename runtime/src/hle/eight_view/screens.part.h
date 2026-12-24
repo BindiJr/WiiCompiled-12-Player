@@ -935,6 +935,7 @@ uint32_t RemapModelScreen(uint32_t modelDirector, uint32_t screen) {
 } // namespace
 
 void AwardsRacersLocal(); // below
+bool g_twistRace = false; // a cup twist is on in this race: read once, as the race is set up (MapOffThisRace, hud.part.h)
 // Racedata::InitRace copies the menu scenario into the race scenario; the race is set up from
 // that copy, so this is the last point before RaceScene loads anything.
 void EightViewPicksBeforeInitRace(CpuContext* ctx, uint32_t racedata); // eight_view_picks.cpp
@@ -947,6 +948,14 @@ extern "C" void Racedata_InitRace_805302c4(CpuContext* ctx) {
     MKW_GUEST_NEXT(805302C4)(ctx);
     EightViewCpuPicksAfterInitRace(racedata); // (logs a CPU with a player's character in the race's copy)
     AwardsRacersLocal();
+    // Coins are counted in VS and team VS only (as TwistShown, cup_twist_hud.part.h). (At RaceScene::OnEnter's start the
+    // race scenario does not have this race's game mode yet.)
+    const uint32_t raceNow = RaceScenario();
+    g_twistRace = cup_twist::CurrentTwist() != cup_twist::Twist::Off && raceNow != 0 &&
+                  mkw::RaceScenario(raceNow).Settings().GameMode().Get() == mkw::Settings::kGameModeVs;
+    if (g_twistRace) {
+        RT_LOGF("cup-twist", "race set up with a twist: no minimap%c", 10);
+    }
     if (Enabled()) {
         Activate();
     }
@@ -983,14 +992,18 @@ void AwardsRacersLocal() {
     }
     g_awardsLocalCount = 0;
 }
+void PodiumInitAwards(bool before); // menu_front_end_podium.part.h (our cup's order and winners)
+bool PodiumLoser(uint32_t racer);
 extern "C" void Racedata_InitAwards_80530864(CpuContext* ctx) {
     g_awardsLocalCount = 0;
     for (uint32_t r = kNativeLocals; r < kPlayerCount && g_awardsLocalCount < g_awardsLocals.size(); ++r) {
-        if (g_lastRaceTable.RacerHas(r, kEvLocalAtBuild)) {
+        if (g_lastRaceTable.RacerHas(r, kEvLocalAtBuild) && !PodiumLoser(r)) {
             g_awardsLocals[g_awardsLocalCount++] = static_cast<uint8_t>(r);
         }
     }
+    PodiumInitAwards(true);
     MKW_GUEST_NEXT(80530864)(ctx);
+    PodiumInitAwards(false);
     g_awardsLocalCount = 0;
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80530864, Racedata_InitAwards_80530864, "Racedata_InitAwards_80530864");

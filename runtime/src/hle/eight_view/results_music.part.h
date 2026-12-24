@@ -2,6 +2,7 @@
 // Included once from eight_view_mode.cpp, in order, so it is compiled in that file (one translation
 // unit, as before the split on Dec 3, 2026). Not a standalone header: don't include it anywhere else.
 // Shared state and helpers are in eight_view_mode.cpp above the includes.
+#include "team_counts.h"
 
 // ---- Results rows for players 5-8 --------------------------------------------------------------
 // CtrlRaceResult::Fill(row, ?, racer) (USA 0x807EB9C4) colours a row by setting the row's animation
@@ -142,13 +143,110 @@ void WithTvRacerScreenless(uint32_t racer, Fn&& fn) {
     fn();
 }
 
+// ---- VR on the race's results page (doc 115; vr.h) ----
+#include "hle/vr.h" // (at file scope: this part is included at file scope)
+uint32_t EightViewVrMessage(uint32_t key, const char* text, uint32_t styleMessage); // cup_twist_texts.part.h
+// After a VS race the results rows show each player's VR change in `get_point` and the new VR in `total_score`, the
+// way the same row shows them online; untagged players and CPUs get blank fields. Display only: the points are
+// still counted (the standings page after it shows them). Not on the TV tower (its rows go through the same Fill),
+// not in battle. Kill switch MKW_VR_RESULTS=0.
+namespace {
+bool VrResultsOn() {
+    static const bool on = [] {
+        const char* v = EnvSwitches::Get("MKW_VR_RESULTS");
+        return v == nullptr || v[0] != '0';
+    }();
+    return on;
+}
+// The player (0 is player 1) racing as `racer`, or -1 for a CPU (ShowNameTag's rule).
+int32_t ResultRowPlayer(uint32_t scenario, uint32_t racer) {
+    if (const EightViewScreenInfo* e = RaceTableForResults().OfRacer(racer); e != nullptr) {
+        const bool person = e->kind == EightViewScreenKind::kNativePlayer || e->kind == EightViewScreenKind::kPadPlayer;
+        return person ? e->playerNumber - 1 : -1;
+    }
+    const mkw::ScenarioPlayer p = mkw::RaceScenario(scenario).Player(racer);
+    return p.PlayerType().Get() == mkw::ScenarioPlayer::kTypeLocal ? p.Screen().Get() : -1;
+}
+// The rows filled on this race's results page, with the texts they show in place of the points. The game counts its
+// points up in those two fields (CtrlRaceResult::OnUpdate), so the texts are set again just before a row draws
+// (ResultsVrBeforeDraw, from wipe.part.h's draw hook), by the game's own SetTextBoxMessage.
+struct VrRow {
+    uint32_t row = 0, serial = 0, position = 0;
+    std::array<std::array<char, 8>, 3> text{}; // get_point, total_score, total_point (the "pts" after it)
+};
+std::vector<VrRow> g_vrRows;
+constexpr std::array<const char*, 3> kVrPanes{{"get_point", "total_score", "total_point"}};
+
+void ShowRowVr(uint32_t row, uint32_t position, uint32_t racer) {
+    g_vrRows.erase(std::remove_if(g_vrRows.begin(), g_vrRows.end(), [&](const VrRow& r) { return r.row == row; }),
+                   g_vrRows.end());
+    const uint32_t scenario = RaceScenario();
+    if (!VrResultsOn() || scenario == 0 || racer >= kPlayerCount || position == 0 || position > kPlayerCount) return;
+    if (!RaceTableLive().active) return; // (the race's own results page only: not the standings after the scene)
+    if (std::find(g_towerRows.begin(), g_towerRows.end(), row) != g_towerRows.end()) return;
+    if (mkw::RaceScenario(scenario).Settings().GameMode().Get() != mkw::Settings::kGameModeVs) return;
+    const int32_t player = ResultRowPlayer(scenario, racer);
+    const int32_t rating = player >= 0 ? vr::VrOf(static_cast<uint32_t>(player)) : -1;
+    VrRow r;
+    r.row = row;
+    r.position = position;
+    r.serial = cup_twist::RaceSerial();
+    if (rating >= 0) {
+        const int32_t d = vr::LastChange(static_cast<uint32_t>(player));
+        if (vr::LastRaceCounted()) std::snprintf(r.text[0].data(), r.text[0].size(), "%+d", d);
+        std::snprintf(r.text[1].data(), r.text[1].size(), "%d", rating);
+        std::snprintf(r.text[2].data(), r.text[2].size(), "VR");
+    }
+    g_vrRows.push_back(r);
+    static uint32_t s_logged = 0;
+    if ((s_logged >> position & 1u) == 0) {
+        RT_LOGF("vr", "results row %u: racer %u player %d change \"%s\" vr \"%s\"%c", position, racer, player + 1,
+                r.text[0].data(), r.text[1].data(), 10);
+        s_logged |= 1u << position;
+    }
+}
+} // namespace
+void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl); // cup_twist_hud.part.h
+// (Also the cup twist's count and pop-up texts: this is the one call before each control draws, in wipe.part.h.)
+void ResultsVrBeforeDraw(CpuContext* ctx, uint32_t ctrl) {
+    CupTwistBeforeControlDraw(ctx, ctrl);
+    if (g_vrRows.empty()) return;
+    const auto it = std::find_if(g_vrRows.begin(), g_vrRows.end(), [&](const VrRow& r) { return r.row == ctrl; });
+    if (it == g_vrRows.end()) return;
+    if (it->serial != cup_twist::RaceSerial() || !RaceTableLive().active) {
+        g_vrRows.erase(it);
+        return;
+    }
+    const CpuContext saved = *ctx;
+    for (size_t f = 0; f < kVrPanes.size(); ++f) {
+        // (One entry per field, shared by the rows: the text is copied into the pane when it is set.)
+        const uint32_t message = EightViewVrMessage(static_cast<uint32_t>(f), it->text[f].data(), 9501);
+        if (message == 0) continue;
+        const uint32_t name = (ctx->gpr[1] - 0x200u) & ~0xFu; // (scratch below the stack)
+        const char* pane = kVrPanes[f];
+        uint32_t i = 0;
+        do Memory::Write8(name + i, static_cast<uint8_t>(pane[i])); while (pane[i++] != 0);
+        ctx->gpr[1] = name - 0x100u;
+        ctx->gpr[3] = ctrl;
+        ctx->gpr[4] = name;
+        ctx->gpr[5] = message;
+        ctx->gpr[6] = 0;
+        MKW_GUEST_FUNC(8063DCBC)(ctx); // LayoutUIControl::SetTextBoxMessage
+        *ctx = saved;
+    }
+}
+namespace {
+} // namespace
+
 extern "C" void CtrlRaceResult_Fill_807f5fec(CpuContext* ctx) {
     const RaceTable& table = RaceTableForResults();
     const uint32_t row = ctx->gpr[3];
+    const uint32_t position = ctx->gpr[4];
     const uint32_t racer = ctx->gpr[5];
     if (TvRacer(table, racer)) {
         WithTvRacerScreenless(racer, [&] { MKW_GUEST_NEXT(807F5FEC)(ctx); });
         NoteResultRow(row, racer);
+        ShowRowVr(row, position, racer);
         return;
     }
     const uint32_t groups = Memory::Read32(row + 0x98);
@@ -168,6 +266,7 @@ extern "C" void CtrlRaceResult_Fill_807f5fec(CpuContext* ctx) {
     }
     g_resultRowGroup = 0;
     NoteResultRow(row, racer);
+    ShowRowVr(row, position, racer);
     ResultsCaptureNoteRow();
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807F5FEC, CtrlRaceResult_Fill_807f5fec, "CtrlRaceResult_Fill_807f5fec");
@@ -231,11 +330,16 @@ REGISTER_NATIVE_WRAPPER_AS(0x8063C91C, AnimationGroup_SetAnimation_8063c91c, "An
 // players 5-8 in the award (Racedata_InitAwards) rows 5-8 stayed player 1's orange (playtest, Dec 5
 // 2026). Rows 5-8 are recoloured at draw like the race results rows (wipe.part.h, NoteAwardRow).
 void NoteAwardRow(uint32_t item, uint32_t slot); // wipe.part.h
+void PodiumWinnerLine(CpuContext* ctx, uint32_t item, uint32_t racer);
+void PodiumStand();
+uint32_t PodiumResultRow(uint32_t item, uint32_t racer); // menu_front_end_podium.part.h (our cup's teams, any size)
 extern "C" void AwardDemoResultItem_SetValues_805bbbd0(CpuContext* ctx) {
-    const uint32_t item = ctx->gpr[3];
     const uint32_t slot = ctx->gpr[4];
+    const uint32_t item = ctx->gpr[3] = PodiumResultRow(ctx->gpr[3], slot);
     const bool teams = ctx->gpr[5] != 0;
     MKW_GUEST_NEXT(805BBBD0)(ctx);
+    PodiumWinnerLine(ctx, item, slot);
+    PodiumStand();
     ShowPlayerTag(ctx, item, static_cast<int32_t>(slot), "mii_name"); // (an award slot is a racer: the players come first)
     if (slot < kMaxLocals && !teams) {
         NoteAwardRow(item, slot);
@@ -279,6 +383,9 @@ REGISTER_NATIVE_WRAPPER_AS(0x807121C0, Audio_RaceMgr_ResultJingle_807121c0, "Aud
 // team = Racedata +244 + racer * 240). Its caller (USA 0x80731E20) tunes the CPUs of each team by it.
 // Players 5-8 are filed as CPUs in the AI's tables (reconnect.part.h, AI_RaceTables_Add), so they
 // weren't counted. Racers local from the build (race table) that aren't in the table are added.
+// The caller picks a row of six by (local players, players on red), and its rows end at 4 on red (USA 0x8089E1B0 + 24 *
+// red for 4 local players): with 5 or more there the CPUs got garbage numbers and read far past their speed table
+// (0x80734050; Dec 23, 2026, 5 v 5 with 2 CPUs). More than 4 players are scaled to 4 (team_counts.h).
 extern "C" void AiHolder_GetRealPlayerCountPerTeam_807398ac(CpuContext* ctx) {
     const uint32_t holder = ctx->gpr[3];
     const uint32_t red = ctx->gpr[4];
@@ -311,11 +418,15 @@ extern "C" void AiHolder_GetRealPlayerCountPerTeam_807398ac(CpuContext* ctx) {
             ++added;
         }
     }
+    const uint32_t reds = Memory::Read32(red), blues = Memory::Read32(blue);
+    const team_counts::Counts row = team_counts::ScaledToFour(reds, blues);
+    Memory::Write32(red, row.red);
+    Memory::Write32(blue, row.blue);
     static bool s_logged = false;
     if (added != 0 && !s_logged) {
         s_logged = true;
-        RT_LOGF("eight-view", "AI team balance: %u players 5-8 counted as players (red %u, blue %u)%c", added,
-                Memory::Read32(red), Memory::Read32(blue), 10);
+        RT_LOGF("eight-view", "AI team balance: %u players 5-12 counted as players (red %u, blue %u; the game's row: %u v %u)%c",
+                added, reds, blues, row.red, row.blue, 10);
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807398AC, AiHolder_GetRealPlayerCountPerTeam_807398ac,

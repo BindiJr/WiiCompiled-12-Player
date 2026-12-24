@@ -51,6 +51,21 @@ last picks and the dates are made up.
 
 The game only uses it online, so we would work it out ourselves.
 
+**Online compared with ours** (read from `UpdatePoints` and its callers, USA addresses, Dec 23, 2026). Ours is
+`hle/vr.cpp`; the redesign is a later study (doc 40).
+
+| | Online (the game) | Ours (local, tagged players) |
+|---|---|---|
+| When | only in the online modes (game mode 7-10) | VS and Battle, two or more tagged players |
+| Opponents | every other racer in the race list, with no check of type or team: in Team VS your teammates count too | only other tagged players (CPUs and guests don't count); in Team VS only the other team |
+| Ahead or behind | VS: finishing place. Battle: battle score (equal score: nothing either way) | finishing place in both (same place: nothing) |
+| Points per opponent | the same two curves (80528CA4 win, 80528D4C loss) | the same curves, called in the game |
+| Adding up | summed, then truncated once (the curves give whole numbers, so the same) | summed |
+| Winner | 1st in VS gains at least +1 | no such floor (it only matters near 9999) |
+| Applied | all changes worked out first, then each clamped to 1-9999 | the same |
+| Cap per race | none besides 1-9999 | none besides 1-9999 |
+| Players who leave | nothing in `UpdatePoints` checks for them; at race start (`RaceHUD::OnInit` and 8083A6DC) the game works out what you'd lose finishing behind everyone (80529D28, the loss curve against every other racer), apparently the leave penalty set aside in advance (where it's kept: not read) | a race left from the pause menu counts for nothing; a tag that sits out a race keeps its VR |
+
 ## 3. Three ways to split it
 
 | | A. VR on the game's page, cup on ours (yours) | B. Points on the game's page, VR kept quiet (Dec 19 note) | C. Both on the game's pages |
@@ -295,5 +310,80 @@ can't say how coins and skill go together, so it was run three ways:
 Not checked: any of this with people playing, 4-player races, teams and battle. For teams, coins would go into the
 team's total; battles would have no twist (Coin Runners already uses these coins).
 
+### The menu half, as built (branch `w/cup-pages`)
+
+The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `tests/cup_score_tests.cpp`), `menu_front_end_cups.part.h`
+(the flow), `front_end_page.cpp` `DrawTwist` and `DrawTable` (the pages), `front_end_layout.h` `CupFor` (their places at every window shape).
+
+- **Who is who:** a name tag, or a guest from joining to leaving. Someone with a tag who leaves and comes back gets their row back;
+  a guest who does starts on 0. CPUs take places and points in the race but have no row.
+- **A cup** is the Races row's number of races. Changing Mode or Races on Join in the middle of a cup drops it and starts that cup again.
+  The page says so while the picks differ: the Rules page's band on Mode, Races and OK ("This starts cup 2 over.  Its points so far are
+  lost."), and Join's ("Go: cup 2 starts over."). Putting them back clears both and the cup goes on; Go decides (`Night::GoesOn`). Balloon
+  Battle and Coin Runners count as one mode here: changing between them keeps the cup.
+- **A twist changed in the middle of a cup** counts from the next one; its row's band starts with "From the next cup."
+- **Quit from pause:** that race doesn't count. Join shows, and Go carries on with the same race of the same cup ("A: join. Go: cup 2,
+  race 3 of 4."). The game's own totals on its results pages are rewritten to match, since people may sit in other slots.
+- **Back to Join between cups:** B (or the Back button) on Cup is over. The cup pick there holds, so B on "Last cup" still makes the
+  next one the last. Everyone then goes through Characters & Vehicles again.
+- **After a last cup** the page shows the night: cups won, points, the winner. A goes to Join and a new night starts at cup 1.
+  Leaders level on cups and points are a tie: the plate says "Tonight is a tie" with all their faces and names ("6 players" for more than
+  three, "Everyone" when all are level), and the table gives them all 1st. `Night::NightLeaders` counts them. "Cups won" on Cup is over says "Everyone 1" or "6 players: 1" when more are level than it has lines. "Most coins" names two who are level if both names are short ("Rio, Juno: 5"), else says how many ("3 players: 5").
+- **Everyone knows it's the last cup** (the user, Dec 23). Before its first race a last cup shows the twist's page with a big "The last cup
+  counts double" between the cards and the twist. With the twist Off, and in battle, the page has that line alone: the same 4 seconds, and
+  player 1's A skips it.
+- **In files:** cups aren't written to any file. The log says "(a tie: both teams)" for a level cup and "the night is a tie:" with who.
+- **Teams:** a row for each team and its players under it, sorted by the team's total. The cup goes to everyone on the winning team;
+  level at the end, both teams win it (the user, Dec 23: a 0-0 battle had gone to player 1's team). Both rows then say 1st, and Tonight just "Tie" (the user, Dec 23: a tie is shown and logged as a tie). A tied last cup counts twice for everyone; the night still goes by cups, then points.
+  Someone who changes teams takes no old points along. Who can still win isn't worked out for teams or battles.
+- **The game's own last-race button:** the game compares two counters in SectionParams (+96 races done, +100 the set's length), which only its
+  own menus set. Battle compares a team's wins with +100 instead. `MarkLastRace` sets them, twice: before the race is asked for (the
+  results' menu picks its layout while the section loads), and each frame of the race (the button's own test when it is pressed).
+- **A race's points** are only in the menu scenario's racers (+0xDA after, +0xD8 before), and the game makes the two equal during its results
+  pages. `WatchPoints` reads them each frame after the finish; reading on the way out gives 0.
+- **One results page:** after a race of a cup the game's second results page is left out (the user, Dec 23): the standings in VS, the
+  teams' totals in Team VS, the battles' totals. Ours comes right after it, with the coins. `SkipSecondResults` changes what the first page
+  goes on to (`GetNextPage`), after the second page has done its part unseen (`FillRows`: the places, the winning team, and in battle
+  the points themselves, which only that page counts). Without our front end all of the game's pages are as they were.
+- **Team numbers:** racer team 0 is red on screen, 1 is blue.
+- **VR columns** aren't there: the functions for them don't exist yet.
+- **A messy night in one run:** `MKW_TEST_NIGHT=1` (Pre-Playtest-Check's NIGHT10, `menu_front_end_night_test.part.h`): 12 races with two
+  quits, people leaving, joining and coming back, a character changed, VS, Team VS and Balloon Battle, a last cup and a new night. At each return
+  it checks the cup, its race, everyone's points, cups and controller; in each race the racers, teams, mode and twist; and logs the free memory.
+- A new player takes the first empty place (their controller goes there); an empty place nobody takes closes up at Go.
+- Someone who left keeps their name, cups and points on the tables, but no P-tag and no player colour: their number may be another's by
+  then (`Night::Playing`: in the last race).
+- Test switches: `MKW_TEST_CUP_RULES=1` changes and puts back the rules in the middle of a cup, through the pages; `MKW_TEST_CUP_COINS=1` makes up coins, for pictures (2 to 6, with teams: that many of the red team level at the top of the night); `MKW_TEST_FRONT_END_TWIST=0..6` picks the twist row.
+
 The tools: `115-scoring/night.py` and `night_rules.py` (the numbers), `115-scoring/mock.py` (the pictures; needs the local art folders).
 Section 10: `twist_race.py` and `twist_night.py` (the numbers), `mock_twist.py` (the pictures).
+
+## 11. The Rules page by mode (Dec 23, branch `w/cup-pages`)
+
+The user: battle has no engine class, so the page shows only what a mode uses. Balloon Battle and Coin Runners hide Class and Cup twist; VS and Team
+VS keep every row. The list is `front_end_layout::RuleRowShown`, read by the page, the cursor and the layout tests. For a few hours battle also had no Items
+row and a CPU row of On or Off; both do work in battle (below), so the user had them brought back.
+
+Battle's CPU and Items picks are its own (`battleCpu`, `battleItems`; the 8th and 9th numbers in the rules file), so neither mode changes the
+other's. An older file loads: with an 8th number and no 9th, it is On (0: Normal) or Off (1: None).
+
+**What the two do in battle** (read in the game's code, USA addresses; not measured in play). The game's own battle settings page has them, and
+CPU None too: `BattleModeSelect` writes type 5 (none) to the racers after the players on its fourth pick.
+
+- **Items:** `BattleModeSelect::OnActivate` (0x80821288) writes the licence's pick to the menu scenario's item mode. `SlotData::SetupBattleModeProbabilities`
+  (0x807AD0A0) builds the battle odds with `ProcessTable` (0x807ABF78), which weights the items by Aggressive or Strategic as it does for VS. None (3)
+  leaves out the item boxes (`ObjectsMgr::CreateAllObjects`).
+- **CPU level:** `AI::Manager::SetCCAndDifficulty` (0x8072C374) keeps the picked level in battle (only GP goes by the engine class). The battle AI
+  (0x8073ED1C, called from 0x8073E9F8, 0x8073ECA8 and 0x8073F160) gives a rival's place on the arena to the route finding (0x808894E4) with a weight: 1000, or for a
+  local player 2000 on Normal and 3000 on Hard. So the level changes how much the CPUs' routes mind the players; whether that draws them in or
+  keeps them away isn't worked out. (An earlier version of this section called it item code: it isn't.) The battle AI reads the level in two more places, not looked at:
+  0x8073E2F4 and 0x8073E3B4. The driving speed table (`AI::Params::Load`) doesn't go by it: courses 0x20 and up, the arenas, always use one level.
+
+**Everyone on one team with no CPUs:** the game refuses it. After the last team pick `MultiTeamSelect::OnButtonClick` (0x80856EFC) looks whether all
+racers share a team (`IsDifferentTeams`), says "All players are on the same team" and goes back to the picks, in Team VS and battle alike. Our Teams page
+had no such check, and a battle started that way crashes: the battle AI, which runs for every racer, reads a rival that isn't there. Now the
+last pick is refused and the page says to switch (`OneTeam`). Uneven teams are fine.
+
+Test switches: `MKW_TEST_FRONT_END_BATTLE_RULES=<cpu><items>` and `MKW_TEST_FRONT_END_VS_RULES=<cpu><items>` (each 0-3), `MKW_TEST_FRONT_END_PILE_PANEL=100+n` (the first n players stay on
+one team). Checked headless: Balloon Battle and Coin Runners, CPUs off, with 5 (1 against 4), 7, 8, 9 and 12 players; Hard and
+Aggressive, Hard and Strategic, and Items None in both modes.

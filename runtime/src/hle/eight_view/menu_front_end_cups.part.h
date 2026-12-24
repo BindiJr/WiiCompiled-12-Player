@@ -1,0 +1,324 @@
+// Part of our front end (menu_front_end.part.h includes it): cups (doc 115). A cup is the Races row's races; its points
+// and coins, the night's cups won (cup_score.h) and its twist (cup_twist.h). The pages, drawn by front_end_page.cpp:
+//   - the twist, before a cup's first race (kTwistFrames). With the twist off, and in battle, only before a last cup: the
+//     same page then just says that it counts double;
+//   - the standings after every race but the last (kStandingsFrames);
+//   - Cup is over after the last: player 1 picks Next cup or Last cup (counts twice), or B: to Join first, so people can
+//     join, leave or change characters (the pick holds). After the last cup: who won the night, and A to Join.
+// The first two go on by themselves; player 1's A skips them.
+// Quit from pause: that race doesn't count and the cup goes on from Join, unless Mode or Races is changed there.
+// Test switch MKW_TEST_CUP_COINS=1: made-up coins (the page's pictures while the race counts none).
+// 2 to 6, with teams: made-up points instead, that many of the red team level at the top (a night that ends in a tie).
+
+constexpr uint32_t kTwistOff = 0, kTwistRandom = 1, kTwistRules = 7; // the row's values; 2-6: the twists 1-5 by name
+constexpr uint32_t kTwistFrames = 240, kStandingsFrames = 385;       // (with the 25 the page takes to slide in)
+constexpr uint32_t kTwistHops = 11, kTwistFirstHop = 28;
+
+std::mutex g_nightMutex; // (the page copies the night: front_end::NightNow)
+cup_score::Night g_night;
+struct CupFlow {
+    std::array<uint32_t, PAD_MAX_CONTROLLERS> id{}; // the player on each port in the night's list (0 none yet)
+    uint32_t twist = 0, twistRule = 0;              // this cup's (0 off, 1-5), and the row it was picked by
+    int twistCup = 0;                               // the cup it was picked for
+    uint32_t before = 0;                            // the last cup's
+    bool shown = false;                             // its page has been
+    bool resumed = false;                           // the game's own totals need writing (the cup goes on after a Quit)
+    bool recorded = false;                          // this race is in the cup (its way out has begun)
+    bool secondPageDone = false;                    // the game's second results page has done its part (SkipSecondResults)
+    uint32_t winsBefore = 0;                        // battle: both teams' wins before this battle's
+    std::array<int, mkw::kRacerCount> points{};     // this race's, by racer, once the game has given them (WatchPoints)
+    uint32_t pick = 0;                              // Cup is over: 0 Next cup, 1 Last cup
+};
+CupFlow g_cup;
+
+void SwapCupIds(uint32_t a, uint32_t b) { std::swap(g_cup.id[a], g_cup.id[b]); }
+// The night's players on their ports: their numbers, colours and faces on the cup pages. With everyone's picks in, and
+// again as the race starts, once the empty places have closed up (until Dec 23, 2026 the pages kept the old numbers).
+void SeatCupPlayers() {
+    const std::lock_guard<std::mutex> lock(g_nightMutex);
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        g_cup.id[p] = (g_fe.joined >> p & 1u) != 0 ? g_night.Enter(g_cup.id[p], g_tags[p].name, p, g_fe.card[p]) : 0u;
+    }
+}
+bool PanelScreen() { return g_fe.screen == kScreenTeams || g_fe.screen == kScreenTvs; }
+bool CupScreen() { return g_fe.screen >= kScreenTwist; }
+
+void ToCupScreen(uint32_t screen) {
+    g_fe.screen = screen;
+    g_fe.screenFrames = 0;
+    g_fe.allDone = 0;
+    RT_LOGF("eight-view", "front end: %s (cup %d, race %d of %d done)%c",
+            screen == kScreenTwist ? (g_cup.twist != 0 ? "the twist" : "the last cup counts double") : screen == kScreenStandings ? "standings" : g_night.over ? "the night is over" : "cup is over",
+            g_night.cup.number, g_night.cup.race, g_night.cup.length, 10);
+}
+
+// The twist page's lit card (1-5): with Random the light runs over the cards, slowing, onto the pick.
+uint32_t HopFrame(uint32_t hop) { return kTwistFirstHop + hop * 4 + hop * hop / 2; } // (the last, 11: frame 132)
+bool TwistRuns() { return g_cup.twistRule == kTwistRandom && g_cup.twist != 0; } // (battle has the row's pick but no twist)
+uint32_t TwistLit() {
+    if (!TwistRuns()) return g_cup.twist;
+    uint32_t left = 0;
+    for (uint32_t h = 1; h <= kTwistHops; ++h) left += g_fe.screenFrames < HopFrame(h) ? 1u : 0u;
+    return 1 + (g_cup.twist - 1 + 5 * kTwistHops - left) % 5;
+}
+
+// Everyone's picks are in, or the next race or cup follows: the cup the race belongs to, its twist, then the course.
+void NextRace() {
+    bool fresh = false;
+    SeatCupPlayers();
+    {
+        const std::lock_guard<std::mutex> lock(g_nightMutex);
+        fresh = g_night.Start(static_cast<int>(SeriesLength()), TeamsMode(), Battle(), !Battle() && g_fe.twist != kTwistOff);
+    }
+    if (fresh && (g_cup.twistCup != g_night.cup.number || g_cup.twistRule != g_fe.twist || g_night.cup.coins != (g_cup.twist != 0))) {
+        const uint32_t random = static_cast<uint32_t>(SDL_GetTicks() * 2654435761ull >> 13);
+        g_cup.twistCup = g_night.cup.number;
+        g_cup.twistRule = g_fe.twist;
+        g_cup.twist = !g_night.cup.coins ? 0u : g_fe.twist == kTwistRandom ? cup_score::PickTwist(random, g_cup.before) : g_fe.twist - 1;
+        g_cup.shown = false;
+        RT_LOGF("eight-view", "front end: cup %d%s: %d races, twist %s%s%c", g_night.cup.number, g_night.cup.last ? " (the last, counts twice)" : "",
+                g_night.cup.length, cup_twist::TwistName(static_cast<cup_twist::Twist>(g_cup.twist)), g_fe.twist == kTwistRandom ? " (random)" : "", 10);
+    }
+    g_fe.seriesRaces = static_cast<uint32_t>(g_night.cup.race);
+    if ((g_cup.twist != 0 || g_night.cup.last) && !g_cup.shown) {
+        g_cup.shown = true;
+        ToCupScreen(kScreenTwist);
+        return;
+    }
+    NextCourse();
+}
+
+// What the picks on the Rules page do to a cup under way: nothing, start it over (Mode or Races), or a twist that waits
+// for the next cup.
+enum : uint32_t { kRulesKeepCup, kRulesCupOver, kRulesTwistNext };
+uint32_t RulesChange() {
+    if (!g_night.UnderWay()) return kRulesKeepCup;
+    if (!g_night.GoesOn(static_cast<int>(SeriesLength()), TeamsMode(), Battle())) return kRulesCupOver;
+    return !Battle() && g_fe.twist != g_cup.twistRule ? kRulesTwistNext : kRulesKeepCup;
+}
+
+// The race's points: the game adds them to every racer's total at the race's end (RacedataScenario::UpdatePoints: +0xD8 the
+// total before, +0xDA after) and levels the two on its results pages, before the way out. Each frame of our race once it
+// has ended: the last time they differed.
+void WatchPoints() {
+    if (!RaceEnded()) {
+        g_cup.points = {};
+        g_cup.secondPageDone = false;
+        return;
+    }
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    if (!racedata.Valid()) return;
+    for (const bool menu : {false, true}) {
+        std::array<int, mkw::kRacerCount> points{};
+        int sum = 0;
+        for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+            const uint32_t racer = (menu ? racedata.Menu() : racedata.Race()).Player(r).Address();
+            points[r] = std::max(static_cast<int>(Memory::Read16(racer + 0xDA)) - static_cast<int>(Memory::Read16(racer + 0xD8)), 0);
+            sum += points[r];
+        }
+        if (sum == 0) continue;
+        if (g_cup.points != points) RT_LOGF("eight-view", "front end: the race's points are in (%s scenario, %d in all)%c", menu ? "the menus'" : "the race's", sum, 10);
+        g_cup.points = points;
+        return;
+    }
+}
+
+// The game's second results page (the standings so far; team VS: the teams' totals; battle: the set's) is left out when our
+// own table comes right after it: it has the game's totals without coins, and its rows would show the VR a second time
+// (user, Dec 23, 2026). `ctx`: the first page's GetNextPage, its answer in r3. What the second page does as it opens is
+// still done, by the page itself, unseen: its FillRows writes each racer's place in the standings, team VS's winner, and in
+// battle counts the points (UpdatePoints: the coins' and stats' race end too). Then what it would go on to comes next.
+void SkipSecondResults(CpuContext* ctx) {
+    constexpr uint32_t kSectionPages = 8, kPageIdAt = 4, kGetNextPage = 16, kFillRows = 104; // (the last two: vtable)
+    const uint32_t section = mkw::SectionMgr::Get().Section().Address(), id = ctx->gpr[3];
+    if (!FrontEndOn() || !g_fe.racing || !RaceEnded() || !g_night.cup.Running() || g_cup.recorded || section == 0) return;
+    const uint32_t page = Memory::Read32(section + kSectionPages + id * 4);
+    if (!IsGuestPointer(page) || Memory::Read32(page + kPageIdAt) != id) return;
+    const CpuContext saved = *ctx;
+    const auto call = [&](uint32_t method) {
+        ctx->gpr[3] = page;
+        InvokeIndirectCpu(Memory::Read32(Memory::Read32(page) + method), ctx);
+        return ctx->gpr[3];
+    };
+    if (!g_cup.secondPageDone) call(kFillRows); // (once a race: battle's counts the points)
+    g_cup.secondPageDone = true;
+    const uint32_t next = call(kGetNextPage);
+    *ctx = saved;
+    ctx->gpr[3] = next;
+    RT_LOGF("eight-view", "front end: the game's results page %u left out, %u comes next (our table follows)%c", id, next, 10);
+}
+
+// The race's way out (SectionMgr::SetNextSection's hook, the results done): its points and coins into the cup.
+void RecordRace() {
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    const mkw::Raceinfo info = mkw::Raceinfo::Get();
+    if (!racedata.Valid() || !g_night.cup.Running()) return;
+    static const uint32_t s_testCoins = EnvU("MKW_TEST_CUP_COINS", 0);
+    uint32_t level = s_testCoins;
+    g_cup.recorded = true;
+    std::vector<cup_score::Result> results;
+    std::string log;
+    uint32_t ports = g_fe.joined;
+    for (uint32_t r = 0; r < g_fe.players && r < mkw::kRacerCount && ports != 0; ++r) {
+        const uint32_t port = static_cast<uint32_t>(std::countr_zero(ports)); // (racer r: the r-th joined port's player)
+        ports &= ports - 1;
+        const mkw::ScenarioPlayer racer = racedata.Race().Player(r);
+        const mkw::RaceinfoPlayer in = info.Valid() ? info.Player(r) : mkw::RaceinfoPlayer();
+        cup_score::Result x;
+        x.id = g_cup.id[port];
+        x.place = in.Valid() ? static_cast<int>(in.Position().Get()) : 0;
+        x.points = g_cup.points[r];
+        x.coins = g_cup.twist == 0 ? 0 : s_testCoins != 0 ? static_cast<int>((r * 7 + static_cast<uint32_t>(g_night.cup.race) * 3) % 6) : static_cast<int>(cup_twist::CoinsThisRace(r));
+        x.team = g_fe.teams ? static_cast<int>(racer.Team().Get() & 1u) : 0;
+        if (s_testCoins > 1 && g_fe.teams) { // (the test's tie)
+            x.coins = 0;
+            x.points = x.team == 0 && level > 0 ? 10 : 1;
+            if (x.points == 10) --level;
+        }
+        log += " P" + std::to_string(port + 1) + ":" + std::to_string(x.place) + "/" + std::to_string(x.points) + "+" + std::to_string(x.coins);
+        results.push_back(x);
+    }
+    {
+        const std::lock_guard<std::mutex> lock(g_nightMutex);
+        g_night.Record(results);
+    }
+    RT_LOGF("eight-view", "front end: cup %d, race %d of %d (player:place/points+coins):%s%c", g_night.cup.number, g_night.cup.race,
+            g_night.cup.length, log.c_str(), 10);
+    log.clear();
+    for (const cup_score::Row& row : g_night.cup.rows) log += " " + std::to_string(row.id) + ":" + std::to_string(row.Total());
+    if (g_night.cup.teams) log += "; red " + std::to_string(g_night.cup.TeamTotal(0)) + ", blue " + std::to_string(g_night.cup.TeamTotal(1));
+    RT_LOGF("eight-view", "front end: cup %d totals:%s%c", g_night.cup.number, log.c_str(), 10);
+    if (g_night.cup.Over()) {
+        g_cup.before = g_cup.twist;
+        std::string winners;
+        for (const uint32_t id : g_night.won.back().winners) winners += " " + std::to_string(id);
+        RT_LOGF("eight-view", "front end: cup %d won by%s%s%s%c", g_night.cup.number, winners.c_str(),
+                g_night.won.back().team == cup_score::kBothTeams ? " (a tie: both teams)" : "", g_night.over ? "; the night is over" : "", 10);
+        if (g_night.over) {
+            const int leaders = g_night.NightLeaders();
+            const std::vector<cup_score::Player> standing = g_night.Standing();
+            winners.clear();
+            for (int i = 0; i < leaders; ++i) winners += " " + std::to_string(standing[static_cast<size_t>(i)].id);
+            RT_LOGF("eight-view", "front end: the night %s%s%c", leaders > 1 ? "is a tie:" : "won by", winners.c_str(), 10);
+        }
+    }
+}
+
+// Back on our page from a race.
+void BackFromRace(bool finished) {
+    if (finished && g_night.cup.number > 0) {
+        g_fe.seriesRaces = g_night.cup.Over() ? 0u : static_cast<uint32_t>(g_night.cup.race);
+        if (g_night.cup.Over()) RT_LOGF("eight-view", "front end: the series is over%c", 10);
+        g_cup.pick = 0;
+        ToCupScreen(g_night.cup.Over() ? kScreenCupOver : kScreenStandings);
+        return;
+    }
+    g_fe.seriesRaces = g_night.cup.Running() ? static_cast<uint32_t>(g_night.cup.race) : 0u;
+    g_cup.shown = false;   // (a reminder of the twist when it goes on)
+    g_cup.resumed = true;
+    RT_LOGF("eight-view", "front end: quit; the lobby%c", 10);
+}
+
+// The game's own totals (menu racers +0xD8 / +0xDA) when a cup goes on with other racers in the slots: the players' from
+// the cup, a CPU's from 0.
+void WriteCupTotals(const mkw::RaceScenario& menu) {
+    if (!g_cup.resumed) { // (the total before the race: what it is now, so WatchPoints sees only this race's)
+        for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+            const uint32_t racer = menu.Player(r).Address();
+            Memory::Write16(racer + 0xD8, Memory::Read16(racer + 0xDA));
+        }
+        return;
+    }
+    g_cup.resumed = false;
+    for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+        uint16_t points = 0;
+        for (const cup_score::Row& row : g_night.cup.rows) {
+            if (r < g_fe.players && row.id == g_cup.id[r]) points = static_cast<uint16_t>(row.points);
+        }
+        const uint32_t racer = menu.Player(r).Address();
+        Memory::Write16(racer + 0xD8, points);
+        Memory::Write16(racer + 0xDA, points);
+    }
+}
+
+// The game asks whether a race is the set's last (RaceMenu::IsFinalRace USA 0x8083A180, OnButtonClick) from SectionParams:
+// VS, +96 the race's number against +100 the set's length; battle, a team's wins at +100. Only its own menus set them, so
+// its last race still offered "Next Race". Each frame of our race.
+// The results' menu picks its layout (Next Race and Quit, or the last race's one button) while the race's section loads,
+// so also as the race is asked for (`loading`): there a cup's last battle passes for won, until the battle runs.
+void MarkLastRace(bool loading) {
+    const mkw::SectionParams params = mkw::SectionParams::Get();
+    if (loading || !RaceEnded()) g_cup.recorded = false;
+    if (!params.Valid() || !g_night.cup.Running() || g_cup.recorded) return; // (recorded: the cup is a race further)
+    const uint32_t wins = params.BattleWins(0).Get() + params.BattleWins(1).Get();
+    if (g_fe.mode >= 2) { // (once the last battle's win is counted: no more balls to win than the most won)
+        const bool last = g_night.cup.race + 1 >= g_night.cup.length;
+        if (loading) {
+            if (last) params.RaceLimit().Set(std::max(params.BattleWins(0).Get(), params.BattleWins(1).Get()));
+        } else if (!RaceEnded()) {
+            g_cup.winsBefore = wins;
+            if (g_fe.raceFrames > 60) params.RaceLimit().Set(static_cast<uint32_t>(g_night.cup.length));
+        } else if (last && wins > g_cup.winsBefore) {
+            params.RaceLimit().Set(std::max(params.BattleWins(0).Get(), params.BattleWins(1).Get()));
+        }
+    } else {
+        Memory::Write32(params.Address() + 96, static_cast<uint32_t>(g_night.cup.race) + 1);
+        params.RaceLimit().Set(static_cast<uint32_t>(g_night.cup.length));
+    }
+}
+
+void LeaveCupOver(bool toJoin) {
+    const bool last = g_cup.pick == 1 && !g_night.over, over = g_night.over;
+    ChangeAfterOk([last, over, toJoin] {
+        {
+            const std::lock_guard<std::mutex> lock(g_nightMutex);
+            if (over) g_night.NewNight();
+            g_night.NextIsLast(last);
+        }
+        if (toJoin || over) {
+            g_fe.screen = kScreenLobby;
+            g_fe.rulesOpen = false;
+            if (Picker() < PAD_MAX_CONTROLLERS) PointerPlace(Picker(), front_end::kPointGo);
+        } else {
+            NextRace();
+        }
+    });
+}
+void CupPageDone() { // the twist or the standings, timed out or skipped
+    if (g_fe.screen == kScreenTwist) NextCourse();
+    else NextRace();
+}
+void CupPagePress(uint32_t port, uint16_t now) {
+    if (port != Picker()) return;
+    const bool a = (now & (PAD_BUTTON_A | PAD_BUTTON_START)) != 0;
+    if (g_fe.screen != kScreenCupOver) {
+        if (a) {
+            Sfx(kSndOk, port);
+            CupPageDone();
+        }
+    } else if ((now & (PAD_BUTTON_UP | PAD_BUTTON_DOWN)) != 0 && !g_night.over) {
+        g_cup.pick ^= 1u;
+        Sfx(kSndMove, port);
+    } else if (a || ((now & PAD_BUTTON_B) != 0 && !g_night.over)) {
+        Sfx(kSndOk, port);
+        LeaveCupOver(!a);
+    }
+}
+void CupClick(uint32_t button) { // (the mouse: 0 Next cup or the night's OK, 1 Last cup; Back: 2, to Join first)
+    if (g_fe.screen != kScreenCupOver) return;
+    if (button < 2 && !g_night.over) g_cup.pick = button;
+    Sfx(kSndOk, Picker() % PAD_MAX_CONTROLLERS);
+    LeaveCupOver(button == 2);
+}
+// Each frame on our page (g_fe.screenFrames already counted).
+void CupPagesStep() {
+    if (g_fe.screen == kScreenTwist) {
+        for (uint32_t h = 1; h <= kTwistHops && TwistRuns(); ++h) {
+            if (g_fe.screenFrames == HopFrame(h)) Sfx(h == kTwistHops ? kSndDecide : kSndHop, Picker() % PAD_MAX_CONTROLLERS);
+        }
+        if (g_fe.testStart > 0 && g_fe.screenFrames == 200 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed("fe-twist");
+        if (g_fe.screenFrames >= kTwistFrames + (TwistRuns() ? 45u : 0u)) CupPageDone();
+    } else if (g_fe.screen == kScreenStandings && g_fe.screenFrames >= kStandingsFrames) {
+        CupPageDone();
+    }
+}

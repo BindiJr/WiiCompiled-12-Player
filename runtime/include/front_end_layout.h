@@ -453,6 +453,18 @@ constexpr Arenas ArenasFor(const Shape& s, int players, Courses& c) {
 }
 // ---- Rules, Teams and Screens ---------------------------------------------------------------------------------------
 
+// The rows (the same at every shape): 8 of them down to OK (the cup twist's row, doc 115, made them a little closer).
+constexpr int kRowY = 150, kRowPitch = 78, kRowH = 66, kRowGrownH = 82, kOkH = 104;
+constexpr int RowTop(int slot) { return kRowY + slot * kRowPitch; }
+constexpr int OkTop(int rows) { return RowTop(rows) + 6; }
+// The rows a mode uses, packed from the top: battle has no Class, Items or Cup twist (the user, Dec 23, 2026).
+constexpr int kRuleRows = 8, kRuleClass = 1, kRuleTwist = 6;
+constexpr bool RuleRowShown(int row, bool battle) { return !battle || (row != kRuleClass && row != kRuleTwist); }
+constexpr int RuleRowsShown(bool battle) {
+    int n = 0;
+    for (int r = 0; r < kRuleRows; ++r) n += RuleRowShown(r, battle) ? 1 : 0;
+    return n;
+}
 struct Rules {
     int labelX = 95, labelW = 435, lineW = 1300; // the label's plate, its underline running on past it
     int optX = 538, optW = 275, pitch = 332;     // the options
@@ -546,5 +558,36 @@ constexpr Boxes BoxesFor(const Panels& p, int n) {
 }
 
 constexpr Rect ArenaTile(const Arenas& a, int i) { return {a.x + i / 5 * a.stepX, a.y + i % 5 * a.stepY, a.w, a.h}; }
+
+// ---- The cup's pages (doc 115): the twist, the standings, Cup is over ------------------------------------------------
+
+constexpr int kCupTop = 148, kCupBottom = 892, kCupRowsMost = 16;
+struct CupPage {
+    int x = 60, w = 1800;                     // the page's own width
+    int cardW = 344, cardPitch = 364;         // the five twists (y 170 to 420), and the plate under them (460 to 880)
+    int tableW = 1190, sideX = 1290, sideW = 570; // Cup is over: the table, and tonight's plate and buttons beside it
+    constexpr int At(int x16) const { return x16 * w / 1800; } // (a place across the standings' rows)
+};
+constexpr CupPage CupFor(const Shape& s) {
+    CupPage c;
+    if (s.exact) return c;
+    c.w = s.kind == Kind::Narrow ? s.width - 36 : s.kind == Kind::Normal ? std::min(s.width, 1920) - 60 : 2100;
+    if (s.kind == Kind::Normal && c.w > 1800) c.w = 1800;
+    c.x = 960 - c.w / 2;
+    c.cardPitch = (c.w + 20) / 5;
+    c.cardW = c.cardPitch - 20;
+    c.sideW = std::max(c.w * 570 / 1800, 450);
+    c.sideX = c.x + c.w - c.sideW;
+    c.tableW = c.w - c.sideW - (s.kind == Kind::Narrow ? 24 : 40);
+    return c;
+}
+// The table's rows: 62 apart for 12, closer for more (teams have a row each; someone who left keeps theirs).
+struct CupRows {
+    int pitch, h;
+};
+constexpr CupRows CupRowsFor(int rows) {
+    const int pitch = std::min(62, (kCupBottom - kCupTop) / std::max(rows, 1));
+    return {pitch, pitch - 6};
+}
 
 } // namespace front_end_layout

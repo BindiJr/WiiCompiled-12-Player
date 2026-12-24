@@ -29,6 +29,10 @@ param(
     [string]$BootSection = '23',
     [string[]]$GameArgs = @('--headless', '--race-players=4', '--race-cpu'),
     [hashtable]$ExtraEnv = @{},
+    # compare a switch instead of 8-view: the third run ("off") keeps 8-view on and gets these variables over
+    # -ExtraEnv, e.g. -ExtraEnv @{MKW_CUP_TWIST='bounty'} -CompareEnv @{MKW_CUP_TWIST='off'} (the twist must never
+    # change the race)
+    [hashtable]$CompareEnv = @{},
     # names an environment variable that each run gets set to "<OutDir>\<run>.probe" (for a probe build
     # that writes its own per-run file, e.g. MKW_SIMDIFF_PROBE)
     [string]$ProbeEnv = '',
@@ -44,7 +48,7 @@ if ($exe -match '\\native-build\\') { throw 'Copy the build to a test folder; ne
 if (-not $OutDir) { $OutDir = Join-Path $env:TEMP ("simdiff-" + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
-function Invoke-Race([string]$Name, [string]$EightView) {
+function Invoke-Race([string]$Name, [string]$EightView, [hashtable]$Over = @{}) {
     $trace = Join-Path $OutDir "$Name.trace"
     Remove-Item -LiteralPath $trace -ErrorAction SilentlyContinue
     $vars = @{
@@ -52,6 +56,7 @@ function Invoke-Race([string]$Name, [string]$EightView) {
         MKW_RACE_DETERMINISTIC = '1'; MKW_RACE_STATE_TRACE = $trace
     }
     foreach ($k in $ExtraEnv.Keys) { $vars[$k] = [string]$ExtraEnv[$k] }
+    foreach ($k in $Over.Keys) { $vars[$k] = [string]$Over[$k] }
     if ($ProbeEnv) { $vars[$ProbeEnv] = Join-Path $OutDir "$Name.probe" }
     $slot = Enter-TestSlot -Kind PassFail
     $proc = $null; $dir = $null
@@ -149,7 +154,10 @@ function Compare-Random([string[]]$A, [string[]]$B, [string]$NameA, [string]$Nam
 Write-Host "Simulation diff: $exe -> $OutDir"
 $on = Invoke-Race 'on' '1'
 $on2 = Invoke-Race 'on2' '1'
-$off = Invoke-Race 'off' '0'
+$off = if ($CompareEnv.Count -gt 0) {
+    Write-Host "  off: 8-view on, with $(($CompareEnv.Keys | ForEach-Object { "$_=$($CompareEnv[$_])" }) -join ' ')"
+    Invoke-Race 'off' '1' $CompareEnv
+} else { Invoke-Race 'off' '0' }
 
 # Only the racing itself is compared: the ticks before any run leaves stage 2. MKW_TEST_END_RACE ends the
 # race a number of seconds of real time after GO, and a headless run without 8-view runs faster than real

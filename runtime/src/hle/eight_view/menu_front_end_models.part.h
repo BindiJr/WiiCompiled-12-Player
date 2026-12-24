@@ -402,13 +402,48 @@ void DropMiiModel(CpuContext* ctx, uint32_t p) {
     if (own) g_fePose[p] = kStand;
 }
 
+#include "menu_front_end_night_test.part.h"
+
 // Test switch MKW_TEST_FRONT_END_SETS=<n> (with MKW_TEST_FRONT_END and MKW_TEST_FRONT_END_BACK=end): the test plays on
-// after its first race, through the page's own presses: everyone votes on Courses / Arenas, and at a set's end player 1
-// presses A on Go, everyone picks (TVs, character, vehicle, drift, teams), until n sets are done. With MKW_CAPTURE_DIR a
+// after its first race, through the page's own presses: everyone votes on Courses / Arenas, and at a cup's end player 1
+// goes on: Last cup before the n-th; before that B after the first (to Join, Go, everyone picks: TVs, character, vehicle,
+// drift, teams), else Next cup; until n cups are done. With MKW_CAPTURE_DIR a
 // picture of each return (fe-return-NN).
+// Test switch MKW_TEST_CUP_RULES=1 (with the sets test, two races a cup): after the first race Join instead of the standings,
+// as after a Quit; there Races, the twist and Mode are changed and put back by player 1's presses, a picture of each
+// (fe-cup-rules-N), then Go: the cup must go on. Returns true while it runs.
+bool CupRulesTest() {
+    static const bool s_on = EnvU("MKW_TEST_CUP_RULES", 0) != 0;
+    static uint32_t s_from = 0;
+    static bool s_done = false;
+    const uint32_t f = g_fe.pageFrames, me = Picker();
+    if (!s_on || s_done || g_fe.testStart == 0 || g_fe.visits != 2 || f < 60) return false;
+    if (s_from == 0) s_from = f;
+    const uint32_t at = f - s_from, step = at / 60;
+    const auto press = [&](uint32_t row, uint16_t button) {
+        g_fe.focus = row;
+        (void)LobbyPress(me, button);
+    };
+    if (at % 60 == 0) {
+        if (step == 0) BackFromRace(false), g_fe.screen = kScreenLobby, PointerPlace(me, front_end::kPointGo);
+        else if (step == 1) OpenRules(me), press(kRowRaces, PAD_BUTTON_RIGHT);
+        else if (step == 2) (void)LobbyPress(me, PAD_BUTTON_B);
+        else if (step == 3) OpenRules(me), press(kRowRaces, PAD_BUTTON_LEFT), press(kRowTwist, PAD_BUTTON_RIGHT);
+        else if (step == 4) press(kRowMode, PAD_BUTTON_RIGHT);
+        else if (step == 5) press(kRowMode, PAD_BUTTON_LEFT), (void)LobbyPress(me, PAD_BUTTON_B), PointerPlace(me, front_end::kPointGo);
+        else s_done = true;
+    } else if (at % 60 == 45) {
+        static constexpr const char* kSays[3] = {"goes on", "starts over", "goes on, the twist from the next"};
+        RT_LOGF("eight-view", "front end: test: rules step %u: the cup %s%c", step, kSays[RulesChange()], 10);
+        const std::string name = "fe-cup-rules-" + std::to_string(step);
+        if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed(name.c_str());
+    }
+    return !s_done;
+}
 void FrontEndSetsTest() {
     // N sets as the rules have them, or NRR: N sets of 1 << RR races (201: two sets of 2; 103: one of 8).
     static const uint32_t s_value = EnvU("MKW_TEST_FRONT_END_SETS", 0), s_sets = s_value >= 100 ? s_value / 100 : s_value;
+    if (CupRulesTest()) return;
     if (s_value >= 100 && g_fe.testStart > 0) g_fe.races = s_value % 100 % static_cast<uint32_t>(kRaceCounts.size());
     if (s_sets == 0 || g_fe.testStart == 0 || g_fe.visits <= 1) return;
     static uint32_t s_visit = 0, s_set = 1;
@@ -423,32 +458,39 @@ void FrontEndSetsTest() {
                 SeriesLength(), g_fe.screen, JoinedCount(), 10);
         // (Battle: the teams' wins so far; a finished set leaves 2 to 1 behind, which the next set must clear.)
         if (const mkw::SectionParams params = mkw::SectionParams::Get(); Battle() && params.Valid()) {
-            RT_LOGF("eight-view", "front end: test: battle wins: blue %u, red %u, of %u%c", params.BattleWins(0).Get(), params.BattleWins(1).Get(),
+            RT_LOGF("eight-view", "front end: test: battle wins: red %u, blue %u, of %u%c", params.BattleWins(0).Get(), params.BattleWins(1).Get(),
                     params.RaceLimit().Get(), 10);
-            if (g_fe.screen == 0) params.BattleWins(0).Set(2), params.BattleWins(1).Set(1);
+            if (g_fe.screen == kScreenCupOver) params.BattleWins(0).Set(2), params.BattleWins(1).Set(1);
         }
-        if (g_fe.screen == 0 && s_set >= s_sets) RT_LOGF("eight-view", "front end: test: all %u sets done%c", s_sets, 10);
+        if (g_fe.screen == kScreenCupOver && s_set >= s_sets) RT_LOGF("eight-view", "front end: test: all %u sets done%c", s_sets, 10);
     }
     if (f < 90 || f % 30 != 0 || PageChanging()) return;
     if (g_fe.screen == 0) {
-        if (s_set >= s_sets) return;
-        ++s_set;
         RT_LOGF("eight-view", "front end: test: set %u: player 1's A on Go%c", s_set, 10);
         (void)LobbyPress(Picker(), PAD_BUTTON_A);
+        return;
+    }
+    if (g_fe.screen == kScreenCupOver) {
+        if (s_set >= s_sets) return;
+        ++s_set;
+        const uint16_t press = s_set == s_sets ? PAD_BUTTON_A : s_set == 2 ? PAD_BUTTON_B : PAD_BUTTON_A;
+        if (s_set == s_sets) CupPagePress(Picker(), PAD_BUTTON_DOWN);
+        RT_LOGF("eight-view", "front end: test: set %u: %s%c", s_set, s_set == s_sets ? "Last cup" : press == PAD_BUTTON_B ? "B, Join first" : "Next cup", 10);
+        CupPagePress(Picker(), press);
         return;
     }
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
         if ((g_fe.joined >> p & 1u) == 0) continue;
         if (g_fe.screen == 1 && g_fe.stage[p] != kStageDone) CharsStep(p, PAD_BUTTON_A);
         else if (g_fe.screen == 2 && g_fe.seriesRaces > 0) CoursesStep(p, PAD_BUTTON_A);
-        else if (g_fe.screen >= kScreenTeams && (g_fe.ready >> p & 1u) == 0) PanelStep(p, PAD_BUTTON_A);
+        else if (PanelScreen() && (g_fe.ready >> p & 1u) == 0) PanelStep(p, PAD_BUTTON_A);
     }
 }
 
 // Each frame on our page: each joined player's model is their card's character (MenuDriverModel::SetPlayerCharacter,
 // what MenuModelMgr::RequestDriverModel ends in; players 5-12's in their bank's slots, as PutEarlierPicks does).
 void FrontEndModelsStep(CpuContext* ctx) {
-    FrontEndSetsTest();
+    if (!NightTestStep(ctx)) FrontEndSetsTest();
     if (!FrontEndModels() || ctx == nullptr) return;
     const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
     const uint32_t drivers = IsGuestPointer(mgr) ? Memory::Read32(mgr + 20) : 0u;
