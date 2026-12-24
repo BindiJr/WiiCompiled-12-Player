@@ -110,8 +110,8 @@ well does not replace writing the missing ones; section 4.3 is the cheapest way 
 
 A combined case that fails early hides what comes after it, so its log lines have to say how far it got.
 
-**A free win outside this branch's scope:** the check starts cases in table order, so a long one can start last and run
-alone. Starting the longest first would shorten a picked set. It changes the run order, so it's the conductor's call.
+**Longest first saves nothing.** Worked out from the 38 real times of Dec 24: table order is within half a minute of a
+perfect split between the two slots, and longest first gains at most 0.3 min (picked set, wide set or full set).
 
 ### 4.2 Rules that could be unit tests
 
@@ -141,8 +141,15 @@ and FEDEMO / FEDROP left out):
 racers. So "CPUs off, few racers" belongs with every mode. Six to eight short cases built from these pairs would add
 more than the repeats in 4.1 do, and could replace M10, M11, MII12 and one of SHARED3 / SHARED7.
 
-## 5. Not tested
+## 5. Real runs (Dec 24, 2026) and what isn't tested
 
-- `Merge-Branch.ps1 -Checks auto` in a real merge, and `Overnight-Check.ps1` with real games. Their tests use a small
-  repository and made-up results.
-- One real picked set through `Pre-Playtest-Check.ps1`: waiting for the test slots.
+| Run, on the build of bf9e6b2 | Result | Minutes |
+|---|---|---|
+| The picked set for bf9e6b2, 21 cases, through `Pre-Playtest-Check.ps1` | 21 of 21 passed | 14.2 (estimate 14.9) |
+| `Overnight-Check.ps1 -Only FETAGMAKE,FETAGFIND,B8`, with FETAGFIND by itself after the others | 3 of 3 passed, report written | 2 |
+
+Not tested with the real thing:
+
+- `Merge-Branch.ps1 -Checks auto` in a real merge.
+- A whole overnight run, its `-Build`, and its second try of a failed case. The failure part of the report is tested on
+  made-up results only.
