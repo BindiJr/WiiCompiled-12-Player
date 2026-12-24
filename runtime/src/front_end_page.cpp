@@ -95,6 +95,8 @@ uint32_t RaceCount();
 int32_t WaitingPort();
 bool WaitingPadBack();
 bool PadWindowDrawn();
+bool CanCarryOn();
+float CarryOnHeld();
 uint32_t TeamOf(uint32_t port);
 uint32_t TvOf(uint32_t port);
 bool Picked(uint32_t port);
@@ -557,6 +559,11 @@ img.model { width: 116dp; height: 116dp; }
    "P6" as everywhere on our pages), the tag's look at 2.4x. Unlit while the controller is gone, as the controller. */
 #pw-icon #pw-tag { left: 119.7dp; top: 283.6dp; width: 187dp; height: 82dp; border-radius: 14dp; border: 5dp #141414;
                    font-size: 86dp; line-height: 72dp; }
+/* Under it, ours: carry on without them, filling as Y is held (one of our buttons: the stripes, the gold frame). */
+#pw-go { left: 460dp; top: 934dp; width: 1000dp; height: 88dp; border: 3dp #b7a800;
+         decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012f2 #0c0c0ef2); }
+#pw-held { left: 0dp; top: 0dp; height: 88dp; width: 0dp; background-color: #c86a00; }
+#pw-say { left: 0dp; top: 0dp; width: 1000dp; height: 88dp; line-height: 88dp; text-align: center; font-size: 52dp; color: #ffffff; }
 )RCSS";
 #undef STRIPES
 
@@ -747,8 +754,10 @@ std::string PadWindowRml() {
          "<img id=\"pw-light\" src=\"" + std::string(kArt) + "tt_gccon_light.tpl\"/>"
          "<img id=\"pw-con\" src=\"" + std::string(kArt) + "tt_gccon_body.tpl\"/>"
          "<img id=\"pw-flash\" src=\"" + std::string(kArt) + "tt_gccon_body.tpl#white\"/>"
-         "<div id=\"pw-tag\" class=\"tag\">P1</div>";
-    return r + "</div></div></div>";
+         "<div id=\"pw-tag\" class=\"tag\">P1</div></div>";
+    // (Ours: the way on without them, under the game's window.)
+    r += "<div id=\"pw-go\" class=\"hide\"><div id=\"pw-held\"></div><div id=\"pw-say\"></div></div>";
+    return r + "</div></div>";
 }
 
 std::string PageRml() {
@@ -1455,7 +1464,10 @@ void DrawPadWindow(bool step) { // (step: once a frame, the first TV's draw)
                                     {{50, 100, 255}, {0, 71, 100}, {50, 50, 193}},
                                     {{230, 0, 0}, {100, 0, 0}, {230, 50, 50}},
                                     {{0, 255, 100}, {0, 100, 71}, {50, 255, 100}}};
-    const int p = port % 12;
+    // (Their number, not the seat they race sudden death from; closing: as it was, whoever has the seat now.)
+    static uint32_t s_own = 0;
+    if (s_closing == 0) s_own = front_end::OwnNumber(static_cast<uint32_t>(port % 12)) % 12;
+    const int p = static_cast<int>(s_own);
     int set[3][3];
     if (p < 4) {
         std::memcpy(set, kSets[p], sizeof(set));
@@ -1497,6 +1509,12 @@ void DrawPadWindow(bool step) { // (step: once a frame, the first TV's draw)
         s_backAt = s_frame;
     }
     s_back = back;
+    if (s_closing == 0) { // (closing: as it was)
+        const bool can = front_end::CanCarryOn();
+        SetClass("pw-go", "hide", !can);
+        if (can) SetText("pw-say", "Hold Y: carry on without P" + std::to_string(p + 1));
+        prop("pw-held", "width", std::to_string(static_cast<int>(1000.0f * std::min(front_end::CarryOnHeld(), 1.0f))) + "dp");
+    }
     prop("pw-con", "image-color", back ? std::string("#ffffff") : std::string("#323232"));
     const uint32_t since = s_frame - s_backAt;
     const double flash = back && since < 8 ? 1.0 - since / 8.0 : 0.0;
@@ -1509,10 +1527,10 @@ void DrawPadWindow(bool step) { // (step: once a frame, the first TV's draw)
     // (its colour and its text at the controller's 50 / 255, over the stripes at its 160 / 255 alpha).
     {
         if (Rml::Element* e = Find("pw-tag"); e != nullptr) {
-            const std::string text = "P" + std::to_string(front_end::OwnNumber(p) + 1);
+            const std::string text = "P" + std::to_string(p + 1);
             if (e->GetInnerRML() != text) e->SetInnerRML(text);
         }
-        const uint8_t* c = kColours[front_end::OwnNumber(p) % 12];
+        const uint8_t* c = kColours[p];
         const double k = back ? 1.0 : 50.0 / 255.0;
         prop("pw-tag", "background-color", hex(static_cast<int>(c[0] * k), static_cast<int>(c[1] * k), static_cast<int>(c[2] * k)));
         prop("pw-tag", "color", back ? std::string("#ffffff") : std::string("#323232"));

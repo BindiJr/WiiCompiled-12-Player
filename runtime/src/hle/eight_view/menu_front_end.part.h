@@ -1117,11 +1117,16 @@ constexpr uint32_t kRouletteToRace = 180;
 
 // A vote (cursor index); once everyone joined has voted, one vote is drawn (each a ticket, as the game's online
 // vote) and the roulette shows it: the light runs down the vote list twice and slows onto the drawn row.
+void DrawWhenAllIn();
 void CastVote(uint32_t port, uint32_t index) {
     g_fe.vote[port] = static_cast<int32_t>(index % Picks());
     g_fe.voteOrder[port] = ++g_fe.votes;
     Sfx(kSndVote, port);
     RT_LOGF("eight-view", "front end: vote: P%u %02X%c", port + 1, CourseAt(index % Picks()), 10);
+    DrawWhenAllIn();
+}
+void DrawWhenAllIn() {
+    if (g_fe.joined == 0) return;
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
         if ((g_fe.joined >> p & 1u) != 0 && g_fe.vote[p] < 0) {
             return;
@@ -1492,6 +1497,8 @@ void SwapSeats(uint32_t from, uint32_t r) {
     std::swap(g_fe.last[from], g_fe.last[r]);
     std::swap(g_fe.team[from], g_fe.team[r]);
     std::swap(g_fe.tvOf[from], g_fe.tvOf[r]);
+    std::swap(g_fe.goneFor[from], g_fe.goneFor[r]); // (whether their controller is there: PadWait)
+    if (((g_fe.seen >> from ^ g_fe.seen >> r) & 1u) != 0) g_fe.seen ^= 1u << from | 1u << r;
     SwapTags(from, r);
     SwapCupIds(from, r);
 }
@@ -2202,8 +2209,65 @@ struct PadWindow {
     bool present = false;       // the pad is there (this read)
     uint32_t holder = 0;        // players 5-12: the made menu holder for their pad (EightViewFrontEndAfterInputUpdate)
     uint32_t backFor = 0, sinceA = 0;
+    // Carry on without them: how long each player here has held Y since the window came up (a Y held before it: let go first).
+    std::array<uint32_t, PAD_MAX_CONTROLLERS> held{};
+    uint32_t armed = 0, hold = 0; // (hold: the longest)
+    bool canCarryOn = false;      // someone is here to hold it
 };
 PadWindow g_padWin;
+constexpr uint32_t kCarryOnHold = 90; // (1.5 s)
+
+// Test switch MKW_TEST_FE_PAD_DROP=carry,<page>:<frame>:<player>[,...]: on that page (kScreen*), from that frame of it on, that
+// player's controller reads as unplugged for good; each entry once, in order. 60 frames into the window the first other player here holds Y
+// until the game carries on without them. On Sudden death someone sitting out presses A first, 30 frames in: their
+// controller is taken, nothing may come of it. Everyone else's controllers read as there. Pictures fe-carry-<page>.
+struct CarryDrop { uint32_t screen = 0, frame = 0, player = 0; bool gone = false; };
+std::vector<CarryDrop>& CarryDrops() {
+    static std::vector<CarryDrop> s_drops = [] {
+        std::vector<CarryDrop> drops;
+        const char* v = EnvSwitches::Get("MKW_TEST_FE_PAD_DROP");
+        if (v == nullptr || std::strncmp(v, "carry", 5) != 0) return drops;
+        for (v = std::strchr(v, ','); v != nullptr; v = std::strchr(v + 1, ',')) {
+            CarryDrop d;
+            if (std::sscanf(v, ",%u:%u:%u", &d.screen, &d.frame, &d.player) == 3 && d.player >= 1 && d.player <= PAD_MAX_CONTROLLERS) drops.push_back(d);
+        }
+        return drops;
+    }();
+    return s_drops;
+}
+void CarryTestPads(PADStatus* statuses) {
+    std::vector<CarryDrop>& drops = CarryDrops();
+    if (drops.empty()) return;
+    const uint32_t in = SeatsIn();
+    const auto next = std::find_if(drops.begin(), drops.end(), [](const CarryDrop& d) { return !d.gone; });
+    for (auto d = next; d != drops.end() && g_fe.waitPort < 0 && g_fe.screen == next->screen && !PageChanging(); ++d) { // (the same page and frame: together)
+        if (d->screen != next->screen || d->frame != next->frame || (g_fe.screen == 0 ? g_fe.pageFrames : g_fe.screenFrames) < d->frame) break;
+        d->gone = true;
+        RT_LOGF("eight-view", "front end: test: player %u unplugged for good on page %u (MKW_TEST_FE_PAD_DROP)%c", d->player, g_fe.screen, 10);
+    }
+    uint32_t gone = 0;
+    for (const CarryDrop& d : drops) gone |= d.gone ? 1u << SuddenSeatOf(d.player - 1) : 0u;
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        if ((in >> p & 1u) == 0) continue;
+        statuses[p] = PADStatus{};
+        statuses[p].err = (gone >> p & 1u) != 0 ? PAD_ERR_NO_CONTROLLER : PAD_ERR_NONE;
+    }
+    if (g_fe.screen == kScreenTeams && g_fe.waitPort < 0 && g_fe.screenFrames == 40 && TeamEmpty()) { // (a side left empty: one changes over)
+        PanelStep(Picker(), g_fe.team[Picker()] % 2 == 0 ? PAD_BUTTON_RIGHT : PAD_BUTTON_LEFT);
+    }
+    const uint32_t f = g_fe.waitFrames;
+    const uint32_t others = in & ~gone, out = others & ~g_fe.joined;
+    if (g_fe.waitPort < 0) return;
+    if (f == 30 && out != 0) {
+        const uint32_t p = static_cast<uint32_t>(std::countr_zero(out));
+        RT_LOGF("eight-view", "front end: test: player %u, sitting out, presses A%c", SuddenPortOf(p) + 1, 10);
+        statuses[p].button = PAD_BUTTON_A;
+    }
+    if (f >= 60 && others != 0) statuses[std::countr_zero(others)].button = PAD_BUTTON_Y;
+    if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr && (f == 50 || f == 120)) {
+        FrameCaptureNamed(("fe-carry-" + std::to_string(g_fe.screen) + (f == 50 ? "" : "-held")).c_str());
+    }
+}
 
 void PadWindowLetGo(const char* why) {
     const int32_t port = g_fe.waitPort;
@@ -2250,9 +2314,11 @@ bool PadWait(PADStatus* statuses) {
             s.button |= PAD_BUTTON_A;
         }
     }
+    CarryTestPads(statuses);
+    const uint32_t in = SeatsIn(); // (sitting out of sudden death is still in)
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
         const uint32_t bit = 1u << p;
-        if ((g_fe.joined & bit) == 0) {
+        if ((in & bit) == 0) {
             g_fe.seen &= ~bit;
             g_fe.goneFor[p] = 0;
         } else if (statuses[p].err == PAD_ERR_NONE) {
@@ -2264,7 +2330,7 @@ bool PadWait(PADStatus* statuses) {
     }
     if (g_fe.waitPort < 0) {
         for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-            if (g_fe.goneFor[p] >= EightViewPads::kMissingReads) {
+            if ((g_fe.joined >> p & 1u) != 0 && g_fe.goneFor[p] >= EightViewPads::kMissingReads) {
                 g_fe.waitPort = static_cast<int32_t>(p);
                 g_fe.waitFrames = 0;
                 g_padWin = {};
@@ -2294,21 +2360,25 @@ bool PadWait(PADStatus* statuses) {
         a |= p == port && statuses[p].err == PAD_ERR_NONE && (now & PAD_BUTTON_A) != 0;
     }
     g_padWin.present = statuses[port].err == PAD_ERR_NONE;
-    if (!g_padWin.present && !PAD_HLE_TestPadsActive()) {
+    const bool test = !CarryDrops().empty(); // (the ports' own controllers)
+    if (!g_padWin.present && (test || !PAD_HLE_TestPadsActive())) {
         // A spare controller's A: on none of the joined players' ports, it becomes this player's (as F10 would); the
         // game's window then sees it there, with the A still down.
-        for (uint32_t c = 0; c < PADCount(); ++c) {
-            if (!EightViewPads::PressedA(c)) {
+        for (uint32_t c = 0; c < (test ? PAD_MAX_CONTROLLERS : PADCount()); ++c) {
+            if (test ? (statuses[c].button & PAD_BUTTON_A) == 0 : !EightViewPads::PressedA(c)) {
                 continue;
             }
             bool taken = false;
             for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-                taken |= p != port && (g_fe.joined >> p & 1u) != 0 && PortPadIndex(p) == static_cast<int32_t>(c);
+                taken |= p != port && (in >> p & 1u) != 0 && (test ? static_cast<int32_t>(p) : PortPadIndex(p)) == static_cast<int32_t>(c);
             }
             if (taken) {
+                RT_LOGF("eight-view", "front end: controller %u pressed A at the window; it is someone's already%c", c + 1, 10);
                 continue;
             }
-            if (port < kNativeLocals) {
+            if (test) {
+                // (nothing to hand over)
+            } else if (port < kNativeLocals) {
                 PADSetPortForIndex(c, port);
             } else {
                 PAD_HLE_SetExtraPadChoice(port - kNativeLocals, static_cast<int32_t>(c));
@@ -2322,6 +2392,27 @@ bool PadWait(PADStatus* statuses) {
                 return true;
             }
             break;
+        }
+    }
+    // Carry on without them: any other player here holds Y (not A: a spare controller's A takes the place).
+    g_padWin.hold = 0;
+    g_padWin.canCarryOn = false;
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS && !g_padWin.present && !GameWindowMode(); ++p) {
+        if (p == port || (in >> p & 1u) == 0 || statuses[p].err != PAD_ERR_NONE) {
+            g_padWin.held[p] = 0;
+            continue;
+        }
+        g_padWin.canCarryOn = true;
+        const bool y = (statuses[p].button & PAD_BUTTON_Y) != 0;
+        if (!y) g_padWin.armed |= 1u << p;
+        g_padWin.held[p] = y && (g_padWin.armed >> p & 1u) != 0 ? g_padWin.held[p] + 1 : 0;
+        g_padWin.hold = std::max(g_padWin.hold, g_padWin.held[p]);
+        if (g_padWin.held[p] >= kCarryOnHold) {
+            RT_LOGF("eight-view", "front end: player %u held Y: carry on without player %u%c", SuddenPortOf(p) + 1, SuddenPortOf(port) + 1, 10);
+            Sfx(kSndBack, port);
+            PadWindowLetGo("carried on without them");
+            CarryOnWithout(port);
+            return true;
         }
     }
     if (g_padWin.present) {
@@ -2905,6 +2996,8 @@ bool Refused() { return g_fe.refused > 0; }
 int32_t WaitingPort() { return g_fe.onPage ? g_fe.waitPort : -1; }
 bool WaitingPadBack() { return g_padWin.present; }
 bool PadWindowDrawn() { return !GameWindowMode(); }
+bool CanCarryOn() { return g_fe.onPage && g_fe.waitPort >= 0 && g_padWin.canCarryOn; }
+float CarryOnHeld() { return static_cast<float>(g_padWin.hold) / static_cast<float>(kCarryOnHold); }
 uint32_t Screen() { return g_fe.screen; }
 uint32_t CardOf(uint32_t port) { return g_fe.card[port]; }
 uint32_t CardCount() { return ::CardCount(); }
