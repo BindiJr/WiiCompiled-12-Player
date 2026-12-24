@@ -65,6 +65,7 @@ std::string ResultsExportSetId(uint32_t& race); // the set's id and this race's 
 uint32_t ResultsExportPlayerNumber(uint32_t scenario, uint32_t racer);
 namespace front_end {
 std::string TagOf(uint32_t port); // menu_front_end.part.h: player `port`'s name tag, or empty
+bool SuddenDeath(); // the race that settles a night level on cups (doc 115)
 }
 
 namespace race_stats {
@@ -381,7 +382,7 @@ struct Snapshot {
     std::array<Racer, kRacers> racers;
     std::string mode, course;
     uint32_t courseId = 0, raceNumber = 0, engine = 0, players = 0, laps = 0, setRace = 0;
-    bool battle = false;
+    bool battle = false, suddenDeath = false;
     std::string setId;
     cup_twist::Twist twist = cup_twist::Twist::Off; // the race's cup twist (doc 114 section 7)
     std::array<uint8_t, kRacers> coins{};
@@ -470,10 +471,11 @@ std::string RacerSummary(const Snapshot& s, uint32_t r, const std::string& file)
     o += ",\"player\":" + std::to_string(x.player);
     if (s.twist != cup_twist::Twist::Off) o += ",\"twist\":" + Json(cup_twist::TwistName(s.twist)) + ",\"coins\":" + std::to_string(s.coins[r]);
     if (!x.tagId.empty()) o += ",\"tag\":{\"id\":\"" + x.tagId + "\",\"name\":" + Json(x.tag) + "}";
-    if (x.vr >= 0) o += ",\"vr\":" + std::to_string(x.vr) + ",\"vrChange\":" + std::to_string(x.vrChange);
     else if (!x.tag.empty()) o += ",\"tag\":{\"id\":null,\"name\":" + Json(x.tag) + "}"; // ids file unreadable: no tag file
     else if (x.player != 0) o += ",\"guest\":" + Json("Guest P" + std::to_string(x.player));
     else o += ",\"cpu\":true";
+    if (x.vr >= 0) o += ",\"vr\":" + std::to_string(x.vr) + ",\"vrChange\":" + std::to_string(x.vrChange);
+    if (s.suddenDeath) o += ",\"suddenDeath\":true";
     o += ",\"mode\":" + Json(s.mode) + ",\"course\":" + Json(s.course) + ",\"racers\":" + std::to_string(s.state.racers);
     o += ",\"players\":" + std::to_string(s.players) + ",\"drift\":" + (x.modern ? "\"modern\"" : "\"classic\"");
     o += std::string(",\"finished\":") + (x.finished ? "true" : "false");
@@ -591,6 +593,7 @@ void Write(std::shared_ptr<Snapshot> s) {
                        ",\"eventsDropped\":" + std::to_string(s->state.overflow) + ",\"cutShort\":" + (s->state.overflow != 0 ? "true" : "false") +
                        ",\"players\":" + std::to_string(s->players) +
                        (s->twist != cup_twist::Twist::Off ? std::string(",\"twist\":") + Json(cup_twist::TwistName(s->twist)) : std::string()) +
+                       (s->suddenDeath ? ",\"suddenDeath\":true" : "") +
                        ",\"stepsPerSecond\":60}\n";
     for (uint32_t r = 0; r < s->state.racers; ++r) {
         text += RacerSummary(*s, r, fileRef) + "\n";
@@ -681,6 +684,7 @@ void Finish(uint32_t scenarioAddress) {
     s->battle = settings.GameMode().Get() == mkw::Settings::kGameModeBattle;
     s->when = std::time(nullptr);
     SetOf(*s);
+    s->suddenDeath = front_end::SuddenDeath();
     s->twist = cup_twist::Counting() ? cup_twist::CurrentTwist() : cup_twist::Twist::Off;
     for (uint32_t r = 0; r < kRacers; ++r) s->coins[r] = static_cast<uint8_t>(cup_twist::CoinsThisRace(r));
     const mkw::Raceinfo info = mkw::Raceinfo::Get();
