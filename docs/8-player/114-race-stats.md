@@ -379,17 +379,35 @@ twist is set. The rules as built:
   pane, on right-hand screens too. So each digit texel becomes: outline black and solid; the pale rim white (the
   gradient's bright end); the red-to-yellow fill the place's grey with the place's fade down that digit's height; its
   darker bevel solid and darker. The font's sheets are written so for the twist race and put back when it isn't
-  shown. The count's shadow is the place's. The "+1" pop is the game's own (message 1902's style); "-1" in the same.
+  shown. MKW draws text through Text::GlyphDrawer, which takes only the text's top colour (TextBox +0xDC) for every
+  glyph, so no gradient reaches the digits (a red-top, blue-bottom test drew all red). The count therefore takes the
+  place's colour halfway down (the mean of its four corners; the place runs from its top colour to near white at the
+  bottom, e.g. player 3 FF277F to FFA9A7/FFFFCF), and its fill is 204 rather than 170. Matched by pixel colour against
+  the place on the same screen (player 3's middle band: place 182, 93, 114, count 174, 86, 107; before: 151, 25, 76). The count's shadow is the place's. The "+1" pop is the game's own (message 1902's style); "-1" in the same.
   Height: as Coin Runners' own at 12 (coin-3600). Coins stay gold. `MKW_CUP_TWIST_GREY=0`: the older balloon-font
   text; `MKW_CUP_TWIST_SHADOW=0` drops the shadow.
-- **Coin stack** (Coin Runners' look): one flat gold coin per coin over the count, at most 5 (none at 0). The game's
-  own stack can't be used in VS: a VS race has no coin manager (`CoinMgr_Init` never runs), and the stack is placed and
-  drawn by it. So the count's own control is drawn again once per coin (`LayoutUIControl::Draw`, from the draw hook in
-  wipe.part.h), its text switched with `SetMessage` to the font's coin U+F068 through the name balloons' tag
-  processor (that reaches the extension font), squashed to an ellipse, a dark copy under each for the edge, then the
-  number put back. Nothing is loaded and nothing written to race memory; twist Off draws nothing. Draws: two per coin,
-  at most 10 per screen, 120 at 12 players, plus one shadow draw per count and pop-up (24). `MKW_CUP_TWIST_STACK=0`
-  turns the stack off.
+- **Coin stack** (Coin Runners' own coins): a stack of 1 to 5 coins over the count (none at 0). The game's own stack
+  can't be built in VS (a VS race has no coin manager: `CoinMgr_Init` never runs), so it is drawn the way that object
+  draws it, once, into a picture (`cup_twist_coins.part.h`):
+  - The model and its textures are read from the player's own disc at the first twist race's count
+    (`Race/Course/block_battle.szs`, `coin.brres`, model `pile_coin`; nothing of the game's in the repo): one flat
+    cylinder whose rim shows one coin; the stack is it scaled up by the count, the rim tiled once per coin.
+  - The game's numbers, read from its stack in Coin Runners (ctor USA 0x808841F0, at 4 and 8 screens): orthographic,
+    turned 17.19 degrees about x, 0.25 across and 0.32 per coin at 4 screens, its centre 1.14 + 2.45 per coin above the
+    HUD point (the count's root + (1, 30)), so the bottom stays put as it grows. Unlit; the face or rim texture plus half
+    of `metal_4` as a sphere map through each material's own texture matrix (read as (0.5 nx + 0.5, 0.5 - 0.5 nz),
+    which gives the game's own face colour: 255, 239, 96 against 255, 250, 100).
+  - Rendered 4x supersampled, at the window's size (2 to 7 texels per root unit), into one RGBA8 picture of the five
+    stacks (64x228 at 456 lines) on the system heap: about 15 ms once per game.
+  - Shown by a picture pane per count, a copy of the place's `position` picture (its material passes texture and
+    vertex colour through) made with the layouts' own allocator and hung under the count's `race_null`, so it moves,
+    scales, fades and pauses with the count; its texture coordinates pick the stack. MainLayout draws through its pane
+    managers, not the pane tree, so the copy also gets a `PicturePaneManager` entry at the end of the count layout's
+    list (MainLayout +0x7C/+0x80); the holder's destructor frees only its own arrays.
+  - Not under the text's drop shadow (hidden for that draw); room above the count is kept for a full 5-coin stack, so
+    the "+1"/"-1" doesn't jump. Beside coin-3600.png at the same scale: same size, tilt and shine; ours sits about
+    3 px (at 1600x900) higher over the digits, since the lift is the game's 4-screen one. Twist Off: nothing loaded or
+    drawn. `MKW_CUP_TWIST_STACK=0` turns the stack off.
 - **VR on the results page** (doc 115; `vr.h`): after a VS race each row shows the player's VR change in `get_point`,
   the new VR in `total_score` and "VR" for its "pts", as the same row does online; untagged players and CPUs get
   blank fields. Display only: the points are still counted. The game counts its points up in those fields
