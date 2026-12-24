@@ -184,6 +184,11 @@ static constexpr int16_t kNativeHudColours[kNativeLocals][4] = {
 const int16_t* HudColourA(uint32_t slot) {
     return slot < kNativeLocals ? kNativeHudColours[slot] : kExtraHudColours[(slot - kNativeLocals) % std::size(kExtraHudColours)][0];
 }
+// Sudden death (doc 115): its racers sit in the first seats but keep their own number's colours (menu_front_end.part.h).
+namespace front_end {
+bool SuddenDeath();
+uint32_t OwnNumber(uint32_t seat); // the player (0-11) in a seat: the seat itself in every other race
+}
 bool TwelveColoursWanted(); // main_menu.part.h: a 9-12 player pick, or a race with more than 8 screens
 
 // ControlManipulator::GetHudSlotIdColor(slot, outA, outB): the HUD's two player colours (RGBA as
@@ -206,11 +211,13 @@ extern "C" void ControlManipulator_GetHudSlotIdColor_805f0440(CpuContext* ctx) {
     if (g_colourSlotOverride >= 0) {
         ctx->gpr[3] = static_cast<uint32_t>(g_colourSlotOverride);
     }
-    const uint32_t slot = ctx->gpr[3];
+    const bool sudden = front_end::SuddenDeath() && ctx->gpr[3] < kColouredPlayers;
+    const uint32_t slot = sudden ? front_end::OwnNumber(ctx->gpr[3]) : ctx->gpr[3];
+    ctx->gpr[3] = slot;
     // Slots 4-7: players 5-8, in an 8-screen race and in the 5-8 player menus (eight_view_menu.cpp);
     // slots 8-11 (players 9-12) only in a 9-12 player game or a 12-screen race.
-    const uint32_t lastSlot = TwelveColoursWanted() ? kColouredPlayers : kEightLocals;
-    if (!((g_state.active && g_state.screens > kNativeLocals) || EightViewMenuPlayers() > kNativeLocals) || slot < kNativeLocals || slot >= lastSlot) {
+    const uint32_t lastSlot = sudden || TwelveColoursWanted() ? kColouredPlayers : kEightLocals;
+    if (!(sudden || (g_state.active && g_state.screens > kNativeLocals) || EightViewMenuPlayers() > kNativeLocals) || slot < kNativeLocals || slot >= lastSlot) {
         MKW_GUEST_NEXT(805F0440)(ctx);
         return;
     }

@@ -164,7 +164,7 @@ void Retint(float& r, float& g, float& b, uint32_t slot) {
     if (sat < 0.15f) {
         return; // white, black, grey: leave
     }
-    const int16_t* hud = HudColourA(slot); // the HUD's own colour (divider.part.h)
+    const int16_t* hud = HudColourA(front_end::OwnNumber(slot)); // the HUD's own colour (divider.part.h)
     RgbToHsv(static_cast<float>(hud[0]), static_cast<float>(hud[1]), static_cast<float>(hud[2]), th, ts, tv);
     HsvToRgb(th, sat * ts, v * (tv / 255.0f), r, g, b);
 }
@@ -505,7 +505,9 @@ extern "C" void MainLayout_Draw_805e9268(CpuContext* ctx) {
     // pink-red) become their HUD colours, as player 6 is orange now (docs/8-player/11-player-colours.md).
     // g_humanRows is only filled in those races (NoteResultRow); 2-4 player races keep the game's rows.
     // (No plain row when every racer is a player: the other player row stands in for it.)
-    if (IsGuestPointer(g_plainRow) || !g_spectatorRows.empty()) {
+    // Sudden death's rows are repainted at any number of racers: their players keep their own colours (doc 115).
+    const bool sudden = front_end::SuddenDeath();
+    if (IsGuestPointer(g_plainRow) || !g_spectatorRows.empty() || sudden) {
         const uint32_t ctrl = ctx->gpr[3] - kMainLayoutInCtrl;
         for (uint32_t s = 0; s < kNativeLocals; ++s) {
             if (g_humanRows[s] != ctrl) {
@@ -519,7 +521,7 @@ extern "C" void MainLayout_Draw_805e9268(CpuContext* ctx) {
             }
         }
     }
-    if (g_awardRows[kNativeLocals] != 0) {
+    if (g_awardRows[kNativeLocals] != 0 || sudden) {
         const uint32_t ctrl = ctx->gpr[3] - kMainLayoutInCtrl;
         for (uint32_t slot = 0; slot < g_awardRows.size(); ++slot) {
             if (g_awardRows[slot] == ctrl) {

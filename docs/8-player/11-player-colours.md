@@ -63,6 +63,12 @@ The icon is a font character (message 9502, escape `0x14`, in the text pane `tex
 
 In 8-player races the icon is replaced by a 4×2 grid (players 1–4 on top, 5–8 below) recoloured from the player-1 icon with the GetHudSlotIdColor colours, so it follows changes to section 1 automatically. In a 9-12 player game or a 12-screen race it is a 4×3 grid (a third row for players 9–12, the three rows squeezed into the glyph's 50 rows; `MakeIndicatorGrids`, `reconnect.part.h`). The font has 8 grid glyphs, so players 9–12 have none of their own; they have no pads yet, so no reconnect screen of their own either.
 
+## Sudden death (doc 115)
+
+Its racers sit in the first seats but keep their own colours: `front_end::OwnNumber(seat)` is the player in a seat (the seat itself in every
+other race). `GetHudSlotIdColor`'s hook and `Retint` (`wipe.part.h`) go through it, and the results and podium rows are repainted at any number of
+racers there, not only from 5.
+
 ## Checklist for a colour change
 
 1. Players 1–4: the game's table (USA `0x8088FD18`), or answer slots 0–3 in the GetHudSlotIdColor hook too.

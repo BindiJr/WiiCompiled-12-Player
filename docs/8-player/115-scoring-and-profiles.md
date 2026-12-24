@@ -335,7 +335,8 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
   - The race: VS (also after a battle or Team VS night; a tied team all race each other), no CPUs, no coins, no VR, a random course, the
     night's class and items (Balanced if the night has none), last cup's order on the grid. It gives no cup and no points.
   - The racers keep their controllers, characters, vehicles, tags and, if both TVs still have someone, their TVs. For the race they sit in
-    seats 1 to N, so in the race they have those seats' colours; the page shows their own numbers.
+    seats 1 to N but keep their own number's colours on the HUD, balloons, map, results and podium rows (`front_end::OwnNumber`; doc 11). The
+    controllers' player lights show the seat, as does the P-tag in the reconnect window during the race.
   - Everyone else sits out: their controllers read nothing until the end page. Then every seat, rule, team and split is as it was
     (`SuddenBegin`, `SuddenEnd` in `menu_front_end_cups.part.h`).
   - A leader who left before the last race isn't in it. Only one leader still here: they win with no race. None here: the tie stands, and
