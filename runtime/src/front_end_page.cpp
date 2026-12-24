@@ -3531,10 +3531,6 @@ void DrawCountdown(bool step) { // (step: once a frame, the first TV's draw)
     // (16:9: over the bottom band. The arena votes and other shapes' players or votes reach down to the band: under it.)
     const bool arenas = front_end::Screen() == 2 && front_end::Mode() >= 2;
     SetBox("clock", 783, g_shape.exact && !arenas ? 839 : 1000, 354, 76);
-    if (s_in && f >= 20.0f && (s_checked >> g_tv & 1u) == 0) {
-        s_checked |= 1u << g_tv;
-        CheckClockClear();
-    }
     if (Rml::Element* e = Find("clock")) {
         char buf[48];
         std::snprintf(buf, sizeof(buf), "translateX(%.1fdp)", (s_in ? Curve(kIn, f) : Curve(kOut, f)) * 2.368f);
@@ -3557,6 +3553,17 @@ void DrawCountdown(bool step) { // (step: once a frame, the first TV's draw)
         SetClasses("ckd" + n, "dg" + d);
         SetClasses("cks" + n, "dg sh" + d);
         SetProp("ckd" + n, "image-color", colour);
+    }
+    static std::array<std::string, 2> s_shows; // (for the checks: the digits as each TV's page has them this frame)
+    const uint32_t tv = g_tv & 1u;
+    if (s_in && f >= 20.0f && (s_checked >> tv & 1u) == 0) {
+        s_shows[tv].clear();
+        for (int k = 0; k < 6; ++k) {
+            if (Rml::Element* e = Find("ckd" + std::to_string(k))) s_shows[tv] += e->GetClassNames() + (k < 5 ? "," : "");
+        }
+        s_checked |= 1u << tv;
+        CheckClockClear();
+        if (tv == 1) RT_LOGF("front-end", "front end: page: countdown: TV 2 shows %s%c", s_shows[1] == s_shows[0] ? "the same number" : "ANOTHER NUMBER", 10);
     }
 }
 

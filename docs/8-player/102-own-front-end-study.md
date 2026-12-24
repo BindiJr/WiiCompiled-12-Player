@@ -526,3 +526,5 @@ menu size. Show the karts of the players picking right now, or 4 at a time in tu
   page's texts; run at 16:9, 4:3 and 21:9), COUNTDROP (a controller gone while it runs),
   COUNTNOBODY (nobody's time runs out), COUNTNOTHING (one on the Mii card, one on a Mii that never comes);
   `MKW_TEST_PICK_IDLE=<players>`; unit test `pick_countdown`.
+  COUNTTV2 (`MKW_DUAL_DISPLAY=1` with `--headless`: the second TV's page really drawn, in a hidden window; its pictures are
+  `<name>-mirror.bmp`): the same digits on both TVs, clear of the texts on each. LATEJOINTV2: a late joiner on each TV.
