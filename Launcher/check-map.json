@@ -78,7 +78,7 @@
     "COUNTDOWN12": {"feature": "the pick countdown: idle players on all four pages", "start": "front end", "players": 12, "screens": 12, "tvs": 2, "mode": "race", "cpus": "on", "twist": "no", "secs": 225, "runs": 1},
     "COUNTDROP": {"feature": "the pick countdown stands still while a controller is gone", "start": "front end", "players": 6, "screens": 6, "tvs": 1, "mode": "race", "cpus": "on", "twist": "no", "secs": 133, "runs": 1},
     "COUNTNOBODY": {"feature": "the pick countdown cuts nobody off", "start": "front end", "players": 12, "screens": 12, "tvs": 1, "mode": "race", "cpus": "on", "twist": "no", "secs": 84, "runs": 1},
-    "COUNTNOTHING": {"feature": "the pick countdown with someone on nothing", "start": "front end", "players": 6, "screens": 6, "tvs": 1, "mode": "race", "cpus": "on", "twist": "no", "secs": 133, "runs": 1},
+    "COUNTNOTHING": {"feature": "the pick countdown with someone on nothing", "start": "front end", "players": 6, "screens": 6, "tvs": 1, "mode": "race", "cpus": "on", "twist": "no", "secs": 140, "runs": 1},
     "CARRY8": {"feature": "carry on without a player, page by page", "start": "front end", "players": 8, "screens": 8, "tvs": 1, "mode": "race", "cpus": "on", "twist": "12 racers", "secs": 146, "runs": 2},
     "CARRYTEAM": {"feature": "carry on: a team left empty, CPUs off, twist", "start": "front end", "players": 4, "screens": 4, "tvs": 1, "mode": "teams", "cpus": "off", "twist": "2, 4 racers", "secs": 387, "runs": 2},
     "SUDDENCARRY": {"feature": "carry on in sudden death, one of three", "start": "front end", "players": 12, "screens": 12, "tvs": 2, "mode": "race", "cpus": "on/off", "twist": "12 racers", "secs": 357, "runs": 4},
