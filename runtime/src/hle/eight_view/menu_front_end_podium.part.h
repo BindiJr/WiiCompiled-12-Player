@@ -73,7 +73,7 @@ bool PreparePodium() {
     const mkw::SectionParams params = mkw::SectionParams::Get();
     if (!racedata.Valid() || !params.Valid()) return false;
     const mkw::RaceScenario menu = racedata.Menu();
-    const cup_score::Cup& cup = g_night.cup;
+    const cup_score::Cup& cup = RaceCup(); // (sudden death: that race alone)
     g_podium = {};
     for (uint32_t a = 0; a < kScenarioSize; a += 4) g_podium.menu.push_back(Memory::Read32(menu.Address() + a));
     std::array<uint32_t, mkw::kRacerCount> id{}, port{};
@@ -165,8 +165,8 @@ uint32_t PodiumSection(uint32_t from, uint32_t to) {
         RT_LOGF("eight-view", "podium: section 0x%02X -> 0x%02X asked; our page (0x%02X)%c", from, to, kSectionMultiMenus, 10);
         return kSectionMultiMenus;
     }
-    if (!PodiumOn() || g_fe.backReason != 1 || !IsRaceSection(from) || !g_night.cup.Over() || !PreparePodium()) return 0;
-    const uint32_t section = g_night.cup.battle ? kSectionAwardBattle : g_night.cup.teams ? kSectionAwardTeamVs : kSectionAwardVs;
+    if (!PodiumOn() || g_fe.backReason != 1 || !IsRaceSection(from) || !RaceCup().Over() || !PreparePodium()) return 0;
+    const uint32_t section = RaceCup().battle ? kSectionAwardBattle : RaceCup().teams ? kSectionAwardTeamVs : kSectionAwardVs;
     RT_LOGF("eight-view", "podium: section 0x%02X (the game asked for 0x%02X)%c", section, to, 10);
     return section;
 }
@@ -298,7 +298,7 @@ bool PodiumStep(CpuContext* ctx, uint32_t section, PADStatus* statuses) {
     }
     if ((f % 60 == 0 || (f > 380 && f <= 480 && f % 12 == 0)) && f <= s_hold + 1200 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
         char name[32];
-        std::snprintf(name, sizeof(name), "fe-podium-c%d-%04u", g_night.cup.number, f);
+        std::snprintf(name, sizeof(name), "fe-podium-%s%d-%04u", SuddenOn() ? "sd" : "c", g_night.cup.number, f);
         FrameCaptureNamed(name);
     }
     if (f > s_hold && f % 90 == 0) {

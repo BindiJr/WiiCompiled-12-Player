@@ -26,6 +26,7 @@
 uint32_t ResultsExportPlayerNumber(uint32_t scenario, uint32_t racer); // results_export.cpp: 1-12, 0 for a CPU
 namespace front_end {
 std::string TagOf(uint32_t port); // menu_front_end.part.h: player `port`'s name tag, or empty
+bool SuddenDeath(); // the race that settles a night level on cups (doc 115): no VR
 }
 
 namespace vr {
@@ -180,6 +181,7 @@ void OnRaceEnd(CpuContext* ctx, uint32_t scenarioAddress) {
     g_lastChange.fill(0);
     g_lastVr.fill(-1);
     g_lastCounted = false;
+    if (front_end::SuddenDeath()) return;
     const mkw::RaceScenario race(scenarioAddress);
     const mkw::Settings settings = race.Settings();
     const uint32_t mode = settings.GameMode().Get();

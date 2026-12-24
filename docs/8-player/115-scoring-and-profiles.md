@@ -327,14 +327,33 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
 - **Back to Join between cups:** B (or the Back button) on Cup is over. The cup pick there holds, so B on "Last cup" still makes the
   next one the last. Everyone then goes through Characters & Vehicles again.
 - **After a last cup** the page shows the night: cups won, points, the winner. A goes to Join and a new night starts at cup 1.
-  Leaders level on cups and points are a tie: the plate says "Tonight is a tie" with all their faces and names ("6 players" for more than
-  three, "Everyone" when all are level), and the table gives them all 1st. `Night::NightLeaders` counts them. "Cups won" on Cup is over says "Everyone 1" or "6 players: 1" when more are level than it has lines. "Most coins" names two who are level if both names are short ("Rio, Juno: 5"), else says how many ("3 players: 5").
+  "Cups won" on Cup is over says "Everyone 1" or "6 players: 1" when more are level than it has lines. "Most coins" names two who are level if both names are short ("Rio, Juno: 5"), else says how many ("3 players: 5").
+- **Sudden death** (the user, Dec 23: "the night shouldn't end til there's a sudden death race between those two people"): a night level on
+  **cups** isn't over. After the last cup's ceremony the "Sudden death" page shows the leaders for 5 seconds (the first of them can skip it
+  with A), they race each other once, that race has its ceremony, and The night is over names its winner ("3 cups, then sudden death").
+  Points no longer decide a night; they only order the rows under its leaders.
+  Everyone still playing has a row in The night is over, with no points and no cups too; someone who left only if they scored (Dec 24).
+  16 rows fit there and in the standings; past that those who left go first, from the bottom (`Listed`, `Trim` in `cup_score.h`).
+  - The race: VS (also after a battle or Team VS night; a tied team all race each other), no CPUs, no coins, no VR, a random course, the
+    night's class and items (Balanced if the night has none), last cup's order on the grid. It gives no cup and no points.
+  - The racers keep their controllers, characters, vehicles, tags and, if both TVs still have someone, their TVs. For the race they sit in
+    seats 1 to N but keep their own number's colours on the HUD, balloons, map, results and podium rows (`front_end::OwnNumber`; doc 11). The
+    controllers' player lights show the seat, as does the P-tag in the reconnect window during the race (known, left as it is: Dec 24).
+    With 2 to 4 racers both TVs show the same picture, as in any race that small.
+  - Everyone else sits out: their controllers read nothing until the end page. Then every seat, rule, team and split is as it was
+    (`SuddenBegin`, `SuddenEnd` in `menu_front_end_cups.part.h`).
+  - A leader who left before the last race isn't in it. Only one leader still here: they win with no race. None here: the tie stands, and
+    the end page says "Tonight is a tie" as before.
+  - Quit from pause: the page again, then a new race.
+  - The rule is `Night::SuddenDeath`, `Settle` and `RecordSudden` (`cup_score.h`). Test: `MKW_TEST_NIGHT_LEVEL=<bits>` puts those players (bit 0:
+    the first who joined) level in front as the night ends; `MKW_TEST_LEAVE=<player>`: they leave at Join before the second cup. Cases
+    SUDDEN2, SUDDEN3, SUDDENTEAM, SUDDENLEFT, CUPTIE6 and BNOITEM8.
 - **Everyone knows it's the last cup** (the user, Dec 23). Before its first race a last cup shows the twist's page with a big "The last cup
   counts double" between the cards and the twist. With the twist Off, and in battle, the page has that line alone: the same 4 seconds, and
   player 1's A skips it.
-- **In files:** cups aren't written to any file. The log says "(a tie: both teams)" for a level cup and "the night is a tie:" with who.
+- **In files:** cups aren't written to any file. The log says "(a tie: both teams)" for a level cup and "the night is level on cups:" with who.
 - **Teams:** a row for each team and its players under it, sorted by the team's total. The cup goes to everyone on the winning team;
-  level at the end, both teams win it (the user, Dec 23: a 0-0 battle had gone to player 1's team). Both rows then say 1st, and Tonight just "Tie" (the user, Dec 23: a tie is shown and logged as a tie). A tied last cup counts twice for everyone; the night still goes by cups, then points.
+  level at the end, both teams win it (the user, Dec 23: a 0-0 battle had gone to player 1's team). Both rows then say 1st, and Tonight just "Tie" (the user, Dec 23: a tie is shown and logged as a tie). A tied last cup counts twice for everyone; a night level on cups goes to sudden death.
   Someone who changes teams takes no old points along. Who can still win isn't worked out for teams or battles.
 - **The game's own last-race button:** the game compares two counters in SectionParams (+96 races done, +100 the set's length), which only its
   own menus set. Battle compares a team's wins with +100 instead. `MarkLastRace` sets them, twice: before the race is asked for (the

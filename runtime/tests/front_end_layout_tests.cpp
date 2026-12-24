@@ -102,6 +102,13 @@ int main() {
         Check("join", s, 0, page, 200);
         Check("join keyboard", s, 0, keys, 200);
         if (j.keyTop + 5 * j.keyH + 28 > j.keyboard.h || j.keyW < 60 || j.keyW * (static_cast<float>(kKeysWide) / 66.0f) + 24 > static_cast<float>(j.keyboard.w) + 1) Fail("join: the keys", width, 0, j.keyboard);
+        for (int n = 2; n <= 12; ++n) { // sudden death: the cards clear of each other and of the plate
+            const CupPage at = CupFor(s);
+            const SuddenCards c = SuddenCardsFor(at, n);
+            std::vector<Rect> all{{at.x, c.plate, at.w, c.plateH}};
+            for (int i = 0; i < n; ++i) all.push_back(SuddenCard(at, c, n, i));
+            Check("sudden death", s, n, all, 100);
+        }
         const Panels p = PanelsFor(s);
         Check("teams", s, 0, {{p.left, 178, p.w, 484}, {p.right, 178, p.w, 484}, {p.random, 720, 540, 100}, {p.ok, 720, 540, 100}}, 500);
         Check("team heads", s, 0, {{p.left + p.leftKey, 147, 64, 64}, {p.left + p.flag, 139, 78, 78}, {p.left + p.head, 144, p.headW, 68}, {p.left + p.rightKey, 147, 64, 64}}, 60);

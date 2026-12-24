@@ -47,7 +47,7 @@ void NoteResultRow(uint32_t row, uint32_t racer) {
     }
     // Team rows are the game's red/blue (animations 5/6): no player colour to repaint.
     const RaceTable& table = RaceTableForResults();
-    if (!SpectatorHud(table) || TeamsOn()) {
+    if ((!SpectatorHud(table) && !front_end::SuddenDeath()) || TeamsOn()) { // (sudden death: wipe.part.h)
         return;
     }
     for (auto it = g_spectatorRows.begin(); it != g_spectatorRows.end(); ++it) {

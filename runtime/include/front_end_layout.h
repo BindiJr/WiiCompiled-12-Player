@@ -585,6 +585,21 @@ constexpr CupPage CupFor(const Shape& s) {
 struct CupRows {
     int pitch, h;
 };
+// Sudden death: a card a player (2 to 12), one row for up to 6, else two; the words' plate under them.
+struct SuddenCards {
+    int across, w, h, step, face; // (step: from one card, or row, to the next, past its size: 20)
+    int plate = 776, plateH = 116;
+};
+constexpr SuddenCards SuddenCardsFor(const CupPage& at, int players) {
+    const int across = players > 6 ? (players + 1) / 2 : std::max(players, 1), rows = players > 6 ? 2 : 1;
+    const int w = std::min(440, (at.w + 20) / across - 20), h = rows == 2 ? 294 : 440;
+    return {across, w, h, 20, std::min(w - 40, h - 120)};
+}
+constexpr Rect SuddenCard(const CupPage& at, const SuddenCards& c, int players, int i) {
+    const int row = i / c.across, inRow = std::min(c.across, players - row * c.across), wide = inRow * (c.w + c.step) - c.step;
+    const int top = players > 6 ? kCupTop : kCupTop + 80;
+    return {at.x + (at.w - wide) / 2 + i % c.across * (c.w + c.step), top + row * (c.h + c.step), c.w, c.h};
+}
 constexpr CupRows CupRowsFor(int rows) {
     const int pitch = std::min(62, (kCupBottom - kCupTop) / std::max(rows, 1));
     return {pitch, pitch - 6};

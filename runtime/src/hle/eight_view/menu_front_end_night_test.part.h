@@ -61,6 +61,9 @@ bool NightTestOn() {
     static const bool s_on = EnvU("MKW_TEST_NIGHT", 0) != 0;
     return s_on && g_fe.testStart > 0;
 }
+void NightTestSettle() { // (a night level on cups: settled without the race, which would be a return more)
+    if (const std::vector<uint32_t> ids = NightTestOn() ? g_night.SuddenDeath() : std::vector<uint32_t>{}; !ids.empty()) g_night.RecordSudden({{ids[0], 1, 0, 0, 0}});
+}
 void NightCheck(bool right, const std::string& what) {
     if (right) return;
     ++g_nightTest.wrong;
