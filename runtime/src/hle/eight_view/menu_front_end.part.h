@@ -2530,7 +2530,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             FrameCaptureNamed("fe-join"); // (Join, before the test's presses open the rules)
         }
         bool press = false;
-        if (g_fe.testStart > 0 && g_fe.pageFrames == 1) {
+        if (g_fe.testStart > 0 && g_fe.pageFrames == 1 && !SuddenOn()) { // (sudden death: only its racers are in)
             g_fe.joined = (1u << g_fe.players) - 1u; // test: players 1-N in
             for (uint32_t p = 0; p < g_fe.players && !TagsFile().empty(); ++p) { // (FETAG12: with the file's tags; no naming)
                 TagJoined(p);

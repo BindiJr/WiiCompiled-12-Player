@@ -499,7 +499,9 @@ img.model { width: 116dp; height: 116dp; }
 #tplate.lastcup #trule { top: 116dp; }
 #tdouble { font-size: 92dp; line-height: 100dp; }
 #page.sudden #twist .tcard, #page.sudden #tplate { display: none; }
-.sdc { text-align: center; }
+.sdc { text-align: center; overflow: hidden; }
+.sdn { background-color: #101014a0; }
+.sdb { position: absolute; overflow: hidden; }
 #tplate #tpays { top: 288dp; right: auto; text-align: left; font-size: 64dp; line-height: 72dp; white-space: pre; }
 .crow .cr { top: 0dp; text-align: right; }
 .crow .cl { top: 0dp; text-align: left; }
@@ -1004,7 +1006,7 @@ std::string PageRml() {
     twist += "<div class=\"opt\" id=\"tplate\"><div class=\"t-lit\" id=\"tname\"></div><div class=\"t-white\" id=\"trule\"></div>"
              "<img id=\"tcoin\" src=\"" + std::string(kCoin) + "\"/><div class=\"t-white\" id=\"tpays\">1 coin = 1 point in the cup.  Up to 5 a race.</div></div>";
     for (int k = 0; k < 12; ++k) { // (sudden death: a card a player)
-        std::snprintf(buf, sizeof(buf), "<div class=\"sdc hide\" id=\"sdC%d\"><img id=\"sdF%d\" src=\"\"/><div class=\"tag\" id=\"sdT%d\"></div><div id=\"sdN%d\"></div></div>\n", k, k, k, k);
+        std::snprintf(buf, sizeof(buf), "<div class=\"sdc hide\" id=\"sdC%d\"><div class=\"sdb\" id=\"sdB%d\"><img id=\"sdF%d\" src=\"\"/></div><div class=\"tag\" id=\"sdT%d\"></div><div id=\"sdN%d\"></div></div>\n", k, k, k, k, k);
         twist += buf;
     }
     twist += "<div class=\"opt t-lit hide\" id=\"tdouble\">The last cup counts double</div>";
@@ -2790,15 +2792,19 @@ void DrawSudden() {
         const Rect r = SuddenCard(at, c, count, i);
         SetClasses("sdC" + n, "sdc pl p" + std::to_string(p.port + 1));
         SetBox("sdC" + n, r.x, r.y, r.w, r.h);
-        SetBox("sdF" + n, (r.w - c.face) / 2, 24, c.face, c.face);
+        // The picture's outermost half texel is cut off: scaled up, it blends with the opposite edge (a faint line).
+        const int cut = c.face / 100 + 1;
+        constexpr int kStrip = 84; // the name's, along the card's foot: the picture's flat lower edge stands on it
+        SetBox("sdB" + n, (r.w - c.face) / 2 + cut, r.h - kStrip - c.face + 2 * cut, c.face - 2 * cut, c.face - 2 * cut);
+        SetBox("sdF" + n, -cut, -cut, c.face, c.face);
         SetSrc("sdF" + n, NightFace(seated, true));
         SetClasses("sdT" + n, "tag p" + std::to_string(p.port + 1));
         SetBox("sdT" + n, 12, 12);
         SetText("sdT" + n, "P" + std::to_string(p.port + 1));
         const std::string name = "sdN" + n;
-        SetBox(name, 12, r.h - 84, r.w - 24, 72);
-        SetProp(name, "line-height", "72dp");
-        SetClasses(name, "t-lit");
+        SetBox(name, 0, r.h - kStrip, r.w, kStrip);
+        SetProp(name, "line-height", "76dp");
+        SetClasses(name, "sdn t-lit");
         SetText(name, NightName(seated, true));
         if (Rml::Element* e = Find(name); e != nullptr && e->IsVisible()) { // (as FitText measures)
             const float now = e->GetComputedValues().font_size();
@@ -2813,7 +2819,7 @@ void DrawSudden() {
     SetProp("tdouble", "line-height", std::to_string(c.plateH - 8) + "dp");
     SetText("tdouble", "Level on " + std::to_string(cups) + (cups == 1 ? " cup" : " cups") + ".  One race for the night.");
     FitText("tdouble", at.w - 80, 92.0f);
-    SetText("band", "No CPUs, no coins.  First over the line wins the night.");
+    SetText("band", "No CPUs, no coins.  First over the line wins.");
     FitBand(at.w + 60);
 }
 
