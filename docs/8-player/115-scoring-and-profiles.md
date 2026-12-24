@@ -331,7 +331,8 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
 - **The night's page reads: who won, why, everyone else** (the user, Dec 24). Cups decide the night, so they have the big spot at the
   right, the winner's in gold; "0 cups" is faded, and a small gap parts those with a cup from those without. Points only order people level on
   cups, so they are small and greyer, before the cups. Leaders ordered by the sudden death race say "sudden death" there instead of points,
-  and a leader who had left before it says "left"; with one leader still here the plate says "3 cups, the last leader here". "Last cup" stays
+  and a leader who had left before it says "left"; the winner's says "won sudden death", in gold. The plate says how they won and under it, smaller, the
+  detail: "Won sudden death / Tied on 3 cups", "Last leader here / Tied on 3 cups", "3 cups / Last cup counted double", a tie "3 cups each / They left before sudden death". "Last cup" stays
   on the plate, smaller and dimmer than the winner. `NightColumnsFor` and `CupRowsFor` (`front_end_layout.h`), `DrawTable`. The other tables
   (after each race, Cup is over) are as they were: points do decide those.
 - **Winners' rows are larger too** (the user, Dec 24: "not just highlighted but also bigger", and "everyone who has won a cup"). On The night
@@ -341,7 +342,7 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
   table after each race is as it was.
 - **Sudden death** (the user, Dec 23: "the night shouldn't end til there's a sudden death race between those two people"): a night level on
   **cups** isn't over. After the last cup's ceremony the "Sudden death" page shows the leaders for 5 seconds (the first of them can skip it
-  with A), they race each other once, that race has its ceremony, and The night is over names its winner ("3 cups, then sudden death").
+  with A), they race each other once, that race has its ceremony, and The night is over names its winner ("Won sudden death").
   Points no longer decide a night; they only order the rows under its leaders.
   Everyone still playing has a row in The night is over, with no points and no cups too; someone who left only if they scored (Dec 24).
   16 rows fit there and in the standings; past that those who left go first, from the bottom (`Listed`, `Trim` in `cup_score.h`).

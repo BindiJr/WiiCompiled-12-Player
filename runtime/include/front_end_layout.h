@@ -592,7 +592,7 @@ struct SuddenCards {
 };
 constexpr int kSuddenStrip = 84;   // the name's, along the card's foot
 constexpr int kSuddenIcon = 112;   // (without a model: the 64 px icon, near its own size)
-constexpr int kWinnerHigh = 188;   // the night's winner on the side plate, over the wheels
+constexpr int kWinnerHigh = 178;   // the night's winner on the side plate, over the wheels
 constexpr SuddenCards SuddenCardsFor(const CupPage& at, int players, int tall = 71) { // (tall: the tallest one's TallPercent)
     const int across = players > 6 ? (players + 1) / 2 : std::max(players, 1), rows = players > 6 ? 2 : 1;
     const int w = std::min(440, (at.w + 20) / across - 20), h = rows == 2 ? 294 : 440;

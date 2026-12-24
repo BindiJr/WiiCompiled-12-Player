@@ -1023,8 +1023,9 @@ std::string PageRml() {
     }
     table += "<div class=\"hide\" id=\"cuLine\"></div><div class=\"opt cside2\" id=\"cuS\"><div class=\"cm t-lit\" id=\"cuH\" style=\"top: 14dp; font-size: 64dp; line-height: 60dp;\"></div>"
              "<div class=\"hr\" id=\"cuL0\"></div><div class=\"hr\" id=\"cuL1\"></div>"
-             "<div class=\"cm t-lit hide\" id=\"cuWN\" style=\"top: 262dp; font-size: 83dp; line-height: 80dp;\"></div>"
-             "<div class=\"cm t-white hide\" id=\"cuWC\" style=\"top: 346dp; font-size: 54dp; line-height: 56dp;\"></div>";
+             "<div class=\"cm t-lit hide\" id=\"cuWN\" style=\"top: 248dp; font-size: 83dp; line-height: 80dp;\"></div>"
+             "<div class=\"cm t-white hide\" id=\"cuWC\" style=\"top: 328dp; font-size: 54dp; line-height: 56dp;\"></div>"
+             "<div class=\"cm t-dim hide\" id=\"cuWD\" style=\"top: 384dp; font-size: 42dp; line-height: 44dp;\"></div>";
     for (int k = 0; k < 12; ++k) table += "<img class=\"hide\" id=\"cuW" + std::to_string(k) + "\" src=\"\"/>"; // (the night's winner, or everyone level)
     for (int k = 0; k < 7; ++k) { // (tonight's lines: the last three cups, the most cups won, the most coins)
         std::snprintf(buf, sizeof(buf), "<div class=\"ck t-dim\" id=\"cuK%d\"></div><img id=\"cuE%d\" src=\"\"/><div class=\"cv t-white\" id=\"cuV%d\"></div>", k, k, k);
@@ -2027,6 +2028,12 @@ void FitText(const std::string& id, int room, float base) {
     }
 }
 
+// How wide a text is as it stands (dp).
+int TextWidth(const std::string& id) {
+    Rml::Element* e = Find(id);
+    return e == nullptr || !e->IsVisible() ? 0 : static_cast<int>(static_cast<float>(Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML())) / Dp());
+}
+
 // A player's panel (doc 106, layout C: the user's pick, Dec 21, 2026): W x H, two players a stack, the player's
 // colour plate. Top to bottom: the tag; the model (between the game's arrow panels while choosing a Mii; the vehicle
 // step's are beside the vehicle's name, or under it in a narrow panel); the name on the game's colour strip; the vehicle's name a step under it (smaller, the game's lit
@@ -2885,7 +2892,7 @@ void DrawTable(bool over) {
             if (night.sudden.Over() && p.cups == standing[0].cups) {
                 const std::vector<cup_score::Row>& raced = night.sudden.rows;
                 const bool in = std::any_of(raced.begin(), raced.end(), [&](const cup_score::Row& r) { return r.id == p.id; });
-                if (in && raced.size() > 1) t.words = "sudden death";
+                if (in && raced.size() > 1) t.words = t.live ? "won sudden death" : "sudden death";
                 else if (!in && !t.playing) t.words = "left";
             }
             rows.push_back(t);
@@ -2983,7 +2990,10 @@ void DrawTable(bool over) {
             SetClass("cuA" + n, "hide", t.words != nullptr);
             if (t.words == nullptr) PlaceText("cuA" + n, nc.points - NightColumns::kPointsW + out, NightColumns::kPointsW, h, 46 * small, "cr sub t-white", std::to_string(t.total));
             if (t.words == nullptr) PlaceText("cuC" + n, nc.unit + out, NightColumns::kUnitW, h, 32 * small, "cl sub t-white", t.total == 1 ? "pt" : "pts");
-            else PlaceText("cuC" + n, nc.words + out, nc.right - nc.words, h, 40 * small, "cr sub t-white", t.words);
+            else { // (the winner's words are longer: the room their name leaves)
+                const int room = std::max(nc.right - nc.words, t.live ? nc.right + out - name - TextWidth("cuN" + n) - 16 : 0);
+                PlaceText("cuC" + n, nc.right + out - room, room, h, 40 * small, t.live ? "cr t-lit" : "cr sub t-white", t.words);
+            }
             SetClass("cuI" + n, "hide", true);
             SetClass("cuG" + n, "hide", true);
             const std::string how = std::string(t.coins == 0 ? "none " : "") + st;
@@ -3039,6 +3049,7 @@ void DrawTable(bool over) {
     for (int i = 0; i < 12; ++i) SetClass("cuW" + std::to_string(i), "hide", i >= leaders);
     SetClass("cuWN", "hide", !night.over);
     SetClass("cuWC", "hide", !night.over);
+    SetClass("cuWD", "hide", !night.over);
     // The plate's lines: a label, a face, words.
     const int value = at.sideW * 260 / 570;
     const auto put = [&](int i, int y, const std::string& label, const std::string& face, const std::string& words, const char* cls, float big = 54.0f) {
@@ -3081,11 +3092,11 @@ void DrawTable(bool over) {
                 const std::string model = faces == 1 && night.Playing(w1.id) && front_end::CardOf(w1.port) == w1.card ? PosedModel(w1.port) : std::string();
                 if (!model.empty()) {
                     const int s = std::min((at.sideW - 20) * 100 / 78, kWinnerHigh * 100 / TallPercent(w1.card, front_end::VehicleOf(w1.port)));
-                    SetBox("cuW0", at.sideW / 2 - s / 2, 262 - s * 94 / 100, s, s);
+                    SetBox("cuW0", at.sideW / 2 - s / 2, 250 - s * 94 / 100, s, s);
                     SetSrc("cuW0", model);
                     break;
                 }
-                const int top = faces > 6 ? 168 - pitch + row * pitch : 168 - face / 2;
+                const int top = faces > 6 ? 162 - pitch + row * pitch : 162 - face / 2;
                 SetBox("cuW" + std::to_string(i), at.sideW / 2 - inRow * pitch / 2 + i % across * pitch + (pitch - face) / 2, top, face, face);
                 SetSrc("cuW" + std::to_string(i), NightFace(standing[static_cast<size_t>(i)], night.Playing(standing[static_cast<size_t>(i)].id)));
             }
@@ -3095,15 +3106,24 @@ void DrawTable(bool over) {
             else for (int i = 1; i < leaders; ++i) names += (i + 1 == leaders ? " and " : ", ") + NightName(standing[static_cast<size_t>(i)], night.Playing(standing[static_cast<size_t>(i)].id));
             SetText("cuWN", names);
             FitText("cuWN", at.sideW - 40, 83.0f);
+            // How they won, and under it, smaller, the detail (the user, Dec 24: "3 cups, then sudden death" didn't read). A win in
+            // sudden death is its own thing, gold: neither a fourth cup nor a cup's afterthought.
             const std::vector<uint32_t>& last = night.won.back().winners;
+            const std::string cups = std::to_string(best->cups) + (best->cups == 1 ? " cup" : " cups");
+            const bool raced = night.sudden.rows.size() > 1, stayed = !raced && night.sudden.Over();
             const bool twice = std::find(last.begin(), last.end(), best->id) != last.end();
-            SetText("cuWC", std::to_string(best->cups) + (leaders > 1 ? (best->cups == 1 ? " cup each" : " cups each") : night.sudden.rows.size() > 1 ? (best->cups == 1 ? " cup, then sudden death" : " cups, then sudden death") : night.sudden.Over() ? (best->cups == 1 ? " cup, the last leader here" : " cups, the last leader here") : best->cups == 1 ? " cup won" : twice ? " cups, the last one twice" : " cups won"));
+            const std::string detail = leaders > 1 ? "They left before sudden death" : raced || stayed ? "Tied on " + cups : twice ? "Last cup counted double" : "";
+            SetClasses("cuWC", raced ? "cm t-lit" : "cm t-white");
+            SetText("cuWC", leaders > 1 ? cups + " each" : raced ? "Won sudden death" : stayed ? "Last leader here" : cups);
+            SetProp("cuWC", "top", detail.empty() ? "346dp" : "328dp");
+            SetText("cuWD", detail);
+            FitText("cuWD", at.sideW - 40, 42.0f);
             FitText("cuWC", at.sideW - 40, 54.0f);
         }
         if (!night.won.empty()) {
             std::string face;
             const std::string who = wonBy(night.won.back(), face);
-            put(used++, 450, "Last cup", face, who, "t-dim", 44.0f); // (always said, but under the winner)
+            put(used++, 460, "Last cup", face, who, "t-dim", 44.0f); // (always said, but under the winner)
         }
     } else {
         SetText("cuH", "Tonight");
@@ -3137,7 +3157,7 @@ void DrawTable(bool over) {
         }
     }
     for (; used < 7; ++used) put(used, 110, "", "", "", "t-white");
-    SetProp("cuL0", "top", night.over ? "410dp" : "272dp");
+    SetProp("cuL0", "top", night.over ? "434dp" : "272dp");
     SetClass("cuL1", "hide", night.over || !cup.coins);
     SetProp("cuL1", "top", "392dp");
     const uint32_t pick = night.over ? 0u : front_end::CupOverPick();
