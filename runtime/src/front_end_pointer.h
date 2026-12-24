@@ -52,6 +52,7 @@ inline PointerRect KeyRect(int key) {
 }
 inline PointerRect GoRect() { return ToPointer(g_join.go); }
 inline PointerRect RulesRect() { return ToPointer(g_join.rules); }
+inline PointerRect PlayersRect() { return ToPointer(g_join.players); }
 inline PointerRect BackRect() { return {static_cast<float>(g_join.back), 940, 306, 72}; }
 
 struct PointerView {
@@ -61,7 +62,7 @@ struct PointerView {
     std::array<std::array<float, 2>, kPointerTrail> trail{};
 };
 // What a player's pointer is on.
-enum : int { kPointNone = -1, kPointBox, kPointGo, kPointRules, kPointBack, kPointKey = 100, kPointRow = 200 };
+enum : int { kPointNone = -1, kPointBox, kPointGo, kPointRules, kPointBack, kPointPlayers, kPointKey = 100, kPointRow = 200 };
 PointerView PointerOf(uint32_t port);
 int PointerTarget(uint32_t port);
 
@@ -84,6 +85,29 @@ struct KeyboardView {
     bool refused = false; // the name is there already
 };
 KeyboardView KeyboardOf(uint32_t port);
+// The Players screen (doc 115 section 7, menu_front_end_players.part.h) as a TV shows it.
+struct PlayersView {
+    bool open = false, twoTvs = false;
+    uint32_t names = 0, page = 0, pages = 1, columns = 3;
+    struct Card {
+        std::string name, id;
+        int seat = -1, card = -1; // who uses it tonight; the character it last played (-1 none)
+        uint32_t on = 0;          // whose cursors are on it (bits)
+        uint32_t deleted = 0;     // the Deleted card: how many
+    };
+    std::vector<Card> cards;
+    std::string news;             // the bottom line's, "" none
+    // The panel: whose choice it shows, and that name.
+    int by = -1, zone = 0, focus = 0, seat = -1, card = -1; // (zone: players_page.h Zone)
+    float held = 0;               // Delete held so far, 0 to 1
+    std::string name, id;
+    bool mayRename = false, mayDelete = false, onDeleted = false;
+    std::vector<std::string> deleted;
+};
+PlayersView PlayersNow(uint32_t tv);
+bool PlayersShown();
+void SetPlayersColumns(uint32_t columns); // (the page's, at this window's shape)
+std::string PlayerNameOf(const std::string& id);
 bool Capitals(); // the Shift everyone shares
 uint32_t KeyPresses(int key); // how often a key has been pressed (each starts its flash)
 uint32_t Naming();        // the players whose panel is open (bits): Go waits for them

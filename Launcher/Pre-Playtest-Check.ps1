@@ -126,6 +126,7 @@ $t += 900; foreach ($k in 0..7) { $ev += "${t}:A"; $t += 150 }
 $soloScript = $ev -join ','
 
 # Screens = the N in "race screens 4 -> N"; Expect / Forbid = extra log lines (regex).
+$playersDir = Join-Path $env:TEMP 'mkw-check-players'
 $tags12 = "tags`t1`n"
 $n12 = @('Alex', 'WWWWWWWWWW', 'Jordan', 'Riley', '', 'DJ Max', 'Mmmmmmmmmm', 'Sam', 'xXSpeedXx', 'Casey', 'Quinn', 'Toni')
 foreach ($k in 0..11) { if ($n12[$k]) { $tags12 += "tag`t$($n12[$k])`t-1`t0`t1`t-1`npad`tplayer $($k + 1)`t$($n12[$k])`n" } }
@@ -425,6 +426,31 @@ $cases = @(
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 240; Until = 'results: pages captured'
        Write = @((Join-Path $env:TEMP 'mkw-check-name-tags-12.txt'), $tags12)
        Expect = @('front end: name tags: 11 loaded') + @(1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12 | ForEach-Object { "name tag: player $_ on chara_name"; "name tag: player $_ on player_name" }); Forbid = @('name tag: player 5 on', 'NOT saved') }
+    # The Players screen (doc 115 section 7.3): 12 cursors, 40 made-up names in files of the check's own
+    # (New-PlayersFixture.ps1): pages, a rename, a delete, a name brought back, every refusal, and everyone's B at once.
+    # PLAYERS2: the same on two TVs. PLAYERSDROP: a controller gone in the middle of a rename. PLAYERSIDLE: a rename and the
+    # buttons left alone. PLAYERSMANY: 2000 saved races (the page opens at once; they are read on a thread of their own).
+    @{ Name = 'PLAYERS12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '12'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_DEMO = 'players'; MKW_TEST_FRONT_END_TAGS = (Join-Path $playersDir 'PLAYERS12.txt') }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 240; Until = 'front end: players test: done'; Players = @('PLAYERS12', 120)
+       Expect = @('front end: players opened: 40 names, 0 deleted, 12 players', 'front end: players test: done, 12 in, the page is closed', 'page: players \(TV 1\): \d+ texts, text inside its boxes', 'page: players: \d+ buttons, every click lands',
+                  'player 5 refused: P\d+ is using', 'player 5 refused: Nobody''s using Ash tonight: only P1 can change it', 'player 4 refused: You''re using Riley tonight',
+                  'player 4 is renaming Riley', 'player 1 refused: P4 is renaming Riley', 'player 4 renamed Riley to ', 'refused \(empty\)', 'refused \(taken\)', 'player 4''s rename called off',
+                  'player 1 deleted Bailey: done', 'player 1 brought Bailey back: done', 'players closed \(B\), 12 in', 'names have stats'); Forbid = @('NEVER reached', 'NOT saved', 'text past its box', 'CLICKS MISS', 'duplicate id', 'STILL OPEN') }
+    @{ Name = 'PLAYERS2'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '12'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_DEMO = 'players'; MKW_TEST_FRONT_END_TAGS = (Join-Path $playersDir 'PLAYERS2.txt'); MKW_TEST_DISPLAYS = '2'; MKW_DUAL_DISPLAY = '1' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 240; Until = 'front end: players test: done'; Players = @('PLAYERS2', 120)
+       Expect = @('front end: players opened: 40 names, 0 deleted, 12 players', 'front end: players test: done, 12 in, the page is closed', 'page: players \(TV 1\): \d+ texts, text inside its boxes', 'page: players: \d+ buttons, every click lands',
+                  'player 5 refused: P\d+ is using', 'player 5 refused: Nobody''s using Ash tonight: only P1 can change it', 'player 4 refused: You''re using Riley tonight',
+                  'player 4 is renaming Riley', 'player 1 refused: P4 is renaming Riley', 'player 4 renamed Riley to ', 'refused \(empty\)', 'refused \(taken\)', 'player 4''s rename called off',
+                  '12 players, two TVs', 'page: players \(TV 2\): \d+ texts, text inside its boxes', 'player 1 on TV 2', 'player 1 deleted Bailey: done', 'player 1 brought Bailey back: done', 'players closed \(B\), 12 in', 'names have stats'); Forbid = @('NEVER reached', 'NOT saved', 'text past its box', 'CLICKS MISS', 'duplicate id', 'STILL OPEN') }
+    @{ Name = 'PLAYERSDROP'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '12'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_DEMO = 'players-drop'; MKW_TEST_FRONT_END_TAGS = (Join-Path $playersDir 'PLAYERSDROP.txt') }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 240; Until = 'front end: players test: done'; Players = @('PLAYERSDROP', 120)
+       Expect = @('front end: players opened: 40 names, 0 deleted, 12 players', 'front end: players test: done, 12 in, the page is closed', 'player 4 is renaming Riley', 'player 4''s controller went: their change is called off', 'player 2 is renaming Jamie'); Forbid = @('player 4 renamed', 'NEVER reached', 'NOT saved', 'text past its box', 'CLICKS MISS', 'duplicate id', 'STILL OPEN') }
+    @{ Name = 'PLAYERSIDLE'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '12'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_DEMO = 'players-idle'; MKW_TEST_FRONT_END_TAGS = (Join-Path $playersDir 'PLAYERSIDLE.txt') }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 240; Until = 'front end: players test: done'; Players = @('PLAYERSIDLE', 120)
+       Expect = @('front end: players opened: 40 names, 0 deleted, 12 players', 'front end: players test: done, 12 in, the page is closed', 'player 4''s rename left alone: called off'); Forbid = @('player 4 renamed', 'NEVER reached', 'NOT saved', 'text past its box', 'CLICKS MISS', 'duplicate id', 'STILL OPEN') }
+    @{ Name = 'PLAYERSMANY'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '12'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_DEMO = 'players'; MKW_TEST_FRONT_END_TAGS = (Join-Path $playersDir 'PLAYERSMANY.txt') }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 240; Until = 'front end: players test: done'; Players = @('PLAYERSMANY', 2000)
+       Expect = @('front end: players opened: 40 names, 0 deleted, 12 players', 'front end: players test: done, 12 in, the page is closed', 'players opened: .*; \d{1,4} us', 'read 2000 new race files'); Forbid = @('NEVER reached', 'NOT saved', 'text past its box', 'CLICKS MISS', 'duplicate id', 'STILL OPEN') }
     # Our front end and a controller that drops out: the game's reconnect window ("Communication with the controller has
     # been interrupted"). The demo's 6 players join; at lobby frame 200 one port reads as unplugged for 90 frames; the window
     # asks for it, its A closes it, and the demo plays on to the race's start. FEDROP / FEDROP2 (player 6 / 2): the window
@@ -733,6 +759,7 @@ function Start-Case($case, $slot) {
         Add-Content -LiteralPath (Join-Path $dir 'UserData\Config.toml') -Encoding UTF8 -Value ("`n[video]`nwindow_width = 1280`n" +
             "window_height = 720`nresolution_multiplier = 1`nmsaa = 1`nper_pixel_lighting = false`n")
     }
+    if ($case.ContainsKey('Players')) { & (Join-Path $PSScriptRoot 'New-PlayersFixture.ps1') -Dir $playersDir -Name $case.Players[0] -Races $case.Players[1] }
     if ($case.ContainsKey('Write')) { [IO.File]::WriteAllText($case.Write[0], $case.Write[1]) } # (the check's own file)
     if ($case.ContainsKey('Fresh') -and (Test-Path -LiteralPath $case.Fresh)) { Remove-Item -LiteralPath $case.Fresh -Force } # (the check's own file)
     $caseEnv = @{}
