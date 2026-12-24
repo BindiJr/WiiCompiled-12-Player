@@ -66,6 +66,16 @@ try {
     Assert '-MaxMinutes 0 lifts the limit' ($r.checks -contains 'LONG' -and $r.left.Count -eq 0) $r.checks
     $r = Pick 'src/z.cpp' @{ MaxMinutes = 5; Add = 'long,w1' }
     Assert '-Add always runs, limit or not' ($r.checks -contains 'LONG' -and $r.checks -contains 'W1') $r.checks
+    # -Add comes on top: src/x and src/y pick BOTH in 5 min; LONG and W1 must not push it out, nor count against the limit
+    foreach ($limits in @{ MaxMinutes = 5; TargetMinutes = 0 }, @{ MaxMinutes = 5; TargetMinutes = 5 }, @{ MaxMinutes = 0; TargetMinutes = 11 }) {
+        $without = Pick @('src/x.cpp', 'src/y.cpp', 'src/logged.cpp') $limits.Clone()
+        $with = Pick @('src/x.cpp', 'src/y.cpp', 'src/logged.cpp') ($limits + @{ Add = 'long,w1,a' })
+        $name = "(limit $($limits.MaxMinutes), target $($limits.TargetMinutes))"
+        Assert "the picked set is the same with and without additions $name" ((Same $with.picked $without.checks) -and $with.pickedMinutes -eq $without.minutes) "$($with.picked) / $($without.checks)"
+        Assert "and all of it runs, with the added ones $name" (Same $with.checks (@($without.checks) + 'LONG' + 'W1' | Select-Object -Unique)) $with.checks
+    }
+    $text = (& $picker -ChangedFiles 'src/x.cpp' -Map $map -TargetMinutes 0 -Add 'long,w1,a') -join "`n"
+    Assert 'the picked and the total minutes are both printed' ($text -match '(?m)^4 picked, about [\d.,]+ min; with the 2 added on top 6 cases, about [\d.,]+ min') $text
     $threw = $false; try { $null = Pick 'docs/a.md' @{ Add = 'NOSUCH' } } catch { $threw = $true }
     Assert '-Add with a name that does not exist stops' $threw
     $r = Pick 'src/alone.cpp'

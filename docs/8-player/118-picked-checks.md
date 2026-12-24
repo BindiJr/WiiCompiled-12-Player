@@ -30,12 +30,14 @@ one slow night now and then, and a reader for `llvm-profdata show`. Worth it if 
 
 ## 2. How it picks
 
-1. M8, B8, M12, and anything added by hand.
+1. M8, B8, M12.
 2. Cases the branch added or changed (at most 60% of the time to begin with; their worker has just run them).
 3. For each changed file, one case from each group of its rule. For each changed function, a case known to have printed
    its log lines.
 4. The cheapest set that covers all that, up to 15 minutes. **What doesn't fit is printed as "LEFT FOR THE OVERNIGHT
    RUN"**, never dropped quietly. Below 11 minutes, the time left goes to second cases.
+5. Cases added by hand come on top. They never push out a picked case, so the total can pass 15 minutes; the picked and
+   the total minutes are both printed.
 
 | Changed file | Result |
 |---|---|
@@ -130,17 +132,31 @@ One game case each stays, to prove the rule is connected.
 ### 4.3 Pairs of settings
 
 Players x mode x CPUs x twist x TVs x menus: 6 x 4 x 2 x 2 x 2 x 3 = 576 combinations. Most bugs need only two of them
-at once, and a couple of dozen cases can hold every pair. From the map, **pairs no case has today** (menu-only cases
-and FEDEMO / FEDROP left out):
+at once, and a couple of dozen cases can hold every pair. Eight short cases (`w/check-gaps`) take the likeliest evenings
+that no case had. All start from our front end, check the rules, teams, racers and screens, and come back to our page
+through the results.
 
-- **2 players with battle, Coin Runners or teams; 3-4 players with battle or Coin Runners; 5-7 with teams; 9-11 with balloon battle**
-- **CPUs off with 5-7 or 9-11 players**
-- **two TVs with anything but 8 or 12 players; two TVs with Coin Runners**
-- a cup twist with 5-7 players
+| Case | Players | Mode | CPUs | TVs | Also |
+|---|---|---|---|---|---|
+| FEBATTLE2 | 2 | balloon battle | off | 1 | |
+| FECOIN2 | 2 | Coin Runners | off | 1 | |
+| FETEAM2 | 2 | teams, 1 v 1 | off | 1 | |
+| FEBATTLE4 | 4 | balloon battle | off | 2 | |
+| FECOIN3 | 3 | Coin Runners | on | 1 | |
+| FETEAM6 | 6 | teams, 3 v 3 | off | 1 | cup twist |
+| FEBATTLE10 | 10 | balloon battle | off | 2 | |
+| FECOIN5 | 5 | Coin Runners | off | 2 | an odd split |
 
-(A twist in battle is missing too, if the rules allow it at all.) The cup twist bug needed three: twist, CPUs off, few
-racers. So "CPUs off, few racers" belongs with every mode. Six to eight short cases built from these pairs would add
-more than the repeats in 4.1 do, and could replace M10, M11, MII12 and one of SHARED3 / SHARED7.
+- **Now covered:** 2 players with battle, Coin Runners and teams; 3-4 with battle and Coin Runners; 5-7 with teams and
+  with a twist; CPUs off with 5-7 and 9-11 players; 9-11 with balloon battle; two TVs with 3-4, 5-7 and 9-11 players;
+  two TVs with Coin Runners.
+- **Still missing:** two TVs with 2 players. A twist in battle can't happen (the game turns it off there).
+- **2-4 racers in all run to the game's own end.** `MKW_TEST_END_RACE` only works while extra screens are on, so
+  FEBATTLE2, FECOIN2, FETEAM2 and FEBATTLE4 play the whole battle or race, at up to 4 times the speed
+  (`MKW_TEST_FAST`). A bonus: the real battle clock and last lap are checked, not the test's ending.
+
+The cup twist bug needed three settings at once: twist, CPUs off, few racers. So "CPUs off, few racers" now has a case in
+every mode (TWIST2 is the race). These could replace M10, M11, MII12 and one of SHARED3 / SHARED7 (not done).
 
 ## 5. Real runs (Dec 24, 2026) and what isn't tested
 
@@ -151,6 +167,5 @@ more than the repeats in 4.1 do, and could replace M10, M11, MII12 and one of SH
 
 Not tested with the real thing:
 
-- `Merge-Branch.ps1 -Checks auto` in a real merge.
 - A whole overnight run, its `-Build`, and its second try of a failed case. The failure part of the report is tested on
   made-up results only.
