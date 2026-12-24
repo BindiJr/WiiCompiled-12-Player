@@ -293,12 +293,21 @@ void TintTwistText(uint32_t root, uint32_t placeRoot) {
     if (!IsGuestPointer(root) || !IsGuestPointer(placeRoot)) return;
     const uint32_t position = FindPaneDeep(placeRoot, "position");
     if (position == 0 || KindOf(position) != PaneKind::Picture) return;
-    const uint32_t top = Memory::Read32(position + 0xD8), bottom = Memory::Read32(position + 0xD8 + 8); // (top left, bottom left)
+    // MKW draws text through Text::GlyphDrawer, which takes only the top colour (TextBox +0xDC) for every glyph: no
+    // gradient. The place's gradient runs from its top corners to its bottom ones (bottom lighter), so the count takes
+    // the place's colour halfway down (the four corners' mean), where its fill is solid.
+    uint32_t mean = 0;
+    for (uint32_t ch = 0; ch < 4; ++ch) {
+        uint32_t sum = 0;
+        for (uint32_t c = 0; c < 4; ++c) sum += (Memory::Read32(position + 0xD8 + c * 4) >> (24 - ch * 8)) & 0xFFu;
+        mean |= ((sum + 2) / 4) << (24 - ch * 8);
+    }
+
     for (const char* name : {"mario_text_red", "set_p"}) {
         const uint32_t text = FindPaneDeep(root, name);
         if (text == 0 || KindOf(text) != PaneKind::Text) continue;
-        Memory::Write32(text + kTextBoxColorTop, top);
-        Memory::Write32(text + kTextBoxColorBottom, bottom);
+        Memory::Write32(text + kTextBoxColorTop, mean);
+        Memory::Write32(text + kTextBoxColorBottom, mean);
     }
 }
 uint32_t PlaceRootOf(int32_t owner) {
@@ -772,6 +781,10 @@ uint32_t DigitGlyphs(uint32_t font) {
 // solid white rim and a solid black outline. kPlaceFade: the fill's alpha down the digit's height (0 top, 1 bottom),
 // read from that texture's rows.
 constexpr float kPlaceFill = 170.0f / 255.0f;
+// The count's fill: brighter than the place's grey, because MKW draws text in one flat colour (TintTwistText: the place's
+// colour halfway down) where the place's own gradient runs to near white over its lower half; matched by pixel colour
+// against the place on the same screen (Dec 23: player 3's fill 0.72 of that colour, the count at 170 gave 0.60).
+constexpr float kCountFill = 204.0f / 255.0f;
 constexpr std::array<std::pair<float, float>, 17> kPlaceFade{{{0.00f, 0.16f}, {0.10f, 0.19f}, {0.15f, 0.36f}, {0.20f, 0.52f},
                                                               {0.25f, 0.72f}, {0.30f, 0.88f}, {0.35f, 0.97f}, {0.36f, 1.00f},
                                                               {0.57f, 1.00f}, {0.60f, 0.95f}, {0.65f, 0.81f}, {0.70f, 0.66f},
@@ -806,9 +819,9 @@ uint16_t GreyTexel(uint16_t t, float y) {
     } else if (sat < 0.35f) {
         grey = 1.0f;                     // the pale rim: the place's white rim
     } else if (hi < 0.6f) {
-        grey = kPlaceFill * hi / 0.6f;   // the bevel: solid, darker
+        grey = kCountFill * hi / 0.6f;   // the bevel: solid, darker
     } else {
-        grey = kPlaceFill;               // the fill: the place's grey and fade
+        grey = kCountFill;               // the fill: the place's grey (brightened, kCountFill) and fade
         alpha *= PlaceFade(y);
     }
     if (alpha >= 0.999f) {

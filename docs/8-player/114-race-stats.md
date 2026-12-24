@@ -379,7 +379,11 @@ twist is set. The rules as built:
   pane, on right-hand screens too. So each digit texel becomes: outline black and solid; the pale rim white (the
   gradient's bright end); the red-to-yellow fill the place's grey with the place's fade down that digit's height; its
   darker bevel solid and darker. The font's sheets are written so for the twist race and put back when it isn't
-  shown. The count's shadow is the place's. The "+1" pop is the game's own (message 1902's style); "-1" in the same.
+  shown. MKW draws text through Text::GlyphDrawer, which takes only the text's top colour (TextBox +0xDC) for every
+  glyph, so no gradient reaches the digits (a red-top, blue-bottom test drew all red). The count therefore takes the
+  place's colour halfway down (the mean of its four corners; the place runs from its top colour to near white at the
+  bottom, e.g. player 3 FF277F to FFA9A7/FFFFCF), and its fill is 204 rather than 170. Matched by pixel colour against
+  the place on the same screen (player 3's middle band: place 182, 93, 114, count 174, 86, 107; before: 151, 25, 76). The count's shadow is the place's. The "+1" pop is the game's own (message 1902's style); "-1" in the same.
   Height: as Coin Runners' own at 12 (coin-3600). Coins stay gold. `MKW_CUP_TWIST_GREY=0`: the older balloon-font
   text; `MKW_CUP_TWIST_SHADOW=0` drops the shadow.
 - **Coin stack** (Coin Runners' own coins): a stack of 1 to 5 coins over the count (none at 0). The game's own stack
