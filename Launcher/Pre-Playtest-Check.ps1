@@ -307,6 +307,15 @@ $cases = @(
        Expect = @('front end: start: 12 players, 2 TVs', 'front end: models: 12 textures for 12 players', 'front end: model 1: character', 'front end: model 12: character',
                   'front end: kart 1: vehicle \d+ shown', 'front end: kart 12: vehicle \d+ shown', 'front end: model 4: pose 2', 'front end: model 8: pose 2', 'front end: model 12: pose 2',
                   'front end: model 1: pose 3', 'front end: model 5: pose 3', 'front end: model 9: pose 3', 'front end: model 12: pose 3', 'front end: back on our page') }
+    # People joining past the last race's player count, at Join between cups: a 3D model for each on Characters & Vehicles, as
+    # after a fresh start (they had flat pictures till the next race). 4 race, 4 more join, then a tied night (players 3 and
+    # 7: Sudden death and the night's end show everyone too); 11 race, player 3 leaves and two join.
+    @{ Name = 'LATEJOIN8'; CapSub = 'latejoin8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_SETS = '300'; MKW_FRONT_END_PLAYERS = '4'; MKW_TEST_LEAVE = '28'; MKW_TEST_NIGHT_LEVEL = '68' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 900; Until = 'front end: test: all \d sets done'
+       Expect = @('front end: start: 4 players', 'test: player 8 joins, 7 in before', 'page 1: 8 models up', 'front end: start: 8 players', 'page 8: 8 models up', 'sudden death is over: 8 players', 'page 7: 8 models up', 'front end: the night is over'); Forbid = @('no heaps for own driver models', 'no textures for players', 'text past its box', 'TEXT PAST') }
+    @{ Name = 'LATEJOIN12'; CapSub = 'latejoin12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_SETS = '300'; MKW_FRONT_END_PLAYERS = '11'; MKW_TEST_LEAVE = '3203'; MKW_TEST_DISPLAYS = '2' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 11; Timeout = 900; Until = 'front end: start: 12 players'
+       Expect = @('front end: start: 11 players', 'front end: port 3 left', 'test: player 3 joins, 10 in before', 'test: player 12 joins, 11 in before', 'page 1: 12 models up', 'front end: start: 12 players'); Forbid = @('no heaps for own driver models', 'no textures for players', 'text past its box', 'TEXT PAST') }
     # Miis on our page (doc 104): players 1, 3 and 6 on the Mii card with guest Miis (player 3 through the chooser: a step,
     # the outfit, A), each loaded into their racer's slot, copied into the race; racers 1, 3, 6 race as Miis, no stand-ins.
     @{ Name = 'FEMII'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_FRONT_END_MII = '1,3,6' }
