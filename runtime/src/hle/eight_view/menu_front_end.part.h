@@ -2221,7 +2221,7 @@ constexpr uint32_t kCarryOnHold = 90; // (1.5 s)
 // player's controller reads as unplugged for good; each entry once, in order. 60 frames into the window the first other player here holds Y
 // until the game carries on without them. On Sudden death someone sitting out presses A first, 30 frames in: their
 // controller is taken, nothing may come of it. Everyone else's controllers read as there. Pictures fe-carry-<page>.
-struct CarryDrop { uint32_t screen = 0, frame = 0, player = 0; bool gone = false; };
+struct CarryDrop { uint32_t screen = 0, frame = 0, player = 0; bool gone = false, left = false; };
 std::vector<CarryDrop>& CarryDrops() {
     static std::vector<CarryDrop> s_drops = [] {
         std::vector<CarryDrop> drops;
@@ -2246,7 +2246,11 @@ void CarryTestPads(PADStatus* statuses) {
         RT_LOGF("eight-view", "front end: test: player %u unplugged for good on page %u (MKW_TEST_FE_PAD_DROP)%c", d->player, g_fe.screen, 10);
     }
     uint32_t gone = 0;
-    for (const CarryDrop& d : drops) gone |= d.gone ? 1u << SuddenSeatOf(d.player - 1) : 0u;
+    for (CarryDrop& d : drops) { // (left: at the next race their number is someone else's)
+        const uint32_t seat = 1u << SuddenSeatOf(d.player - 1);
+        d.left = d.left || (d.gone && (in & seat) == 0);
+        gone |= d.gone && !d.left ? seat : 0u;
+    }
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
         if ((in >> p & 1u) == 0) continue;
         statuses[p] = PADStatus{};
