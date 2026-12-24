@@ -81,6 +81,11 @@ target_include_directories(mkw_players_page_tests PRIVATE "${MKW_TEST_RUNTIME_DI
 target_compile_features(mkw_players_page_tests PRIVATE cxx_std_20)
 add_test(NAME mkw_players_page_tests COMMAND mkw_players_page_tests)
 
+add_executable(mkw_player_stats_tests "${MKW_TEST_RUNTIME_DIR}/tests/player_stats_tests.cpp")
+target_include_directories(mkw_player_stats_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
+target_compile_features(mkw_player_stats_tests PRIVATE cxx_std_20)
+add_test(NAME mkw_player_stats_tests COMMAND mkw_player_stats_tests)
+
 add_executable(mkw_cup_score_tests "${MKW_TEST_RUNTIME_DIR}/tests/cup_score_tests.cpp")
 target_include_directories(mkw_cup_score_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
 target_compile_features(mkw_cup_score_tests PRIVATE cxx_std_20)
