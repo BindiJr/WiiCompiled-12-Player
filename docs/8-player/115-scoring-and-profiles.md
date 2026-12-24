@@ -225,7 +225,7 @@ The user on 7.1: good, but the scroll bar "feels really out of place on a Wii". 
   a name fewer at a time, and left / right flips pages instead of jumping a letter. The settings window is a desktop
   window with ordinary scroll bars, not one of the game's pages.
 
-### 7.3 Everyone browses at once, on one TV or two (Dec 24, 2026; mockups, nothing built)
+### 7.3 Everyone browses at once, on one TV or two (Dec 24, 2026; picked, built: 7.4)
 
 The user's decision: both TVs show the same page, each with only its own players' cursors, and nobody steers for the others.
 Pictures: `notes/scoring/build/67` to `71` (`115-scoring/mock_players_tv.py`).
@@ -261,6 +261,33 @@ split needs nothing more: 8 and 4 is 8 cursors on one page and 4 on the other.
 **Other shapes:** 4:3 is 2 across, 12 a page, so tonight's 12 fill page 1 (70); its keyboard covers the second column. 21:9 is
 5 across, 30 a page (71). Two TVs of different shapes: TV 2 shows TV 1's layout with black bars, as all our pages do now.
 
+### 7.4 As built (`w/players-screen`, Dec 24, 2026)
+
+As drawn in 7.3, over Join as the rules are. What the drawings didn't settle:
+
+- **Opening:** the Players button under Change rules (player 1's; up from their box reaches it). Refused while someone is
+  naming, as Go is.
+- **Whose name:** a name in use tonight is renamed only by its player, and deleted by nobody. The rest are player 1's.
+- **Deleting:** A on Delete asks "Delete Bailey?"; its Delete is held for 2 s. The name goes, its races and id stay.
+- **Deleted (N):** the last card, there only when a name is deleted. Player 1's A lists them in the panel; A on one brings
+  it back with its races, VR and last picks. Refused if someone else has taken the name since.
+- **A rename** keeps the id (so races and VR), the last picks, the controller's memory and tonight's cup points.
+- **Files:** a change writes `name-tags-ids.txt` with a mark, then `name-tags.txt`, then the ids without the mark; a change
+  cut off halfway is finished when the files are next read (`front_end_profiles.cpp`).
+- **The numbers** (`player_stats.h`, `player_stats_reader.cpp`): read when the page opens, on a thread of their own, only the
+  first lines of each race file, each file once a run; blank until they are there. Races, wins, top 3s, best VR, most picked
+  and "beats most often" count VS and Team VS without sudden death. The last race and "hit most by" count battles too.
+  "Hit most by" adds up each race's worst attacker (`nemesis`), named players only: it isn't every hit.
+- **Shapes:** as many cards across as fit at 296 dp or wider: 2 at 4:3, 3 at 16:10 and 16:9, 5 at 21:9. The keyboard covers
+  part of the last column at 4:3 and 16:10.
+
+Code: `players_page.h` (the rules, unit-tested), `menu_front_end_players.part.h` (presses, changes, the test's script),
+`players` in `front_end_page.cpp` (the drawing). Checks: PLAYERS12, PLAYERS2 (two TVs), PLAYERSDROP, PLAYERSIDLE, PLAYERSMANY
+(2000 saved races), on made-up files (`Launcher/New-PlayersFixture.ps1`), never the user's.
+
+Measured (PLAYERSMANY): the page opens in 0.06 ms of the game's thread; 2000 races are read in 0.12 s on the other one, the
+files already in Windows' cache. A cold disk takes longer, with the numbers blank meanwhile.
+
 ## 8. Order to build
 
 1. The permanent id per name, before many races are recorded.
@@ -268,7 +295,7 @@ split needs nothing more: 8 and 4 is 8 cursors on one page and 4 on the other.
 3. VR: worked out after each race from doc 114's race files, so it can be recalculated if a rule changes. Those files
    don't say yet which night or cup a race belonged to (only its number in the set); cups won and the night need that.
 4. VR on the results page.
-5. The Players screen.
+5. The Players screen. **Built** (7.4).
 
 Not checked: whether the results page's two number fields take a minus sign and four digits without work, and what the
 game's trophy scene does when a cup ends on our page.
