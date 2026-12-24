@@ -146,7 +146,7 @@ the online vote's roulette (doc 102 sections 8.2, 8.7).
 | Sound: a vote taken back | 6 | 6 | **Same** |
 | Sound: each hop of the light | 69 `SE_UI_CRS_ROULETTE` | 69 | **Same** |
 | Sound: the stop | 70 `SE_UI_CRS_ROULETTE_DECIDE` | 70 | **Same** |
-| The online countdown (65-67) | 10 s, then 3, 2, 1 | No timer | **By design** |
+| The online countdown (65-67) | Shows for the last 10 s | The same digits and sounds, with more time and a page at a time (doc 102 section 8.8) | **By design** |
 | Course movies | Each button its course's movie | Each tile its band of the cup's movie | **Same** (doc 102 section 8.3) |
 | The light on the list | `gold_parts` turning (`gold_loop`: a full turn every 49 frames) over the row | A gold border on the row, still | **Different**: missing the turning gold |
 | The light's slowing | Code, not `stop_position` (see "Timing" below) | The game's code since `w/fe-feel` | **Same** (was our own curve, 3 frames a hop at the start) |
