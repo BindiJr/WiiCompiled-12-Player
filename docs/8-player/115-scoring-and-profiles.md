@@ -382,6 +382,17 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
   the points themselves, which only that page counts). Without our front end all of the game's pages are as they were.
 - **Team numbers:** racer team 0 is red on screen, 1 is blue.
 - **VR columns** aren't there: the functions for them don't exist yet.
+- **Carry on without them** (the user, Dec 24): a controller gone on our pages holds the page behind the reconnect window; any other player
+  there now holds Y for 1.5 s ("Hold Y: carry on without P6", under the window) and it goes on. Not A: a spare controller's A takes the place.
+  Menus only: a race still pauses and waits, sudden death's too.
+  - The missing player leaves as on Join (`CarryOnWithout`, `menu_front_end_cups.part.h`): points and cups stay in the night's list, the
+    tables say "left", the same name tag gets them back on Join. Everyone else keeps seat, number and colour until the next race starts.
+  - Two missing: one window after the other, each with its own hold. Player 1 missing: the next player leads.
+  - Courses: their vote goes with them; everyone else's in, the vote is drawn (again, if the light was running; once decided it stands).
+  - One player left: Join, the cup kept (Cup is over stays up until its button). A team left empty with no CPUs: Teams, someone changes over.
+  - Sudden death page: they count as having left. Two or more still race; one has won ("Last leader here").
+  - Sitting out of sudden death, a controller still counts as taken: its A took the missing racer's place before (`SeatsIn`).
+  - Tests: `MKW_TEST_FE_PAD_DROP=carry,<page>:<frame>:<player>,...`; cases CARRY8, CARRYTEAM, SUDDENCARRY, SUDDENCARRY2.
 - **A messy night in one run:** `MKW_TEST_NIGHT=1` (Pre-Playtest-Check's NIGHT10, `menu_front_end_night_test.part.h`): 12 races with two
   quits, people leaving, joining and coming back, a character changed, VS, Team VS and Balloon Battle, a last cup and a new night. At each return
   it checks the cup, its race, everyone's points, cups and controller; in each race the racers, teams, mode and twist; and logs the free memory.
