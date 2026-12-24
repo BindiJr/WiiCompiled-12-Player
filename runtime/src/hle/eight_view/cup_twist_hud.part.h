@@ -735,18 +735,6 @@ void ProbeColours(uint32_t ctrl) {
 }
 } // namespace
 namespace {
-// The shadow as the place's ("position_sha"): the same picture in black at alpha 150, 6 left and 7 down in its 64-high
-// pane (the same on right-hand screens).
-constexpr float kShadowLeft = 6.0f / 64.0f, kShadowDown = 7.0f / 64.0f;
-constexpr uint32_t kShadowColour = 0x00000096u;
-// Kill switch MKW_CUP_TWIST_SHADOW=0: the count's text without its shadow.
-bool TwistShadowOn() {
-    static const bool on = [] {
-        const char* v = EnvSwitches::Get("MKW_CUP_TWIST_SHADOW");
-        return v == nullptr || v[0] != '0';
-    }();
-    return on;
-}
 std::array<int32_t, kMaxScreens> g_twistLastShown = [] {
     std::array<int32_t, kMaxScreens> a{};
     a.fill(-1);
@@ -756,8 +744,8 @@ std::array<std::array<char, 8>, kMaxScreens> g_twistPopText{}; // per screen: "+
 
 // Coin Runners' own digits in the player's colour (user, Dec 23): the count's font (mario_font_number_red, 3 sheets of
 // 256x64 RGB5A3: 0-9, + and -) made as the place's own picture: grey that the text's top and bottom colours (the place's
-// gradient) colour, with the place's see-through fill (GreyTexel). The black outline stays solid. The count's shadow is
-// the place's ("position_sha"). MKW_CUP_TWIST_GREY=0: our own text and stack as before.
+// gradient) colour, with the place's see-through fill (GreyTexel). The black outline stays solid. No drop shadow: in the
+// game only the place has one, not the lap counter or Coin Runners' own count (user, Dec 24). MKW_CUP_TWIST_GREY=0: our own text and stack as before.
 uint32_t g_twistDigitFont = 0, g_twistDigitTags = 0; // the count's own font and tag processor, as the game sets them
 // The draw doesn't take the sheets from the glyph block's pointer (a grey copy elsewhere was never read), so the grey
 // texels are written over the font's own sheets for the twist race, the originals kept here and written back on the
@@ -998,36 +986,6 @@ void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl) {
                     Memory::Read32(pane + kTextBoxFont), g_twistDigitFont, g_greySheets.image, 10);
         }
     }
-
-    // The place's drop shadow under the text (its "position_sha"): the control drawn once more first, black, down and left.
-    if (!TwistShadowOn()) return;
-    const Pane t(pane);
-    const float sx = t.ScaleX().Get(), sy = t.ScaleY().Get(), tx = t.TransX().Get(), ty = t.TransY().Get();
-    const float d = Memory::ReadFloat32(pane + kTextBoxFontH) * sy;
-    const uint32_t top = Memory::Read32(pane + kTextBoxColorTop), bottom = Memory::Read32(pane + kTextBoxColorBottom);
-    const CpuContext saved = *ctx;
-    const auto layer = [&](float scale, float dx, float dy, uint32_t colour) {
-        t.ScaleX().Set(sx * scale);
-        t.ScaleY().Set(sy * scale);
-        t.TransX().Set(tx + dx);
-        t.TransY().Set(ty + dy);
-        Memory::Write32(pane + kTextBoxColorTop, colour);
-        Memory::Write32(pane + kTextBoxColorBottom, colour);
-        MKW_GUEST_FUNC(8063DB84)(ctx); // LayoutUIControl::Draw(control, pass), the game's own (not this hook)
-        *ctx = saved;
-    };
-    // (The stack has no shadow in Coin Runners: hidden while the text's is drawn.)
-    const uint32_t coins = pop ? 0u : twist_coins::PaneOf(ctrl);
-    const uint8_t coinFlags = coins != 0 ? Pane(coins).Flags().Get() : 0;
-    if (coins != 0) Pane(coins).Flags().Set(static_cast<uint8_t>(coinFlags & ~Pane::kFlagVisible));
-    layer(1.0f, -d * kShadowLeft, -d * kShadowDown, kShadowColour);
-    if (coins != 0) Pane(coins).Flags().Set(coinFlags);
-    t.ScaleX().Set(sx);
-    t.ScaleY().Set(sy);
-    t.TransX().Set(tx);
-    t.TransY().Set(ty);
-    Memory::Write32(pane + kTextBoxColorTop, top);
-    Memory::Write32(pane + kTextBoxColorBottom, bottom);
 }
 
 void CupTwistAfterControlDraw(CpuContext* ctx, uint32_t ctrl, const ev::SavedRegs& before) {

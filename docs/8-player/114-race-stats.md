@@ -383,9 +383,9 @@ twist is set. The rules as built:
   glyph, so no gradient reaches the digits (a red-top, blue-bottom test drew all red). The count therefore takes the
   place's colour halfway down (the mean of its four corners; the place runs from its top colour to near white at the
   bottom, e.g. player 3 FF277F to FFA9A7/FFFFCF), and its fill is 204 rather than 170. Matched by pixel colour against
-  the place on the same screen (player 3's middle band: place 182, 93, 114, count 174, 86, 107; before: 151, 25, 76). The count's shadow is the place's. The "+1" pop is the game's own (message 1902's style); "-1" in the same.
+  the place on the same screen (player 3's middle band: place 182, 93, 114, count 174, 86, 107; before: 151, 25, 76). No drop shadow on the count or its pop (user, Dec 24): in the game only the place has one, not the lap counter or Coin Runners' own count. The "+1" pop is the game's own (message 1902's style); "-1" in the same.
   Height: as Coin Runners' own at 12 (coin-3600). Coins stay gold. `MKW_CUP_TWIST_GREY=0`: the older balloon-font
-  text; `MKW_CUP_TWIST_SHADOW=0` drops the shadow.
+  text.
 - **Coin stack** (Coin Runners' own coins): a stack of 1 to 5 coins over the count (none at 0). The game's own stack
   can't be built in VS (a VS race has no coin manager: `CoinMgr_Init` never runs), so it is drawn the way that object
   draws it, once, into a picture (`cup_twist_coins.part.h`):
@@ -404,7 +404,7 @@ twist is set. The rules as built:
     scales, fades and pauses with the count; its texture coordinates pick the stack. MainLayout draws through its pane
     managers, not the pane tree, so the copy also gets a `PicturePaneManager` entry at the end of the count layout's
     list (MainLayout +0x7C/+0x80); the holder's destructor frees only its own arrays.
-  - Not under the text's drop shadow (hidden for that draw); room above the count is kept for a full 5-coin stack, so
+  - Room above the count is kept for a full 5-coin stack, so
     the "+1"/"-1" doesn't jump. Beside coin-3600.png at the same scale: same size, tilt and shine; ours sits about
     3 px (at 1600x900) higher over the digits, since the lift is the game's 4-screen one. Twist Off: nothing loaded or
     drawn. `MKW_CUP_TWIST_STACK=0` turns the stack off.

@@ -41,7 +41,6 @@ constexpr Entry kSwitches[] = {
     {"MKW_CUP_TWIST", Tier::Test},
     {"MKW_CUP_TWIST_GREY", Tier::Kill},
     {"MKW_CUP_TWIST_PROBE", Tier::Diagnostic},
-    {"MKW_CUP_TWIST_SHADOW", Tier::Kill},
     {"MKW_CUP_TWIST_STACK", Tier::Kill},
     {"MKW_DRAW_REPLAY", Tier::Kill},
     {"MKW_DRAW_REPLAY_BYREF", Tier::Kill},
