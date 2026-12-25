@@ -477,10 +477,12 @@ void FrontEndSetsTest() {
         if (g_fe.screen == kScreenCupOver && s_set >= s_sets) RT_LOGF("eight-view", "front end: test: all %u sets done%c", s_sets, 10);
     }
     static const bool s_joins = EnvU("MKW_TEST_LEAVE", 0) > 20;
+    static uint32_t s_chars = 0; // (frames there: screenFrames goes on from the page before)
+    s_chars = g_fe.screen == 1 ? s_chars + 1 : 0;
     // (Everyone waits 240 frames on that page, so the picture has them standing, before their picks.)
-    if (s_joins && g_fe.screen == 1 && g_fe.screenFrames < 240) {
+    if ((s_joins || HopOn()) && g_fe.screen == 1 && s_chars < 240) {
         static uint32_t s_shot = 0;
-        if (g_fe.screenFrames >= 220 && s_shot != g_fe.visits && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+        if (s_chars >= 220 && s_shot != g_fe.visits && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
             s_shot = g_fe.visits;
             FrameCaptureNamed(("fe-late-join-" + std::to_string(g_fe.visits)).c_str());
         }

@@ -1429,6 +1429,7 @@ const char* PadArt(uint32_t port) {
 // has it. Logged once a page.
 void CheckTextFits(const char* page); // below
 void CheckClicks(const char* page) {
+    const bool asking = front_end::AskNow().open; // (a question lies over the page: its own buttons then)
     int buttons = 0, covered = 0;
     std::vector<Rml::Element*> stack{g_doc};
     while (!stack.empty()) {
@@ -1441,6 +1442,7 @@ void CheckClicks(const char* page) {
         for (const char* prefix : {"o", "rl", "rr", "vl", "vr", "al", "ar", "dc", "dm", "gv", "row", "card", "course", "arena", "cubtn", "yc", "pal", "yb"}) {
             button = button || IdNumber(id, prefix, n);
         }
+        if (asking) button = IdNumber(id, "askb", n);
         if (!button || !e->IsVisible(true)) continue;
         const Rml::Vector2f size = e->GetBox().GetSize(Rml::BoxArea::Border);
         if (size.x < 1.0f || size.y < 1.0f) continue;
@@ -4776,9 +4778,17 @@ bool DrawRml(bool active) {
         }
         DrawCountdown(tv == 0);
         static uint32_t s_clicked = 0;
-        if (tv == 0 && s_frames == 40 && screen < 8 && (s_clicked & bit) == 0) { // (the page has slid in: about 25 frames)
+        if (tv == 0 && s_frames >= 40 && screen < 8 && (s_clicked & bit) == 0 && !front_end::AskNow().open) { // (the page has slid in: about 25 frames)
             s_clicked |= bit;
             CheckClicks(kNames[screen]);
+        }
+        static uint32_t s_ask = 0; // (a question: its own check, each time it opens)
+        if (tv == 0) {
+            s_ask = front_end::AskNow().open ? s_ask + 1 : 0;
+            if (s_ask == 20) {
+                CheckTextFits("question");
+                CheckClicks("question");
+            }
         }
         if (tv == 0 && screen < 8) TestResize(screen, kNames[screen]);
         static uint32_t s_rules = 0; // (the rules, over Join: their own check, once)
