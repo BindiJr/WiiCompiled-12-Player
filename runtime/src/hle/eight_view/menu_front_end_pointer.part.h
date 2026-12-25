@@ -27,7 +27,10 @@ constexpr float kStickDead = 14.0f, kStickFull = 70.0f;
 
 bool PlayersOpen(); // menu_front_end_players.part.h
 void OpenPlayers(uint32_t port);
-bool PointersUp() { return g_fe.onPage && g_fe.screen == kScreenLobby && !g_fe.rulesOpen && !PlayersOpen(); }
+bool AskOpen(); // menu_front_end_early.part.h, as the next two
+uint32_t JoinEnds();
+void OpenAsk(uint32_t port);
+bool PointersUp() { return g_fe.onPage && g_fe.screen == kScreenLobby && !g_fe.rulesOpen && !PlayersOpen() && !AskOpen(); }
 // This player's: on Join, and on the Players screen's keyboard while they rename.
 bool PointerUp(uint32_t port) { return PointersUp() || (g_fe.onPage && PlayersRenaming() == static_cast<int>(port)); }
 // The rumble on pointing at a button (the game's CheckActions asks RequestRumbleByDuration for a short one; the length
@@ -45,6 +48,7 @@ void PointerHop(uint32_t port, int target) {
     const front_end::PointerRect r = target == front_end::kPointGo      ? front_end::GoRect()
                                      : target == front_end::kPointRules ? front_end::RulesRect()
                                      : target == front_end::kPointPlayers ? front_end::PlayersRect()
+                                     : target == front_end::kPointEnd ? front_end::EndRect()
                                      : target >= front_end::kPointKey && target < front_end::kPointKey + front_end::kKeys
                                          ? front_end::KeyRect(target - front_end::kPointKey)
                                                                         : front_end::JoinBox(port);
@@ -71,6 +75,7 @@ int PointerHit(uint32_t port) {
         if (front_end::GoRect().Has(p.x, p.y)) return front_end::kPointGo;
         if (front_end::RulesRect().Has(p.x, p.y)) return front_end::kPointRules;
         if (front_end::PlayersRect().Has(p.x, p.y)) return front_end::kPointPlayers;
+        if (JoinEnds() != 0 && front_end::EndRect().Has(p.x, p.y)) return front_end::kPointEnd;
     }
     return front_end::kPointNone;
 }
@@ -156,7 +161,7 @@ void PointersStep(const PADStatus* statuses, bool waiting) {
         if (!PointerUp(port) || (g_fe.joined >> port & 1u) == 0) {
             // (Left, or another page: placed again next time. Behind the rules and the Players screen it stays where it was.)
             PointerRumbleOff(port);
-            if (!g_fe.rulesOpen && !PlayersOpen()) p.placed = false;
+            if (!g_fe.rulesOpen && !PlayersOpen() && !AskOpen()) p.placed = false;
             g_tags[port].list = false;
             if (g_tags[port].letters) LettersClose(port);
             continue;
@@ -199,7 +204,7 @@ void PointersStep(const PADStatus* statuses, bool waiting) {
                 Rumble(port, true);
                 if (target < front_end::kPointKey) RT_LOGF("eight-view", "front end: player %u's pointer on %s%c", port + 1,
                         target == front_end::kPointGo ? "Go" : target == front_end::kPointRules ? "Change rules" : target == front_end::kPointPlayers ? "Players"
-                        : target == front_end::kPointBack ? "Back" : "their box", 10);
+                        : target == front_end::kPointEnd ? "End" : target == front_end::kPointBack ? "Back" : "their box", 10);
             }
         }
     }
@@ -235,7 +240,7 @@ void PointerPress(uint32_t port, uint16_t now) {
     }
     if ((now & kDirs) != 0) {
         if (port != Picker()) return;
-        // Up / down: box, Go, Change rules, Players, round (from open page: the first of them that way).
+        // Up / down: box, Go, Change rules, Players, End if it is there, round (from open page: the first of them that way).
         if (KeyboardUp()) { // (it covers them)
             PointerHop(port, front_end::kPointBox);
             return;
@@ -248,9 +253,10 @@ void PointerPress(uint32_t port, uint16_t now) {
             if (p.target < front_end::kPointGo || p.target == front_end::kPointBack) PointerHop(port, front_end::kPointGo);
             return;
         }
-        const int at = p.target == front_end::kPointGo ? 1 : p.target == front_end::kPointRules ? 2 : p.target == front_end::kPointPlayers ? 3 : 0;
-        constexpr int kStops[4] = {front_end::kPointBox, front_end::kPointGo, front_end::kPointRules, front_end::kPointPlayers};
-        PointerHop(port, kStops[(at + ((now & PAD_BUTTON_DOWN) != 0 ? 1 : 3)) % 4]);
+        const int at = p.target == front_end::kPointGo ? 1 : p.target == front_end::kPointRules ? 2 : p.target == front_end::kPointPlayers ? 3 : p.target == front_end::kPointEnd ? 4 : 0;
+        constexpr int kStops[5] = {front_end::kPointBox, front_end::kPointGo, front_end::kPointRules, front_end::kPointPlayers, front_end::kPointEnd};
+        const int stops = JoinEnds() != 0 ? 5 : 4;
+        PointerHop(port, kStops[(at + ((now & PAD_BUTTON_DOWN) != 0 ? 1 : stops - 1)) % stops]);
         return; // (PointersStep's next look plays its sound)
     }
     const bool go = (now & PAD_BUTTON_START) != 0 || ((now & PAD_BUTTON_A) != 0 && p.target == front_end::kPointGo);
@@ -265,6 +271,8 @@ void PointerPress(uint32_t port, uint16_t now) {
         OpenRules(port);
     } else if ((now & PAD_BUTTON_A) != 0 && p.target == front_end::kPointPlayers && port == Picker()) {
         OpenPlayers(port);
+    } else if ((now & PAD_BUTTON_A) != 0 && p.target == front_end::kPointEnd && port == Picker()) {
+        OpenAsk(port);
     } else if ((now & PAD_BUTTON_A) != 0 && p.target == front_end::kPointBack) {
         (void)LobbyPress(port, PAD_BUTTON_B);
     }

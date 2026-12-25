@@ -89,6 +89,7 @@ struct Join {
     int keyTop = 92, keyH = 76;                     // the keys' top in it, a key's height
     float keyW = 66;
     Rect go{1212, 372, 570, 152}, rules{1242, 562, 512, 134}, players{1242, 736, 512, 134};
+    Rect end{};                                     // End cup or End the night, when there is one (JoinWithEnd)
     int sumX = 1160, sumY = 168, sumW = 680;        // three lines: 84, 50, 50
     int reach = 1810;
     int left = 0, right = 1920, back = 136;
@@ -140,6 +141,16 @@ constexpr Join JoinFor(const Shape& s) {
         }
     }
     j.back = FrameFor(s, j.reach).back;
+    return j;
+}
+// The same with a fourth button under the three, in the height they had.
+constexpr Join JoinWithEnd(Join j) {
+    const int top = j.go.y, span = j.players.Bottom() - top, gap = span / 40;
+    j.go.h = (span - 3 * gap) * 30 / 100;
+    j.rules.h = j.players.h = (span - 3 * gap - j.go.h) / 3;
+    j.rules.y = j.go.Bottom() + gap;
+    j.players.y = j.rules.Bottom() + gap;
+    j.end = {j.players.x, j.players.Bottom() + gap, j.players.w, j.players.h};
     return j;
 }
 constexpr Rect JoinBoxRect(const Join& j, int p) { return {j.boxX + p % j.columns * j.pitchX, j.boxY + p / j.columns * j.pitchY, j.box, j.box}; }

@@ -37,7 +37,7 @@ struct CupFlow {
     bool secondPageDone = false;                    // the game's second results page has done its part (SkipSecondResults)
     uint32_t winsBefore = 0;                        // battle: both teams' wins before this battle's
     std::array<int, mkw::kRacerCount> points{};     // this race's, by racer, once the game has given them (WatchPoints)
-    uint32_t pick = 0;                              // Cup is over: 0 Next cup, 1 Last cup
+    uint32_t pick = 0;                              // Cup is over: 0 Next cup, 1 Last cup, 2 End the night
 };
 CupFlow g_cup;
 
@@ -90,6 +90,15 @@ void SuddenQuietPads(PADStatus* statuses) {
         statuses[p].button = 0;
         statuses[p].stickX = statuses[p].stickY = statuses[p].substickX = statuses[p].substickY = 0;
         statuses[p].triggerL = statuses[p].triggerR = 0;
+    }
+}
+// The sections' own reloads don't come when seats trade with the page up: the game has one driver model a character, riding the
+// kart archive of the seat that loaded it last. A leader back in seat 5-12, whose karts passed for loaded, rode the seat they
+// raced in's, just replaced, and the game crashed. So those seats load theirs again.
+void ReloadExtraKarts() {
+    for (uint32_t p = kNativeLocals; p < kMaxLocals; ++p) {
+        const BankScope bank((p - kNativeLocals) / kNativeLocals);
+        Bank().kartCharacter[(p - kNativeLocals) % kNativeLocals] = -1;
     }
 }
 void SuddenBegin() {
@@ -152,6 +161,9 @@ void SuddenEnd() {
 }
 
 void CarryOnWithout(uint32_t seat); // below
+void HopArrive(); // menu_front_end_hop.part.h, as the next
+void HopRaceDone();
+void OpenAsk(uint32_t port); // menu_front_end_early.part.h
 bool PanelScreen() { return g_fe.screen == kScreenTeams || g_fe.screen == kScreenTvs; }
 bool CupScreen() { return g_fe.screen >= kScreenTwist; }
 
@@ -181,6 +193,7 @@ void ToJoinAgain() {
     g_fe.screen = kScreenLobby;
     g_fe.rulesOpen = false;
     g_cup.resumed = true;
+    if (!HopOn()) HopArrive();
     if (Picker() < PAD_MAX_CONTROLLERS) PointerPlace(Picker(), front_end::kPointGo);
     RT_LOGF("eight-view", "front end: one player left: Join%c", 10);
 }
@@ -351,6 +364,7 @@ void RecordRace() {
 
 // Back on our page from a race.
 void BackFromRace(bool finished) {
+    HopRaceDone();
     if (SuddenOn()) {
         if (!finished) return ToCupScreen(kScreenSudden); // (Quit: once more)
         SuddenEnd();
@@ -368,6 +382,7 @@ void BackFromRace(bool finished) {
     g_fe.seriesRaces = g_night.cup.Running() ? static_cast<uint32_t>(g_night.cup.race) : 0u;
     g_cup.shown = false;   // (a reminder of the twist when it goes on)
     g_cup.resumed = true;
+    HopArrive();
     RT_LOGF("eight-view", "front end: quit; the lobby%c", 10);
 }
 
@@ -460,9 +475,12 @@ void LeaveCupOver(bool toJoin) {
             g_night.NextIsLast(last);
         }
         if (toJoin || over) {
+            HopArrive();
             g_fe.screen = kScreenLobby;
             g_fe.rulesOpen = false;
             if (Picker() < PAD_MAX_CONTROLLERS) PointerPlace(Picker(), front_end::kPointGo);
+        } else if (HopOn()) { // (a cup ended on Join: the new people haven't picked)
+            HopNext(0);
         } else {
             NextRace();
         }
@@ -473,6 +491,7 @@ void CupPageDone() { // the twist, the standings or Sudden death, timed out or s
     else NextRace();
 }
 void CupPagePress(uint32_t port, uint16_t now) {
+    if (g_fe.screen == kScreenStandings && (now & PAD_BUTTON_B) != 0) return HopToJoin(port); // (anyone's)
     if (port != Picker()) return;
     const bool a = (now & (PAD_BUTTON_A | PAD_BUTTON_START)) != 0;
     if (g_fe.screen != kScreenCupOver) {
@@ -481,15 +500,22 @@ void CupPagePress(uint32_t port, uint16_t now) {
             CupPageDone();
         }
     } else if ((now & (PAD_BUTTON_UP | PAD_BUTTON_DOWN)) != 0 && !g_night.over) {
-        g_cup.pick ^= 1u;
+        g_cup.pick = (g_cup.pick + ((now & PAD_BUTTON_DOWN) != 0 ? 1u : 2u)) % 3u;
         Sfx(kSndMove, port);
+    } else if (a && g_cup.pick == 2 && !g_night.over) {
+        OpenAsk(port);
     } else if (a || ((now & PAD_BUTTON_B) != 0 && !g_night.over)) {
         Sfx(kSndOk, port);
         LeaveCupOver(!a);
     }
 }
-void CupClick(uint32_t button) { // (the mouse: 0 Next cup or the night's OK, 1 Last cup; Back: 2, to Join first)
+void CupClick(uint32_t button) { // (the mouse: 0 Next cup or the night's OK, 1 Last cup, 3 End the night; Back: 2, to Join first)
     if (g_fe.screen != kScreenCupOver) return;
+    if (button == 3) {
+        if (g_night.over) return;
+        g_cup.pick = 2;
+        return OpenAsk(Picker() % PAD_MAX_CONTROLLERS);
+    }
     if (button < 2 && !g_night.over) g_cup.pick = button;
     Sfx(kSndOk, Picker() % PAD_MAX_CONTROLLERS);
     LeaveCupOver(button == 2);
@@ -527,13 +553,7 @@ void SuddenLeave(uint32_t seat) { // (they have left before it: with one leader 
         }
         RT_LOGF("eight-view", "front end: the night won by %u (the only leader still here)%c", id, 10);
         SuddenEnd();
-        // Everyone is back in their seat with the page still up (after a race the section is made again). The game has one driver
-        // model a character, riding the kart archive of the seat that loaded it last: a leader back in seat 5-12, whose karts
-        // passed for loaded, rode the seat they raced in's, just replaced, and the game crashed. So those seats load theirs again.
-        for (uint32_t p = kNativeLocals; p < kMaxLocals; ++p) {
-            const BankScope bank((p - kNativeLocals) / kNativeLocals);
-            Bank().kartCharacter[(p - kNativeLocals) % kNativeLocals] = -1;
-        }
+        ReloadExtraKarts(); // (everyone is back in their seat with the page still up)
         g_fe.seriesRaces = 0;
         g_cup.pick = 0;
         ToCupScreen(kScreenCupOver);
@@ -561,6 +581,8 @@ void SuddenLeave(uint32_t seat) { // (they have left before it: with one leader 
     }
     RT_LOGF("eight-view", "front end: sudden death goes on with %u%c", JoinedCount(), 10);
 }
+void SplitsAfterLeaving(uint32_t was); // menu_front_end_hop.part.h, as the next
+void HopCarriedOn(uint32_t seat);
 void CarryOnWithout(uint32_t seat) {
     const uint32_t bit = 1u << seat, was = g_fe.joined;
     {
@@ -576,16 +598,10 @@ void CarryOnWithout(uint32_t seat) {
     g_cup.resumed = true; // (the racers after them move up a slot: the game's totals are written again)
     if (g_fe.mousePort == seat) g_fe.mousePort = Picker();
     // The others' teams and TVs as they were, unless a TV has nobody now: then the even split.
-    if (g_fe.teamsFor == was) g_fe.teamsFor = g_fe.joined;
-    if (g_fe.tvsFor == was) {
-        uint32_t before = 0, now = 0;
-        for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-            before |= (was >> p & 1u) << g_fe.tvOf[p] % 2;
-            now |= (g_fe.joined >> p & 1u) << g_fe.tvOf[p] % 2;
-        }
-        g_fe.tvsFor = now == before ? g_fe.joined : 0u;
-        if (g_fe.tvsFor == 0 && g_fe.screen == kScreenTvs) EvenTvs(), g_fe.ready = 0;
-    }
+    const bool tvs = g_fe.tvsFor == was;
+    SplitsAfterLeaving(was);
+    if (tvs && g_fe.tvsFor == 0 && g_fe.screen == kScreenTvs) EvenTvs(), g_fe.ready = 0;
+    HopCarriedOn(seat);
     RT_LOGF("eight-view", "front end: player %u has left (%u in)%c", seat + 1, JoinedCount(), 10);
     if (JoinedCount() < 2) {
         if (g_fe.screen == kScreenLobby) g_feNext = nullptr, g_fe.nextIn = 0; // (Go was on its way)

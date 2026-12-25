@@ -420,6 +420,7 @@ void DropMiiModel(CpuContext* ctx, uint32_t p) {
 // two of them as 100 * one + the other (307: players 3 and 7; with MKW_TEST_NIGHT_LEVEL=68 and three sets a tied night).
 // 20 + N there: people join until N are in (28: up to 8; 3203: player 3 leaves, then up to 12), with a picture of
 // Characters & Vehicles before anyone picks (fe-late-join-NN).
+// hop,...: between two races (menu_front_end_hop.part.h HopTest).
 // Test switch MKW_TEST_CUP_RULES=1 (with the sets test, two races a cup): after the first race Join instead of the standings,
 // as after a Quit; there Races, the twist and Mode are changed and put back by player 1's presses, a picture of each
 // (fe-cup-rules-N), then Go: the cup must go on. Returns true while it runs.
@@ -476,16 +477,18 @@ void FrontEndSetsTest() {
         if (g_fe.screen == kScreenCupOver && s_set >= s_sets) RT_LOGF("eight-view", "front end: test: all %u sets done%c", s_sets, 10);
     }
     static const bool s_joins = EnvU("MKW_TEST_LEAVE", 0) > 20;
+    static uint32_t s_chars = 0; // (frames there: screenFrames goes on from the page before)
+    s_chars = g_fe.screen == 1 ? s_chars + 1 : 0;
     // (Everyone waits 240 frames on that page, so the picture has them standing, before their picks.)
-    if (s_joins && g_fe.screen == 1 && g_fe.screenFrames < 240) {
+    if ((s_joins || HopOn()) && g_fe.screen == 1 && s_chars < 240) {
         static uint32_t s_shot = 0;
-        if (g_fe.screenFrames >= 220 && s_shot != g_fe.visits && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+        if (s_chars >= 220 && s_shot != g_fe.visits && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
             s_shot = g_fe.visits;
             FrameCaptureNamed(("fe-late-join-" + std::to_string(g_fe.visits)).c_str());
         }
         return;
     }
-    if (f < 90 || f % 30 != 0 || PageChanging()) return;
+    if (f < 90 || f % 30 != 0 || PageChanging() || HopTest()) return;
     if (g_fe.screen == 0) {
         static uint32_t s_leave = EnvU("MKW_TEST_LEAVE", 0);
         if (const uint32_t port = s_leave % 100; port > 1 && port <= PAD_MAX_CONTROLLERS) {
@@ -566,6 +569,13 @@ void FrontEndModelsStep(CpuContext* ctx) {
         }
         // Off the kart first: a riding driver uses its kart archive's animations, which the new character's archive
         // replaces (menu_kart_select.part.h, DetachExtraDriverAnims).
+        // (Not a new seat's slot: it starts on Mario's model, and someone who stayed may be riding as him.)
+        if (g_feModel[p] < 0 && g_fePose[p] != kStand) {
+            const uint32_t model = SlotModel(p);
+            for (uint32_t q = 0; q < kMaxLocals; ++q) {
+                if (q != p && (g_fe.joined >> q & 1u) != 0 && g_feModel[q] >= 0 && model != 0 && g_feModelPtr[q] == model) g_fePose[p] = kStand;
+            }
+        }
         if (g_fePose[p] != kStand && FrontEndPose(ctx, p, kStand, 0)) g_fePose[p] = kStand;
         if (g_fePose[p] != kStand) {
             static std::array<uint32_t, kMaxLocals> s_waits{};

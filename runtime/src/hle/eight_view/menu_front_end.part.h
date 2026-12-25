@@ -59,7 +59,8 @@ enum : int {
     kClickOption, kClickRuleLeft, kClickRuleRight, kClickStart, kClickCard, kClickBox, kClickVehicleLeft,
     kClickVehicleRight, kClickVehicle, kClickDriftLeft, kClickDriftRight, kClickDrift, kClickBack, kClickCup, kClickCourse,
     kClickRules, kClickCupOver, kClickPlayers, kClickPlayerCard, kClickPlayerFlip, kClickPlayerButton,
-    kClickVehicleSlot // (port * 16 + slot)
+    kClickVehicleSlot, // (port * 16 + slot)
+    kClickEnd, kClickAsk
 };
 void Clicked(int kind, uint32_t index);
 uint32_t Tv(uint32_t port); // below
@@ -185,7 +186,8 @@ struct FrontEnd {
     uint32_t screenFrames = 0;
     // The series: races started in it (0 = none yet: the next start zeroes the points), why we came back.
     uint32_t seriesRaces = 0;
-    bool fromPicks = false; // Courses came after the picks (player 1's B goes back to them), not after a race
+    bool fromPicks = false; // Courses came after the picks (player 1's B goes back to them), not after a race (anyone's: Join)
+    std::array<uint32_t, PAD_MAX_CONTROLLERS> tookBack{}; // the Courses frame + 1 each took their vote back (0 not)
     int backReason = 0; // 1 the race finished (results), 2 left before the end (Quit from pause)
     // The pads as the game's menus read them (menu_extra_players.part.h ReadExtraStep): the D-pad if any of it
     // is down, else the stick (past 40, held while past 30); a held direction moves at once, then every 15.
@@ -706,10 +708,21 @@ void SeatCupPlayers();
 void MarkLastRace(bool loading = false);
 uint32_t PodiumSection(uint32_t from, uint32_t to);                          // menu_front_end_podium.part.h
 bool PodiumStep(CpuContext* ctx, uint32_t section, PADStatus* statuses); // (the award ceremony after a cup)
+bool PodiumFromPage(CpuContext* ctx);                                     // (and after one ended on Join)
 void WriteCupTotals(const mkw::RaceScenario& menu);
 void WriteStartOrder(const mkw::RaceScenario& menu);
 uint32_t CupTwist();
 bool RaceEnded();
+bool HopOn(); // menu_front_end_hop.part.h, as the next six
+void HopToJoin(uint32_t port);
+bool HopJoinQuiet();
+void HopLeft(uint32_t port, uint32_t was);
+void HopJoined(uint32_t port, uint32_t was);
+void HopNext(uint32_t from);
+void HopGo();
+void HopVotesBack();
+void HopLookPress(uint32_t port, bool b);
+uint32_t DoneFrames();
 void ToCharacters() {
     g_fe.screen = 1;
     g_fe.stage = {};
@@ -769,7 +782,7 @@ void CharsStep(uint32_t port, uint16_t now) {
             st = kStageVehicle;
         } else if (b) {
             Sfx(kSndBack, port);
-            if (TvsPageShown()) ToTvs(); // back to Screens (as they were left)
+            if (TvsPageShown() && !HopOn()) ToTvs(); // back to Screens (as they were left)
             else g_fe.screen = 0;        // back to the lobby
         }
     } else if (st == kStageVehicle) {
@@ -787,6 +800,9 @@ void CharsStep(uint32_t port, uint16_t now) {
     } else if (b) {
         st = kStageDrift;
         Sfx(kSndBack, port);
+        HopLookPress(port, true);
+    } else if (a) {
+        HopLookPress(port, false);
     }
 }
 void MiiChooserStep(uint32_t port, uint16_t now) {
@@ -835,11 +851,13 @@ void ToCourses() {
     g_fe.screenFrames = 0;
     g_fe.vote.fill(-1);
     g_fe.voteOrder.fill(0);
+    g_fe.tookBack.fill(0);
     g_fe.votes = 0;
     g_fe.drawn = -1;
     g_fe.roulette = g_fe.decided = false;
     g_fe.hop = g_fe.hops = g_fe.hopIn = g_fe.decideIn = 0;
     RT_LOGF("eight-view", "front end: %s (race %u of %u)%c", Battle() ? "arenas" : "courses", g_fe.seriesRaces + 1, SeriesLength(), 10);
+    HopVotesBack();
 }
 // Battle (Balloon Battle, Coin Runners): only the rows it uses (front_end_layout::RuleRowShown; always 50cc, as
 // BattleModeSelect), its CPU and Items picks its own (VS keeps its), and the Courses row is the
@@ -982,8 +1000,10 @@ void PanelStep(uint32_t port, uint16_t now) {
         if (tvs) {
             g_fe.screen = kScreenLobby;
         } else {
-            g_fe.screen = kScreenChars; // everyone on their drift again
-            for (uint32_t& st : g_fe.stage) st = st == kStageDone ? kStageDrift : st;
+            g_fe.screen = kScreenChars; // everyone on their drift again (between races: only whoever pressed it)
+            for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+                if (g_fe.stage[p] == kStageDone && (!HopOn() || p == port)) g_fe.stage[p] = kStageDrift;
+            }
         }
     } else if ((now & PAD_BUTTON_Y) != 0 && !tvs && port == Picker()) {
         RandomTeams(port);
@@ -1235,6 +1255,7 @@ void CoursesStep(uint32_t port, uint16_t now) {
         if ((now & PAD_BUTTON_B) != 0) {
             g_fe.vote[port] = -1;
             g_fe.voteOrder[port] = 0;
+            g_fe.tookBack[port] = g_fe.screenFrames + 1;
             Sfx(kSndBack, port);
         }
         return;
@@ -1268,7 +1289,10 @@ void CoursesStep(uint32_t port, uint16_t now) {
     }
     if ((now & PAD_BUTTON_A) != 0) {
         CastVote(port, at);
-    } else if ((now & PAD_BUTTON_B) != 0 && port == Picker() && g_fe.fromPicks) {
+    } else if ((now & PAD_BUTTON_B) != 0 && !g_fe.fromPicks) {
+        // (Not with the B that took a vote back pressed twice: half a second.)
+        if (g_fe.tookBack[port] == 0 || g_fe.screenFrames + 1 - g_fe.tookBack[port] >= 30) HopToJoin(port);
+    } else if ((now & PAD_BUTTON_B) != 0 && port == Picker()) {
         Sfx(kSndBack, port);
         if (TeamsMode()) {
             ToTeams(); // back to Teams (as they were, the picks to make again)
@@ -1704,7 +1728,8 @@ bool TryStart(uint32_t port) {
     // (The page changes once Go's OK animation has played, as the game's buttons: ChangeAfterOk.)
     ChangeAfterOk([] {
         g_fe.rulesOpen = false; // (back from the race: Join)
-        if (TvsPageShown()) ToTvs();
+        if (HopOn()) HopGo();
+        else if (TvsPageShown()) ToTvs();
         else ToCharacters();
     });
     return true;
@@ -1713,6 +1738,8 @@ bool LobbyPress(uint32_t port, uint16_t now);
 #include "menu_front_end_tags.part.h"
 #include "menu_front_end_pointer.part.h"
 #include "menu_front_end_cups.part.h"
+#include "menu_front_end_hop.part.h"
+#include "menu_front_end_early.part.h"
 #include "menu_front_end_players.part.h"
 uint32_t CupTwist() { return g_cup.twist; }
 bool LobbyPress(uint32_t port, uint16_t now) { // (port: the player it moves to on a join)
@@ -1734,10 +1761,12 @@ bool LobbyPress(uint32_t port, uint16_t now) { // (port: the player it moves to 
                 port = lowest;
             }
             const uint32_t joinBit = 1u << port;
+            const uint32_t was = g_fe.joined;
             g_fe.joined |= joinBit;
             g_cup.id[port] = 0; // (someone new, unless their name tag is in the night's list)
             g_fe.joinedAt = g_fe.pageFrames;
             TagJoined(port);
+            HopJoined(port, was);
             Sfx(kSndJoin, port);
             RT_LOGF("eight-view", "front end: port %u joined (%u in)%c", port + 1, JoinedCount(), 10);
         }
@@ -1750,8 +1779,11 @@ bool LobbyPress(uint32_t port, uint16_t now) { // (port: the player it moves to 
         return false;
     }
     if ((now & PAD_BUTTON_B) != 0 && TagBack(port)) return false; // (the keyboard's or the list's)
+    if ((now & PAD_BUTTON_B) != 0 && HopJoinQuiet()) return false; // (the B that came here pressed once more)
     if ((now & PAD_BUTTON_B) != 0) {
+        const uint32_t was = g_fe.joined;
         g_fe.joined &= ~bit;
+        HopLeft(port, was);
         Sfx(kSndBack, port);
         RT_LOGF("eight-view", "front end: port %u left (%u in)%c", port + 1, JoinedCount(), 10);
         return false;
@@ -1781,6 +1813,11 @@ void TakeClicks(bool waiting) {
     }
     for (const Click& c : clicks) {
         const uint32_t port = g_fe.mousePort;
+        if (AskOpen()) { // (the question takes them all)
+            if (c.kind == front_end::kClickAsk) AskClick(c.index);
+            else if (c.kind == front_end::kClickBack) AskClick(0);
+            break;
+        }
         switch (c.kind) {
         case front_end::kClickOption: PickOption(c.index / 8, c.index % 8); Sfx(kSndRowOk, port); break;
         case front_end::kClickRuleLeft:
@@ -1866,7 +1903,10 @@ void TakeClicks(bool waiting) {
         case front_end::kClickPlayerCard:
         case front_end::kClickPlayerFlip:
         case front_end::kClickPlayerButton: PlayersClick(c.kind, c.index); break;
-        case front_end::kClickCupOver: CupClick(c.index); break;
+        case front_end::kClickCupOver: CupClick(c.index == 2 ? 3 : c.index); break;
+        case front_end::kClickEnd: // Join's End cup, or End the night
+            if (g_fe.screen == 0 && !g_fe.rulesOpen && !PlayersOpen() && Picker() < PAD_MAX_CONTROLLERS) OpenAsk(Picker());
+            break;
         case front_end::kClickBack: { // the Back button: a B press, as from the player the mouse acts for
             const uint32_t p = port < PAD_MAX_CONTROLLERS && (g_fe.joined >> port & 1u) != 0 ? port : Picker();
             if (PlayersOpen()) {
@@ -1876,11 +1916,12 @@ void TakeClicks(bool waiting) {
             } else if (g_fe.screen == 1) {
                 if (p < PAD_MAX_CONTROLLERS) CharsStep(p, PAD_BUTTON_B);
             } else if (CupScreen()) {
-                if (!g_night.over) CupClick(2);
+                if (g_fe.screen == kScreenStandings) HopToJoin(p % PAD_MAX_CONTROLLERS);
+                else if (!g_night.over) CupClick(2);
             } else if (PanelScreen()) {
                 if (p < PAD_MAX_CONTROLLERS) PanelStep(p, PAD_BUTTON_B);
             } else {
-                CoursesStep(p, PAD_BUTTON_B); // (a vote taken back; player 1's: back to the picks)
+                CoursesStep(p, PAD_BUTTON_B); // (a vote taken back; then back to the picks, or to Join)
             }
             break;
         }
@@ -2672,6 +2713,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             g_fe.screen = 0;
             g_fe.fromPicks = false;
             if (g_fe.racing) BackFromRace(g_fe.backReason == 1);
+            else if (g_early.ceremony) EarlyOver(false);
             g_fe.racing = false;
             g_fe.backReason = 0;
         }
@@ -2713,7 +2755,9 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 }
                 continue;
             }
-            if (PlayersOpen()) {
+            if (AskOpen()) {
+                if (p == Picker()) AskPress(p, now);
+            } else if (PlayersOpen()) {
                 if ((g_fe.joined >> p & 1u) != 0) PlayersPress(p, now); // (as it closes, the rest of this frame's are dropped: PageChanging)
             } else if (g_fe.screen == 0) {
                 press |= LobbyPress(p, now);
@@ -2825,7 +2869,11 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         }
         const bool done = g_fe.screen == 1 ? AllDone() : PanelScreen() && PanelsDone();
         g_fe.allDone = done && !waiting ? g_fe.allDone + 1 : 0;
-        if (g_fe.allDone == 40) {
+        const uint32_t doneFrames = DoneFrames();
+        if (g_fe.allDone == doneFrames && HopOn()) {
+            if (PanelScreen()) RT_LOGF("eight-view", "front end: %s: %s%c", g_fe.screen == kScreenTvs ? "screens" : "teams", PanelList(g_fe.screen == kScreenTvs).c_str(), 10);
+            HopNext(g_fe.screen == kScreenTvs ? 1 : g_fe.screen == kScreenChars ? 2 : 3);
+        } else if (g_fe.allDone == doneFrames) {
             if (g_fe.screen == kScreenTvs) {
                 RT_LOGF("eight-view", "front end: screens: %s%c", PanelList(true).c_str(), 10);
                 if (g_fe.testStart > 0 && g_fe.visits == 1 && !PickIdleTest()) EnterTestChars();
@@ -2885,6 +2933,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             }
         }
         (void)press;
+        if (g_early.wanted) EarlyCeremony(ctx);
         if (g_fe.startWanted && !waiting) {
             g_fe.startWanted = false;
             if (ctx != nullptr) {
@@ -3125,6 +3174,18 @@ uint32_t CupCourse(uint32_t cup, uint32_t row) { return kCups[cup % 8][row % 4];
 uint32_t CupColumn(uint32_t cup) { return kCupColumn[cup % 8]; }
 int32_t VoteOf(uint32_t port) { return g_fe.vote[port]; }
 uint32_t PickerPort() { return Picker(); }
+bool CoursesBackToJoin() { return !g_fe.fromPicks; }
+bool PicksKept() { return HopOn(); }
+bool PicksWait() { return DoneFrames() > 40; }
+uint32_t JoinEnds() {
+    const std::lock_guard<std::mutex> lock(g_nightMutex);
+    return ::JoinEnds();
+}
+AskView AskNow() {
+    const std::lock_guard<std::mutex> lock(g_nightMutex);
+    if (!g_ask.open) return {};
+    return {true, g_ask.night, g_ask.sudden, g_ask.pick, g_ask.then};
+}
 uint32_t SeriesRace() { return g_fe.seriesRaces + 1; }
 uint32_t SeriesRaces() { return SeriesLength(); }
 void Clicked(int kind, uint32_t index) {

@@ -368,6 +368,49 @@ int main() {
         many.Record(five);
         Expect(many.over && !many.AsCards(), "cards: not for five");
     }
+    { // Ending early: a cup counts as it stands, for as many races as it had.
+        Night n;
+        const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 0), c = n.Enter(0, "", 2, 0);
+        const std::vector<uint32_t> all{a, b, c};
+        n.Start(4, false, false, true);
+        Expect(!n.EndCupNow(all) && !n.CanEndNight() && !n.EndNightNow(all), "early: nothing to end before the first race");
+        n.Record(Results{{a, 1, 15, 2}, {b, 2, 12, 0}, {c, 3, 10, 0}});
+        n.Record(Results{{b, 1, 15, 0}, {a, 2, 12, 0}, {c, 3, 10, 0}});
+        Expect(!n.CanEndNight(), "early: a cup under way ends first");
+        Expect(n.EndCupNow({b, c}) && n.cup.Over() && n.cup.length == 2 && !n.over && n.won.back().winners == std::vector<uint32_t>{a} && n.Find(a)->cups == 1 && n.Find(b)->points == 27,
+               "early: the leader wins the cup, here or not");
+        Expect(!n.Playing(a) && n.Playing(b), "early: who left on Join isn't here");
+        // The next cup begun, nobody raced yet: the night ends on the last one.
+        n.Start(4, false, false, true);
+        Expect(n.cup.number == 2 && n.CanEndNight(), "early: a cup nobody raced in is dropped");
+        Night level = n;
+        Expect(n.EndNightNow(all) && n.over && n.cup.number == 1 && n.won.size() == 1 && n.NightLeaders() == 1 && n.Standing()[0].id == a && n.Find(a)->cups == 1, "early: the night as it stands, nothing doubled");
+        Expect(!n.EndNightNow(all), "early: a night ends once");
+        // Level on cups: sudden death, or a tie.
+        level.Record(Results{{b, 1, 15, 0}, {a, 2, 12, 0}, {c, 3, 10, 0}});
+        level.EndCupNow(all);
+        Expect(level.EndNightNow(all) && level.SuddenDeath() == std::vector<uint32_t>{b, a}, "early: level on cups, the two race");
+        Night one = level;
+        level.EndAsTie();
+        Expect(level.over && level.SuddenDeath().empty() && level.NightLeaders() == 2, "early: or they leave it a tie");
+        level.Settle();
+        Expect(level.NightLeaders() == 2, "early: the tie stands");
+        level.NewNight();
+        Expect(!level.tie && level.players.size() == 3 && !level.CanEndNight(), "early: a new night starts clean");
+        one.RecordSudden(Results{{a, 1, 15, 0}, {b, 2, 12, 0}});
+        Expect(one.NightLeaders() == 1 && one.Standing()[0].id == a, "early: sudden death settles it");
+    }
+    { // A final cup ended early still counts double, and only one leader here has the night.
+        Night n;
+        const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 0);
+        for (int k = 0; k < 2; ++k) n.Start(1, false, false, false), n.Record(Results{{a, 1, 15, 0}, {b, 2, 12, 0}});
+        n.NextIsLast(true);
+        n.Start(4, false, false, false);
+        n.Record(Results{{b, 1, 15, 0}, {a, 2, 12, 0}});
+        Night gone = n;
+        Expect(n.EndCupNow({a, b}) && n.over && n.Find(b)->cups == 2 && n.SuddenDeath().size() == 2, "early: the final cup counts double");
+        Expect(gone.EndCupNow({a}) && gone.NightLeaders() == 1 && gone.Standing()[0].id == a, "early: level, one of them gone: the other's night");
+    }
     for (uint32_t before = 0; before <= 5; ++before) {
         uint32_t seen = 0;
         for (uint32_t r = 0; r < 40; ++r) seen |= 1u << PickTwist(r, before);
