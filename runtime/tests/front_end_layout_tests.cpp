@@ -205,7 +205,10 @@ int main() {
                     const CupCards c = CupCardsFor(wide, n, coins);
                     const Rect what{c.w, c.place, c.points, c.footY};
                     if (n * c.w + (n - 1) * c.step > wide || c.rowY + kCupCardRaces * c.pitch - 6 > c.footY || c.pitch < 46) Fail("cup cards: the rows", width, n, what);
-                    if (c.place - 62 - c.inset < 110 || c.place > c.w - c.inset) Fail("cup cards: the columns", width, n, what);
+                    if (c.nameW < 110 || c.points != c.w - 4 - c.inset || c.place > c.points) Fail("cup cards: the columns", width, n, what);
+                    // (The coin's number nearer its coin than the points are, at two digits too.)
+                    if (coins && c.coins != 0 && (c.points - 50 - (c.coins + c.coinW) < 12 || c.inset + c.nameW > c.coins || (!c.two && c.place > c.coins - 12))) Fail("cup cards: the coins", width, n, what);
+                    if (coins && c.w >= 272 && c.coins == 0) Fail("cup cards: no coins", width, n, what);
                 }
             }
         }

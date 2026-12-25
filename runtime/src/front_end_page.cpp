@@ -3464,7 +3464,6 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
     const int length = nightEnd ? static_cast<int>(night.won.size()) : cup.length, done = nightEnd ? length : cup.race;
     const int first = CupCardFirst(length, done);
     float names = c.two ? 38.0f : c.w < 700 ? 36.0f : 42.0f; // (one size for every course: the longest one's)
-    const float numbers = c.two ? 38.0f : c.w < 700 ? 36.0f : 42.0f;
     int models = 0;
     for (int k = 0; k < 4; ++k) {
         const std::string n = std::to_string(k);
@@ -3514,7 +3513,7 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
                     coins = std::to_string(x.coins);
                 }
             }
-            const int nameW = c.place - (c.w < 700 ? 62 : 84) - c.inset;
+            const int nameW = nightEnd ? in - 2 * c.inset - 62 : c.nameW;
             const std::string shown = c.two && !nightEnd ? TwoLineName(label) : label;
             SetBox("cdc" + m, c.inset, y, nameW, c.rowH);
             SetProp("cdc" + m, "line-height", std::to_string(shown.size() > label.size() ? c.rowH / 2 : c.rowH) + "dp");
@@ -3527,16 +3526,19 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
                 const int width = Rml::ElementUtilities::GetStringWidth(e, line);
                 if (width > 0 && now > 0.0f) names = std::min(names, now * static_cast<float>(nameW) * 0.95f / static_cast<float>(width));
             }
-            put("cdq" + m, c.place - (nightEnd ? 90 : 76), y, nightEnd ? 90 : 76, c.rowH, numbers, best ? "cr t-focus" : "cr t-white", place);
-            SetClass("cdg" + m, "hide", c.points == 0 || nightEnd);
-            if (c.points != 0 && !nightEnd) put("cdg" + m, c.points - 76, y, 76, c.rowH, numbers, "cr t-white", points);
+            // (A narrow card: the place in the row's upper half, the coins and the points in its lower one.)
+            const bool halves = c.two && !nightEnd;
+            const int half = c.rowH / 2, low = halves ? y + half - 1 : y, lowH = halves ? half : c.rowH;
+            const int placeRight = nightEnd ? in - c.inset : c.place, placeW = nightEnd ? 90 : 76;
+            put("cdq" + m, placeRight - placeW, halves ? y + 1 : y, placeW, halves ? half : c.rowH, nightEnd ? c.pointsText : c.placeText, best ? "cr t-focus" : "cr t-white", place);
+            SetClass("cdg" + m, "hide", nightEnd);
+            if (!nightEnd) put("cdg" + m, c.points - 76, low, 76, lowH, c.pointsText, "cr t-white", points);
             const bool coin = c.coins != 0 && !coins.empty();
             SetClass("cdi" + m, "hide", !coin);
             SetClass("cdo" + m, "hide", !coin);
             if (coin) {
-                put("cdo" + m, c.coins - 24, y, 24, c.rowH, numbers, "cr t-white", coins);
-                const int icon = 32;
-                SetBox("cdi" + m, c.coins - 28 - icon, y + (c.rowH - icon) / 2, icon, icon);
+                SetBox("cdi" + m, c.coins, low + (lowH - c.icon) / 2, c.icon, c.icon);
+                put("cdo" + m, c.coins + c.icon + 3, low, c.coinW - c.icon - 3 + 4, lowH, c.coinText, "cl t-white", coins);
             }
         }
         // The foot: the total, and how far behind; the night's end: the cups, and the points (or what else ordered them).

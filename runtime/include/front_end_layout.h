@@ -810,29 +810,40 @@ constexpr Rect SuddenCard(const CupPage& at, const SuddenCards& c, int players, 
     return {at.x + (at.w - wide) / 2 + i % c.across * (c.w + c.step), top + row * (c.h + c.step), c.w, c.h};
 }
 // 2 to 4 players (doc 119): a card each in place of the table: the place and the tag, the model, the name, the cup's races
-// (up to five; a longer cup's last ones), the total. A narrow card gives up the points, then the coins, and has its courses
-// on two lines.
+// (up to five; a longer cup's last ones), the total. A race's numbers (the user, Dec 24): the place, then the coin with its
+// number close beside it, then the points at the edge, the largest: they are what adds up. A narrow card has its courses on
+// two lines, the place over the other two; the narrowest gives up the coins.
 constexpr int kCupCardRaces = 5;
 struct CupCards {
     int w = 0, h = kCupBottom - kCupTop, step = 20;
     int modelY = 62, modelH = 254; // the model's area
     int nameY = 0, rowY = 0, pitch = 52, rowH = 46;
     int inset = 14;                // the texts' distance from the card's sides
-    int place = 0, points = 0, coins = 0; // the columns' right edges (0: not shown)
+    int nameW = 0;                 // the course's room
+    int place = 0, points = 0;     // the columns' right edges
+    int coins = 0, coinW = 0;      // the coin's left edge (0: none), and the pair's width, up to two digits
+    int icon = 28;
+    float placeText = 36, coinText = 31, pointsText = 40;
     int footY = 0;                 // the total's
-    bool two = false;              // the courses on two lines
+    bool two = false;              // the courses on two lines, the place over the coins and points
 };
 constexpr CupCards CupCardsFor(int wide, int players, bool withCoins) {
     CupCards c;
     c.w = (wide - c.step * (players - 1)) / players;
     const int in = c.w - 4;
-    const bool narrow = c.w < 700, tight = c.w < 340;
+    const bool narrow = c.w < 700, tight = c.w < 372;
     c.inset = narrow ? 14 : 40;
     c.two = tight;
-    const int right = in - c.inset, coins = withCoins && c.w >= 272 ? (narrow ? 68 : 95) : 0;
-    c.coins = coins != 0 ? right : 0;
-    c.points = tight ? 0 : right - coins;
-    c.place = tight ? right - coins : c.points - (narrow ? 64 : 95);
+    const int right = in - c.inset, pointsW = tight ? 50 : narrow ? 54 : 66, apart = tight ? 14 : narrow ? 18 : 34;
+    if (tight) c.icon = 24, c.placeText = 34, c.coinText = 29, c.pointsText = 38;
+    if (!narrow) c.icon = 34, c.placeText = 42, c.coinText = 37, c.pointsText = 47;
+    c.points = right;
+    if (withCoins && c.w >= 272) {
+        c.coinW = c.icon + 3 + (tight ? 30 : narrow ? 32 : 38);
+        c.coins = right - pointsW - apart - c.coinW;
+    }
+    c.place = tight ? right : (c.coins != 0 ? c.coins : right - pointsW) - (narrow ? 14 : 34);
+    c.nameW = (tight ? (c.coins != 0 ? c.coins : right - 54) - 8 : c.place - (narrow ? 62 : 76)) - c.inset;
     if (tight) c.modelH = std::min(254, in * 66 / 100);
     c.nameY = c.modelY + c.modelH + 6;
     c.rowY = c.nameY + 62;
