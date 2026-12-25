@@ -178,6 +178,8 @@ const GridShape* GridFor(uint32_t screens) {
 constexpr uint32_t kDisplayMostScreens = kBankedScreens; // a display's most: 4x2 (Screen Settings' cap)
 struct DualSplit {
     bool uneven = false;
+    bool small = false;                  // 2-4 players, each display the game's own screen (ComputeSmallSplit)
+    std::array<uint32_t, 2> players{};   // small: the players on each display (count has the course camera too)
     std::array<uint32_t, 2> count{}; // screens on each display
     std::array<uint32_t, 2> cols{};  // and their columns (0 for a display with none)
     std::array<uint8_t, kMaxScreens> side{}, index{}; // each screen's display and cell on it (row by row)
@@ -190,7 +192,10 @@ uint32_t DisplayGridRows(uint32_t n) { return n <= 1 ? 1u : 2u; }
 uint32_t DisplayGridCells(uint32_t n) { return DisplayGridColumns(n) * DisplayGridRows(n); }
 bool UnevenSplit() { return g_split.uneven && g_state.active; }
 // 2-4 players on two displays (ActivateSmallSplit): each display is the game's own 1-, 2- or 4-player screen.
-bool SmallSplit() { return g_state.active && g_state.screens <= kNativeLocals && g_split.uneven; }
+bool SmallSplit() { return g_state.active && g_split.small; }
+// Its fifth screen: the course camera in the empty quarter of the display with 3 of 4 players, as the game's own 3-player
+// race shows one. It follows that display's players in turn, no CPU (its race table racer is -1).
+bool SmallCourseCamera() { return SmallSplit() && g_state.screens > g_state.nativeScreens; }
 // The screen count whose layouts (views, HUD variants "..._<count>_<slot>") a display of the small split has: 3 is 4's.
 uint32_t SmallLayout(uint32_t display) { return g_split.count[display] <= 2 ? g_split.count[display] : kNativeLocals; }
 // Where column `col` (0 to columns, the last the right edge) starts, as a share of the canvas width. Uneven split only.
@@ -423,8 +428,18 @@ bool ComputeSmallSplit(uint32_t players) {
     if (count[0] == 0 || count[1] == 0) {
         return false;
     }
+    g_split.players = count;
+    uint32_t screens = players;
+    for (uint32_t d = 0; d < 2 && players == kNativeLocals; ++d) {
+        if (count[d] == 3) { // the empty quarter: the course camera (SmallCourseCamera)
+            half[screens++] = static_cast<int32_t>(d);
+            ++count[d];
+            break;
+        }
+    }
     // (The game's own 4-player sizes: DisplayHud.)
-    FillDualSplit(GridShape{players, 2, 2, 1.0f, 1.0f, 1.0f, 0.70f, 0.0f, false}, half, count);
+    FillDualSplit(GridShape{screens, 2, 2, 1.0f, 1.0f, 1.0f, 0.70f, 0.0f, false}, half, count);
+    g_split.small = true;
     return true;
 }
 CellPos CellAt(const GridShape& g, uint32_t screen) {
@@ -705,6 +720,9 @@ void AssignSpectatorScreens() {
             race.Settings().HudPlayerId(slot).Set(static_cast<int8_t>(g_state.spectated[i]));
         }
     }
+    if (SmallCourseCamera()) { // nobody's screen, as the 3-player race's 4th
+        race.Settings().HudPlayerId(g_tvFirst).Set(-1);
+    }
     g_state.assigned = true;
     if (g_state.spectatedCount == 0) {
         return;
@@ -954,19 +972,24 @@ bool ActivateSmallSplit() {
         return false;
     }
     State state;
-    state.nativeScreens = state.screens = race.LocalCount().Get();
+    state.nativeScreens = race.LocalCount().Get();
+    state.screens = g_split.grid.screens;
     state.active = true;
     g_state = state;
     race.ScreenCount().Set(static_cast<uint8_t>(state.screens));
     AuroraSetDualCanvas(true);
-    g_tvFirst = 0xFF;
+    g_tvFirst = state.screens > state.nativeScreens ? state.nativeScreens : 0xFF;
     std::string cells;
-    for (uint32_t s = 0; s < state.screens; ++s) {
+    for (uint32_t s = 0; s < state.nativeScreens; ++s) {
         cells += std::to_string(g_split.side[s] + 1u) + "." + std::to_string(g_split.index[s]) + " ";
     }
-    RT_LOGF("eight-view", "dual display: %u screens, players only: %u left (%ux%u), %u right (%ux%u), on display.cell %s%c", state.screens,
-            g_split.count[0], g_split.cols[0], DisplayGridRows(g_split.count[0]), g_split.count[1], g_split.cols[1],
+    RT_LOGF("eight-view", "dual display: %u screens, players only: %u left (%ux%u), %u right (%ux%u), on display.cell %s%c", state.nativeScreens,
+            g_split.players[0], g_split.cols[0], DisplayGridRows(g_split.count[0]), g_split.players[1], g_split.cols[1],
             DisplayGridRows(g_split.count[1]), cells.c_str(), 10);
+    if (g_tvFirst != 0xFF) {
+        RT_LOGF("eight-view", "dual display: the course camera in display.cell %u.%u%c", g_split.side[g_tvFirst] + 1u,
+                g_split.index[g_tvFirst], 10);
+    }
     BuildRaceTable(g_state, g_tvFirst);
     return true;
 }
@@ -1132,7 +1155,7 @@ extern "C" void Racedata_IsAutoCameraSlot_80531fc8(CpuContext* ctx) {
     }
     // A TV screen past 8 (10-11 players): the game read RaceNumber and the next bytes as its racer, so it is
     // given the answer its CPU gets: automatic.
-    if (IsTvScreen(screen) && screen >= mkw::Settings::kHudPlayerIdsWithOverlap) {
+    if (IsTvScreen(screen) && (screen >= mkw::Settings::kHudPlayerIdsWithOverlap || SmallSplit())) {
         ctx->gpr[3] = 1;
     }
     static bool s_tvLogged = false;
@@ -1371,7 +1394,8 @@ void ApplyRaceCamera() {
     }
     const int mode = CameraMode();
     const auto [cols, rows] = RaceCellGrid();
-    const uint32_t screens = g_state.active ? g_state.screens : cols * rows;
+    // (The small split's players keep the game's own view with the course camera too.)
+    const uint32_t screens = SmallSplit() ? g_state.nativeScreens : g_state.active ? g_state.screens : cols * rows;
     const float reference = MkwWidescreenInUse() ? 16.0f / 9.0f : 4.0f / 3.0f;
     const float window = std::max(SurfaceAspectNow(), reference); // below the reference: Vert+, width as at it
     // In canvas units: the game's 16:9 canvas is 832 x 456, 2.6% wider than the 16:9 picture it is shown as, and
@@ -1486,6 +1510,14 @@ void WithRacersPastEightLent(Fn&& fn) {
 extern "C" void RaceCameraMgr_ct_805a8468(CpuContext* ctx) {
     AssignSpectatorScreens();
     WithRacersPastEightLent([&] { MKW_GUEST_NEXT(805A8468)(ctx); });
+    if (SmallCourseCamera()) { // the first of its display's players, until the rotation starts (RotateTvCamera)
+        for (uint32_t s = g_state.nativeScreens; s-- > 0;) {
+            const mkw::RaceCamera camera = mkw::RaceCameraMgr::Get().Camera(g_tvFirst);
+            if (camera && g_split.side[s] == g_split.side[g_tvFirst] && ScreenRacerAt(s) >= 0) {
+                camera.Racer().Set(static_cast<int8_t>(ScreenRacerAt(s)));
+            }
+        }
+    }
     if (!g_state.active || g_state.screens <= kBankedScreens) {
         return;
     }

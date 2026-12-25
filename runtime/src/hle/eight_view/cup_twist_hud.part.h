@@ -305,7 +305,9 @@ void PlaceTwistCoins14(uint32_t ctrl) {
         return;
     }
     const uint32_t scenario = RaceScenario();
-    const uint32_t screens = scenario != 0 ? mkw::RaceScenario(scenario).ScreenCount().Get() : 0u;
+    const uint32_t screens = SmallSplit()    ? g_state.nativeScreens // (without the course camera)
+                             : scenario != 0 ? mkw::RaceScenario(scenario).ScreenCount().Get()
+                                             : 0u;
     if (screens < 1 || screens > kNativeLocals) return;
     const HudControl* me = nullptr;
     for (const HudControl& c : g_hud14Controls) {
