@@ -255,6 +255,119 @@ int main() {
                    std::find(rows.begin(), rows.end(), -10) != rows.end() && std::find(rows.begin(), rows.end(), -13) == rows.end(),
                "too many rows: who left goes, the lowest first");
     }
+    { // Every race of the cup, by player.
+        Night n;
+        const auto row = [&](uint32_t id) {
+            for (const Row& r : n.cup.rows) {
+                if (r.id == id) return r;
+            }
+            return Row{};
+        };
+        const auto is = [&](uint32_t id, size_t race, bool in, int place, int points, int coins) {
+            const Row r = row(id);
+            return race < r.races.size() && r.races[race].in == in && r.races[race].place == place && r.races[race].points == points && r.races[race].coins == coins;
+        };
+        const uint32_t alex = n.Enter(0, "Alex", 0, 8), sam = n.Enter(0, "Sam", 1, 9);
+        n.Start(6, false, false, true);
+        n.Record(Results{{alex, 1, 15, 2}, {sam, 2, 12, 9}}, 8);
+        Expect(is(alex, 0, true, 1, 15, 2) && is(sam, 0, true, 2, 12, 5) && n.cup.courses == std::vector<int>{8}, "history: a race");
+        // Sam leaves and the name is deleted; a guest joins for race 2; Alex takes the name Sam.
+        const uint32_t guest = n.Enter(0, "", 1, 3);
+        n.Record(Results{{alex, 2, 12, 0}, {guest, 1, 15, 1}}, 1);
+        Expect(is(sam, 1, false, 0, 0, 0) && !row(sam).here && is(sam, 0, true, 2, 12, 5), "history: who left keeps their race, and has none after");
+        Expect(is(guest, 0, false, 0, 0, 0) && is(guest, 1, true, 1, 15, 1), "history: who joined later has none before, not a zero");
+        n.Rename("Alex", "Sam");
+        Expect(n.Enter(alex, "Sam", 0, 8) == alex && n.Find(sam)->renamedOver, "history: renamed over who left");
+        n.Record(Results{{n.Enter(0, "Sam", 0, 8), 3, 10, 0}, {n.Enter(guest, "", 1, 3), 1, 15, 0}});
+        Expect(is(alex, 0, true, 1, 15, 2) && is(alex, 2, true, 3, 10, 0) && is(sam, 2, false, 0, 0, 0), "history: follows the player through a rename");
+        // The first Sam is back under the old name once it's free again, and the guest names themself. A last place is a
+        // race too, with no points.
+        n.Rename("Sam", "Lex");
+        n.Record(Results{{n.Enter(0, "Sam", 4, 9), 12, 0, 0}, {n.Enter(guest, "Kim", 1, 3), 1, 15, 0}});
+        Expect(is(sam, 3, true, 12, 0, 0) && is(sam, 0, true, 2, 12, 5) && is(sam, 2, false, 0, 0, 0), "history: back again, the gap stays");
+        Expect(is(guest, 3, true, 1, 15, 0) && is(guest, 0, false, 0, 0, 0) && is(alex, 3, false, 0, 0, 0), "history: a guest who took a name");
+        bool whole = n.cup.courses == std::vector<int>{8, 1, -1, -1};
+        for (const Row& r : n.cup.rows) {
+            int sum = 0;
+            for (const Past& p : r.races) sum += p.points + p.coins;
+            whole = whole && r.races.size() == 4 && sum == r.Total();
+        }
+        Expect(whole, "history: as many as the cup's races, and they add up to the total");
+        // The table between races: what each row says the race added, with its coins, is what its total grew by; a team's too.
+        for (const bool coins : {true, false}) {
+            Night t;
+            t.Start(6, true, true, coins);
+            Results results;
+            for (uint32_t p = 0; p < 12; ++p) results.push_back({t.Enter(0, "", p, p), static_cast<int>(p) + 1, 15 - static_cast<int>(p), static_cast<int>(p) % 8, static_cast<int>(p) % 2});
+            std::vector<std::pair<uint32_t, int>> before;
+            std::array<int, 2> teams{};
+            bool adds = true;
+            for (int race = 0; race < 6; ++race) {
+                t.Record(results);
+                std::array<int, 2> sum{};
+                for (const Row& r : t.cup.rows) {
+                    int was = 0;
+                    for (const auto& [id, total] : before) was = id == r.id ? total : was;
+                    adds = adds && was + r.LastTotal() == r.Total() && (coins || r.LastTotal() == r.lastPoints);
+                    sum[static_cast<size_t>(r.team)] += r.LastTotal();
+                }
+                before.clear();
+                for (const Row& r : t.cup.rows) before.push_back({r.id, r.Total()});
+                for (int k = 0; k < 2; ++k) {
+                    adds = adds && sum[static_cast<size_t>(k)] == t.cup.TeamLastTotal(k) && teams[static_cast<size_t>(k)] + t.cup.TeamLastTotal(k) == t.cup.TeamTotal(k);
+                    teams[static_cast<size_t>(k)] = t.cup.TeamTotal(k);
+                }
+            }
+            Expect(adds, "table: each row's race adds up to its total, the teams' to theirs");
+        }
+        // The cards: after every race of a cup of any length, each player's newest five races, and up to five they add up to the total
+        // under them; the total is the whole cup's.
+        for (const bool coins : {true, false}) {
+            for (int length = 1; length <= 12; ++length) {
+                Night c;
+                c.Start(length, false, false, coins);
+                const uint32_t a = c.Enter(0, "A", 0, 0), b = c.Enter(0, "B", 1, 1);
+                uint32_t late = 0;
+                bool adds = true, fits = true, limit = true, plain = true;
+                for (int race = 1; race <= length; ++race) {
+                    Results results{{a, race % 12 + 1, 15 - race, 9}}; // (9 coins picked up: 5 count)
+                    if (race % 3 != 0) results.push_back({b, 12, 0, race % 6}); // (B misses every third)
+                    if (race == 2) late = c.Enter(0, "", 2, 2);
+                    if (late != 0) results.push_back({late, 2, 12, 1});
+                    c.Record(results, race);
+                    for (const Row& r : c.cup.rows) {
+                        const std::vector<CardLine> lines = CardLines(r, race, 5);
+                        int sum = 0, next = race - 1; // (the newest first)
+                        for (const CardLine& l : lines) {
+                            sum += l.past.Total();
+                            fits = fits && l.race == next--;
+                            limit = limit && (r.id != a || l.past.Total() == 15 - (l.race + 1) + (coins ? 5 : 0));
+                            plain = plain && (coins || l.past.coins == 0);
+                        }
+                        int whole = 0;
+                        for (const Past& p : r.races) whole += p.Total();
+                        adds = adds && whole == r.Total() && (race > 5 || sum == whole);
+                        fits = fits && static_cast<int>(lines.size()) == std::min(race, 5);
+                    }
+                }
+                Expect(adds, "cards: up to five races add up to the total, which is always the whole cup's");
+                Expect(fits, "cards: the newest five races done, the newest first");
+                Expect(limit && plain, "cards: a race's points are its place's and up to 5 coins; none with the twist off");
+            }
+        }
+        Expect(n.AsCards(), "cards: three players");
+        n.Start(4, true, false, false); // (other rules: a new cup)
+        n.Record(Results{{alex, 1, 15, 0}});
+        Expect(row(alex).races.size() == 1 && n.cup.courses.size() == 1, "history: a new cup starts empty");
+        Expect(!n.AsCards(), "cards: not for teams");
+        Night many;
+        Results five;
+        for (uint32_t p = 0; p < 5; ++p) five.push_back({many.Enter(0, "", p, 0), static_cast<int>(p) + 1, 10, 0});
+        many.NextIsLast(true);
+        many.Start(1, false, false, false);
+        many.Record(five);
+        Expect(many.over && !many.AsCards(), "cards: not for five");
+    }
     for (uint32_t before = 0; before <= 5; ++before) {
         uint32_t seen = 0;
         for (uint32_t r = 0; r < 40; ++r) seen |= 1u << PickTwist(r, before);

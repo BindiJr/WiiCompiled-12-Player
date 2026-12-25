@@ -28,6 +28,12 @@ struct Result {
     int points = 0, coins = 0;
     int team = 0;  // 0 red, 1 blue
 };
+// One race of the cup in a player's row. `in` false: they weren't in it (joined later, or left), which is not a zero.
+struct Past {
+    bool in = false;
+    int place = 0, points = 0, coins = 0;
+    int Total() const { return points + coins; }
+};
 struct Row {
     uint32_t id = 0;
     int points = 0, coins = 0;         // the cup's
@@ -35,8 +41,23 @@ struct Row {
     int place = 0;                     // in the last race (0: not in it)
     int team = 0;
     bool here = true;                  // in the last race (false: left)
+    std::vector<Past> races{};         // the cup's, one each (as many as Cup::race)
     int Total() const { return points + coins; }
+    int LastTotal() const { return lastPoints + lastCoins; } // (what the last race added)
 };
+// What a player's card shows of the cup (doc 119): the newest races done, a line each, the newest first, `most` at most; older ones
+// aren't shown (the user, Dec 25). Up to `most` races they add up to the row's Total(), which always counts the whole cup.
+struct CardLine {
+    int race = 0; // (from 0)
+    Past past{};
+};
+inline std::vector<CardLine> CardLines(const Row& row, int done, int most) {
+    std::vector<CardLine> lines;
+    for (int r = done - 1; r >= std::max(0, done - most); --r) {
+        lines.push_back({r, r < static_cast<int>(row.races.size()) ? row.races[static_cast<size_t>(r)] : Past{}});
+    }
+    return lines;
+}
 struct Player { // the night's
     uint32_t id = 0;
     std::string tag; // empty: a guest
@@ -56,11 +77,13 @@ struct Cup {
     int number = 0, length = 4, race = 0; // races done
     bool teams = false, battle = false, coins = false, last = false;
     std::vector<Row> rows; // best first
+    std::vector<int> courses; // of the races done (-1: not known)
     std::array<int, 2> teamPoints{}, teamCoins{}, teamLastPoints{}, teamLastCoins{};
     int leadTeam = 0;       // (level: the one listed first)
     bool teamsLevel = false; // both have players here and the same total
     bool Running() const { return number > 0 && race < length; }
     bool Over() const { return number > 0 && race >= length; }
+    int TeamLastTotal(int t) const { return teamLastPoints[static_cast<size_t>(t)] + teamLastCoins[static_cast<size_t>(t)]; }
     int TeamTotal(int t) const { return teamPoints[static_cast<size_t>(t)] + teamCoins[static_cast<size_t>(t)]; }
 };
 
@@ -129,6 +152,13 @@ public:
     }
     // In the night's table: everyone still playing, with nothing scored too; someone who left only with points or a cup.
     bool Listed(const Player& p) const { return p.points != 0 || p.cups != 0 || Playing(p.id); }
+    // The standings and the ends as a card each (doc 119): up to four players, nobody who left past them, no teams (their
+    // totals are the table's).
+    static constexpr size_t kCards = 4;
+    bool AsCards() const {
+        if (over) return static_cast<size_t>(std::count_if(players.begin(), players.end(), [&](const Player& p) { return Listed(p); })) <= kCards;
+        return !cup.teams && !cup.rows.empty() && cup.rows.size() <= kCards;
+    }
     // A cup with a race done goes on under these rules; if not, it starts over (its points are lost: Join and the Rules
     // page say so while the picks stand).
     bool UnderWay() const { return cup.Running() && cup.race > 0; }
@@ -153,12 +183,14 @@ public:
     void NextIsLast(bool last) { m_nextIsLast = last; }
     bool IsNextLast() const { return m_nextIsLast; }
 
-    void Record(const std::vector<Result>& results) {
+    void Record(const std::vector<Result>& results, int course = -1) {
         if (!cup.Running()) return;
         ++cup.race;
+        cup.courses.push_back(course);
         for (Row& r : cup.rows) {
             r.here = false;
             r.place = r.lastPoints = r.lastCoins = 0;
+            r.races.resize(static_cast<size_t>(cup.race));
         }
         cup.teamLastPoints = cup.teamLastCoins = {};
         int best[2] = {99, 99};
@@ -171,6 +203,7 @@ public:
                 cup.rows.push_back({});
                 row = &cup.rows.back();
                 row->id = x.id;
+                row->races.resize(static_cast<size_t>(cup.race)); // (the races before they joined: not in them)
             }
             row->here = true;
             row->place = x.place;
@@ -179,6 +212,7 @@ public:
             row->lastCoins = cup.coins ? std::clamp(x.coins, 0, kRaceCoins) : 0;
             row->points += row->lastPoints;
             row->coins += row->lastCoins;
+            row->races.back() = {true, row->place, row->lastPoints, row->lastCoins};
             const size_t t = static_cast<size_t>(row->team);
             cup.teamLastPoints[t] += row->lastPoints;
             cup.teamLastCoins[t] += row->lastCoins;
@@ -271,7 +305,7 @@ public:
         sudden = {};
         sudden.number = cup.number;
         sudden.length = sudden.race = 1;
-        for (const Result& x : results) sudden.rows.push_back({x.id, x.points, 0, x.points, 0, x.place, 0, true});
+        for (const Result& x : results) sudden.rows.push_back({x.id, x.points, 0, x.points, 0, x.place, 0, true, {}});
         std::stable_sort(sudden.rows.begin(), sudden.rows.end(), [](const Row& a, const Row& b) { return (a.place == 0 ? 99 : a.place) < (b.place == 0 ? 99 : b.place); });
     }
     void NewNight() {

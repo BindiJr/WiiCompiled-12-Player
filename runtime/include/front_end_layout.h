@@ -214,6 +214,10 @@ constexpr int TallPercent(uint32_t card, uint32_t vehicle) {
     return vehicle == kBoosterSeat ? 71 : card == 23 ? 64 : kTallPercent;
 }
 
+// A page with this many players or fewer has room for the 12 vehicles at once and their bars in each panel (doc 119, the
+// user's pick A, Dec 24).
+constexpr int kGaragePlayers = 4;
+
 struct Chars {
     // The cards: `columns` across; 24 characters, the two Mii outfits (`miiTiles`: ordinary cards at the rows' ends).
     int columns = 6, cardX = 622, cardY = 217, cardW = 106, cardH = 116, pitchX = 114, pitchY = 124;
@@ -240,6 +244,13 @@ constexpr Chars CharsFor(const Shape& s, int players, bool miis) {
         c.perRow = n > 8 ? 3 : n > 2 ? 2 : 1;
         c.panelW = (c.sideW - 10 * (c.perRow - 1)) / c.perRow;
         c.panelH = n > 4 ? 371 : 752;
+        if (n == 3) { // (three of one width, two left and one right: the cards move right by what the third leaves)
+            const int w = (2 * c.sideW - c.gap) / 3, end = c.rightX + c.sideW;
+            c.cardX += 2 * w + c.gap - c.sideW;
+            c.panelW = w;
+            c.sideW = 2 * w + c.gap;
+            c.rightX = end - w - (c.sideW - w) / 2;
+        }
         return c;
     }
     if (s.kind == Kind::Narrow) {
@@ -258,7 +269,7 @@ constexpr Chars CharsFor(const Shape& s, int players, bool miis) {
         const int rows = n > 6 ? 2 : 1;
         c.perRow = rows == 2 ? (n + 1) / 2 : n;
         c.panelH = rows == 2 ? 250 : 510;
-        c.panelW = std::min((in - 10 * (c.perRow - 1)) / c.perRow, 420);
+        c.panelW = std::min((in - 10 * (c.perRow - 1)) / c.perRow, n <= kGaragePlayers ? 700 : 420);
         c.top = 392;
         c.leftX = x;
         c.sideW = in;
@@ -322,6 +333,98 @@ constexpr Rect PanelRect(const Chars& c, int players, int index) {
     int x = x0 + (c.sideW - (inLine * c.panelW + (inLine - 1) * c.gap)) / 2;
     // (A side narrower than its room stands by the cards, not in the middle of the gap.)
     return {x + (within % c.perRow) * (c.panelW + c.gap), c.top + line * (c.panelH + c.gap), c.panelW, c.panelH};
+}
+
+// A panel with the garage (2 to 4 players): the model over the names, the 12 vehicles, the seven stats, the drift buttons;
+// a low, wide panel (4:3 with two players) has the names under the model at the left and the rest at the right. In the
+// panel's own dp.
+// The stats are the game's own (common_w099_machine_ability: a slanted word on a grey plate, a line in its groove) arranged
+// for these panels (the user's pick, doc 119 section 4a): the word stands down on its plate, the plate as wide as its
+// column, the line thick. One column of seven; a low panel's two columns read across, as the game's two-player page's do.
+constexpr int kGarageSlots = 12, kGarageBars = 7;
+constexpr float kStatCap = 28.3f; // a capital's height on the game's one-player page at 1080 lines: Garage::statSize 1
+struct StatRow { // a stat's pieces, from its row's top left
+    int cap = 0, plateY = 0, plateH = 0, shadow = 0, inset = 0, grooveY = 0, grooveH = 0, height = 0;
+};
+constexpr StatRow StatRowFor(float size) {
+    const auto round = [](float v) { return static_cast<int>(v + 0.5f); };
+    StatRow r;
+    const float cap = kStatCap * size;
+    r.cap = round(cap);
+    r.plateH = round(cap * 0.93f);
+    const int over = round(cap * 0.15f); // (the word's feet on the plate)
+    r.plateY = r.cap - over;
+    r.shadow = std::max(2, round(static_cast<float>(r.plateH) * 0.13f));
+    r.inset = round(static_cast<float>(r.plateH) * 0.42f);
+    r.grooveY = std::max(over + 1, round(static_cast<float>(r.plateH) * 0.24f));
+    r.grooveH = round(static_cast<float>(r.plateH) * 0.52f);
+    r.height = r.plateY + r.plateH + r.shadow;
+    return r;
+}
+struct Garage {
+    Rect model, name, vehicle;  // the model's area; the character's name; the vehicle's
+    Rect grid, bars, drift;
+    int columns = 6, cellH = 60; // the vehicles
+    int statColumns = 1, statPitch = 43;
+    float statSize = 0.78f;      // the words, of the game's
+    int gap = 6;
+    float nameText = 64, vehicleText = 42;
+};
+constexpr Garage GarageFor(int W, int H) {
+    Garage g;
+    const bool low = H < 600, lying = low && W >= 600, beside = !low && W >= 480;
+    const int pad = W > 400 ? 12 : 8, driftH = low ? 38 : 42;
+    const int x = lying ? W / 2 : pad, w = W - pad - x;
+    g.columns = lying ? 4 : low || W >= 350 ? 6 : 4;
+    g.cellH = lying ? 50 : low ? 40 : W >= 480 ? 60 : W >= 350 ? 44 : 36;
+    g.gap = low || W < 480 ? 4 : 6;
+    const int nameH = low && !lying ? 38 : W >= 340 ? 52 : 44, vehicleH = low && !lying ? 30 : W >= 340 ? 36 : 32;
+    g.nameText = low && !lying ? 40.0f : W >= 340 ? 58.0f : 48.0f;
+    g.vehicleText = low && !lying ? 30.0f : W >= 340 ? 38.0f : 33.0f;
+    const int rows = kGarageSlots / g.columns, gridH = rows * (g.cellH + g.gap) - g.gap;
+    g.drift = {x, H - pad - driftH, w, driftH};
+    g.statColumns = low && !lying ? 2 : 1;
+    g.statSize = beside ? 0.92f : lying ? 0.62f : low ? 0.52f : 0.78f;
+    g.statPitch = beside ? 56 : lying ? 34 : low ? 30 : 43;
+    const int lines = (kGarageBars + g.statColumns - 1) / g.statColumns;
+    const int barsH = (lines - 1) * g.statPitch + StatRowFor(g.statSize).height, barsW = beside ? 246 : w;
+    if (beside) {
+        g.grid = {x, g.drift.y - 8 - gridH, w, gridH};
+        g.bars = {x + 4, 54, barsW, barsH};
+    } else {
+        g.bars = {x, g.drift.y - 7 - barsH, barsW, barsH};
+        g.grid = {x, g.bars.y - 7 - gridH, w, gridH};
+    }
+    const int foot = lying ? H - pad : g.grid.y - 8, nx = pad, nw = lying ? x - 2 * pad : w;
+    g.vehicle = {nx, foot - vehicleH, nw, vehicleH};
+    g.name = {nx, g.vehicle.y - 2 - nameH, nw, nameH};
+    // (Under the player's tag and name tag; in a tall narrow panel beside the tag, where only the tallest heads reach.)
+    const int modelY = low || beside ? 44 : 18;
+    g.model = {nx, modelY, nw, g.name.y - 6 - modelY};
+    if (beside) {
+        g.model.x = g.bars.Right() + 4;
+        g.model.w = W - pad - g.model.x;
+        g.model.h -= 22;
+    }
+    return g;
+}
+// Vehicle `slot`'s cell: 0-5 the karts, 6-11 the bikes, read in rows. With only the standard kart and bike allowed
+// (battle), those two share the whole place.
+constexpr Rect GarageCell(const Garage& g, int slot, bool two = false) {
+    const int columns = two ? 2 : g.columns, at = two ? slot / 6 : slot;
+    const int c = at % columns, left = (g.grid.w + g.gap) * c / columns, right = (g.grid.w + g.gap) * (c + 1) / columns;
+    return {g.grid.x + left, g.grid.y + (two ? 0 : at / columns * (g.cellH + g.gap)), right - left - g.gap, two ? g.grid.h : g.cellH};
+}
+// Stat `i`'s row: its word and the plate it stands on.
+constexpr Rect GarageBar(const Garage& g, int i) {
+    const int w = (g.bars.w - (g.statColumns - 1) * 10) / g.statColumns;
+    return {g.bars.x + i % g.statColumns * (w + 10), g.bars.y + i / g.statColumns * g.statPitch, w, StatRowFor(g.statSize).height};
+}
+// The stick on the vehicle step: across a row round to its other end, up and down a column round.
+constexpr int GarageMove(int columns, int slot, int across, int down) {
+    const int rows = kGarageSlots / columns;
+    const int c = (slot % columns + across + columns) % columns, r = (slot / columns + down + rows) % rows;
+    return r * columns + c;
 }
 
 // ---- Courses and Arenas ---------------------------------------------------------------------------------------------
@@ -446,6 +549,63 @@ constexpr Rect OwnRect(const Courses& c, int players, int index) {
     const int k = right ? index - half : index;
     return {(right ? c.ownRight : c.ownLeft) + k % c.ownPerRow * (c.ownW + c.ownGap), c.ownTop + k / c.ownPerRow * (c.ownH + c.ownGap), c.ownW,
             c.ownH};
+}
+
+// 2 to 4 players (doc 119): a card each where the vote list and its one preview are, with their own preview. (32:9 has its
+// own panels at every count.)
+constexpr int kVoteCards = 4;
+constexpr bool VoteCardsFor(const Courses& c, int players) { return players >= 1 && players <= kVoteCards && !c.ownPanels; }
+constexpr Rect VoteCardRect(const Shape& s, const Courses& c, bool battle, int players, int k) {
+    const bool down = s.kind == Kind::Wide || (battle && s.kind == Kind::Normal);
+    const Rect area = s.kind == Kind::Narrow ? Rect{c.voteX, c.voteY, 3 * c.voteStepX - 8, 904 - c.voteY}
+                      : s.kind == Kind::Wide ? Rect{c.voteX, 148, c.voteW, 756}
+                      : battle               ? Rect{c.voteX, 136, c.voteW, 760}
+                                             : Rect{c.gridX, 604, 7 * c.stepX + c.tileW, 292};
+    constexpr int kGap = 12;
+    if (down) {
+        const int h = (area.h - kGap * (players - 1)) / players;
+        return {area.x, area.y + k * (h + kGap), area.w, h};
+    }
+    const int w = (area.w - kGap * (players - 1)) / players;
+    return {area.x + k * (w + kGap), area.y, w, area.h};
+}
+// What is in a card: beside each other when it is wide (the preview left), else the preview between the player and the course.
+struct VoteCard {
+    bool beside = false;
+    Rect picture{}, face{}, tag{}, who{}, voted{}, name{};
+};
+constexpr VoteCard VoteCardFor(int w, int h) { // (inside the card's 2 dp border)
+    VoteCard v;
+    v.beside = w >= 3 * h && w >= 600;
+    const auto shaped = [](int most, int tall) { // (400 x 150: today's preview)
+        const int pw = std::min(most, tall * 400 / 150);
+        return Rect{0, 0, pw, pw * 150 / 400};
+    };
+    if (v.beside) {
+        v.picture = shaped(std::min(400, w * 44 / 100), h - 24);
+        v.picture.x = 20;
+        v.picture.y = (h - v.picture.h) / 2;
+        const int x = v.picture.Right() + 28, line = std::min(62, (h - 12) / 3), mid = h / 2;
+        const int face = std::min(64, line);
+        v.face = {x, mid - line - face / 2, face, face};
+        v.tag = {x + face + 10, mid - line - 17, 78, 34};
+        v.who = {v.tag.Right() + 14, mid - line - 28, w - v.tag.Right() - 26, 56};
+        v.name = {x, mid - 28, w - x - 12, 56};
+        v.voted = {x, mid + line * 3 / 4 - 22, w - x - 12, 44};
+        return v;
+    }
+    const int head = h >= 240 ? 56 : 42, foot = h >= 240 ? 64 : 46;
+    v.picture = shaped(std::min(400, w - 24), h - head - foot - 4);
+    v.picture.x = (w - v.picture.w) / 2;
+    v.picture.y = head + (h - head - foot - v.picture.h) / 2;
+    const int face = head - 10;
+    v.face = {14, (head - face) / 2, face, face};
+    v.tag = {v.face.Right() + 8, (head - 34) / 2, 78, 34};
+    const int said = w < 400 ? 82 : 96;
+    v.voted = {w - 12 - said, 0, said, head};
+    v.who = {v.tag.Right() + 10, 0, v.voted.x - v.tag.Right() - 16, head};
+    v.name = {10, h - foot, w - 20, foot};
+    return v;
 }
 
 // The arenas: the battle cups as two columns of five.
@@ -626,6 +786,23 @@ constexpr CupPage CupFor(const Shape& s) {
     c.tableW = c.w - c.sideW - (s.kind == Kind::Narrow ? 24 : 40);
     return c;
 }
+// The table between races, for 5 to 12 (the user, Dec 24: as the cards): past the name the coin with its number close beside it,
+// a clear gap, the race's points with its coins, then the cup's total. `h`: the rows' height, one for all.
+struct TableColumns {
+    int coin, icon, number, numberW; // left edges; the number up to two digits (a team's)
+    int points, pointsW, total;      // right edges; the points up to three digits
+};
+constexpr TableColumns TableColumnsFor(const CupPage& c, int h) {
+    TableColumns t{};
+    t.coin = c.At(800) + 8;
+    t.icon = h * 46 / 56;
+    t.number = t.coin + t.icon + 5;
+    t.numberW = 54 * h / 56;
+    t.points = c.At(1100);
+    t.pointsW = 100 * h / 56;
+    t.total = c.At(1310);
+    return t;
+}
 // The table's rows: 62 apart for 12, closer for more (teams have a row each; someone who left keeps theirs).
 struct CupRows {
     int pitch, h;
@@ -649,6 +826,56 @@ constexpr Rect SuddenCard(const CupPage& at, const SuddenCards& c, int players, 
     const int top = players > 6 ? kCupTop : kCupTop + 80;
     return {at.x + (at.w - wide) / 2 + i % c.across * (c.w + c.step), top + row * (c.h + c.step), c.w, c.h};
 }
+// 2 to 4 players (doc 119): a card each in place of the table: the place and the tag, the model, the name, the cup's races
+// (up to five; a longer cup's last ones), the total. A race's numbers (the user, Dec 24): the place, then the coin with its
+// number close beside it, then the points at the edge, the largest: they are what adds up. A narrow card has its courses on
+// two lines, the place over the other two; the narrowest gives up the coins.
+constexpr int kCupCardRaces = 5;
+struct CupCards {
+    int w = 0, h = kCupBottom - kCupTop, step = 20;
+    int modelY = 62, modelH = 254; // the model's area
+    int nameY = 0, rowY = 0, pitch = 52, rowH = 46;
+    int inset = 14;                // the texts' distance from the card's sides
+    int nameW = 0;                 // the course's room
+    int place = 0, points = 0;     // the columns' right edges
+    int coins = 0, coinW = 0;      // the coin's left edge (0: none), and the pair's width, up to two digits
+    int icon = 28;
+    float placeText = 36, coinText = 31, pointsText = 40;
+    int footY = 0;                 // the total's
+    bool two = false;              // the courses on two lines, the place over the coins and points
+};
+constexpr CupCards CupCardsFor(int wide, int players, bool withCoins) {
+    CupCards c;
+    c.w = (wide - c.step * (players - 1)) / players;
+    const int in = c.w - 4;
+    const bool narrow = c.w < 700, tight = c.w < 372;
+    c.inset = narrow ? 14 : 40;
+    c.two = tight;
+    const int right = in - c.inset, pointsW = tight ? 50 : narrow ? 54 : 66, apart = tight ? 14 : narrow ? 18 : 34;
+    if (tight) c.icon = 24, c.placeText = 34, c.coinText = 29, c.pointsText = 38;
+    if (!narrow) c.icon = 34, c.placeText = 42, c.coinText = 37, c.pointsText = 47;
+    c.points = right;
+    if (withCoins && c.w >= 272) {
+        c.coinW = c.icon + 3 + (tight ? 30 : narrow ? 32 : 38);
+        c.coins = right - pointsW - apart - c.coinW;
+    }
+    c.place = tight ? right : (c.coins != 0 ? c.coins : right - pointsW) - (narrow ? 14 : 34);
+    c.nameW = (tight ? (c.coins != 0 ? c.coins : right - 54) - 8 : c.place - (narrow ? 62 : 76)) - c.inset;
+    if (tight) c.modelH = std::min(183, in * 66 / 100); // (no more: its rows are two lines high)
+    c.nameY = c.modelY + c.modelH + 6;
+    c.rowY = c.nameY + 62;
+    c.footY = c.h - 4 - 98;
+    if (tight) {
+        c.pitch = std::min((c.footY - c.rowY - 4) / kCupCardRaces, 84);
+        c.rowH = c.pitch - 6;
+    }
+    return c;
+}
+// The foot of a narrow card: how much is left beside the total for how far behind; too little to read, and it goes under a smaller
+// total instead, on every card of the page alike (`digits`: the largest total's).
+constexpr int CupFootRoom(const CupCards& c, int digits) { return c.w - 4 - c.inset - (c.inset + 2 + 42 * std::max(digits, 2) + 4 + 68); }
+constexpr bool CupFootUnder(const CupCards& c, int digits) { return c.two && CupFootRoom(c, digits) < 80; }
+
 constexpr CupRows CupRowsFor(int rows, int gap = 0) { // (gap: left free somewhere between them)
     const int pitch = std::min(62, (kCupBottom - kCupTop - gap) / std::max(rows, 1));
     return {pitch, pitch - 6};

@@ -606,6 +606,17 @@ $cases = @(
     @{ Name = 'FE2'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '2'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'quit' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 2; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: start: 2 players, 1 TV, course 0x[0-9A-F]{2}, section 0x21', 'front end: test: Quit') }
+    # 2 to 4 players (doc 119): the vehicles and bars in each panel, a card each on Courses, between races and at the end. Two
+    # cups and the night's end; with 3 one cup of eight races, longer than a card's five rows.
+    @{ Name = 'CARDS2'; CapSub = 'cards2'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '2'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_CUP_COINS = '1'; MKW_TEST_FRONT_END_TWIST = '2'; MKW_TEST_FRONT_END_SETS = '201' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 1100; Until = 'front end: test: all \d sets done'
+       Expect = @('front end: the vehicles'' numbers read', 'front end: cup 1, race 1 of 2', 'front end: standings: 2 of 2 cards with their models', 'front end: the end: 2 of 2 cards with their models', 'front end: the night is over'); Forbid = @('text past its box', 'CLICKS MISS', 'TEXT PAST') }
+    @{ Name = 'CARDS3'; CapSub = 'cards3'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '3'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_CUP_COINS = '1'; MKW_TEST_FRONT_END_TWIST = '2'; MKW_TEST_FRONT_END_SETS = '103' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 1100; Until = 'front end: test: all \d sets done'
+       Expect = @('front end: the vehicles'' numbers read', 'front end: cup 1, race 1 of 8', 'front end: standings: 3 of 3 cards with their models', 'front end: the end: 3 of 3 cards with their models'); Forbid = @('text past its box', 'CLICKS MISS', 'TEXT PAST') }
+    @{ Name = 'CARDS4'; CapSub = 'cards4'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '4'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_CUP_COINS = '1'; MKW_TEST_FRONT_END_TWIST = '2'; MKW_TEST_FRONT_END_SETS = '201' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 1100; Until = 'front end: test: all \d sets done'
+       Expect = @('front end: the vehicles'' numbers read', 'front end: cup 1, race 1 of 2', 'front end: standings: 4 of 4 cards with their models', 'front end: the end: 4 of 4 cards with their models', 'front end: the night is over'); Forbid = @('text past its box', 'CLICKS MISS', 'TEXT PAST') }
     @{ Name = 'TEAM12'; Env = $short + @{ MKW_MENU_BOOT = 'race'; MKW_MENU_RULES = 'mode=teams'; MKW_TEST_MENU_PLAYERS = '12' }
        Args = @('--headless', '--race-players=4', '--race=0x0D'); Screens = 12; Timeout = 400
        Expect = @('\[menu-boot\] page 114: A \(Team Race\)', 'menu: solo testing: player 12 joins',
