@@ -410,6 +410,23 @@ int StyleOf(const Rml::String& family) {
     return -1;
 }
 
+// A face's key: its size and its style (kStyles, or -1 the unstyled one), the plain family past them all. Each its own number: two
+// that share one draw as whichever came first, in the wrong colours and a pixel off in size.
+constexpr int kFaceKinds = static_cast<int>(kStyles.size()) + 2;
+constexpr int FaceKey(int size, int style, bool plain) { return size * kFaceKinds + (plain ? kFaceKinds - 1 : style + 1); }
+constexpr bool FaceKeysApart() {
+    for (int size = 1; size <= 3; ++size) {
+        for (int kind = 0; kind < kFaceKinds; ++kind) { // (in order, with none skipped: no two alike, at any size)
+            const bool plain = kind == kFaceKinds - 1;
+            if (FaceKey(size, plain ? -1 : kind - 1, plain) != size * kFaceKinds + kind) return false;
+            if (plain && FaceKey(size, static_cast<int>(kStyles.size()) - 1, false) >= FaceKey(size, -1, true)) return false;
+            if (plain && FaceKey(size, -1, true) >= FaceKey(size + 1, -1, false)) return false;
+        }
+    }
+    return true;
+}
+static_assert(FaceKeysApart(), "every style and the plain family, at every size, has a face of its own");
+
 struct Face {
     int size = 0;
     int style = -1; // kStyles, or -1 the text colour's fill and a black outline
@@ -436,7 +453,7 @@ public:
         }
         const bool plain = family == "kartplain" || family == "KartPlain";
         const int style = StyleOf(family);
-        auto& face = faces_[size * 8 + (plain ? 7 : style + 1)];
+        auto& face = faces_[FaceKey(size, style, plain)];
         if (!face) {
             face = std::make_unique<Face>();
             face->size = size;

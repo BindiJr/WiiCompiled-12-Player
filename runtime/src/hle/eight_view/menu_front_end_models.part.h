@@ -655,7 +655,7 @@ void FrontEndModelsStep(CpuContext* ctx) {
     // Sudden death and the night's end: when everyone's model is up, since the page came (they must be there as it opens).
     // In a test on Characters & Vehicles too.
     static bool s_posed = false;
-    bool posed = g_fe.screen == kScreenSudden || (g_fe.screen == 1 && g_fe.testStart > 0) || (g_fe.screen == kScreenCupOver && g_night.over);
+    bool posed = g_fe.screen == kScreenSudden || (g_fe.screen == 1 && g_fe.testStart > 0) || CupPageModels();
     for (uint32_t p = 0; p < kMaxLocals; ++p) {
         posed = posed && ((g_fe.joined >> p & 1u) == 0 || (g_feModel[p] >= 0 && front_end::PoseFits(p, g_fe.stage[p] != 0)));
     }
@@ -692,9 +692,10 @@ void FrontEndModelsBeforeSection(uint32_t section) {
 } // namespace
 
 // The front end's models on, our page up, and it shows none: only Characters & Vehicles, Sudden death and the night's
-// winner do. RendererMenu::DrawModels' hook (menu_models.part.h) then draws none (about 1 ms a frame at 12).
+// winner do. RendererMenu::DrawModels' hook (menu_models.part.h) then draws none (about 1 ms a frame at 12). And the cards of 2 to
+// 4 players between races and at a cup's end.
 bool FrontEndModelsIdle() {
-    if (!FrontEndModels() || CurrentSection() != kSectionMultiMenus || g_fe.screen == 1 || g_fe.screen == kScreenSudden || (g_fe.screen == kScreenCupOver && g_night.over)) return false;
+    if (!FrontEndModels() || CurrentSection() != kSectionMultiMenus || g_fe.screen == 1 || g_fe.screen == kScreenSudden || CupPageModels()) return false;
     const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
     return IsGuestPointer(mgr);
 }

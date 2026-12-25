@@ -25,6 +25,36 @@ void Check(const char* page, const Shape& s, int players, const std::vector<Rect
         }
     }
 }
+// A panel with the 12 vehicles and the bars (doc 119): everything inside it, nothing on anything else, each big enough.
+void CheckGarage(const Shape& s, int players, const Chars& c) {
+    const Garage g = GarageFor(c.panelW, c.panelH);
+    for (const bool two : {false, true}) {
+        std::vector<Rect> all{g.model, g.name, g.vehicle, g.drift};
+        for (int i = 0; i < kGarageSlots; i += two ? 6 : 1) {
+            all.push_back(GarageCell(g, i, two));
+            if (all.back().w < 51 || all.back().h < 36) Fail("garage: a vehicle too small", s.width, players, all.back());
+        }
+        for (int i = 0; i < kGarageBars; ++i) {
+            all.push_back(GarageBar(g, i));
+            if (all.back().w < 155 || all.back().h < 28) Fail("garage: a bar too small", s.width, players, all.back());
+        }
+        for (size_t i = 0; i < all.size(); ++i) {
+            const Rect& a = all[i];
+            if (a.x < 6 || a.y < 6 || a.Right() > c.panelW - 6 || a.Bottom() > c.panelH - 6) Fail("garage: outside its panel", s.width, players, a, {0, 0, c.panelW, c.panelH});
+            for (size_t j = i + 1; j < all.size(); ++j) {
+                const Rect& b = all[j];
+                if (a.x < b.Right() && b.x < a.Right() && a.y < b.Bottom() && b.y < a.Bottom()) Fail("garage: on top of each other", s.width, players, a, b);
+            }
+        }
+    }
+    // The line's end shows under any letter: a "g" hangs a quarter of a capital under the word's feet, with its outline.
+    const StatRow row = StatRowFor(g.statSize);
+    const float under = static_cast<float>(row.cap) * 1.25f - 1.0f + 3.0f * g.statSize;
+    if (static_cast<float>(row.plateY + row.grooveY + row.grooveH) - under < 2.0f || row.plateY + row.grooveY < row.cap) {
+        Fail("garage: a word hides its line", s.width, players, {0, row.plateY + row.grooveY, 0, row.grooveH}, {0, row.cap, 0, 0});
+    }
+    if (g.model.h < 110 || g.model.w < 200) Fail("garage: the model too small", s.width, players, g.model, {0, 0, c.panelW, c.panelH});
+}
 void Expect(bool ok, const char* what) {
     if (!ok) {
         ++failures;
@@ -32,6 +62,7 @@ void Expect(bool ok, const char* what) {
     }
 }
 } // namespace
+
 
 int main() {
     for (int width = 1440; width <= 4100; ++width) {
@@ -43,6 +74,7 @@ int main() {
                 for (uint32_t i = 0; i < (miis ? 26u : 24u); ++i) all.push_back(CardRect(c, i));
                 for (int p = 0; p < n; ++p) all.push_back(PanelRect(c, n, p));
                 Check("characters", s, n, all, 98);
+                if (n <= kGaragePlayers) CheckGarage(s, n, c);
             }
             for (const bool battle : {false, true}) {
                 Courses c = CoursesFor(s, n);
@@ -146,6 +178,49 @@ int main() {
             for (int i = 0; i < n; ++i) all.push_back(SuddenCard(at, c, n, i));
             Check("sudden death", s, n, all, 100);
         }
+        for (int n = 1; n <= kVoteCards; ++n) { // 2 to 4 players (doc 119): the cards of Courses, Arenas, and the cup's
+            for (const bool battle : {false, true}) {
+                Courses c = CoursesFor(s, n);
+                const Arenas a = battle ? ArenasFor(s, n, c) : Arenas{};
+                if (!VoteCardsFor(c, n)) continue; // (32:9: its own panels)
+                std::vector<Rect> all;
+                for (int i = 0; i < (battle ? 10 : 32); ++i) all.push_back(battle ? ArenaTile(a, i) : TileRect(c, i / 4, i % 4));
+                for (int k = 0; k < n; ++k) all.push_back(VoteCardRect(s, c, battle, n, k));
+                Check(battle ? "arena cards" : "course cards", s, n, all, 100);
+                const Rect card = all.back();
+                const VoteCard v = VoteCardFor(card.w - 4, card.h - 4);
+                const Rect pieces[] = {v.picture, v.face, v.tag, v.who, v.voted, v.name};
+                for (size_t i = 0; i < 6; ++i) {
+                    if (pieces[i].x < 0 || pieces[i].y < 0 || pieces[i].Right() > card.w - 4 || pieces[i].Bottom() > card.h - 4 || pieces[i].w < 30) Fail("course card: a piece outside", width, n, pieces[i]);
+                    for (size_t j = 0; j < i; ++j) {
+                        if (pieces[i].x < pieces[j].Right() && pieces[j].x < pieces[i].Right() && pieces[i].y < pieces[j].Bottom() - 12 && pieces[j].y < pieces[i].Bottom() - 12) Fail("course card: pieces over each other", width, n, pieces[i]);
+                    }
+                }
+                if (v.picture.w < 200 || v.who.w < 90) Fail("course card: the picture or the name too small", width, n, v.picture);
+            }
+            const CupPage at = CupFor(s);
+            for (int rows = 5; rows <= kCupRowsMost; ++rows) { // (the table between races: the coin's number close to it, a clear gap, the points)
+                const TableColumns t = TableColumnsFor(at, EndRowsFor(0, 0, rows, 0).low);
+                const Rect what{t.number, t.numberW, t.points, t.pointsW};
+                if (t.number - t.coin - t.icon > 6 || t.points - t.pointsW * 75 / 100 - (t.number + t.numberW) < 20) Fail("table: the coins and the points", width, rows, what);
+                if (t.total - 110 < t.points || t.coin < 272 + 280 || t.total + 90 > at.At(1770)) Fail("table: the columns", width, rows, what);
+            }
+            for (const int wide : {at.w, at.tableW}) {
+                for (const bool coins : {false, true}) {
+                    const CupCards c = CupCardsFor(wide, n, coins);
+                    const Rect what{c.w, c.place, c.points, c.footY};
+                    if (n * c.w + (n - 1) * c.step > wide || c.rowY + kCupCardRaces * c.pitch - 6 > c.footY || c.pitch < 46) Fail("cup cards: the rows", width, n, what);
+                    if (c.nameW < 110 || c.points != c.w - 4 - c.inset || c.place > c.points) Fail("cup cards: the columns", width, n, what);
+                    // (The coin's number nearer its coin than the points are, at two digits too.)
+                    if (coins && c.coins != 0 && (c.points - 50 - (c.coins + c.coinW) < 12 || c.inset + c.nameW > c.coins || (!c.two && c.place > c.coins - 12))) Fail("cup cards: the coins", width, n, what);
+                    if (c.two && c.rowH / 2 < 29) Fail("cup cards: the place over the points", width, n, what);
+                    for (int digits = 1; digits <= 3; ++digits) { // (how far behind can be read: beside the total, or under it)
+                        if (c.two && !CupFootUnder(c, digits) && CupFootRoom(c, digits) * 10 / 25 < 32) Fail("cup cards: how far behind", width, n, what);
+                    }
+                    if (coins && c.w >= 272 && c.coins == 0) Fail("cup cards: no coins", width, n, what);
+                }
+            }
+        }
         const Panels p = PanelsFor(s);
         Check("teams", s, 0, {{p.left, 178, p.w, 484}, {p.right, 178, p.w, 484}, {p.random, 720, 540, 100}, {p.ok, 720, 540, 100}}, 500);
         Check("team heads", s, 0, {{p.left + p.leftKey, 147, 64, 64}, {p.left + p.flag, 139, 78, 78}, {p.left + p.head, 144, p.headW, 68}, {p.left + p.rightKey, 147, 64, 64}}, 60);
@@ -164,6 +239,8 @@ int main() {
         Expect(TallPercent(0, kBoosterSeat) > kTallPercent && TallPercent(23, 2) > kTallPercent && TallPercent(16, 2) == kTallPercent, "the tall few");
         Expect(c.panelW == 180 && c.panelH == 371 && c.leftX == 30 && c.rightX == 1330, "16:9 panels, 12");
         Expect(CharsFor(s, 8, true).panelW == 275 && CharsFor(s, 4, true).panelH == 752 && CharsFor(s, 2, true).panelW == 560, "16:9 panels, fewer");
+        const Chars three = CharsFor(s, 3, true);
+        Expect(PanelRect(three, 3, 0).x == 30 && PanelRect(three, 3, 1).x == 410 && PanelRect(three, 3, 2).x == 1520 && three.panelW == 370 && three.cardX == 812, "16:9 panels, 3");
         const Rect outfit = CardRect(c, 25);
         Expect(CardRect(c, 7).x == 736 && CardRect(c, 7).y == 341 && outfit.x == 964 && outfit.y == 713 && outfit.w == 334, "16:9 cards");
         const Courses v = CoursesFor(s, 12);
@@ -171,6 +248,12 @@ int main() {
     }
     Expect(ShapeFor(1440, 1080).kind == Kind::Narrow && ShapeFor(1920, 1200).kind == Kind::Normal && ShapeFor(2560, 1080).kind == Kind::Wide &&
                ShapeFor(3440, 1440).kind == Kind::Wide && ShapeFor(5120, 1440).kind == Kind::Ultra, "the usual shapes");
+    for (const int columns : {3, 4, 6}) { // the stick over the vehicles: every one reached, and back the way it came
+        for (int slot = 0; slot < kGarageSlots; ++slot) {
+            Expect(GarageMove(columns, GarageMove(columns, slot, 1, 0), -1, 0) == slot && GarageMove(columns, GarageMove(columns, slot, 0, 1), 0, -1) == slot, "vehicles: there and back");
+        }
+        Expect(GarageMove(columns, 0, -1, 0) == columns - 1 && GarageMove(columns, 0, 0, -1) == kGarageSlots - columns, "vehicles: round the edges");
+    }
     std::printf(failures == 0 ? "front end layouts: all clear\n" : "front end layouts: %d failures\n", failures);
     return failures == 0 ? 0 : 1;
 }

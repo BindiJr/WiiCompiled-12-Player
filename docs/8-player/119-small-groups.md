@@ -59,6 +59,62 @@ chosen the panel follows the card under the cursor. The slot order (6 karts, 6 b
   first version of these mockups said so, wrongly, from section 8, which later rounds replaced). RB also tricks for
   Classic if "Right bumper does tricks" is turned on in F10; it is off by default.
 
+## 4a. The stats: the game's own look (approved Dec 24)
+
+The user, on the first bars: "that isn't how the game shows stats in one-player mode". What the game draws, from
+`common_w099_machine_ability.brlyt` (the same file for one and two players), its `.brctr` files and captures of the page:
+
+- One player: one column, seven rows, 71 px apart at 1080 lines. Two players: two columns, the right one half a row lower.
+- A row: a grey rounded plate 246x24 (81,81,81) with a black shadow under it; in it a dark groove, 62 at the left to 11 at
+  the right; along the groove's top edge a **thin line**, 4-5 px, its length the value, near white at the left and the
+  player's colour at the right. The word stands on the plate: grey (203), black outline, slanted, left aligned.
+- The character's share isn't marked. A new vehicle changes only the lines' lengths.
+- Our numbers against its lines, all within 0.006 of the bar, less than a pixel: Mario on Standard Kart M, Classic Dragster
+  and Wild Wing (one-player page); a medium Mii on Standard Kart M (row 25), Baby Mario and Toad on Standard Kart S
+  (two-player page).
+
+`119-small-groups/stats_mock.py` drew ours as that control, shrunk: at 4 players the words were 60% of the game's size and
+the thin line vanished from the couch. The user (Dec 24): "use those base game designs but make them more space efficient or
+readable". `stats_mock2.py` drew two arrangements; the user picked **design 1**, for 2, 3 and 4 players alike:
+
+- The word stands down on its plate, so a row is little taller than the word. The plate is as wide as its column.
+- The line fills half the plate's height and is brighter; the words are white. Slant, plate, shadow, groove and the fade to
+  the player's colour stay the game's.
+- The kart stays; at 4 players it starts beside the player's tag instead of under it.
+
+The build draws the game's two textures from the disc (`tt_window_vol1` for the plate and its shadow, `tt_ability_graph_00`
+for the line, `#shade` in `front_end_art.cpp`). `front_end_layout.h` `StatRowFor` has a row's pieces, `GarageFor` the sizes:
+
+| Panel | Stats | Words, of the game's size |
+|---|---|---|
+| 480 wide or more (2 players) | one column beside the kart | 92% |
+| narrower (3 and 4 players) | under the vehicles, one column | 78% |
+| low and wide (2 players at 4:3) | right of the kart, one column | 62% |
+| low (3 and 4 players at 4:3) | under the vehicles, two columns read across | 52% |
+
+## 4b. What the build settled
+
+- **Cards or the table:** up to 4 rows and no teams, cards. A team cup keeps the table (its team totals), and so does a cup
+  with more than 4 rows (someone left and another joined).
+- **A race's numbers** (the user, Dec 24): the place, the coin with its number close beside it, then the race's points at the
+  edge, the largest. They count the coins (2nd with 2 coins: +14), so the column adds up to the total under it
+  (`cup_score.h` `CardLines`, drawn and tested). A narrow card has the place over the other two.
+- **The newest race is the top row** (the user, Dec 25), down to race 1; races still to come have no row.
+- **After more than five races** the newest five show and older ones don't (as the night's cups); the total counts them all.
+- **Lists of cups are newest first** (the user, Dec 25): the night's cards (the last five cups; older ones aren't shown) and
+  "Tonight" on Cup is over (the last three). So are a cup's races. The last cup is called the
+  **Final cup** wherever a player reads it (log lines and code still say last).
+- **The narrowest cards** (4 players at 4:3): how far behind goes under a smaller total (`CupFootUnder`).
+- **The table for 5 to 12** (and team cups) reads the same way between races: the coin and its number, the race's points with
+  the coins, the cup's total (`TableColumnsFor`). Without the twist: no coins, the place's points.
+- **A race someone missed** shows nothing on their card, not a zero (`cup_score::Past::in`). The history goes with the
+  player's id, so through a rename and a leave and return (`cup_score_tests.cpp`).
+- **Night is over:** a row a cup, "Won" for its winners. Courses show their names on Cup is over, from the race's own course.
+- **No `machine_para.bin`:** no bars, one log line.
+- **Only the standard kart and bike allowed** (battle): the two share the vehicles' whole place.
+- **The gap on narrow cards** (Cup is over with 4) is on two lines: "15" over "behind".
+- Checks: `CARDS2`, `CARDS4` (two cups of two, to the night's end) and `CARDS3` (a cup of eight).
+
 ## 5. Words on these pages
 
 The user's rule: no lines that explain what is evident. The bottom line starts empty; words only for a hidden button, a

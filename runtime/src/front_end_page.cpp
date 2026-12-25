@@ -91,6 +91,11 @@ uint32_t SeriesRace();
 uint32_t SeriesRaces();
 uint32_t DriftOf(uint32_t port);
 void SetCardColumns(uint32_t tv, uint32_t columns);
+void SetVehicleColumns(uint32_t columns); // (the vehicles all shown at once: how many a row; 0 one at a time)
+uint32_t SlotOf(uint32_t port);           // which of the 12, as shown: 0-5 the karts, 6-11 the bikes
+bool TwoVehicles();                       // battle: the standard kart and bike only
+uint32_t StatsCharacter(uint32_t port);   // the character's row in the game's table (vehicle_stats.h)
+uint32_t VehicleAt(uint32_t port, uint32_t slot);
 uint32_t CardPlace(uint32_t card, uint32_t columns);
 uint32_t RaceCount();
 int32_t WaitingPort();
@@ -102,6 +107,7 @@ uint32_t TeamOf(uint32_t port);
 uint32_t TvOf(uint32_t port);
 bool Picked(uint32_t port);
 uint32_t PanelCap();
+bool CpuPlaces();         // CPUs take the free places
 bool OneTeamOnly();      // Teams with no CPUs and everyone on one side: the last pick waits
 // Cups (doc 115, menu_front_end_cups.part.h).
 uint32_t TwistRule();    // the Cup twist row: 0 Off, 1 Random, 2-6 the five
@@ -118,7 +124,8 @@ std::string CupRuleNote(uint32_t row); // (a pick that starts the cup under way 
 enum : int {
     kClickOption, kClickRuleLeft, kClickRuleRight, kClickStart, kClickCard, kClickBox, kClickVehicleLeft,
     kClickVehicleRight, kClickVehicle, kClickDriftLeft, kClickDriftRight, kClickDrift, kClickBack, kClickCup, kClickCourse,
-    kClickRules, kClickCupOver, kClickPlayers, kClickPlayerCard, kClickPlayerFlip, kClickPlayerButton
+    kClickRules, kClickCupOver, kClickPlayers, kClickPlayerCard, kClickPlayerFlip, kClickPlayerButton,
+    kClickVehicleSlot // (port * 16 + slot)
 };
 void Clicked(int kind, uint32_t index);
 } // namespace front_end
@@ -128,8 +135,10 @@ void* GuestToHostPtr(uint32_t addr, size_t len); // hle/gx: an EFB copy's destin
 #include "front_end_pointer.h"
 #include "player_stats_reader.h"
 #include "players_page.h"
+#include "vehicle_stats.h"
 #include "vr_file.h"
 namespace front_end_art {
+std::vector<uint8_t> ReadFile(const std::string& archive, std::string_view path);
 void Register(); // front_end_art.cpp
 }
 namespace front_end_font {
@@ -230,6 +239,7 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .phead .pcn { left: 326dp; top: 0dp; width: 110dp; height: 66dp; line-height: 64dp; font-size: 41dp; text-align: right; }
 img.pflag { top: 139dp; width: 78dp; height: 78dp; }
 .pbox { width: 196dp; height: 196dp; }
+.pcpu { text-align: center; font-size: 53dp; line-height: 192dp; }
 .pbox img.pf { left: 43dp; top: 27dp; width: 110dp; height: 110dp; }
 .pbox img.pa { left: 150dp; top: 8dp; width: 38dp; height: 38dp; }
 .pbox .tag { left: 59dp; top: 153dp; }
@@ -506,11 +516,52 @@ img.model { width: 116dp; height: 116dp; }
 .own .on { text-align: center; }
 .own .owho { height: 36dp; line-height: 36dp; text-align: center; background-color: #101014c8; } /* (their name tag, over the picture's top) */
 .own.pl.gold { border: 6dp #fff0a0; }
+/* 2 to 4 players (doc 119): the same panel as a card under the courses, the preview framed in the player's colour. */
+.own.vcard .tag { font-size: 36dp; line-height: 30dp; }
+.own.vcard .ok { color: #ffe14a; }
+.own.vcard .owho { background-color: transparent; text-align: left; }
+/* The standings and the cup's end as a card each. */
+.ccard .cr { text-align: right; }
+.ccard .cl { text-align: left; }
+.ccard .cm { text-align: center; }
+.ccard .cell { background-color: #00000078; }
+.ccard.left { opacity: 0.55; }
 .vrow.gold { border: 3dp #ecc046; decorator: vertical-gradient(#c89a28f0 #8a6814f0); }
 .stack { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
 /* The mouse: these pages' layers, frames, tags and models let a click through to the button under them. */
 #chars, #courses { pointer-events: none; }
-.card, .player, .ctile, .cup, .acup { pointer-events: auto; }
+.card, .player, .ctile, .cup, .acup, .gcell { pointer-events: auto; }
+/* 2 to 4 players (doc 119): the 12 vehicles in each panel, the one picked its player's lit plate, the rest dark, dimmer off
+   the vehicle step; the seven bars as the game's own vehicle page has them, the word over its bar. */
+#gars { pointer-events: none; }
+.garage.far { opacity: 0.72; }
+.gcell { border: 2dp #46464a; background-color: #0a0a0c; }
+.gcell.on { border: 2dp #6c6c72; }
+.gcell img { opacity: 0.45; }
+.gcell.on img, .gcell.pl img { opacity: 1; }
+/* A stat: the parts of the game's control common_w099_machine_ability (front_end_layout.h StatRow has their places). The
+   plate and its shadow: the game's one corner texture, mirrored, stretched wider than tall as the layout does (DrawGarage
+   scales it). The line: tt_ability_graph, its two darkest ends left out, times the player's colour (.gline.pN). */
+@spritesheet ability {
+  src: game://Scene/UI/MenuMulti.szs/control/timg/tt_window_vol1.tpl;
+  resolution: 1x;
+  ab-c: 0px 0px 7px 7px;
+  ab-t: 6px 0px 1px 7px;
+  ab-l: 0px 6px 7px 1px;
+  ab-m: 5px 5px 1px 1px;
+}
+@spritesheet abilityline {
+  src: game://Scene/UI/MenuMulti.szs/control/timg/tt_ability_graph_00.tpl#shade;
+  resolution: 1x;
+  ab-line: 0px 12px 24px 46px;
+}
+.gframe, .gshadow { left: 0dp; height: 25dp; transform-origin: 0dp 0dp;
+          decorator: tiled-box(ab-c, ab-t, ab-c flip-horizontal, ab-l, ab-m, ab-l flip-horizontal,
+                               ab-c flip-vertical, ab-t flip-vertical, ab-c rotate-180); }
+.gframe { image-color: #515151; }
+.gshadow { image-color: #000000; }
+.ggroove { decorator: horizontal-gradient(#323232 #080808); }
+.gword { left: 2dp; top: 0dp; transform: skewX(-11.3deg); }
 /* The slanted look (MKW_FRONT_END_LOOK=slant, doc 102 section 8.4): as the game's pages, whole stacks of buttons turn
    a few degrees and step over each other on the flag; the buttons themselves stay square. */
 #page.slant #lstack { transform: rotate(-1.5deg); transform-origin: 1000dp 560dp; }
@@ -834,6 +885,13 @@ std::string PageRml() {
                       Hex(c, 1, "").c_str(), p + 1, Hex(light, 1, "").c_str(), p + 1,
                       Hex(c, 0.45, "00").c_str(), Hex(c, 0.45, "d2").c_str(), Hex(c, 0.45, "d2").c_str(), Hex(c, 0.45, "00").c_str());
         css += buf;
+        std::snprintf(buf, sizeof(buf), ".own.vcard.p%d .ov { border: 3dp %s; }\n", p + 1, Hex(c, 1, "").c_str());
+        css += buf;
+        const auto full = [&](size_t k) { return std::min(255, static_cast<int>(static_cast<double>(c[k]) * 1.04 + 6.5)); };
+        const auto pale = [&](size_t k) { return static_cast<int>(std::lround(full(k) + (255.0 - full(k)) * 0.7)); };
+        std::snprintf(buf, sizeof(buf), ".gline.p%d { decorator: image(ab-line fill), linear-gradient(90deg, #%02x%02x%02x 0%%, #%02x%02x%02x 15%%, #%02x%02x%02x 75%%, #%02x%02x%02x 100%%); }\n",
+                      p + 1, pale(0), pale(1), pale(2), pale(0), pale(1), pale(2), full(0), full(1), full(2), full(0), full(1), full(2));
+        css += buf;
         std::snprintf(buf, sizeof(buf),
                       ".pbox.pad.p%d { border: 3dp %s; decorator: repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp), vertical-gradient(#141416dc #0c0c0edc); }\n"
                       ".pbox.pad.picked.p%d { border: 3dp #ffffff; decorator: repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp), vertical-gradient(%s %s); }\n",
@@ -972,7 +1030,7 @@ std::string PageRml() {
         models[p % 2] += buf;
     }
     chars += "<div class=\"stack\" id=\"lcol\">" + cols[0] + models[0] + "</div><div class=\"stack\" id=\"rcol\">" + cols[1] + models[1] +
-             "</div>";
+             "</div><div class=\"stack\" id=\"gars\"></div>"; // (filled when 2 to 4 play: DrawGarage)
     for (int p = 0; p < 12; ++p) {
         std::snprintf(buf, sizeof(buf), "<div class=\"chip pl p%d hide\" id=\"oc%d\">%s<img id=\"ocf%d\" src=\"\"/></div>\n", p + 1, p,
                       Tag("", p + 1, 0, 0).c_str(), p);
@@ -1026,9 +1084,9 @@ std::string PageRml() {
     // (32:9: each player's own panel in place of the vote list.)
     for (int p = 0; p < 12; ++p) {
         std::snprintf(buf, sizeof(buf),
-                      "<div class=\"own hide\" id=\"own%d\"><img class=\"ov\" id=\"ownv%d\" src=\"\"/><div class=\"tag p%d\">P%d</div><img class=\"of\" id=\"ownf%d\" src=\"\"/>"
+                      "<div class=\"own hide\" id=\"own%d\"><img class=\"ov\" id=\"ownv%d\" src=\"\"/><div class=\"tag p%d\" id=\"ownt%d\">P%d</div><img class=\"of\" id=\"ownf%d\" src=\"\"/>"
                       "<div class=\"ok hide\" id=\"ownk%d\">OK!</div><div class=\"on t-white\" id=\"ownn%d\"></div><div class=\"owho t-lit hide\" id=\"ownw%d\"></div></div>\n",
-                      p, p, p + 1, p + 1, p, p, p, p);
+                      p, p, p + 1, p, p + 1, p, p, p, p);
         courses += buf;
     }
     courses += "</div><div class=\"stack\" id=\"pstack\"><div id=\"prev\"><img id=\"pvimg\" src=\"movie://kinoko\" rect=\"0 0 400 144\"/></div>"
@@ -1052,6 +1110,7 @@ std::string PageRml() {
                       k, k == 0 ? 70 : 1000, k, (k == 0 ? 70 : 1000) + 195, k, k, k, (k == 0 ? 70 : 1000) + 96, k == 0 ? "red" : "blue");
         panels += buf;
     }
+    for (int e = 0; e < 12; ++e) panels += "<div class=\"pcpu glass t-dim hide\" id=\"pe" + std::to_string(e) + "\">CPU</div>"; // (2 to 4 players)
     for (int p = 0; p < 12; ++p) {
         std::snprintf(buf, sizeof(buf),
                       "<div class=\"pbox pl p%d hide\" id=\"pb%d\"><img class=\"pf\" id=\"pbf%d\" src=\"\"/>"
@@ -1079,7 +1138,7 @@ std::string PageRml() {
         std::snprintf(buf, sizeof(buf), "<div class=\"sdc hide\" id=\"sdC%d\"><div class=\"sdb\" id=\"sdB%d\"><img id=\"sdF%d\" src=\"\"/></div><div class=\"tag\" id=\"sdT%d\"></div><div id=\"sdN%d\"></div></div>\n", k, k, k, k, k);
         twist += buf;
     }
-    twist += "<div class=\"opt t-lit hide\" id=\"tdouble\">The last cup counts double</div>";
+    twist += "<div class=\"opt t-lit hide\" id=\"tdouble\">The final cup counts double</div>";
     std::string table;
     for (int k = 0; k < front_end_layout::kCupRowsMost; ++k) {
         std::snprintf(buf, sizeof(buf),
@@ -1088,6 +1147,16 @@ std::string PageRml() {
                       "<div class=\"cr\" id=\"cuO%d\"></div><div class=\"cl\" id=\"cuU%d\">pts</div><div class=\"cr\" id=\"cuG%d\"></div></div>\n",
                       k, k, k, k, k, k, k, kCoin, k, k, k, k);
         table += buf;
+    }
+    for (int k = 0; k < 4; ++k) { // (2 to 4 players: a card each in place of the rows)
+        const std::string n = std::to_string(k);
+        table += "<div class=\"ccard hide\" id=\"cdR" + n + "\"><img id=\"cdF" + n + "\" src=\"\"/><div id=\"cdP" + n + "\"></div><div class=\"tag\" id=\"cdT" + n + "\"></div><div id=\"cdN" + n + "\"></div>";
+        for (int r = 0; r < front_end_layout::kCupCardRaces; ++r) {
+            const std::string m = std::to_string(k * front_end_layout::kCupCardRaces + r);
+            table += "<div class=\"cell\" id=\"cdr" + m + "\"></div><div id=\"cdc" + m + "\"></div><div id=\"cdq" + m + "\"></div><div id=\"cdg" + m + "\"></div><img id=\"cdi" + m + "\" src=\"" + kCoin +
+                     "\"/><div id=\"cdo" + m + "\"></div>";
+        }
+        table += "<div id=\"cdO" + n + "\"></div><div id=\"cdU" + n + "\"></div><div id=\"cdG" + n + "\"></div><div id=\"cdH" + n + "\"></div></div>\n";
     }
     table += "<div class=\"hide\" id=\"cuLine\"></div><div class=\"opt cside2\" id=\"cuS\"><div class=\"cm t-lit\" id=\"cuH\" style=\"top: 14dp; font-size: 64dp; line-height: 60dp;\"></div>"
              "<div class=\"hr\" id=\"cuL0\"></div><div class=\"hr\" id=\"cuL1\"></div>"
@@ -1099,7 +1168,7 @@ std::string PageRml() {
         std::snprintf(buf, sizeof(buf), "<div class=\"ck t-dim\" id=\"cuK%d\"></div><img id=\"cuE%d\" src=\"\"/><div class=\"cv t-white\" id=\"cuV%d\"></div>", k, k, k);
         table += buf;
     }
-    table += "</div><div class=\"cbtn opt\" id=\"cubtn0\"></div><div class=\"cbtn opt\" id=\"cubtn1\">Last cup: counts double</div>";
+    table += "</div><div class=\"cbtn opt\" id=\"cubtn0\"></div><div class=\"cbtn opt\" id=\"cubtn1\">Final cup: counts double</div>";
     return "<rml><head><style>" + css +
            "</style></head><body><div id=\"page\" class=\"on-lobby" + std::string(Slant() ? " slant" : "") + "\"><div id=\"title\"></div>"
            "<div id=\"lobby\">" + lobby + "</div><div id=\"chars\">" + chars + "</div><div id=\"courses\">" + courses +
@@ -1158,6 +1227,9 @@ bool IdNumber(const Rml::String& id, const char* prefix, uint32_t& out) {
     out = static_cast<uint32_t>(std::strtoul(id.c_str() + n, &end, 10));
     return end != nullptr && *end == 0;
 }
+int g_clockX = 783; // the countdown's left on Characters & Vehicles: under the cards, which three players move right
+bool g_voteCards = false; // Courses with a card a player (2 to 4): the countdown goes under the band
+std::array<uint32_t, front_end_layout::kGaragePlayers> g_garagePort{}; // whose panel each garage is in
 class ClickListener final : public Rml::EventListener {
 public:
     void ProcessEvent(Rml::Event& event) override {
@@ -1188,6 +1260,7 @@ public:
             if (IdNumber(id, "db", n)) return front_end::Clicked(front_end::kClickDrift, n);
             if (IdNumber(id, "row", n)) return front_end::Clicked(front_end::kClickBox, n);
             if (IdNumber(id, "card", n)) return front_end::Clicked(front_end::kClickCard, n);
+            if (IdNumber(id, "gv", n)) return front_end::Clicked(front_end::kClickVehicleSlot, g_garagePort[n / 12 % 4] * 16 + n % 12);
             if (IdNumber(id, "cup", n)) return front_end::Clicked(front_end::kClickCup, n);
             if (IdNumber(id, "course", n)) return front_end::Clicked(front_end::kClickCourse, n);
             if (IdNumber(id, "acup", n)) return front_end::Clicked(front_end::kClickCup, n);
@@ -1351,7 +1424,7 @@ void CheckClicks(const char* page) {
         const Rml::String& id = e->GetId();
         uint32_t n = 0;
         bool button = id == "start" || id == "go" || id == "rulesbtn" || id == "playersbtn" || id == "back";
-        for (const char* prefix : {"o", "rl", "rr", "vl", "vr", "al", "ar", "dc", "dm", "row", "card", "course", "arena", "cubtn", "yc", "pal", "yb"}) {
+        for (const char* prefix : {"o", "rl", "rr", "vl", "vr", "al", "ar", "dc", "dm", "gv", "row", "card", "course", "arena", "cubtn", "yc", "pal", "yb"}) {
             button = button || IdNumber(id, prefix, n);
         }
         if (!button || !e->IsVisible(true)) continue;
@@ -2470,6 +2543,136 @@ RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t 
     return r;
 }
 
+// 2 to 4 players (doc 119, the user's pick A): the panel's other pieces round the 12 vehicles and the bars, which are drawn
+// over it (DrawGarage).
+RowA PlaceGarage(const std::string& n, int left, int top, int W, int H, uint32_t stage, uint32_t character, uint32_t vehicle) {
+    const front_end_layout::Garage g = front_end_layout::GarageFor(W, H);
+    SetBox("row" + n, left, top, W, H);
+    SetBox("pnum" + n, left + 6, top + 6, 78, 34);
+    SetProp("pnum" + n, "line-height", "30dp");
+    SetProp("pnum" + n, "font-size", "36dp");
+    SetBox("pwho" + n, left + 90, top + 6, std::max(W - 98, 20), 34);
+    const auto high = [&](const char* id, int h) { SetProp(id + n, "line-height", std::to_string(h) + "dp"); };
+    RowA r{};
+    SetBox("who" + n, g.name.x, g.name.y, g.name.w, g.name.h);
+    high("who", g.name.h);
+    r.text = g.nameText;
+    r.nameRoom = g.name.w - 16;
+    r.vehicleText = g.vehicleText;
+    r.vehicleX = g.vehicle.x;
+    r.vehicleY = g.vehicle.y;
+    r.vehicleW = g.vehicle.w;
+    r.lineH = g.vehicle.h;
+    r.vehicleRoom = g.vehicle.w - 8;
+    r.oneLine = true;
+    high("vn", g.vehicle.h);
+    const int bw = (g.drift.w - g.gap) / 2;
+    SetBox("dc" + n, g.drift.x, g.drift.y, bw, g.drift.h);
+    SetBox("dm" + n, g.drift.x + bw + g.gap, g.drift.y, g.drift.w - bw - g.gap, g.drift.h);
+    high("dc", g.drift.h - 4);
+    high("dm", g.drift.h - 4);
+    r.driftRoom = bw - 16;
+    r.driftText = static_cast<float>(g.drift.h) * 0.98f;
+    r.okX = g.drift.x;
+    r.okH = g.drift.h + 14; // (over the buttons' place, a little into the space round it)
+    r.okY = g.drift.y - 7;
+    r.okW = g.drift.w;
+    // The model, as PlaceStack: a kart's height 57% of its picture, its width 72%; its feet over the name.
+    const int floor = g.model.Bottom(), mx = g.model.x + g.model.w / 2;
+    const int kart = std::min({660, g.model.w * 100 / 72, g.model.h * 100 / front_end_layout::kTallPercent});
+    int s = std::min(kart, g.model.h * 100 / front_end_layout::TallPercent(character, stage == 0 ? vehicle % 3 : vehicle));
+    if (stage == 0) s = s * front_end_layout::StandingPercent(vehicle % 3) / 100;
+    r.model = s;
+    r.modelLeft = mx - s / 2;
+    r.modelTop = floor - s * (stage == 0 ? 82 : 91) / 100;
+    const int aw = 30, ah = std::min(84, g.model.h * 6 / 10); // (the arrows: a Mii being chosen)
+    SetBox("al" + n, g.model.x, g.model.y + (g.model.h - ah) / 2, aw, ah);
+    SetBox("ar" + n, g.model.Right() - aw, g.model.y + (g.model.h - ah) / 2, aw, ah);
+    const int rideW = std::min(140, g.model.w), rideH = rideW * 46 / 88;
+    const int face = std::min({84, g.model.w, stage == 0 ? g.model.h : g.model.h - rideH + 10});
+    SetBox("ride" + n, mx - rideW / 2, floor - rideH, rideW, rideH);
+    SetBox("face" + n, mx - face / 2, stage == 0 ? floor - face : floor - (rideH + face - 10), face, face);
+    return r;
+}
+// The game's table for the bars, read off the player's disc once.
+const vehicle_stats::Table& StatsTable() {
+    static const vehicle_stats::Table s_table = [] {
+        const vehicle_stats::Table t = vehicle_stats::Read(front_end_art::ReadFile("/Scene/UI/MenuMulti.szs", "parameter/machine_para.bin"));
+        RT_LOGF("front-end", "front end: the vehicles' numbers %s%c", t.read ? "read" : "not found: no bars", 10);
+        return t;
+    }();
+    return s_table;
+}
+// The 12 vehicles and the bars of the `k`th panel shown (player `p`'s), over it. A page's pieces are made the first time 2
+// to 4 play, so with more nothing is there to walk.
+void DrawGarage(int k, uint32_t p, const front_end_layout::Rect& panel, bool far) {
+    if (Rml::Element* all = Find("gars"); all != nullptr && !all->HasChildNodes()) {
+        std::string r;
+        for (int i = 0; i < front_end_layout::kGaragePlayers; ++i) {
+            r += "<div class=\"garage hide\" id=\"gar" + N(i) + "\">";
+            for (int v = 0; v < front_end_layout::kGarageSlots; ++v) r += "<div class=\"gcell\" id=\"gv" + N(i * 12 + v) + "\"><img id=\"gi" + N(i * 12 + v) + "\" src=\"\"/></div>";
+            for (int b = 0; b < front_end_layout::kGarageBars; ++b) {
+                const std::string id = N(i * 12 + b);
+                r += "<div class=\"gbar\" id=\"gb" + id + "\"><div class=\"gshadow\" id=\"gs" + id + "\"></div><div class=\"gframe\" id=\"gp" + id + "\"></div><div class=\"ggroove\" id=\"gg" + id + "\"></div>" +
+                     "<div class=\"gline\" id=\"gf" + id + "\"></div><div class=\"gword t-white\" id=\"gw" + id + "\">" + vehicle_stats::kNames[static_cast<size_t>(b)] + "</div></div>";
+            }
+            r += "</div>";
+        }
+        all->SetInnerRML(r);
+    }
+    const front_end_layout::Garage g = front_end_layout::GarageFor(panel.w, panel.h);
+    const std::string n = N(static_cast<uint32_t>(k)), colour = " p" + N(p + 1);
+    if (g_tv == 0) g_garagePort[static_cast<size_t>(k)] = p;
+    SetClasses("gar" + n, far ? "garage far" : "garage");
+    SetBox("gar" + n, panel.x, panel.y, panel.w, panel.h);
+    const uint32_t stage = front_end::StageOf(p), slot = front_end::SlotOf(p);
+    const bool two = front_end::TwoVehicles();
+    for (int v = 0; v < front_end_layout::kGarageSlots; ++v) {
+        const std::string id = N(static_cast<uint32_t>(k * 12 + v));
+        const bool here = !two || v % 6 == 0, picked = here && stage >= 1 && static_cast<uint32_t>(v) == slot;
+        SetClasses("gv" + id, !here ? "gcell hide" : picked ? "gcell pl lit" + colour : stage == 1 ? "gcell on" : "gcell");
+        if (!here) continue;
+        const front_end_layout::Rect c = front_end_layout::GarageCell(g, v, two);
+        SetBox("gv" + id, c.x, c.y, c.w, c.h);
+        SetSrc("gi" + id, VehicleArt(front_end::VehicleAt(p, static_cast<uint32_t>(v))));
+        // (The pictures are 88 x 46: as large as the cell takes, inside its frame, 3 dp on the picked one, 2 on the rest.)
+        const int border = picked ? 3 : 2, w = std::min({c.w - 10, (c.h - 6) * 88 / 46, 176}), h = w * 46 / 88;
+        SetBox("gi" + id, (c.w - w) / 2 - border, (c.h - h) / 2 - border, w, h);
+    }
+    const vehicle_stats::Table& table = StatsTable();
+    const auto bars = vehicle_stats::Bars(table, front_end::StatsCharacter(p), front_end::VehicleOf(p));
+    const front_end_layout::StatRow row = front_end_layout::StatRowFor(g.statSize);
+    for (int b = 0; b < front_end_layout::kGarageBars; ++b) {
+        const std::string id = N(static_cast<uint32_t>(k * 12 + b));
+        SetClass("gb" + id, "hide", !table.read);
+        const front_end_layout::Rect c = front_end_layout::GarageBar(g, b);
+        // (The word's line is taller than its capitals: the row's box starts a little higher.)
+        const int lift = static_cast<int>(std::ceil(6.0f * g.statSize)) + 1, plate = lift + row.plateY;
+        SetBox("gb" + id, c.x, c.y - lift, c.w + 8, c.h + lift);
+        char text[64];
+        const auto dp = [&](float v) { return std::snprintf(text, sizeof(text), "%.2fdp", v), std::string(text); };
+        // (The corners, 7 texels: up to 14 wide and 28% of the plate tall.)
+        const float across = std::min(14.0f, static_cast<float>(row.plateH) * 0.6f) / 7.0f, down = static_cast<float>(row.plateH) / 25.0f;
+        for (const char* piece : {"gs", "gp"}) {
+            SetProp(piece + id, "top", std::to_string(piece[1] == 's' ? plate + row.shadow : plate) + "dp");
+            SetProp(piece + id, "width", dp(static_cast<float>(c.w) / across));
+            std::snprintf(text, sizeof(text), "scale(%.4f, %.4f)", across, down);
+            SetProp(piece + id, "transform", text);
+        }
+        const int groove = c.w - 2 * row.inset;
+        SetBox("gg" + id, row.inset, plate + row.grooveY, groove, row.grooveH);
+        SetClasses("gf" + id, "gline" + colour);
+        SetProp("gf" + id, "left", std::to_string(row.inset) + "dp");
+        SetProp("gf" + id, "top", std::to_string(plate + row.grooveY) + "dp");
+        SetProp("gf" + id, "height", std::to_string(row.grooveH) + "dp");
+        SetProp("gf" + id, "width", dp(static_cast<float>(groove) * std::clamp(bars[static_cast<size_t>(b)], 0.0f, 1.0f)));
+        // (Its letters a pixel up, clear of the line: the line's end shows under every letter, a "g" too.)
+        SetBox("gw" + id, 2, 0, c.w + 4, row.cap + 2 * lift - 2);
+        SetProp("gw" + id, "line-height", std::to_string(row.cap + 2 * lift - 2) + "dp");
+        FitText("gw" + id, c.w, 53.5f * g.statSize);
+    }
+}
+
 // The title, the band and the Back button at this window's shape (doc 113): out where the page's own pieces reach.
 // (While a page goes out its words stay where they were.)
 void PlaceFrame(int reach) {
@@ -2586,6 +2789,13 @@ void DrawChars(uint32_t joined) {
     static const bool cardsOn = EnvSwitches::Get("MKW_FRONT_END_CARDS") != nullptr;
     const bool cards = cardsOn && std::popcount(own) >= 1 && std::popcount(own) <= 6;
     front_end::SetCardColumns(g_tv, cards ? kGridCols : layout.columns);
+    const bool garage = !cards && count <= front_end_layout::kGaragePlayers;
+    front_end::SetVehicleColumns(garage ? static_cast<uint32_t>(front_end_layout::GarageFor(panelW, panelH).columns) : 0u);
+    g_clockX = garage && g_shape.exact ? layout.cardX + 161 : 783;
+    SetClass("gars", "hide", !garage);
+    for (int k = count; garage && k < front_end_layout::kGaragePlayers; ++k) {
+        if (Rml::Element* all = Find("gars"); all != nullptr && all->HasChildNodes()) SetClass("gar" + N(static_cast<uint32_t>(k)), "hide", true);
+    }
     const bool shelf = cards && g_perTv && others != 0;
     bool anyChoosing = false;
     for (uint32_t p = 0; p < 12; ++p) anyChoosing |= (own >> p & 1u) != 0 && front_end::StageOf(p) == 0;
@@ -2673,8 +2883,9 @@ void DrawChars(uint32_t joined) {
         if (cards && (in || far)) modelBox = PlaceCard(n, place[p], far, stage >= 3 ? 3 : 2); // (.pl's border: 3 dp lit)
         RowA rowA{};
         // (The arrow panels round the figure on the vehicle step and while choosing a Mii.)
-        const bool miiChoosing = stage == 0 && front_end::MiiChoosing(p), arrows = stage == 1 || miiChoosing;
-        if (!(cards && (in || far))) rowA = PlaceStack(n, rowX, rowY, panelW, panelH, stage, arrows, layout.style, front_end::CardOf(p), front_end::VehicleOf(p));
+        const bool miiChoosing = stage == 0 && front_end::MiiChoosing(p), arrows = (stage == 1 && !garage) || miiChoosing;
+        if (garage && (shown >> p & 1u) != 0) rowA = PlaceGarage(n, rowX, rowY, panelW, panelH, stage, front_end::CardOf(p), front_end::VehicleOf(p));
+        else if (!(cards && (in || far))) rowA = PlaceStack(n, rowX, rowY, panelW, panelH, stage, arrows, layout.style, front_end::CardOf(p), front_end::VehicleOf(p));
         const bool rowIn = cards ? in || far : (shown >> p & 1u) != 0;
         SetClasses("row" + n, std::string(cards ? "player pl p" : "player own pl p") + N(p + 1) + (stage >= 3 ? " lit" : "") +
                                   (cards ? " card" : "") + (far ? " far" : "") + (rowIn ? "" : " hide"));
@@ -2721,7 +2932,8 @@ void DrawChars(uint32_t joined) {
             SetClass("ride" + n, "hide", shown || stage == 0);
             SetClasses("who" + n, "nstrip t-white" + col);
             // The vehicle's name, a step under the name (one line centred in its two, or two); "Vehicle" till then.
-            const auto [line1, line2] = stage == 0 ? std::pair<std::string, std::string>{"Vehicle", ""}
+            // (With the vehicles all shown, the one they would drive, dim: the bars are its and theirs.)
+            const auto [line1, line2] = stage == 0 && !garage ? std::pair<std::string, std::string>{"Vehicle", ""}
                                                    : rowA.oneLine ? std::pair<std::string, std::string>{VehicleName(front_end::VehicleOf(p)), ""}
                                                                  : TwoLines(VehicleName(front_end::VehicleOf(p)), rowA.narrow);
             SetText("vn" + n, line1);
@@ -2736,8 +2948,8 @@ void DrawChars(uint32_t joined) {
             const bool modern = front_end::DriftOf(p) == 0;
             SetText("dc" + n, "Classic");
             SetText("dm" + n, "Modern");
-            SetClasses("dc" + n, std::string("dbtn pl") + (!modern ? " lit t-lit" : " t-dim") + col + (stage == 2 ? "" : " hide"));
-            SetClasses("dm" + n, std::string("dbtn pl") + (modern ? " lit t-lit" : " t-dim") + col + (stage == 2 ? "" : " hide"));
+            SetClasses("dc" + n, std::string("dbtn pl") + (!modern && stage == 2 ? " lit t-lit" : " t-dim") + col + (stage == 2 || (garage && stage < 2) ? "" : " hide"));
+            SetClasses("dm" + n, std::string("dbtn pl") + (modern && stage == 2 ? " lit t-lit" : " t-dim") + col + (stage == 2 || (garage && stage < 2) ? "" : " hide"));
             for (const char* piece : {"veh", "vl", "vr", "dl", "dr", "db"}) SetClass(piece + n, "hide", true);
             SetClass("ok" + n, "hide", stage < 3);
             if (stage >= 3) {
@@ -2756,6 +2968,7 @@ void DrawChars(uint32_t joined) {
             FitText("vb" + n, rowA.vehicleRoom, vehicleText);
             FitText("dc" + n, rowA.driftRoom, std::min(rowA.text, rowA.driftText));
             FitText("dm" + n, rowA.driftRoom, std::min(rowA.text, rowA.driftText));
+            if (garage) DrawGarage(index, p, panel, far);
             continue;
         }
         LogPicture(p, model != 0 ? 1 : stage == 0 || far ? 2 : 3);
@@ -2926,13 +3139,37 @@ CourseLayout PlaceCourses(bool bt, int players) {
         const int left = front_end_layout::FrameFor(g_shape, front_end_layout::Reach(g_shape, players)).title;
         SetBox("pfacts", g_shape.exact ? 860 : std::max(c.factsRight - 1000, left + 270), 42, g_shape.exact ? 1000 : std::min(1000, c.factsRight - left - 270), 65);
         SetProp("pfacts", "top", "41.6dp");
+        for (int p = 0; p < players && front_end_layout::VoteCardsFor(c, players); ++p) {
+            const std::string n = N(static_cast<uint32_t>(p));
+            const front_end_layout::Rect r = front_end_layout::VoteCardRect(g_shape, c, bt, players, p);
+            const front_end_layout::VoteCard v = front_end_layout::VoteCardFor(r.w - 4, r.h - 4);
+            const auto put = [&](const char* id, const front_end_layout::Rect& at) { SetBox(id + n, at.x, at.y, at.w, at.h); };
+            SetBox("own" + n, r.x, r.y, r.w, r.h);
+            put("ownv", v.picture);
+            put("ownf", v.face);
+            put("ownt", v.tag);
+            put("ownw", v.who);
+            put("ownk", v.voted);
+            put("ownn", v.name);
+            SetProp("ownw" + n, "line-height", std::to_string(v.who.h) + "dp");
+            SetProp("ownk" + n, "line-height", std::to_string(v.voted.h) + "dp");
+            SetProp("ownk" + n, "text-align", v.beside ? "left" : "right");
+            SetProp("ownn" + n, "line-height", std::to_string(v.name.h) + "dp");
+            SetProp("ownn" + n, "text-align", v.beside ? "left" : "center");
+        }
         for (int p = 0; p < players && c.ownPanels; ++p) {
             const std::string n = N(static_cast<uint32_t>(p)); // (the panel's place: its owner is DrawOwn's)
             const front_end_layout::Rect r = front_end_layout::OwnRect(c, players, p);
             SetBox("own" + n, r.x, r.y, r.w, r.h);
             const int w = r.w - 4, h = r.h - 4;
             SetBox("ownv" + n, 0, 52, w, h - 52 - 70);
-            SetBox("ownk" + n, w - 118, 2);
+            SetBox("ownk" + n, w - 118, 2, 110, 46);
+            SetBox("ownf" + n, 94, 4, 44, 44);
+            SetBox("ownt" + n, 8, 8);
+            SetProp("ownk" + n, "text-align", "right");
+            SetProp("ownk" + n, "line-height", "46dp");
+            SetProp("ownw" + n, "line-height", "36dp");
+            SetProp("ownn" + n, "text-align", "center");
             SetBox("ownw" + n, 0, 52, w, 36);
             SetBox("ownn" + n, 4, h - 68, w - 8, 66);
         }
@@ -3006,6 +3243,13 @@ void DrawPanels(uint32_t joined, bool tvs) {
         const uint32_t cols = static_cast<uint32_t>(boxes.columns), size = static_cast<uint32_t>(boxes.size);
         const uint32_t gapX = static_cast<uint32_t>(boxes.gapX), gapY = static_cast<uint32_t>(boxes.gapY);
         const int left = panel + (at.w - static_cast<int>(cols * size + (cols - 1) * gapX)) / 2, top = boxes.top;
+        // (2 to 4 players: the places the CPUs fill, doc 119. From 5 the page as it was.)
+        for (uint32_t i = 0; i < 6; ++i) {
+            const std::string e = "pe" + N(k * 6 + i);
+            const bool cpu = !tvs && front_end::CpuPlaces() && std::popcount(joined) <= front_end_layout::kVoteCards && i >= count[k] && i < cap;
+            SetClass(e, "hide", !cpu);
+            if (cpu) SetBox(e, left + static_cast<int>(i % cols * (size + gapX)), top + static_cast<int>(i / cols * (size + gapY)), static_cast<int>(size), static_cast<int>(size));
+        }
         for (uint32_t i = 0; i < count[k]; ++i) {
             const uint32_t p = members[k][i];
             const std::string b = "pb" + N(p);
@@ -3070,11 +3314,11 @@ void DrawTwist() {
     const cup_score::Cup& cup = night.cup;
     PlaceFrame(at.w + 60);
     for (int i = 0; i < 12; ++i) SetClass("sdC" + std::to_string(i), "hide", true);
-    SetText("tdouble", "The last cup counts double");
-    // A last cup says so in a plate of its own, from the start: between the cards and the twist, or alone where there is no
+    SetText("tdouble", "The final cup counts double");
+    // A final cup says so in a plate of its own, from the start: between the cards and the twist, or alone where there is no
     // twist (Off, battle; the user, Dec 23: everyone must know).
     const bool twist = front_end::CupTwist() != 0;
-    SetText("title", (cup.last ? std::string("Last cup") : "Cup " + std::to_string(cup.number)) + (twist ? ": the twist" : ""));
+    SetText("title", (cup.last ? std::string("Final cup") : "Cup " + std::to_string(cup.number)) + (twist ? ": the twist" : ""));
     SetClass("tdouble", "hide", !cup.last);
     SetClass("tplate", "hide", !twist);
     SetClass("tplate", "lastcup", cup.last);
@@ -3195,6 +3439,143 @@ struct TableRow {
     const char* words = nullptr; // (the night: what ordered them among those level on cups, when it wasn't points)
     bool playing = true; // (false: left. No P-tag and no player colour: the number may be another's now)
 };
+// 2 to 4 players: a card each in place of the table (doc 119). Between races and at the cup's end the cup's races, at the
+// night's its cups.
+void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<TableRow>& rows, const front_end_layout::CupPage& at) {
+    using namespace front_end_layout;
+    const cup_score::Cup& cup = night.cup;
+    const bool nightEnd = over && night.over;
+    const int count = static_cast<int>(rows.size());
+    const CupCards c = CupCardsFor(over ? at.tableW : at.w, count, cup.coins && !nightEnd);
+    const int in = c.w - 4;
+    const auto put = [&](const std::string& id, int x, int y, int w, int h, float size, const char* cls, const std::string& text) {
+        SetBox(id, x, y, std::max(w, 10), h);
+        SetProp(id, "line-height", std::to_string(h) + "dp");
+        SetClasses(id, cls);
+        SetText(id, text);
+        FitText(id, w, size);
+    };
+    int tall = kTallPercent; // (one size for the models: the tallest one's)
+    const auto seated = [&](const TableRow& t) { return t.playing && front_end::CardOf(t.player->port) == t.player->card; };
+    for (const TableRow& t : rows) {
+        if (seated(t)) tall = std::max(tall, TallPercent(t.player->card, front_end::VehicleOf(t.player->port)));
+    }
+    const int model = std::min((in - 24) * 100 / 78, c.modelH * 100 / tall);
+    const int length = nightEnd ? static_cast<int>(night.won.size()) : cup.length, done = nightEnd ? length : cup.race;
+    float names = c.two ? 38.0f : c.w < 700 ? 36.0f : 42.0f; // (one size for every course: the longest one's)
+    int models = 0, digitsMost = 1;
+    for (const TableRow& t : rows) digitsMost = std::max(digitsMost, static_cast<int>(std::to_string(nightEnd ? t.coins : t.total).size()));
+    const bool under = CupFootUnder(c, digitsMost); // (how far behind: under the total)
+    for (int k = 0; k < 4; ++k) {
+        const std::string n = std::to_string(k);
+        SetClass("cdR" + n, "hide", k >= count);
+        if (k >= count) continue;
+        const TableRow& t = rows[static_cast<size_t>(k)];
+        const char* const st = t.live || t.lit ? "t-lit" : "t-white";
+        const std::string how = st;
+        SetClasses("cdR" + n, "ccard " + (t.playing ? "pl p" + std::to_string(t.player->port + 1) + (t.lit ? " lit" : "") : std::string("glass left")));
+        SetBox("cdR" + n, at.x + k * (c.w + c.step), kCupTop, c.w, c.h);
+        put("cdP" + n, 20, 6, in - 130, 68, c.two ? 60.0f : 68.0f, ("cl " + how).c_str(), Ordinal(t.rank));
+        SetClasses("cdT" + n, t.playing ? "tag p" + std::to_string(t.player->port + 1) : "tag hide");
+        SetBox("cdT" + n, in - 96, 20);
+        SetText("cdT" + n, "P" + std::to_string(t.player->port + 1));
+        const std::string posed = seated(t) ? PosedModel(t.player->port) : std::string();
+        const int s = posed.empty() ? kSuddenIcon : model;
+        SetBox("cdF" + n, (in - s) / 2, c.modelY + c.modelH - (posed.empty() ? s + 20 : s * 94 / 100), s, s);
+        SetSrc("cdF" + n, posed.empty() ? NightFace(*t.player, t.playing) : posed);
+        models += posed.empty() ? 0 : 1;
+        put("cdN" + n, 12, c.nameY, in - 24, 56, 53.0f, ("cm " + how).c_str(), NightName(*t.player, t.playing));
+        const std::vector<cup_score::CardLine> lines = nightEnd ? std::vector<cup_score::CardLine>{} : cup_score::CardLines(*t.row, done, kCupCardRaces);
+        for (int r = 0; r < kCupCardRaces; ++r) {
+            const std::string m = std::to_string(k * kCupCardRaces + r);
+            const int y = c.rowY + r * c.pitch;
+            const bool used = nightEnd ? r < length : r < static_cast<int>(lines.size());
+            for (const char* id : {"cdr", "cdc", "cdq", "cdg", "cdi", "cdo"}) SetClass(id + m, "hide", !used);
+            if (!used) continue;
+            const cup_score::CardLine line = nightEnd ? cup_score::CardLine{length - 1 - r, {}} : lines[static_cast<size_t>(r)];
+            const int race = line.race;
+            SetBox("cdr" + m, 6, y, in - 12, c.rowH);
+            std::string label = nightEnd ? (night.won[static_cast<size_t>(race)].last ? std::string("Final cup") : "Cup " + std::to_string(night.won[static_cast<size_t>(race)].number))
+                                         : std::string(cup.battle ? "Battle " : "Race ") + std::to_string(race + 1);
+            std::string place, points, coins;
+            bool best = false, grey = false;
+            if (nightEnd) {
+                const std::vector<uint32_t>& w = night.won[static_cast<size_t>(race)].winners;
+                best = std::find(w.begin(), w.end(), t.player->id) != w.end();
+                place = best ? "Won" : "";
+                grey = !best;
+            } else {
+                const int course = cup.courses[static_cast<size_t>(race)];
+                if (course >= 0) label = course >= 0x20 ? ArenaName(static_cast<uint32_t>(course) - 0x20u) : CourseName(static_cast<uint32_t>(course));
+                const cup_score::Past& x = line.past;
+                grey = !x.in; // (they weren't in it: nothing, not a zero)
+                if (x.in) {
+                    best = x.place == 1;
+                    place = x.place > 0 ? Ordinal(x.place) : "";
+                    points = "+" + std::to_string(x.Total()); // (with its coins, as the total below counts them)
+                    coins = std::to_string(x.coins);
+                }
+            }
+            const int nameW = nightEnd ? in - 2 * c.inset - 62 : c.nameW;
+            const std::string shown = c.two && !nightEnd ? TwoLineName(label) : label;
+            SetBox("cdc" + m, c.inset, y, nameW, c.rowH);
+            SetProp("cdc" + m, "line-height", std::to_string(shown.size() > label.size() ? c.rowH / 2 : c.rowH) + "dp");
+            SetClasses("cdc" + m, grey ? "cl t-dim" : "cl t-white");
+            SetText("cdc" + m, shown);
+            if (Rml::Element* e = Find("cdc" + m); e != nullptr && e->IsVisible(true)) { // (as FitText measures)
+                std::string line = label;
+                if (shown.size() > label.size()) TwoLineName(label, &line);
+                const float now = e->GetComputedValues().font_size();
+                const int width = Rml::ElementUtilities::GetStringWidth(e, line);
+                if (width > 0 && now > 0.0f) names = std::min(names, now * static_cast<float>(nameW) * 0.95f / static_cast<float>(width));
+            }
+            // (A narrow card: the place in the row's upper half, the coins and the points in its lower one.)
+            const bool halves = c.two && !nightEnd;
+            const int half = c.rowH / 2, low = halves ? y + half - 1 : y, lowH = halves ? half : c.rowH;
+            const int placeRight = nightEnd ? in - c.inset : c.place, placeW = nightEnd ? 90 : 76;
+            put("cdq" + m, placeRight - placeW, halves ? y + 1 : y, placeW, halves ? half : c.rowH, nightEnd ? c.pointsText : c.placeText, best ? "cr t-focus" : "cr t-white", place);
+            SetClass("cdg" + m, "hide", nightEnd);
+            if (!nightEnd) put("cdg" + m, c.points - 76, low, 76, lowH, c.pointsText, "cr t-white", points);
+            const bool coin = c.coins != 0 && !coins.empty();
+            SetClass("cdi" + m, "hide", !coin);
+            SetClass("cdo" + m, "hide", !coin);
+            if (coin) {
+                SetBox("cdi" + m, c.coins, low + (lowH - c.icon) / 2, c.icon, c.icon);
+                put("cdo" + m, c.coins + c.icon + 3, low, c.coinW - c.icon - 3 + 4, lowH, c.coinText, "cl t-white", coins);
+            }
+        }
+        // The foot: the total, and how far behind; the night's end: the cups, and the points (or what else ordered them).
+        const int big = nightEnd ? t.coins : t.total;
+        const std::string unit = nightEnd ? (big == 1 ? "cup" : "cups") : big == 1 ? "pt" : "pts";
+        const int digits = static_cast<int>(std::to_string(big).size()), numberW = (under ? 35 : 42) * digits + 4, foot = c.inset + 2;
+        put("cdO" + n, foot, c.footY, numberW, under ? 58 : 92, under ? 60.0f : c.two ? 72.0f : 83.0f, ("cr " + how).c_str(), std::to_string(big));
+        put("cdU" + n, foot + numberW + 6, c.footY + (under ? 5 : 10), 80, under ? 53 : 82, under ? 34.0f : c.two ? 38.0f : 45.0f, ("cl " + how).c_str(), unit);
+        // (Narrow cards: two short lines, not one too small to read.)
+        const bool sudden = nightEnd && t.words != nullptr && std::string_view(t.words) != "left";
+        const bool twoLines = c.two && !under && (sudden || (!nightEnd && t.here && t.gap > 0));
+        const std::string behind = twoLines ? (sudden ? std::string("sudden") : std::to_string(t.gap))
+                                   : nightEnd ? (t.words != nullptr ? std::string(t.words) : std::to_string(t.total) + (t.total == 1 ? " pt" : " pts"))
+                                   : !t.here ? "left" : t.gap > 0 ? std::to_string(t.gap) + " behind" : t.rank > 1 ? "level" : "";
+        const int from = foot + numberW + (c.two ? 68 : 92), room = in - c.inset - from;
+        const char* const side = nightEnd && t.live && t.words != nullptr ? "cr t-lit" : "cr t-white";
+        if (under) {
+            put("cdG" + n, foot, c.footY + 57, in - c.inset - foot, 36, 34.0f, nightEnd && t.live && t.words != nullptr ? "cl t-lit" : "cl t-white", behind);
+            put("cdH" + n, foot, c.footY + 57, 10, 36, 10.0f, side, "");
+        } else if (twoLines) {
+            const float text = static_cast<float>(std::min(34, room * 10 / 25)); // (six letters)
+            put("cdG" + n, from, c.footY + 8, room, 41, text, side, behind);
+            put("cdH" + n, from, c.footY + 49, room, 41, text, side, sudden ? "death" : "behind");
+        } else {
+            put("cdG" + n, from, c.footY + 8, room, 82, c.two ? 38.0f : 45.0f, side, behind);
+            put("cdH" + n, from, c.footY + 49, room, 41, 10.0f, side, "");
+        }
+    }
+    for (int m = 0; m < 4 * kCupCardRaces; ++m) SetProp("cdc" + std::to_string(m), "font-size", std::to_string(static_cast<int>(names)) + "dp");
+    static int s_models = -1; // (the check: every model up)
+    if (models != s_models) RT_LOGF("front-end", "front end: %s: %d of %d cards with their models%c", over ? "the end" : "standings", models, count, 10);
+    s_models = models;
+}
+
 // The table: the standings (over: false; each race's gains and the gaps), or the cup's or the night's end.
 void DrawTable(bool over) {
     using namespace front_end_layout;
@@ -3236,7 +3617,7 @@ void DrawTable(bool over) {
             t.player = night.Find(x.id);
             t.playing = x.here;
             t.rank = rank;
-            t.gained = x.lastPoints;
+            t.gained = x.LastTotal(); // (with its coins, as on the cards)
             t.coins = over ? x.coins : x.lastCoins;
             t.total = x.Total();
             t.gap = lead - x.Total();
@@ -3252,7 +3633,7 @@ void DrawTable(bool over) {
                 TableRow t;
                 t.team = team;
                 t.rank = cup.teamsLevel ? 1 : k + 1; // (level: both first, and at the end both win)
-                t.gained = cup.teamLastPoints[i];
+                t.gained = cup.TeamLastTotal(team);
                 t.coins = over ? cup.teamCoins[i] : cup.teamLastCoins[i];
                 t.total = cup.TeamTotal(team);
                 t.gap = cup.TeamTotal(cup.leadTeam) - t.total;
@@ -3268,6 +3649,9 @@ void DrawTable(bool over) {
     }
     // More rows than fit: whoever left goes first, from the bottom, never someone playing (or a team's row).
     cup_score::Trim(rows, static_cast<size_t>(kCupRowsMost), [](const TableRow& t) { return t.team < 0 && !t.playing; });
+    const bool cards = night.AsCards() && !rows.empty() && rows.size() <= cup_score::Night::kCards;
+    if (cards) DrawCupCards(over, night, rows, at);
+    for (int k = 0; k < 4 && !cards; ++k) SetClass("cdR" + std::to_string(k), "hide", true);
     const int count = std::min(static_cast<int>(rows.size()), kCupRowsMost);
     const bool levelTop = cup.teams ? cup.TeamTotal(0) == cup.TeamTotal(1) : cup.rows.size() > 1 && cup.rows[0].Total() == cup.rows[1].Total();
     // The night: a small gap between those who won a cup and those who didn't.
@@ -3284,8 +3668,8 @@ void DrawTable(bool over) {
     const NightColumns nc = NightColumnsFor(at.tableW);
     for (int i = 0; i < kCupRowsMost; ++i) {
         const std::string n = std::to_string(i);
-        SetClass("cuR" + n, "hide", i >= count);
-        if (i >= count) continue;
+        SetClass("cuR" + n, "hide", i >= count || cards);
+        if (i >= count || cards) continue;
         const TableRow& t = rows[static_cast<size_t>(i)];
         // (`out`: a larger row is wider, its pieces stay where the others' are; `grown`: how far its last column's words start sooner, to
         // end where the others' do. What ordered them, before the cups, stays small.)
@@ -3335,17 +3719,20 @@ void DrawTable(bool over) {
             continue;
         }
         SetClass("cuA" + n, "hide", over);
-        if (!over) PlaceText("cuA" + n, x(800), x(870) - x(800), h, 52 * k, "cr t-white", t.here ? "+" + std::to_string(t.gained) : "");
+        const TableColumns tc = TableColumnsFor(at, h);
+        if (!over) PlaceText("cuA" + n, tc.points - tc.pointsW, tc.pointsW, h, 55 * k, "cr t-white", t.here ? "+" + std::to_string(t.gained) : "");
         const bool coins = showCoins && (over || t.here);
         SetClass("cuC" + n, "hide", !coins);
         SetClass("cuI" + n, "hide", !coins);
-        if (coins) {
-            const int edge = over ? x(860) : x(1070), room = 66, icon = h * 46 / 56;
-            PlaceText("cuC" + n, edge - room, room, h, 50 * k, "cr t-white",
-                      (over ? "" : "+") + std::to_string(t.coins));
-            SetBox("cuI" + n, edge - room - icon + (over ? 14 : 0), (h - icon) / 2 - 2, icon, icon);
+        if (coins && !over) {
+            PlaceText("cuC" + n, tc.number, tc.numberW, h, 45 * k, "cl t-white", std::to_string(t.coins));
+            SetBox("cuI" + n, tc.coin, (h - tc.icon) / 2 - 2, tc.icon, tc.icon);
+        } else if (coins) {
+            const int edge = x(860), room = 66, icon = h * 46 / 56;
+            PlaceText("cuC" + n, edge - room, room, h, 50 * k, "cr t-white", std::to_string(t.coins));
+            SetBox("cuI" + n, edge - room - icon + 14, (h - icon) / 2 - 2, icon, icon);
         }
-        const int total = over ? x(1080) - grown(t.total == 1 ? 29 : 43) : x(1310);
+        const int total = over ? x(1080) - grown(t.total == 1 ? 29 : 43) : tc.total;
         PlaceText("cuO" + n, total - 110, 110, h, 63 * k, (right + st).c_str(), std::to_string(t.total));
         PlaceText("cuU" + n, total + 9, 70, h, 38 * k, (leftText + st).c_str(), t.total == 1 ? "pt" : "pts");
         SetClass("cuG" + n, "hide", over);
@@ -3356,10 +3743,10 @@ void DrawTable(bool over) {
     }
     // The line under the last one who can still win (when someone can't).
     const bool line = !over && canWin > 0 && canWin < count;
-    SetClass("cuLine", "hide", !line);
-    if (line) SetBox("cuLine", at.x, kCupTop + canWin * (size.low + 6) - 5, w, 5);
+    SetClass("cuLine", "hide", !line || cards);
+    if (line && !cards) SetBox("cuLine", at.x, kCupTop + canWin * (size.low + 6) - 5, w, 5);
     for (const char* id : {"cuS", "cubtn0", "cubtn1"}) SetClass(id, "hide", !over || (id[2] == 'b' && id[5] == '1' && night.over));
-    const std::string cupName = cup.last ? std::string("Last cup") : "Cup " + std::to_string(cup.number);
+    const std::string cupName = cup.last ? std::string("Final cup") : "Cup " + std::to_string(cup.number);
     const char* const race = cup.battle ? "battle" : "race";
     if (!over) {
         SetText("title", cupName + ": " + race + " " + std::to_string(cup.race) + " of " + std::to_string(cup.length));
@@ -3447,7 +3834,7 @@ void DrawTable(bool over) {
             const std::string cups = std::to_string(best->cups) + (best->cups == 1 ? " cup" : " cups");
             const bool raced = night.sudden.rows.size() > 1, stayed = !raced && night.sudden.Over();
             const bool twice = std::find(last.begin(), last.end(), best->id) != last.end();
-            const std::string detail = leaders > 1 ? "They left before sudden death" : raced || stayed ? "Tied on " + cups : twice ? "Last cup counted double" : "";
+            const std::string detail = leaders > 1 ? "They left before sudden death" : raced || stayed ? "Tied on " + cups : twice ? "Final cup counted double" : "";
             SetClasses("cuWC", raced ? "cm t-lit" : "cm t-white");
             SetText("cuWC", leaders > 1 ? cups + " each" : raced ? "Won sudden death" : stayed ? "Last leader here" : cups);
             SetProp("cuWC", "top", detail.empty() ? "346dp" : "328dp");
@@ -3458,12 +3845,11 @@ void DrawTable(bool over) {
         if (!night.won.empty()) {
             std::string face;
             const std::string who = wonBy(night.won.back(), face);
-            put(used++, 460, "Last cup", face, who, "t-dim", 44.0f); // (always said, but under the winner)
+            put(used++, 460, "Final cup", face, who, "t-dim", 44.0f); // (always said, but under the winner)
         }
     } else {
         SetText("cuH", "Tonight");
-        const size_t from = night.won.size() > 3 ? night.won.size() - 3 : 0;
-        for (size_t i = from; i < night.won.size(); ++i) {
+        for (size_t i = night.won.size(); i-- > 0 && used < 3;) { // (the newest first, as on the night's cards: the user, Dec 25)
             std::string face;
             const std::string who = wonBy(night.won[i], face);
             put(used, 110 + 60 * used, "Cup " + std::to_string(night.won[i].number), face, who, "t-white");
@@ -3515,9 +3901,11 @@ void DrawCourses(uint32_t joined, bool two) {
     PlaceFrame(reach);
     SetText("title", bt ? "Arenas" : "Courses");
     const CourseLayout layout = PlaceCourses(bt, players);
-    const bool own = layout.c.ownPanels;
+    const bool cards = front_end_layout::VoteCardsFor(layout.c, players); // (2 to 4: a card each, doc 119)
+    g_voteCards = cards;
+    const bool own = layout.c.ownPanels || cards;
     front_end::SetCourseRows(g_tv, layout.c.rows && !bt);
-    if (g_tv == 0) front_end::SetVotesByPort(own); // (32:9: the roulette's light goes round the panels, in their order)
+    if (g_tv == 0) front_end::SetVotesByPort(own); // (32:9 and the cards: the roulette's light goes round them, in their order)
     const auto tileId = [&](uint32_t i) { return (bt ? "arena" : "course") + N(i); };
     const auto tile = [&](uint32_t i) {
         return bt ? front_end_layout::ArenaTile(layout.a, static_cast<int>(i))
@@ -3603,8 +3991,8 @@ void DrawCourses(uint32_t joined, bool two) {
     SetText("pvname", name(sh));
     // (No preview at 4:3 and 32:9: the drawn course's picture comes up big over the tiles, which step back.)
     const bool big = !layout.c.previewShown;
-    SetClass("prev", "hide", big && !decided);
-    SetClass("pvname", "hide", big && !decided);
+    SetClass("prev", "hide", big ? !decided : cards);
+    SetClass("pvname", "hide", big ? !decided : cards);
     SetProp(bt ? "agrid" : "cgrid", "opacity", big && decided ? "0.4" : "1");
     FitText("pvname", g_shape.exact ? 10000 : pv.w - 24, big ? 83.1f : g_shape.kind == front_end_layout::Kind::Wide ? 64.0f : 56.7f);
     // The vote list. The roulette's light: the row gold, its shine turning as the game's (common_w058_vote_gold_loop:
@@ -3665,6 +4053,7 @@ void DrawCourses(uint32_t joined, bool two) {
         SetClasses("vote-name" + N(k), v >= 0 ? (static_cast<int32_t>(k) == gold ? "vname t-lit" : "vname t-white") : "vname t-dim");
         FitText("vote-name" + N(k), g_shape.exact && tag.empty() ? 10000 : wide, nameSize);
     }
+    // 2 to 4 players: a card a player in place of the list and its one preview (doc 119).
     // 32:9: a panel a player, half each side in port order, as on Characters & Vehicles: the course they are on, OK! once
     // voted; the roulette's light goes from panel to panel, the drawn one's stays lit.
     for (uint32_t k = 0, p = 0; k < 12; ++k) {
@@ -3682,14 +4071,36 @@ void DrawCourses(uint32_t joined, bool two) {
             if (lit) panel->SetProperty("decorator", goldShine);
             else if (panel->GetLocalProperty("decorator") != nullptr) panel->RemoveProperty("decorator");
         }
-        Rml::Element* tag = Find("own" + id) != nullptr ? Find("own" + id)->GetChild(1) : nullptr;
+        Rml::Element* tag = Find("ownt" + id);
         if (tag != nullptr && tag->GetInnerRML() != "P" + N(p + 1)) {
             tag->SetInnerRML("P" + N(p + 1));
             tag->SetClassNames("tag p" + N(p + 1));
         }
-        const front_end_layout::Rect r = front_end_layout::OwnRect(layout.c, players, static_cast<int>(k));
         SetSrc("ownf" + id, FaceSrc(p));
         SetSrc("ownv" + id, std::string("movie://") + kMovies[bt ? 8 + i / 5 : i / 4]);
+        if (cards) {
+            const front_end_layout::Rect c = front_end_layout::VoteCardRect(g_shape, layout.c, bt, players, static_cast<int>(k));
+            const front_end_layout::VoteCard at2 = front_end_layout::VoteCardFor(c.w - 4, c.h - 4);
+            SetClasses("own" + id, "own vcard pl p" + N(p + 1) + (lit ? " gold" : voted ? " lit" : ""));
+            SetAttr("ownv" + id, "rect", CoverRect(bt, i, at2.picture.w - 6, at2.picture.h - 6));
+            SetProp("ownv" + id, "opacity", "1");
+            SetClasses("ownw" + id, "owho t-white");
+            SetText("ownw" + id, front_end::TagOf(p).empty() ? WhoText(p) : front_end::TagOf(p));
+            FitText("ownw" + id, at2.who.w, at2.beside ? 53.0f : 45.0f);
+            SetClass("ownk" + id, "hide", !voted);
+            SetText("ownk" + id, "Voted");
+            FitText("ownk" + id, at2.voted.w, at2.beside ? 42.0f : 38.0f);
+            SetClasses("ownn" + id, voted ? "on t-lit" : "on t-white");
+            SetText("ownn" + id, name(i));
+            FitText("ownn" + id, at2.name.w, 49.0f);
+            ++p;
+            continue;
+        }
+        const front_end_layout::Rect r = front_end_layout::OwnRect(layout.c, players, static_cast<int>(k));
+        SetClasses("ownw" + id, "owho t-lit");
+        SetClasses("ownn" + id, "on t-white");
+        SetText("ownk" + id, "OK!");
+        SetProp("ownk" + id, "font-size", "46dp");
         SetAttr("ownv" + id, "rect", CoverRect(bt, i, r.w - 4, r.h - 4 - 122));
         SetProp("ownv" + id, "opacity", voted ? "1" : "0.6");
         SetClass("ownk" + id, "hide", !voted);
@@ -3818,9 +4229,9 @@ void DrawCountdown(bool step) { // (step: once a frame, the first TV's draw)
     SetClass("clock", "hide", !shown);
     if (!shown || f < 1.0f) s_checked = 0;
     if (!shown) return;
-    // (16:9: over the bottom band. The arena votes and other shapes' players or votes reach down to the band: under it.)
-    const bool arenas = front_end::Screen() == 2 && front_end::Mode() >= 2;
-    SetBox("clock", 783, g_shape.exact && !arenas ? 839 : 1000, 354, 76);
+    // (16:9: over the bottom band. The arena votes, 2 to 4 players' vote cards and other shapes' players or votes reach down to the band: under it.)
+    const bool low = front_end::Screen() == 2 && (front_end::Mode() >= 2 || g_voteCards);
+    SetBox("clock", front_end::Screen() == 1 ? g_clockX : 783, g_shape.exact && !low ? 839 : 1000, 354, 76);
     if (Rml::Element* e = Find("clock")) {
         char buf[48];
         std::snprintf(buf, sizeof(buf), "translateX(%.1fdp)", (s_in ? Curve(kIn, f) : Curve(kOut, f)) * 2.368f);

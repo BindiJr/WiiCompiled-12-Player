@@ -285,6 +285,12 @@ const Image* Load(std::string_view source) {
     if (ink) {
         rest = rest.substr(0, rest.size() - 4);
     }
+    // "...tpl#shade": black by how dark it is, clear where it is white (a layout material multiplying the texel by the
+    // picture's vertex colours: those colours are drawn under it). Its clear texels are black.
+    const bool shade = rest.size() > 6 && rest.substr(rest.size() - 6) == "#shade";
+    if (shade) {
+        rest = rest.substr(0, rest.size() - 6);
+    }
     const size_t cut = rest.find(".szs/");
     if (cut != std::string_view::npos) {
         const std::string disc = "/" + std::string(rest.substr(0, cut + 4));
@@ -296,6 +302,12 @@ const Image* Load(std::string_view source) {
                     if (white) {
                         for (size_t o = 0; o + 3 < image->rgba.size(); o += 4) {
                             image->rgba[o] = image->rgba[o + 1] = image->rgba[o + 2] = 255;
+                        }
+                    }
+                    if (shade) {
+                        for (size_t o = 0; o + 3 < image->rgba.size(); o += 4) {
+                            image->rgba[o + 3] = static_cast<uint8_t>(255 - image->rgba[o + 1] * image->rgba[o + 3] / 255);
+                            image->rgba[o] = image->rgba[o + 1] = image->rgba[o + 2] = 0;
                         }
                     }
                     if (ink && image->width >= 2 && image->height >= 2) {

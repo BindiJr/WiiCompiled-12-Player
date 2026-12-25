@@ -21,6 +21,11 @@ constexpr uint32_t kTwistHops = 11, kTwistFirstHop = 28;
 void NightTestSettle(); // menu_front_end_night_test.part.h
 std::mutex g_nightMutex; // (the page copies the night: front_end::NightNow)
 cup_score::Night g_night;
+// The cup's pages that show models: the night's winner, and the cards of 2 to 4 players (doc 119).
+bool CupPageModels() {
+    if (g_fe.screen == kScreenCupOver) return g_night.over || g_night.AsCards();
+    return g_fe.screen == kScreenStandings && g_night.AsCards();
+}
 struct CupFlow {
     std::array<uint32_t, PAD_MAX_CONTROLLERS> id{}; // the player on each port in the night's list (0 none yet)
     uint32_t twist = 0, twistRule = 0;              // this cup's (0 off, 1-5), and the row it was picked by
@@ -313,7 +318,7 @@ void RecordRace() {
     }
     {
         const std::lock_guard<std::mutex> lock(g_nightMutex);
-        g_night.Record(results);
+        g_night.Record(results, static_cast<int>(racedata.Race().Settings().CourseId().Get()));
         if (static const uint32_t s_level = EnvU("MKW_TEST_NIGHT_LEVEL", 0); s_level != 0 && g_night.over) {
             for (cup_score::Player& p : g_night.players) p.cups = (s_level >> (p.id - 1) & 1u) != 0 ? 3 : std::min(p.cups, 2);
             g_night.Settle();
