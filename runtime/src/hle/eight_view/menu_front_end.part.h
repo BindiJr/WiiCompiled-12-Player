@@ -3049,7 +3049,7 @@ std::string CupRuleNote(uint32_t row) {
     const std::lock_guard<std::mutex> lock(g_nightMutex);
     const uint32_t change = RulesChange();
     if (change == kRulesCupOver && (row == kRowMode || row == kRowRaces || row == kRowStart)) {
-        return "This starts " + (g_night.cup.last ? std::string("the last cup") : "cup " + std::to_string(g_night.cup.number)) + " over.  Its points so far are lost.";
+        return "This starts " + (g_night.cup.last ? std::string("the final cup") : "cup " + std::to_string(g_night.cup.number)) + " over.  Its points so far are lost.";
     }
     return change == kRulesTwistNext && row == kRowTwist ? "From the next cup." : "";
 }
@@ -3058,7 +3058,7 @@ std::string CupHint() {
     const std::lock_guard<std::mutex> lock(g_nightMutex);
     const cup_score::Cup& c = g_night.cup;
     if (c.number == 0 || (c.number == 1 && c.race == 0)) return {};
-    if (RulesChange() == kRulesCupOver) return "Go: " + (c.last ? std::string("the last cup") : "cup " + std::to_string(c.number)) + " starts over.";
+    if (RulesChange() == kRulesCupOver) return "Go: " + (c.last ? std::string("the final cup") : "cup " + std::to_string(c.number)) + " starts over.";
     if (g_night.UnderWay()) {
         return "Go: cup " + std::to_string(c.number) + ", " + (c.battle ? "battle " : "race ") + std::to_string(c.race + 1) + " of " + std::to_string(c.length) + ".";
     }

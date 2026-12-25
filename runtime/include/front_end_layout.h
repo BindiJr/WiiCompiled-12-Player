@@ -875,8 +875,6 @@ constexpr CupCards CupCardsFor(int wide, int players, bool withCoins) {
 // total instead, on every card of the page alike (`digits`: the largest total's).
 constexpr int CupFootRoom(const CupCards& c, int digits) { return c.w - 4 - c.inset - (c.inset + 2 + 42 * std::max(digits, 2) + 4 + 68); }
 constexpr bool CupFootUnder(const CupCards& c, int digits) { return c.two && CupFootRoom(c, digits) < 80; }
-// The first race a card shows: every one of up to five, else five with the next one to come (or the last) at the foot.
-constexpr int CupCardFirst(int length, int done) { return std::max(0, std::min(done + 1, length) - kCupCardRaces); }
 
 constexpr CupRows CupRowsFor(int rows, int gap = 0) { // (gap: left free somewhere between them)
     const int pitch = std::min(62, (kCupBottom - kCupTop - gap) / std::max(rows, 1));

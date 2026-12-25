@@ -674,7 +674,7 @@
     {"file": "runtime/src/hle/eight_view/menu_front_end.part.h", "text": "pressed A at the window; it is someone's already", "set": "s108"},
     {"file": "runtime/src/hle/eight_view/menu_front_end.part.h", "text": "s after the race ended (or Quit)", "set": "s86"},
     {"file": "runtime/src/hle/eight_view/menu_front_end.part.h", "text": "the ceremony", "set": "s109"},
-    {"file": "runtime/src/hle/eight_view/menu_front_end.part.h", "text": "the last cup", "set": "s110"},
+    {"file": "runtime/src/hle/eight_view/menu_front_end.part.h", "text": "the final cup", "set": "s110"},
     {"file": "runtime/src/hle/eight_view/menu_front_end.part.h", "text": "under ours (stack", "set": "s18"},
     {"file": "runtime/src/hle/eight_view/menu_front_end.part.h", "text": "unplugged (MKW_TEST_FE_PAD_DROP)", "set": "s111"},
     {"file": "runtime/src/hle/eight_view/menu_front_end.part.h", "text": "unplugged for good on page", "set": "s112"},

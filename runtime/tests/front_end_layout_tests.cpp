@@ -63,7 +63,6 @@ void Expect(bool ok, const char* what) {
 }
 } // namespace
 
-static_assert(CupCardFirst(4, 1) == 0 && CupCardFirst(5, 5) == 0 && CupCardFirst(8, 1) == 0 && CupCardFirst(8, 5) == 1 && CupCardFirst(8, 7) == 3 && CupCardFirst(8, 8) == 3);
 
 int main() {
     for (int width = 1440; width <= 4100; ++width) {
