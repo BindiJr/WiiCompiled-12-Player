@@ -903,6 +903,29 @@ void RotateTvCamera() {
     if (scenario == 0 || cameras == 0 || players == 0) {
         return;
     }
+    if (SmallCourseCamera()) { // the game's own rotation, over the players on the camera's TV
+        if (g_tvSteps++ % kTvSwitchSteps == 0) {
+            std::array<uint32_t, kNativeLocals> on{};
+            uint32_t n = 0;
+            for (uint32_t s = 0; s < g_state.nativeScreens && n < on.size(); ++s) {
+                if (g_split.side[s] == g_split.side[g_tvFirst]) {
+                    on[n++] = s;
+                }
+            }
+            if (n == 0) {
+                return;
+            }
+            g_tvPlayer = g_tvSteps == 1 ? 0u : (g_tvPlayer + 1) % n;
+            const int32_t racer = ScreenRacerAt(on[g_tvPlayer]);
+            WriteTvRacer(cameras, static_cast<uint32_t>(racer));
+            static uint32_t s_seen = 0;
+            if (s_seen < 6) {
+                ++s_seen;
+                RT_LOGF("eight-view", "dual display: the course camera follows player %u (racer %d)%c", on[g_tvPlayer] + 1u, racer + 1, 10);
+            }
+        }
+        return;
+    }
     const mkw::Settings settings = mkw::RaceScenario(scenario).Settings();
     if (TvDirectorOn()) {
         if (g_tvSteps == 0) {

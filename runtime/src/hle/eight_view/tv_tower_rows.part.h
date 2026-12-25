@@ -397,7 +397,7 @@ extern "C" void snprintf_80011938(CpuContext* ctx) {
         const int32_t slot = perPlayer ? static_cast<int32_t>(ctx->gpr[7]) : -1;
         const uint32_t buffer = ctx->gpr[3];
         // The 2-4 player split: the player's control as the game lays it out for their display's own player count.
-        if (perPlayer && SmallSplit() && slot >= 0 && static_cast<uint32_t>(slot) < g_state.screens) {
+        if (perPlayer && SmallSplit() && slot >= 0 && static_cast<uint32_t>(slot) < g_state.nativeScreens) {
             ctx->gpr[6] = SmallLayout(g_split.side[slot]);
             ctx->gpr[7] = g_split.index[slot];
         }
