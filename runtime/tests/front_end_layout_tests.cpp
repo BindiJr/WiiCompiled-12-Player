@@ -57,6 +57,8 @@ void Expect(bool ok, const char* what) {
 }
 } // namespace
 
+static_assert(CupCardFirst(4, 1) == 0 && CupCardFirst(5, 5) == 0 && CupCardFirst(8, 1) == 0 && CupCardFirst(8, 5) == 1 && CupCardFirst(8, 7) == 3 && CupCardFirst(8, 8) == 3);
+
 int main() {
     for (int width = 1440; width <= 4100; ++width) {
         const Shape s = ShapeFor(static_cast<float>(width), 1080.0f);
@@ -170,6 +172,36 @@ int main() {
             std::vector<Rect> all{{at.x, c.plate, at.w, c.plateH}};
             for (int i = 0; i < n; ++i) all.push_back(SuddenCard(at, c, n, i));
             Check("sudden death", s, n, all, 100);
+        }
+        for (int n = 1; n <= kVoteCards; ++n) { // 2 to 4 players (doc 119): the cards of Courses, Arenas, and the cup's
+            for (const bool battle : {false, true}) {
+                Courses c = CoursesFor(s, n);
+                const Arenas a = battle ? ArenasFor(s, n, c) : Arenas{};
+                if (!VoteCardsFor(c, n)) continue; // (32:9: its own panels)
+                std::vector<Rect> all;
+                for (int i = 0; i < (battle ? 10 : 32); ++i) all.push_back(battle ? ArenaTile(a, i) : TileRect(c, i / 4, i % 4));
+                for (int k = 0; k < n; ++k) all.push_back(VoteCardRect(s, c, battle, n, k));
+                Check(battle ? "arena cards" : "course cards", s, n, all, 100);
+                const Rect card = all.back();
+                const VoteCard v = VoteCardFor(card.w - 4, card.h - 4);
+                const Rect pieces[] = {v.picture, v.face, v.tag, v.who, v.voted, v.name};
+                for (size_t i = 0; i < 6; ++i) {
+                    if (pieces[i].x < 0 || pieces[i].y < 0 || pieces[i].Right() > card.w - 4 || pieces[i].Bottom() > card.h - 4 || pieces[i].w < 30) Fail("course card: a piece outside", width, n, pieces[i]);
+                    for (size_t j = 0; j < i; ++j) {
+                        if (pieces[i].x < pieces[j].Right() && pieces[j].x < pieces[i].Right() && pieces[i].y < pieces[j].Bottom() - 12 && pieces[j].y < pieces[i].Bottom() - 12) Fail("course card: pieces over each other", width, n, pieces[i]);
+                    }
+                }
+                if (v.picture.w < 200 || v.who.w < 90) Fail("course card: the picture or the name too small", width, n, v.picture);
+            }
+            const CupPage at = CupFor(s);
+            for (const int wide : {at.w, at.tableW}) {
+                for (const bool coins : {false, true}) {
+                    const CupCards c = CupCardsFor(wide, n, coins);
+                    const Rect what{c.w, c.place, c.points, c.footY};
+                    if (n * c.w + (n - 1) * c.step > wide || c.rowY + kCupCardRaces * c.pitch - 6 > c.footY || c.pitch < 46) Fail("cup cards: the rows", width, n, what);
+                    if (c.place - 62 - c.inset < 110 || c.place > c.w - c.inset) Fail("cup cards: the columns", width, n, what);
+                }
+            }
         }
         const Panels p = PanelsFor(s);
         Check("teams", s, 0, {{p.left, 178, p.w, 484}, {p.right, 178, p.w, 484}, {p.random, 720, 540, 100}, {p.ok, 720, 540, 100}}, 500);

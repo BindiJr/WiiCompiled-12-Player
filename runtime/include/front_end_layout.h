@@ -514,6 +514,63 @@ constexpr Rect OwnRect(const Courses& c, int players, int index) {
             c.ownH};
 }
 
+// 2 to 4 players (doc 119): a card each where the vote list and its one preview are, with their own preview. (32:9 has its
+// own panels at every count.)
+constexpr int kVoteCards = 4;
+constexpr bool VoteCardsFor(const Courses& c, int players) { return players >= 1 && players <= kVoteCards && !c.ownPanels; }
+constexpr Rect VoteCardRect(const Shape& s, const Courses& c, bool battle, int players, int k) {
+    const bool down = s.kind == Kind::Wide || (battle && s.kind == Kind::Normal);
+    const Rect area = s.kind == Kind::Narrow ? Rect{c.voteX, c.voteY, 3 * c.voteStepX - 8, 904 - c.voteY}
+                      : s.kind == Kind::Wide ? Rect{c.voteX, 148, c.voteW, 756}
+                      : battle               ? Rect{c.voteX, 136, c.voteW, 760}
+                                             : Rect{c.gridX, 604, 7 * c.stepX + c.tileW, 292};
+    constexpr int kGap = 12;
+    if (down) {
+        const int h = (area.h - kGap * (players - 1)) / players;
+        return {area.x, area.y + k * (h + kGap), area.w, h};
+    }
+    const int w = (area.w - kGap * (players - 1)) / players;
+    return {area.x + k * (w + kGap), area.y, w, area.h};
+}
+// What is in a card: beside each other when it is wide (the preview left), else the preview between the player and the course.
+struct VoteCard {
+    bool beside = false;
+    Rect picture{}, face{}, tag{}, who{}, voted{}, name{};
+};
+constexpr VoteCard VoteCardFor(int w, int h) { // (inside the card's 2 dp border)
+    VoteCard v;
+    v.beside = w >= 3 * h && w >= 600;
+    const auto shaped = [](int most, int tall) { // (400 x 150: today's preview)
+        const int pw = std::min(most, tall * 400 / 150);
+        return Rect{0, 0, pw, pw * 150 / 400};
+    };
+    if (v.beside) {
+        v.picture = shaped(std::min(400, w * 44 / 100), h - 24);
+        v.picture.x = 20;
+        v.picture.y = (h - v.picture.h) / 2;
+        const int x = v.picture.Right() + 28, line = std::min(62, (h - 12) / 3), mid = h / 2;
+        const int face = std::min(64, line);
+        v.face = {x, mid - line - face / 2, face, face};
+        v.tag = {x + face + 10, mid - line - 17, 78, 34};
+        v.who = {v.tag.Right() + 14, mid - line - 28, w - v.tag.Right() - 26, 56};
+        v.name = {x, mid - 28, w - x - 12, 56};
+        v.voted = {x, mid + line * 3 / 4 - 22, w - x - 12, 44};
+        return v;
+    }
+    const int head = h >= 240 ? 56 : 42, foot = h >= 240 ? 64 : 46;
+    v.picture = shaped(std::min(400, w - 24), h - head - foot - 4);
+    v.picture.x = (w - v.picture.w) / 2;
+    v.picture.y = head + (h - head - foot - v.picture.h) / 2;
+    const int face = head - 10;
+    v.face = {14, (head - face) / 2, face, face};
+    v.tag = {v.face.Right() + 8, (head - 34) / 2, 78, 34};
+    const int said = w < 400 ? 82 : 96;
+    v.voted = {w - 12 - said, 0, said, head};
+    v.who = {v.tag.Right() + 10, 0, v.voted.x - v.tag.Right() - 16, head};
+    v.name = {10, h - foot, w - 20, foot};
+    return v;
+}
+
 // The arenas: the battle cups as two columns of five.
 struct Arenas {
     int x = 152, y = 236, stepX = 600, stepY = 132, w = 584, h = 124;
@@ -715,6 +772,43 @@ constexpr Rect SuddenCard(const CupPage& at, const SuddenCards& c, int players, 
     const int top = players > 6 ? kCupTop : kCupTop + 80;
     return {at.x + (at.w - wide) / 2 + i % c.across * (c.w + c.step), top + row * (c.h + c.step), c.w, c.h};
 }
+// 2 to 4 players (doc 119): a card each in place of the table: the place and the tag, the model, the name, the cup's races
+// (up to five; a longer cup's last ones), the total. A narrow card gives up the points, then the coins, and has its courses
+// on two lines.
+constexpr int kCupCardRaces = 5;
+struct CupCards {
+    int w = 0, h = kCupBottom - kCupTop, step = 20;
+    int modelY = 62, modelH = 254; // the model's area
+    int nameY = 0, rowY = 0, pitch = 52, rowH = 46;
+    int inset = 14;                // the texts' distance from the card's sides
+    int place = 0, points = 0, coins = 0; // the columns' right edges (0: not shown)
+    int footY = 0;                 // the total's
+    bool two = false;              // the courses on two lines
+};
+constexpr CupCards CupCardsFor(int wide, int players, bool withCoins) {
+    CupCards c;
+    c.w = (wide - c.step * (players - 1)) / players;
+    const int in = c.w - 4;
+    const bool narrow = c.w < 700, tight = c.w < 340;
+    c.inset = narrow ? 14 : 40;
+    c.two = tight;
+    const int right = in - c.inset, coins = withCoins && c.w >= 272 ? (narrow ? 68 : 95) : 0;
+    c.coins = coins != 0 ? right : 0;
+    c.points = tight ? 0 : right - coins;
+    c.place = tight ? right - coins : c.points - (narrow ? 64 : 95);
+    if (tight) c.modelH = std::min(254, in * 66 / 100);
+    c.nameY = c.modelY + c.modelH + 6;
+    c.rowY = c.nameY + 62;
+    c.footY = c.h - 4 - 98;
+    if (tight) {
+        c.pitch = std::min((c.footY - c.rowY - 4) / kCupCardRaces, 84);
+        c.rowH = c.pitch - 6;
+    }
+    return c;
+}
+// The first race a card shows: every one of up to five, else five with the next one to come (or the last) at the foot.
+constexpr int CupCardFirst(int length, int done) { return std::max(0, std::min(done + 1, length) - kCupCardRaces); }
+
 constexpr CupRows CupRowsFor(int rows, int gap = 0) { // (gap: left free somewhere between them)
     const int pitch = std::min(62, (kCupBottom - kCupTop - gap) / std::max(rows, 1));
     return {pitch, pitch - 6};
