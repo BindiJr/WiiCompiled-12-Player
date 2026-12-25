@@ -32,8 +32,8 @@ def row(im, x, y, s, p, word, v):  # (x, y): the plate's top left; the word stan
     room = PLATE[0] * s; tw = W(word, sz)
     if tw > room: g = g.resize((int(g.width * room / tw), g.height), Image.LANCZOS)
     im.alpha_composite(g, (round(x - 14), round(y - CAP * s / 2 - h / 2 - 5 * s)))
-def block(im, x, y, s, p, ch, v):  # one column of seven, as the one-player page
-    for i, (n, q) in enumerate(zip(STATS, stats(ch, v))): row(im, x, y + CAP * s + 4 * s + i * ROW * s, s, p, n, q)
+def block(im, x, y, s, p, ch, v, pitch=ROW):  # one column of seven, as the one-player page
+    for i, (n, q) in enumerate(zip(STATS, stats(ch, v))): row(im, x, y + CAP * s + 4 * s + i * pitch * s, s, p, n, q)
 def staggered(im, x, y, s, p, ch, v, dx):  # the two-player page's: the four odd ones, the three even ones half a row lower
     q = stats(ch, v)
     for i in range(7): row(im, x + i % 2 * dx, y + CAP * s + 4 * s + i * ROW * s / 2, s, p, STATS[i], q[i])
@@ -58,9 +58,10 @@ def four(kart):  # kart: the kart stays, the words small; else the words big and
         q = WHO[p]; x0, y0, x1, y1 = b; frame(im, p, b); ix, iw = x0 + 8, x1 - x0 - 16
         dy = y1 - 8 - 42; s = .60 if kart else .80
         sy = dy - 6 - int(7 * ROW * s); cols, vh = (4, 38) if kart else (3, 44); vy = sy - 6 - (12 // cols * (vh + 4) - 4) + (4 if kart else 0); ty = vy - 84
-        if kart: paste(im, MODEL[p], (x0 + x1) / 2, ty - 4, w=iw - 14, h=ty - y0 - 28)
+        if kart: paste(im, MODEL[p], (x0 + x1) / 2, ty - 4, w=iw - 36, h=ty - y0 - 28)
         titles(im, p, x0 + (6 if kart else 88), x1 - 6, ty - (0 if kart else 4), small=22 if kart else 19); vehicles(im, ix, vy, iw, cols, vh, p, q['cls'], q['v'], q['step'] == 'vehicle', gap=4)
-        block(im, x0 + (x1 - x0 - 246 * s) / 2, sy, s, p, q['ch'], q['v']); foot(im, p, ix, iw, dy)
+        block(im, x0 + (x1 - x0 - 246 * s) / 2, sy + (14 if kart else 0), s, p, q['ch'], q['v'], 67.5 if kart else ROW);  # (closed up a little: room under the vehicles)
+        foot(im, p, ix, iw, dy)
     return band(im, HINT, C4)
 if __name__ == '__main__':
     a, b, c = two(), four(True), four(False)
