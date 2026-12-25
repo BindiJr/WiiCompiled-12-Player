@@ -1206,6 +1206,7 @@ bool IdNumber(const Rml::String& id, const char* prefix, uint32_t& out) {
     return end != nullptr && *end == 0;
 }
 int g_clockX = 783; // the countdown's left on Characters & Vehicles: under the cards, which three players move right
+bool g_voteCards = false; // Courses with a card a player (2 to 4): the countdown goes under the band
 std::array<uint32_t, front_end_layout::kGaragePlayers> g_garagePort{}; // whose panel each garage is in
 class ClickListener final : public Rml::EventListener {
 public:
@@ -3499,7 +3500,7 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
         // The foot: the total, and how far behind; the night's end: the cups, and the points (or what else ordered them).
         const int big = nightEnd ? t.coins : t.total;
         const std::string unit = nightEnd ? (big == 1 ? "cup" : "cups") : big == 1 ? "pt" : "pts";
-        const int digits = static_cast<int>(std::to_string(big).size()), numberW = 46 * digits + 6, foot = c.inset + 2;
+        const int digits = static_cast<int>(std::to_string(big).size()), numberW = 42 * digits + 4, foot = c.inset + 2;
         put("cdO" + n, foot, c.footY, numberW, 92, c.two ? 72.0f : 83.0f, ("cr " + how).c_str(), std::to_string(big));
         put("cdU" + n, foot + numberW + 6, c.footY + 10, 80, 82, c.two ? 38.0f : 45.0f, ("cl " + how).c_str(), unit);
         const std::string behind = nightEnd ? (t.words != nullptr ? std::string(t.words) : std::to_string(t.total) + (t.total == 1 ? " pt" : " pts"))
@@ -3837,6 +3838,7 @@ void DrawCourses(uint32_t joined, bool two) {
     SetText("title", bt ? "Arenas" : "Courses");
     const CourseLayout layout = PlaceCourses(bt, players);
     const bool cards = front_end_layout::VoteCardsFor(layout.c, players); // (2 to 4: a card each, doc 119)
+    g_voteCards = cards;
     const bool own = layout.c.ownPanels || cards;
     front_end::SetCourseRows(g_tv, layout.c.rows && !bt);
     if (g_tv == 0) front_end::SetVotesByPort(own); // (32:9 and the cards: the roulette's light goes round them, in their order)
@@ -4163,9 +4165,9 @@ void DrawCountdown(bool step) { // (step: once a frame, the first TV's draw)
     SetClass("clock", "hide", !shown);
     if (!shown || f < 1.0f) s_checked = 0;
     if (!shown) return;
-    // (16:9: over the bottom band. The arena votes and other shapes' players or votes reach down to the band: under it.)
-    const bool arenas = front_end::Screen() == 2 && front_end::Mode() >= 2;
-    SetBox("clock", front_end::Screen() == 1 ? g_clockX : 783, g_shape.exact && !arenas ? 839 : 1000, 354, 76);
+    // (16:9: over the bottom band. The arena votes, 2 to 4 players' vote cards and other shapes' players or votes reach down to the band: under it.)
+    const bool low = front_end::Screen() == 2 && (front_end::Mode() >= 2 || g_voteCards);
+    SetBox("clock", front_end::Screen() == 1 ? g_clockX : 783, g_shape.exact && !low ? 839 : 1000, 354, 76);
     if (Rml::Element* e = Find("clock")) {
         char buf[48];
         std::snprintf(buf, sizeof(buf), "translateX(%.1fdp)", (s_in ? Curve(kIn, f) : Curve(kOut, f)) * 2.368f);
