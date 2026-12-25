@@ -15,7 +15,7 @@ A 5-12 player race is split across two displays so each player gets a bigger vie
 - **Grids:** 9-12 players always get 12 screens in 6x2, which is **3x2 per display**. With 9-11 players the extra
   screens are TV screens; they come last, so they all land on the right display (11 players: 5 + 1 TV there). 5-8
   players get 8 screens in 4x2, **2x2 per display**. The six-screen 3x2 switch is ignored under dual display
-  (3 columns don't split in two). 2-4 players keep the game's own layouts and are not split.
+  (3 columns don't split in two). 2-4 players: see the next section.
 - **Menus, loading, results:** the double-wide canvas is on only from race setup (`Activate`) to race exit
   (`Deactivate`). Everything else is the normal single image, and the mirror shows it whole (both displays the
   same, as with L4).
@@ -23,6 +23,23 @@ A 5-12 player race is split across two displays so each player gets a bigger vie
 - **One minimap per display** (user's pick, Dec 12, 2026): the shared controls (minimap and its icons, battle timer,
   team score) are drawn twice, each copy centred in one display's half the way a single screen centres them, and
   clipped to that half. Same size as the grid's single map (the 6x2 / 4x2 rows' map and topCentre scales).
+
+## 2-4 players (Dec 24, 2026)
+
+Until now both TVs showed the same one-TV split screen and the TV picks did nothing: the split was only set up together
+with the extra screens of 5+ players. Now each player is on the TV they chose, and **each TV is the game's own screen for
+the players on it**: 1 player full screen, 2 one above the other, 3 or 4 in quarters.
+
+- **When:** 2-4 players, two displays, at least one player on each (`ComputeSmallSplit`, `screens.part.h`; test logs
+  "players only"). Everyone on one TV isn't split: both TVs show the same picture, as before.
+- **HUD:** each player's controls take the game's layout variant for their TV's player count and their place on it. The
+  minimap, race timer and team score are drawn once per TV at that count's own spot and size. The divider is per TV.
+- **Cup coin count:** opposite the place, measured in the TV's own layout (`cup_twist_hud.part.h`).
+- **Fall sweep:** drawn from the layout of the race's screen count into the player's own view (`wipe.part.h`).
+- **The glow's work corner** (`gx_bloom.cpp`): the game builds the glow in the frame's bottom right corner and puts the
+  picture back there only on the last screen, which owns that corner in its own layouts. With player 1 alone on TV 2 the
+  corner belongs to an earlier screen and stayed dark (a block at the bottom right). In this split every screen puts it back.
+  Half-height views use a corner below the picture, so they never showed it.
 
 ## How it is built
 
@@ -89,7 +106,7 @@ still to do. The `DualDisplay` test folder is left at resolution Auto.
 - 9-11 players from our front end (Dec 24, 2026): the spare screens claim no display. With 6 or fewer players on each they
   fill the even 3x2s (9 as 6 + 3); past that they go where there is room (8 + 2 players: 4x2 and 2x2). Before, they were
   booked on TV 2, counted towards its 8, and dropped everyone's picks (FEBATTLE10, FETV9, FETV11).
-- 2-4 players are not split. 6 players with the six-screen switch race in 4x2 instead of 3x2.
+- 6 players with the six-screen switch race in 4x2 instead of 3x2.
 - Interpolation (120 fps) with dual display, vsync/FIFO, MetalFX, battle and Coin Runners, results screens after a
   split race (they are single-image by design), RmlUI screens: not checked.
 - Present interval traces (p99 etc.) were not taken; only the Bench-Race means above.
