@@ -616,8 +616,7 @@ const char* const kRowOptions[8][4] = {{"VS", "Team VS", "Balloon Battle", "Coin
                                        {"One TV", "Two TVs"}};
 // Battle's CPU row: only whether there are any.
 // (the arenas have one driving speed for every CPU level, doc 115 section 11)
-constexpr const char* kBattleCpuHelp[4] = {"Easy CPUs.  They drive as fast at every level.", "Normal CPUs.  They drive as fast at every level.",
-                                           "Hard CPUs.  They drive as fast at every level.", "No CPU racers: only the players."};
+constexpr const char* kBattleCpuHelp = "They drive as fast at every level.";
 constexpr uint32_t kRowCpu = 2;
 constexpr uint32_t kRowCount = 8, kRowRaces = 5, kRowTwist = 6, kRowScreens = 7, kRowStart = 8;
 using front_end_layout::kRowY, front_end_layout::kRowPitch, front_end_layout::kRowH, front_end_layout::kRowGrownH, front_end_layout::kOkH;
@@ -634,15 +633,16 @@ constexpr TwistArt kTwists[5] = {{"Bounty", "tt_item_kame_red", "Hit anyone with
                                  {"Slipstream", "tt_item_kinoko_3", "Ride in a slipstream: 1 coin every 2 seconds."},
                                  {"Untouchable", "tt_item_star", "Start with 5 coins.  Each item hit you take: 1 less."}};
 const char* TwistRowName(uint32_t rule) { return rule == 0 ? "Off" : rule == 1 ? "Random" : kTwists[(rule - 2) % 5].name; }
-// What the band says for the focused row's pick (the game's Rules page explains its focused option there).
-const char* const kRowHelp[8][4] = {{"Race against everyone.", "Race as two teams, red and blue.", "Pop the other team's balloons.", "Grab the most coins for your team."},
-                                    {"50cc: an easy pace.", "100cc: a faster race.", "150cc: top speed, for experts.", "Mirror: 150cc on mirrored courses."},
-                                    {"CPU racers take it easy.", "CPU racers at a normal level.", "CPU racers race hard.", "No CPU racers: only the players."},
+// What the band says for the focused row's pick: only what the pick's own word doesn't (the user, Dec 24: no line for what
+// is evident; words are for a hidden button, a refusal, or a difference nobody can see).
+const char* const kRowHelp[8][4] = {{nullptr, nullptr, "Pop the other team's balloons.", "Grab the most coins for your team."},
+                                    {nullptr, nullptr, nullptr, "Mirror: 150cc on mirrored courses."},
+                                    {},
                                     {"Every item, as usual.", "More powerful items.", "Items that reward a plan.", "No items."},
-                                    {"Everyone votes for each course.", "A random course each race.", "The cups' courses, in order."},
+                                    {"Everyone votes for each course.", nullptr, "The cups' courses, in order."},
                                     {},
                                     {},
-                                    {"Every player on one TV.", "The players split across two TVs."}};
+                                    {}};
 
 // The cards (menu_front_end.part.h kCards, the same order): the game's 64x64 icon and the name.
 struct CardArt {
@@ -1775,7 +1775,7 @@ void DrawJoinBoxes(uint32_t joined) {
 }
 
 void PlaceFrame(int reach); // below: the title, the band and Back at this window's shape
-void FitBand(int reach);
+void FitBand(int reach, int exactRoom = 10000);
 // The name keyboard: which keys have a pointer on them (grown and lit over 3 frames, as the game's) and the flashes.
 void DrawKeyboard(uint32_t joined) {
     static std::array<float, front_end::kKeys> s_grown{};
@@ -2182,12 +2182,7 @@ void Draw(uint32_t joined) {
         SetClass("kbcaret", "hide", std::fmod(NowFrames(), 60.0f) >= 35.0f);
     }
     std::string band = v.news;
-    if (band.empty()) { // (player 1's, or whoever is first here once they have gone)
-        const std::string first = "P" + std::to_string(front_end::PickerPort() + 1);
-        band = g_shape.kind == front_end_layout::Kind::Narrow ? (v.twoTvs ? "A: your name.  Y: other TV." : "A: your name.  B: cursor off.")
-               : v.twoTvs ? "A: your name.  B: cursor off.  Y: other TV.  " + first + "'s B: Join."
-                          : "A: your name's buttons.  B: cursor off.  " + first + "'s B: back to Join.";
-    }
+    if (band.empty()) band = v.twoTvs ? "B: cursor off.  Y: other TV." : "B: cursor off.";
     SetText("band", band);
     FitBand(at.reach);
 }
@@ -2304,11 +2299,11 @@ void DrawLobby(uint32_t joined, uint32_t count) {
         middle("playersbtn", front_end::g_join.players.h, target == front_end::kPointPlayers);
         SetClass("jfr", "hide", true);
         const std::string hint = front_end::CupHint();
-        std::string band = hint.empty() ? "A: join.  Player " + std::to_string(front_end::PickerPort() + 1) + ": Go, or change the rules." : "A: join.  " + hint;
+        std::string band = hint.empty() ? "A: join." : "A: join.  " + hint;
         if (front_end::Refused()) {
             band = "2 players or more to start.";
         } else if (const uint32_t naming = front_end::Naming(); naming != 0) {
-            band = "Pick your name.";
+            band.clear();
             for (uint32_t p = 0; p < 12; ++p) {
                 if (front_end::KeyboardOf(p).refused) band = "P" + N(p + 1) + ": that name is taken.";
             }
@@ -2325,14 +2320,12 @@ void DrawLobby(uint32_t joined, uint32_t count) {
         FitBand(front_end::g_join.reach);
         return;
     }
-    // The band: what the focused pick does (as the game's Rules page), or why it can't start.
-    std::string help = "Start with these rules.";
-    if (focus == kRowRaces) help = battle ? "How many battles make a cup." : "How many races make a cup.";
-    else if (focus == kRowTwist) help = front_end::TwistRule() == 0 ? "No coins: only the race points count." : front_end::TwistRule() == 1 ? "Each cup pays coins for one thing, picked at random." : kTwists[(front_end::TwistRule() - 2) % 5].rule;
+    // The band: what the focused pick's word doesn't say (kRowHelp), or why it can't start.
+    std::string help;
+    if (focus == kRowTwist) help = front_end::TwistRule() == 0 ? "No coins: only the race points count." : front_end::TwistRule() == 1 ? "Each cup pays coins for one thing, picked at random." : kTwists[(front_end::TwistRule() - 2) % 5].rule;
     else if (focus < kRowCount && kRowHelp[focus][picked[focus] % 4] != nullptr) help = kRowHelp[focus][picked[focus] % 4];
-    if (battle && focus == kRowCpu) help = kBattleCpuHelp[picked[kRowCpu] % 4];
-    if (battle && focus == 4) help = picked[4] == 0 ? "Everyone votes for each arena." : picked[4] == 2 ? "The arenas, in order." : "A random arena each battle.";
-    if (battle && focus == 0 && picked[0] < 2) help = kRowHelp[0][picked[0]];
+    if (battle && focus == kRowCpu) help = picked[kRowCpu] % 4 == 3 ? "" : kBattleCpuHelp;
+    if (battle && focus == 4) help = picked[4] == 0 ? "Everyone votes for each arena." : picked[4] == 2 ? "The arenas, in order." : "";
     if (const std::string note = front_end::CupRuleNote(focus); !note.empty()) help = focus == kRowTwist ? note + "  " + help : note;
     SetText("band", front_end::Refused() ? "2 players or more to start." : help);
     FitBand(at.reach);
@@ -2379,7 +2372,7 @@ struct RowA {
     int model, modelLeft, modelTop; // the model's size and its box's place in the panel
     int nameRoom, vehicleRoom, driftRoom;
     int okX, okY, okW, okH;         // done: the OK!'s box in the panel
-    float text, vehicleText;        // the name's size, the vehicle's
+    float text, vehicleText, driftText; // the name's size, the vehicle's, the drift buttons'
     int vehicleX, vehicleY, vehicleW, lineH; // the vehicle's slot (two lines, or one)
     bool oneLine, narrow;           // the vehicle on one line; its name split in two early
 };
@@ -2428,6 +2421,7 @@ RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t 
         SetBox("dm" + n, tx + bw + gap, endY, bw, driftH);
         r.driftRoom = bw - 16;
     }
+    r.driftText = static_cast<float>(driftH) * 0.98f; // (their capitals half the button's height: inside its frame)
     SetProp("dc" + n, "line-height", std::to_string(driftH - 4) + "dp");
     SetProp("dm" + n, "line-height", std::to_string(driftH - 4) + "dp");
     r.okX = tx;
@@ -2490,9 +2484,9 @@ void PlaceFrame(int reach) {
 }
 // The band's words: at 16:9 always their own size; elsewhere what fits beside the Back button and the game's curve
 // (its lower band drops about a third of the way across).
-void FitBand(int reach) {
+void FitBand(int reach, int exactRoom) {
     const front_end_layout::Frame f = front_end_layout::FrameFor(g_shape, reach);
-    FitText("band", g_shape.exact ? 10000 : f.bandRight - std::max(f.back + 330, g_shape.left + g_shape.width * 325 / 1000), 56.7f);
+    FitText("band", g_shape.exact ? exactRoom : f.bandRight - std::max(f.back + 330, g_shape.left + g_shape.width * 325 / 1000), 56.7f);
 }
 
 // A vehicle's name as two lines (a narrow panel's: at the space nearest the middle), or one.
@@ -2630,8 +2624,11 @@ void DrawChars(uint32_t joined) {
             }
         }
     }
-    SetText("band", "Character, vehicle, then drift.  Everyone at once.");
-    FitBand(reach);
+    // (Only while someone on this TV is on the drift step: the two differ in nothing the page shows.)
+    bool drifting = false;
+    for (uint32_t p = 0; p < 12; ++p) drifting |= (own >> p & 1u) != 0 && front_end::StageOf(p) == 2;
+    SetText("band", drifting ? "Modern: flick the stick to trick.  Classic: trick with the D-pad." : "");
+    FitBand(reach, 1180);
     int chip = 0;
     for (uint32_t p = 0; p < 12; ++p) {
         const bool other = g_perTv && !sides && !cards && (others >> p & 1u) != 0;
@@ -2757,8 +2754,8 @@ void DrawChars(uint32_t joined) {
             }
             FitText("vn" + n, rowA.vehicleRoom, vehicleText);
             FitText("vb" + n, rowA.vehicleRoom, vehicleText);
-            FitText("dc" + n, rowA.driftRoom, std::min(rowA.text, g_shape.exact && layout.style != front_end_layout::Panel::Lying ? 54.0f : 46.0f));
-            FitText("dm" + n, rowA.driftRoom, std::min(rowA.text, g_shape.exact && layout.style != front_end_layout::Panel::Lying ? 54.0f : 46.0f));
+            FitText("dc" + n, rowA.driftRoom, std::min(rowA.text, rowA.driftText));
+            FitText("dm" + n, rowA.driftRoom, std::min(rowA.text, rowA.driftText));
             continue;
         }
         LogPicture(p, model != 0 ? 1 : stage == 0 || far ? 2 : 3);
@@ -3033,7 +3030,7 @@ void DrawPanels(uint32_t joined, bool tvs) {
     // L beside the left panel's head (left of its flag), R past the right one's.
     SetBox("pL", at.left + (tvs ? at.leftKeyAlone : at.leftKey), 147);
     SetBox("pR", at.right + at.rightKey, 147);
-    std::string band = tvs ? "L / R: change screen.  A: OK.  B: undo." : "L / R: change team.  A: OK.  B: undo.  Y: random.";
+    std::string band = tvs ? "L / R: change screen." : "L / R: change team.  Y: random.";
     for (uint32_t k = 0; k < 2; ++k) {
         if (count[k] <= cap) continue;
         char text[96];
@@ -3367,17 +3364,20 @@ void DrawTable(bool over) {
     if (!over) {
         SetText("title", cupName + ": " + race + " " + std::to_string(cup.race) + " of " + std::to_string(cup.length));
         const int left = night.RacesLeft();
-        std::string band = cup.coins && front_end::CupTwist() != 0 ? std::string(kTwists[(front_end::CupTwist() - 1) % 5].name) + ".  " : "";
-        band += (left == 1 ? std::string("One") : std::to_string(left)) + " " + race + (left == 1 ? "" : "s") + " left";
-        if (!line) band += ".";
-        else if (canWin == 1) band += ": " + NightName(*night.Find(cup.rows[0].id), cup.rows[0].here) + " can't be caught.";
-        else band += ": the top " + std::to_string(canWin) + " can still win the cup.";
+        // (Who can still win, once someone can't: nothing before.)
+        std::string band;
+        if (line) {
+            band = cup.coins && front_end::CupTwist() != 0 ? std::string(kTwists[(front_end::CupTwist() - 1) % 5].name) + ".  " : "";
+            band += (left == 1 ? std::string("One") : std::to_string(left)) + " " + race + (left == 1 ? "" : "s") + " left";
+            if (canWin == 1) band += ": " + NightName(*night.Find(cup.rows[0].id), cup.rows[0].here) + " can't be caught.";
+            else band += ": the top " + std::to_string(canWin) + " can still win the cup.";
+        }
         SetText("band", band);
         FitBand(at.w + 60);
         return;
     }
     SetText("title", night.over ? "The night is over" : cupName + " is over");
-    SetText("band", night.over ? std::string("A: back to Join.") : std::string("Another cup, or the last one?  B: join or change characters."));
+    SetText("band", night.over ? "" : "B: join or change characters.");
     FitBand(at.w + 60);
     SetBox("cuS", at.sideX, 148, at.sideW, 492);
     const int leaders = nightLeaders;
@@ -3709,9 +3709,8 @@ void DrawCourses(uint32_t joined, bool two) {
     }
     char text[96];
     SetText("band", decided ? std::string(name(sh)) + "!"
-                    : in    ? std::string("The vote decides...")
-                    : bt    ? std::string("Everyone: pick an arena, A to vote.  B: take it back.  Y: random.")
-                               : std::string("Everyone: pick a course, A to vote.  B: take it back.  Y: random."));
+                    : in    ? std::string()
+                            : std::string("B: take it back.  Y: random."));
     const std::array<uint32_t, 5> rules = front_end::Rules();
     const uint32_t mode = front_end::Mode() % 4;
     if (bt) std::snprintf(text, sizeof(text), "Battle %u of %u   %s%s", front_end::SeriesRace(), front_end::SeriesRaces(), kRowOptions[0][mode], two ? "   Two TVs" : "");
