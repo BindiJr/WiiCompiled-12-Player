@@ -56,6 +56,9 @@ Mii.
 **Two TVs.** Each TV shows all 12 panels at the same size and place. Its own six players are bright, and the other
 TV's six are dimmed, as today.
 
+Dec 25: the other TV's players are at 0.627, the alpha the game draws an empty controller place at (160 of 255), every piece of the
+card (`.far` in `front_end_page.cpp`), and their rows and cards on Courses too, except the one under the roulette's light.
+
 **Drift buttons.** In 180-wide panels they stack (Classic over Modern). At 275 or wider they sit side by side.
 
 ### Reading "a 2 stack for each mii type"
