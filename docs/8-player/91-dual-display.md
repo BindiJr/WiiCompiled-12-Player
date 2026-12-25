@@ -92,6 +92,10 @@ on a TV got a quarter of it. Even splits, 2-4 players, 12 players and one TV tak
 - **HUD** (`OwnHud`): a TV with 1 or 2 players has the game's own 1- or 2-player controls and map. On the 4-player values
   the map lay over a lone player's kart. During a cup twist these TVs keep the grid's HUD: its solver places the coins. So do
   2x2 TVs then (8 as 4 + 4 too, `FourPlayerHud`): the coins lay over the place numbers there.
+- **Cost** at 9 as 6 + 3 (`Bench-Race.ps1`, 60 fps, 3 runs each, taking turns with main `d10b7132`; other programs used about
+  one thread): 10 views instead of 12, median game thread CPU 5.26 -> 4.41 ms per frame, GX worker 3.98 -> 3.21 ms, 59.9 fps.
+  One of the 3 runs stood still for about 7 s in all (one frame 2.4 s, no extra CPU) as a backup program started on the PC;
+  4 more races had no frame over about 10 ms while racing. Its cause is not proven.
 - **Still black:** 7 + 5 (12 players), one cell on each TV: both cameras would make 14 views, and 12 is the most.
 
 ## How it is built
