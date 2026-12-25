@@ -300,7 +300,7 @@ uint32_t PlaceRootOf(int32_t owner) {
 
 void PlaceTwistCoins14(uint32_t ctrl) {
     if (!TwistShown()) return;
-    if (g_hudPage != 0 || g_hud14Page == 0) {
+    if ((g_hudPage != 0 && !SmallSplit()) || g_hud14Page == 0) {
         if (ProbeOnce(ctrl, 1)) RT_LOGF("cup-twist", "hud14: ctrl %08X not placed: hudPage %08X hud14Page %08X%c", ctrl, g_hudPage, g_hud14Page, 10);
         return;
     }
@@ -321,8 +321,11 @@ void PlaceTwistCoins14(uint32_t ctrl) {
     // The HUD's canvas: 456 units high, as wide as the window's shape (the projection read during the update is another
     // pass's).
     const float halfH = 228.0f;
+    // (2-4 players on two TVs: the window is one TV, laid out as the game's own screen for the players on it.)
+    const bool split = SmallSplit();
     const float halfW = std::max(304.0f, halfH * SurfaceAspectNow());
-    const Rect r = Hud14Region(owner, screens, halfW, halfH);
+    const Rect r = split ? Hud14Region(g_split.index[owner], SmallLayout(UnevenSide(owner)), halfW, halfH)
+                         : Hud14Region(owner, screens, halfW, halfH);
     uint32_t countPane = 0, popPane = 0;
     InkBox countBox, popBox;
     bool placeLeft = true;

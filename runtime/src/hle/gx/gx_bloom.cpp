@@ -215,7 +215,35 @@ void GxBloomMarkLightmapCopy(bool inside) {
     SendPhase(inside ? kPhaseLightmapCopy : kPhaseNone);
 }
 
+bool EightViewSmallSplit(); // eight_view/divider.part.h
+
+namespace {
+// 2-4 players on two TVs (doc 91). The glow is built in the frame's bottom right corner. DrawImpl keeps what was there
+// and puts it back only on the frame's last screen (bit 4 of EGG's capture flags, _SDA_BASE_ - 27720: in the game's own
+// layouts that screen owns the corner); on any other it leaves the corner dark. With player 1 on TV 2 the corner belongs
+// to the first screen, so in the split every screen keeps it and puts it back.
+class KeepWorkCorner {
+public:
+    explicit KeepWorkCorner(uint32_t sdaBase) : flags_(sdaBase - 27720u), before_(0), on_(EightViewSmallSplit()) {
+        if (on_) {
+            before_ = Memory::Read32(flags_);
+            Memory::Write32(flags_, before_ | 4u);
+        }
+    }
+    ~KeepWorkCorner() {
+        if (on_) Memory::Write32(flags_, (Memory::Read32(flags_) & ~4u) | (before_ & 4u));
+    }
+    KeepWorkCorner(const KeepWorkCorner&) = delete;
+    KeepWorkCorner& operator=(const KeepWorkCorner&) = delete;
+
+private:
+    uint32_t flags_, before_;
+    bool on_;
+};
+} // namespace
+
 extern "C" void EGG_DrawPathBloom_DrawImpl_8021ccc0(CpuContext* ctx) {
+    const KeepWorkCorner corner(ctx->gpr[13]);
     const uint32_t self = ctx->gpr[3];
     const uint32_t pass = ctx->gpr[4] & 0xFFFFu;
     if (pass != 0 && pass != 2) {
