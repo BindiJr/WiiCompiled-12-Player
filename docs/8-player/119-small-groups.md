@@ -52,7 +52,15 @@ chosen the panel follows the card under the cursor. The slot order (6 karts, 6 b
 ## 4. The drift hint
 
 - "Classic" / "Modern" are sized to fit inside their buttons.
-- While anyone is on the drift step the bottom line reads **"Modern: Mario Kart 8 controls.  Classic: Wii controls."**
-  It fits at 16:9 at full size (1096 of 1180) and at 4:3 slightly smaller (910). The brief's wording is about 1430
-  wide, too long for one line. "Controls", not "drives like": Modern changes buttons, tricks and wheelies, not the
-  physics (doc 43).
+- While anyone is on the drift step the bottom line reads **"Modern: flick the stick to trick.  Classic: trick with the
+  D-pad."** On the other steps it is empty. It fits at 16:9 slightly under full size (1259 wide in 1180); at 4:3 it is
+  about 70% of full size.
+- Checked against doc 43 sections 9 to 12 and `simple_controls.h`. Modern is its own scheme, not Mario Kart 8's (the
+  first version of these mockups said so, wrongly, from section 8, which later rounds replaced). RB also tricks for
+  Classic if "Right bumper does tricks" is turned on in F10; it is off by default.
+
+## 5. Words on these pages
+
+The user's rule: no lines that explain what is evident. The bottom line starts empty; words only for a hidden button, a
+refusal, or a difference nobody can see. So: Teams and the standings between races have none, Courses keeps "B: take it
+back.  Y: random.", Cup is over keeps "B: join or change characters."

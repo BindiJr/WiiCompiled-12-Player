@@ -116,8 +116,7 @@ def garage(im, p, box, cols, vh, bh, bc, model_h):  # option A: the kart, the 12
 def save(im, n): im.convert('RGB').save(OUT + n); print(OUT + n)
 SIDES = [(30, 147, 590, 899), (1330, 147, 1890, 899)]
 
-HINT = 'Modern: Mario Kart 8 controls.  Classic: Wii controls.'
-PICK = 'Character, vehicle, then drift.  Everyone at once.'
+HINT = 'Modern: flick the stick to trick.  Classic: trick with the D-pad.'
 def a2():
     im = rosterless(C2, SIDES)
     for p, b in zip((1, 2), SIDES): garage(im, p, b, 6, 60, 36, 2, 0)
@@ -208,12 +207,12 @@ def votes(n):
         if n == 2:
             im.alpha_composite(pic, (x + 24, 604 + 74)); M.frame(im, (x + 21, 675, x + 421, 825), M.PCOL[p], 3); tx = x + 450
             M.put(im, M.tex('tt_%s_64x64' % FACES[p], h=64), tx + 30, 694); M.tag(im, tx + 104, 694, p); T(im, (tx + 156, 696), NAMED[p], SZ(28), M.WHITE, 'lm')
-            T(im, (tx, 764), course, SZ(26), st, 'lm', room=w - 460); T(im, (tx, 812), 'Voted' if voted else 'Choosing', SZ(22), M.FOCUS if voted else GREY, 'lm')
+            T(im, (tx, 764), course, SZ(26), st, 'lm', room=w - 460); T(im, (tx, 812), 'Voted' if voted else '', SZ(22), M.FOCUS if voted else GREY, 'lm')
         else:
             cx = x + w // 2; M.put(im, M.tex('tt_%s_64x64' % FACES[p], h=44), x + 38, 632); M.tag(im, x + 102, 632, p); T(im, (x + 152, 634), NAMED[p], SZ(24), M.WHITE, 'lm')
-            T(im, (x + w - 16, 634), 'Voted' if voted else 'Choosing', SZ(20), M.FOCUS if voted else GREY, 'rm')
+            T(im, (x + w - 16, 634), 'Voted' if voted else '', SZ(20), M.FOCUS if voted else GREY, 'rm')
             im.alpha_composite(pic, (cx - 197, 664)); M.frame(im, (cx - 200, 661, cx + 200, 811), M.PCOL[p], 3); T(im, (cx, 852), course, SZ(26), st, 'mm', room=w - 20)
-    save(im, 'courses-%dp.png' % n)
+    save(band(im, 'B: take it back.  Y: random.', cap, l=520), 'courses-%dp.png' % n)
 def courses2(): votes(2)
 def courses4(): votes(4)
 
@@ -238,10 +237,10 @@ def cards(im, n, r, x0, wide, over=False):
             if not ran: continue
             a, co = DONE[p][i]; T(im, (cp, y + 1), ORD(a), R, M.FOCUS if a == 1 else M.WHITE, 'rm'); T(im, (cg, y + 1), '+%d' % GP[a - 1], R, M.WHITE, 'rm'); coin(im, cc - (32 if narrow else 46), y, 26); T(im, (cc, y + 1), str(co), R, M.WHITE, 'rm')
         y = y1 - 62; t = total(p, r); T(im, (x + (16 if narrow else 40), y), str(t), SZ(44), st, 'lm'); T(im, (x + (24 if narrow else 48) + W(str(t), SZ(44)), y + 8), 'pts', SZ(24), st, 'lm')
-        T(im, (x + w - (16 if narrow else 40), y + 4), ('Wins the cup' if over else 'leads') if k == 0 else '%d behind' % (top - t), SZ(24), M.FOCUS if k == 0 else M.WHITE, 'rm')
+        T(im, (x + w - (16 if narrow else 40), y + 4), '' if k == 0 else '%d behind' % (top - t), SZ(24), M.FOCUS if k == 0 else M.WHITE, 'rm')
 def between(n):
     im = M.backdrop('Cup 1: race 3 of 4'); cards(im, n, 3, 60, 1800)
-    im = M.band(im, 'Bounty.  One race left: %s can still win the cup.' % ('both' if n == 2 else 'all 4')); save(im, 'between-races-%dp.png' % n)
+    save(im, 'between-races-%dp.png' % n)
 def between2(): between(2)
 def between4(): between(4)
 def over2():
@@ -250,7 +249,7 @@ def over2():
     M.put(im, M.tex('tt_%s_64x64' % FACES[w], h=54), 1500, 262); T(im, (1550, 262), NAMED[w], SZ(29), M.WHITE, 'lm'); d = ImageDraw.Draw(im)
     for y, a, b in ((440, 'Cups won', NAMED[w] + ' 1'), (570, 'Most coins', '%s %d' % (NAMED[2], sum(c for _, c in DONE[2])))): d.line((1320, y - 40, 1830, y - 40), fill=(150, 140, 70, 255), width=2); T(im, (1320, y), a, SZ(27), GREY, 'lm'); T(im, (1550, y), b, SZ(29), M.FOCUS, 'lm')
     M.plate(im, (1290, 656, 1860, 766), option=True, picked=True); T(im, (1575, 712), 'Next cup', SZ(44), M.LIT, 'mm'); M.plate(im, (1290, 776, 1860, 886), option=True); T(im, (1575, 832), 'Last cup: counts double', SZ(32), M.DIM, 'mm', room=550)
-    save(M.band(im, 'Another cup?  B: join or change characters.'), 'cup-over-2p.png')
+    save(M.band(im, 'B: join or change characters.'), 'cup-over-2p.png')
 
 # ---- Teams at 2 to 4: the places the CPUs fill --------------------------------------------------------------------------
 def teams2():
@@ -262,6 +261,6 @@ def teams2():
             if i == 0: M.plate(im, box, M.PCOL[p], lit=True); M.put(im, M.tex('tt_%s_64x64' % FACES[p], h=120), x + 98, y + 88); M.tag(im, x + 98, y + 172, p)
             else: M.plate(im, box); T(im, (x + 98, y + 100), 'CPU', SZ(28), GREY, 'mm')
         n = Image.new('RGBA', (110, 44), (10, 10, 12, 255)); im.alpha_composite(n, (x0 + 535, 160)); T(im, (x0 + 640, 183), '1 / 6', SZ(24), M.WHITE, 'rm')
-    save(im, 'teams-2p.png')
+    save(band(im, '', cap, l=640), 'teams-2p.png')
 if __name__ == '__main__':
     for n in sys.argv[1:] or ['a2', 'a3', 'a4', 'b2', 'c2', 'hint2', 'hint12', 'hint43', 'courses2', 'courses4', 'between2', 'between4', 'over2', 'teams2']: globals()[n]()
