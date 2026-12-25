@@ -473,6 +473,7 @@ void CupPageDone() { // the twist, the standings or Sudden death, timed out or s
     else NextRace();
 }
 void CupPagePress(uint32_t port, uint16_t now) {
+    if (g_fe.screen == kScreenStandings && (now & PAD_BUTTON_B) != 0) return HopToJoin(port); // (anyone's)
     if (port != Picker()) return;
     const bool a = (now & (PAD_BUTTON_A | PAD_BUTTON_START)) != 0;
     if (g_fe.screen != kScreenCupOver) {
@@ -561,6 +562,8 @@ void SuddenLeave(uint32_t seat) { // (they have left before it: with one leader 
     }
     RT_LOGF("eight-view", "front end: sudden death goes on with %u%c", JoinedCount(), 10);
 }
+void SplitsAfterLeaving(uint32_t was); // menu_front_end_hop.part.h, as the next
+void HopCarriedOn(uint32_t seat);
 void CarryOnWithout(uint32_t seat) {
     const uint32_t bit = 1u << seat, was = g_fe.joined;
     {
@@ -576,16 +579,10 @@ void CarryOnWithout(uint32_t seat) {
     g_cup.resumed = true; // (the racers after them move up a slot: the game's totals are written again)
     if (g_fe.mousePort == seat) g_fe.mousePort = Picker();
     // The others' teams and TVs as they were, unless a TV has nobody now: then the even split.
-    if (g_fe.teamsFor == was) g_fe.teamsFor = g_fe.joined;
-    if (g_fe.tvsFor == was) {
-        uint32_t before = 0, now = 0;
-        for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-            before |= (was >> p & 1u) << g_fe.tvOf[p] % 2;
-            now |= (g_fe.joined >> p & 1u) << g_fe.tvOf[p] % 2;
-        }
-        g_fe.tvsFor = now == before ? g_fe.joined : 0u;
-        if (g_fe.tvsFor == 0 && g_fe.screen == kScreenTvs) EvenTvs(), g_fe.ready = 0;
-    }
+    const bool tvs = g_fe.tvsFor == was;
+    SplitsAfterLeaving(was);
+    if (tvs && g_fe.tvsFor == 0 && g_fe.screen == kScreenTvs) EvenTvs(), g_fe.ready = 0;
+    HopCarriedOn(seat);
     RT_LOGF("eight-view", "front end: player %u has left (%u in)%c", seat + 1, JoinedCount(), 10);
     if (JoinedCount() < 2) {
         if (g_fe.screen == kScreenLobby) g_feNext = nullptr, g_fe.nextIn = 0; // (Go was on its way)

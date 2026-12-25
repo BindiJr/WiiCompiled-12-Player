@@ -87,6 +87,7 @@ uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height);
 bool ModelShown(uint32_t port);
 bool PoseFits(uint32_t port, bool riding);
 uint32_t PickerPort();
+bool CoursesBackToJoin(); // (after a race: B, with no vote in, goes to Join)
 uint32_t SeriesRace();
 uint32_t SeriesRaces();
 uint32_t DriftOf(uint32_t port);
@@ -3759,7 +3760,7 @@ void DrawTable(bool over) {
             if (canWin == 1) band += ": " + NightName(*night.Find(cup.rows[0].id), cup.rows[0].here) + " can't be caught.";
             else band += ": the top " + std::to_string(canWin) + " can still win the cup.";
         }
-        SetText("band", band);
+        SetText("band", band + (band.empty() ? "" : band.back() == '.' ? "  " : ".  ") + "B: join or leave.");
         FitBand(at.w + 60);
         return;
     }
@@ -4121,7 +4122,7 @@ void DrawCourses(uint32_t joined, bool two) {
     char text[96];
     SetText("band", decided ? std::string(name(sh)) + "!"
                     : in    ? std::string()
-                            : std::string("B: take it back.  Y: random."));
+                            : std::string(front_end::CoursesBackToJoin() ? "Y: random.  B: take it back.  B again: join or leave." : "B: take it back.  Y: random."));
     const std::array<uint32_t, 5> rules = front_end::Rules();
     const uint32_t mode = front_end::Mode() % 4;
     if (bt) std::snprintf(text, sizeof(text), "Battle %u of %u   %s%s", front_end::SeriesRace(), front_end::SeriesRaces(), kRowOptions[0][mode], two ? "   Two TVs" : "");

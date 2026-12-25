@@ -420,6 +420,7 @@ void DropMiiModel(CpuContext* ctx, uint32_t p) {
 // two of them as 100 * one + the other (307: players 3 and 7; with MKW_TEST_NIGHT_LEVEL=68 and three sets a tied night).
 // 20 + N there: people join until N are in (28: up to 8; 3203: player 3 leaves, then up to 12), with a picture of
 // Characters & Vehicles before anyone picks (fe-late-join-NN).
+// hop,...: between two races (menu_front_end_hop.part.h HopTest).
 // Test switch MKW_TEST_CUP_RULES=1 (with the sets test, two races a cup): after the first race Join instead of the standings,
 // as after a Quit; there Races, the twist and Mode are changed and put back by player 1's presses, a picture of each
 // (fe-cup-rules-N), then Go: the cup must go on. Returns true while it runs.
@@ -485,7 +486,7 @@ void FrontEndSetsTest() {
         }
         return;
     }
-    if (f < 90 || f % 30 != 0 || PageChanging()) return;
+    if (f < 90 || f % 30 != 0 || PageChanging() || HopTest()) return;
     if (g_fe.screen == 0) {
         static uint32_t s_leave = EnvU("MKW_TEST_LEAVE", 0);
         if (const uint32_t port = s_leave % 100; port > 1 && port <= PAD_MAX_CONTROLLERS) {
