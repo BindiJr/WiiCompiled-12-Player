@@ -893,9 +893,15 @@ bool DirectTvCamera(uint32_t scenario, uint32_t cameras, uint32_t players) {
 }
 
 // Two displays: the TV screen on a display with 3 players does what the game's own 3-player race does there: the
-// course camera on that display's players in turn, kTvSwitchSteps each. (The others are the director's.)
+// course camera on that display's players in turn, kTvSwitchSteps each. (The others are the director's.) A player the director's TV
+// screen on the other display is showing is passed over, so the two never show the same shot.
 void RotateDisplayCameras() {
     const mkw::RaceCameraMgr mgr = mkw::RaceCameraMgr::Get();
+    static std::array<uint32_t, 2> s_turn{}, s_since{}; // per display: whose turn, and from which step
+    if (g_tvSteps == 0) {
+        s_turn = {};
+        s_since = {};
+    }
     for (uint32_t tv = g_tvFirst; tv < g_state.screens; ++tv) {
         const int display = DisplayOfScreen(tv);
         std::array<uint32_t, 3> on{};
@@ -911,15 +917,40 @@ void RotateDisplayCameras() {
         if (n != on.size()) {
             continue;
         }
-        const uint32_t player = on[g_tvSteps / kTvSwitchSteps % on.size()];
-        const int32_t racer = ScreenRacerAt(player);
         const mkw::RaceCamera camera = mgr.Camera(tv);
-        if (!camera || racer < 0) {
+        if (!camera || display > 1) {
+            continue;
+        }
+        uint32_t& turn = s_turn[static_cast<uint32_t>(display)];
+        uint32_t& since = s_since[static_cast<uint32_t>(display)];
+        bool changed = g_tvSteps == 0;
+        const auto shownElsewhere = [&](int32_t racer) {
+            for (uint32_t other = g_tvFirst; other < g_state.screens; ++other) {
+                const mkw::RaceCamera cam = other != tv ? mgr.Camera(other) : mkw::RaceCamera(0);
+                if (cam && static_cast<int32_t>(cam.Racer().Get()) == racer) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        if (g_tvSteps - since >= kTvSwitchSteps) {
+            turn = (turn + 1) % static_cast<uint32_t>(on.size());
+            since = g_tvSteps;
+            changed = true;
+        }
+        for (size_t k = 0; k < on.size() && shownElsewhere(ScreenRacerAt(on[turn])); ++k) {
+            turn = (turn + 1) % static_cast<uint32_t>(on.size());
+            since = g_tvSteps;
+            changed = true;
+        }
+        const uint32_t player = on[turn];
+        const int32_t racer = ScreenRacerAt(player);
+        if (racer < 0) {
             continue;
         }
         camera.Racer().Set(static_cast<int8_t>(racer));
         static uint32_t s_seen = 0;
-        if (g_tvSteps % kTvSwitchSteps == 0 && s_seen < 8) {
+        if (changed && s_seen < 8) {
             ++s_seen;
             RT_LOGF("eight-view", "dual display: screen %u, the course camera, follows player %u (racer %d)%c", tv + 1u, player + 1u,
                     racer + 1, 10);
