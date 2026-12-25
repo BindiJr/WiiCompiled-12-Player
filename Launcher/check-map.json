@@ -119,7 +119,7 @@
     "FECOIN3": {"feature": "Coin Runners, 3 players with CPUs", "secs": 67, "start": "front end", "players": 3, "screens": 8, "tvs": 1, "mode": "coin", "cpus": "on", "twist": "no", "runs": 3},
     "FETEAM6": {"feature": "team race 3 v 3, CPUs off, with a cup twist", "secs": 71, "start": "front end", "players": 6, "screens": 6, "tvs": 1, "mode": "teams", "cpus": "off", "twist": "6 racers", "runs": 2},
     "FEBATTLE10": {"feature": "balloon battle, 10 on two TVs, CPUs off", "secs": 71, "start": "front end", "players": 10, "screens": 12, "tvs": 2, "mode": "battle", "cpus": "off", "twist": "no", "runs": 2},
-    "FECOIN5": {"feature": "Coin Runners, 5 on two TVs, CPUs off", "secs": 70, "start": "front end", "players": 5, "screens": 8, "tvs": 2, "mode": "coin", "cpus": "off", "twist": "no", "runs": 2},
+    "FECOIN5": {"feature": "Coin Runners, 5 on two TVs, CPUs off", "secs": 70, "start": "front end", "players": 5, "screens": 5, "tvs": 2, "mode": "coin", "cpus": "off", "twist": "no", "runs": 2},
     "FE2": {"feature": "2 players from our pages", "start": "front end", "players": 2, "screens": 2, "tvs": 1, "mode": "race", "cpus": "on", "twist": "no", "secs": 44, "runs": 4},
     "CARDS2": {"feature": "2 players: vehicles and bars, vote cards, cup cards", "start": "front end", "players": 2, "screens": 8, "tvs": 1, "mode": "race", "cpus": "on", "twist": "12 racers", "secs": null, "runs": 0},
     "CARDS3": {"feature": "3 players: vehicles and bars, vote cards, cup cards over a cup of 8", "start": "front end", "players": 3, "screens": 8, "tvs": 1, "mode": "race", "cpus": "on", "twist": "12 racers", "secs": null, "runs": 0},
