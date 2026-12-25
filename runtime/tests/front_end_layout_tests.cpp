@@ -36,7 +36,7 @@ void CheckGarage(const Shape& s, int players, const Chars& c) {
         }
         for (int i = 0; i < kGarageBars; ++i) {
             all.push_back(GarageBar(g, i));
-            if (all.back().w < 160 || all.back().h < 26) Fail("garage: a bar too small", s.width, players, all.back());
+            if (all.back().w < 120 || all.back().h < 29) Fail("garage: a bar too small", s.width, players, all.back());
         }
         for (size_t i = 0; i < all.size(); ++i) {
             const Rect& a = all[i];

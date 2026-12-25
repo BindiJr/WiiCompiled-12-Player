@@ -539,9 +539,27 @@ img.model { width: 116dp; height: 116dp; }
 .gcell.on { border: 2dp #6c6c72; }
 .gcell img { opacity: 0.45; }
 .gcell.on img, .gcell.pl img { opacity: 1; }
-.gbar { border: 2dp #6c6c72; background-color: #08080a; }
-.gfill { left: 1dp; top: 1dp; }
-.gword { left: 10dp; top: 0dp; }
+/* A stat: the game's control common_w099_machine_ability, at its one-player page's size at 1080 lines, shrunk as a whole
+   (.gplate; front_end_layout.h Garage::barScale). The plate and its shadow: the game's one corner texture, mirrored, drawn
+   as the layout does, 2.25 x its texels across and 0.75 down. The groove: the plate's inside. The line: tt_ability_graph
+   times the vertex colours (.gline.pN), as long as the value. */
+@spritesheet ability {
+  src: game://Scene/UI/MenuMulti.szs/control/timg/tt_window_vol1.tpl;
+  resolution: 1x;
+  ab-c: 0px 0px 7px 7px;
+  ab-t: 6px 0px 1px 7px;
+  ab-l: 0px 6px 7px 1px;
+  ab-m: 5px 5px 1px 1px;
+}
+.gplate { left: 0dp; width: 246dp; height: 30dp; transform-origin: 0dp 0dp; }
+.gframe, .gshadow { left: 0dp; top: 0dp; width: 109.33dp; height: 32dp; transform-origin: 0dp 0dp; transform: scale(2.25, 0.75);
+          decorator: tiled-box(ab-c, ab-t, ab-c flip-horizontal, ab-l, ab-m, ab-l flip-horizontal,
+                               ab-c flip-vertical, ab-t flip-vertical, ab-c rotate-180); }
+.gframe { image-color: #515151; }
+.gshadow { top: 5dp; image-color: #000000; }
+.ggroove { left: 21.5dp; top: 5.8dp; width: 202.5dp; height: 12.8dp; decorator: horizontal-gradient(#3e3e3e #0b0b0b); }
+.gline { left: 21.5dp; top: 5.8dp; height: 5.4dp; }
+.gword { left: 0dp; top: 0dp; color: #cbcbcb; transform: skewX(-11.3deg); }
 /* The slanted look (MKW_FRONT_END_LOOK=slant, doc 102 section 8.4): as the game's pages, whole stacks of buttons turn
    a few degrees and step over each other on the flag; the buttons themselves stay square. */
 #page.slant #lstack { transform: rotate(-1.5deg); transform-origin: 1000dp 560dp; }
@@ -867,8 +885,10 @@ std::string PageRml() {
         css += buf;
         std::snprintf(buf, sizeof(buf), ".own.vcard.p%d .ov { border: 3dp %s; }\n", p + 1, Hex(c, 1, "").c_str());
         css += buf;
-        std::snprintf(buf, sizeof(buf), ".gfill.p%d { decorator: repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp), vertical-gradient(%s %s); }\n",
-                      p + 1, Hex(c, 0.86, "").c_str(), Hex(c, 0.72, "").c_str());
+        const auto pale = [&](size_t k) { return static_cast<int>(std::lround(static_cast<double>(c[k]) + (255.0 - static_cast<double>(c[k])) * 0.63)); };
+        std::snprintf(buf, sizeof(buf), ".gline.p%d { decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_ability_graph_00.tpl#shade), "
+                      "linear-gradient(90deg, #%02x%02x%02x 0%%, #%02x%02x%02x 35%%, %s 100%%); }\n",
+                      p + 1, pale(0), pale(1), pale(2), pale(0), pale(1), pale(2), Hex(c, 1, "").c_str());
         css += buf;
         std::snprintf(buf, sizeof(buf),
                       ".pbox.pad.p%d { border: 3dp %s; decorator: repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp), vertical-gradient(#141416dc #0c0c0edc); }\n"
@@ -2590,8 +2610,9 @@ void DrawGarage(int k, uint32_t p, const front_end_layout::Rect& panel, bool far
             r += "<div class=\"garage hide\" id=\"gar" + N(i) + "\">";
             for (int v = 0; v < front_end_layout::kGarageSlots; ++v) r += "<div class=\"gcell\" id=\"gv" + N(i * 12 + v) + "\"><img id=\"gi" + N(i * 12 + v) + "\" src=\"\"/></div>";
             for (int b = 0; b < front_end_layout::kGarageBars; ++b) {
-                r += "<div class=\"gbar\" id=\"gb" + N(i * 12 + b) + "\"><div class=\"gfill\" id=\"gf" + N(i * 12 + b) + "\"></div><div class=\"gword t-white\" id=\"gw" + N(i * 12 + b) + "\">" +
-                     vehicle_stats::kNames[static_cast<size_t>(b)] + "</div></div>";
+                const std::string id = N(i * 12 + b);
+                r += "<div class=\"gbar\" id=\"gb" + id + "\"><div class=\"gplate\" id=\"gp" + id + "\"><div class=\"gshadow\"></div><div class=\"gframe\"></div><div class=\"ggroove\"></div>" +
+                     "<div class=\"gline\" id=\"gf" + id + "\"></div></div><div class=\"gword t-white\" id=\"gw" + id + "\">" + vehicle_stats::kNames[static_cast<size_t>(b)] + "</div></div>";
             }
             r += "</div>";
         }
@@ -2623,11 +2644,18 @@ void DrawGarage(int k, uint32_t p, const front_end_layout::Rect& panel, bool far
         SetClass("gb" + id, "hide", !table.read);
         const front_end_layout::Rect c = front_end_layout::GarageBar(g, b);
         SetBox("gb" + id, c.x, c.y, c.w, c.h);
-        SetClasses("gf" + id, "gfill" + colour);
-        SetBox("gf" + id, 1, 1, static_cast<int>(std::lround(static_cast<float>(c.w - 6) * bars[static_cast<size_t>(b)])), c.h - 6);
-        SetBox("gw" + id, 10, 0, c.w - 24, c.h - 4);
-        SetProp("gw" + id, "line-height", std::to_string(c.h - 4) + "dp");
-        FitText("gw" + id, c.w - 24, std::min(static_cast<float>(c.h) * 1.22f, 42.0f));
+        const float scale = g.barScale;
+        char text[64];
+        const auto dp = [&](float v) { return std::snprintf(text, sizeof(text), "%.2fdp", v), std::string(text); };
+        SetProp("gp" + id, "top", dp(front_end_layout::kStatPlateY * scale));
+        std::snprintf(text, sizeof(text), "scale(%.4f)", scale);
+        SetProp("gp" + id, "transform", text);
+        SetClasses("gf" + id, "gline" + colour);
+        SetProp("gf" + id, "width", dp(202.5f * std::clamp(bars[static_cast<size_t>(b)], 0.0f, 1.0f)));
+        const int wordH = static_cast<int>(std::lround(24.0f * scale)); // (its capitals' feet 5 above the plate)
+        SetBox("gw" + id, 0, 0, c.w + 8, wordH);
+        SetProp("gw" + id, "line-height", std::to_string(wordH) + "dp");
+        FitText("gw" + id, c.w, 48.4f * scale);
     }
 }
 

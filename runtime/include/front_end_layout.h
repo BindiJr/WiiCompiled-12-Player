@@ -335,40 +335,62 @@ constexpr Rect PanelRect(const Chars& c, int players, int index) {
     return {x + (within % c.perRow) * (c.panelW + c.gap), c.top + line * (c.panelH + c.gap), c.panelW, c.panelH};
 }
 
-// A panel with the garage (2 to 4 players): the model over the names, the 12 vehicles, the seven bars, the drift buttons;
+// A panel with the garage (2 to 4 players): the model over the names, the 12 vehicles, the seven stats, the drift buttons;
 // a low, wide panel (4:3 with two players) has the names under the model at the left and the rest at the right. In the
 // panel's own dp.
+// The stats are the game's own control (common_w099_machine_ability) at its one-player page's size at 1080 lines, shrunk
+// evenly by barScale: a word standing on a plate, a row every kStatPitch. In a wide panel one column beside the model, as
+// that page has them; else under the vehicles, in one column, or two with the second half a row lower, as its two-player
+// page has them (Speed, Acceleration, Drift, Mini-Turbo at the left).
 constexpr int kGarageSlots = 12, kGarageBars = 7;
+constexpr float kStatW = 246, kStatPlateY = 30, kStatPlateH = 24, kStatH = 59, kStatPitch = 71; // (kStatH: with the plate's shadow)
 struct Garage {
     Rect model, name, vehicle;  // the model's area; the character's name; the vehicle's
     Rect grid, bars, drift;
     int columns = 6, cellH = 60; // the vehicles
-    int barColumns = 2, barH = 36;
+    bool staggered = false;      // the stats in two columns
+    float barScale = 1, barPitch = kStatPitch;
     int gap = 6;
     float nameText = 64, vehicleText = 42;
 };
+constexpr int StatsHeight(const Garage& g) {
+    return static_cast<int>(((kGarageBars - 1) * g.barPitch / (g.staggered ? 2.0f : 1.0f) + kStatH) * g.barScale) + 1;
+}
 constexpr Garage GarageFor(int W, int H) {
     Garage g;
-    const bool low = H < 600, lying = low && W >= 600;
+    const bool low = H < 600, lying = low && W >= 600, beside = !low && W >= 460;
     const int pad = W > 400 ? 12 : 8, driftH = low ? 38 : 42;
     const int x = lying ? W / 2 : pad, w = W - pad - x;
-    g.columns = lying ? 4 : low || W >= 460 ? 6 : W >= 330 ? 4 : 3;
-    g.cellH = lying ? 50 : low ? 40 : g.columns == 6 ? 60 : g.columns == 4 ? 52 : 44;
-    g.barColumns = lying || (!low && W < 344) ? 1 : 2; // (a bar holds "Acceleration")
-    g.barH = lying ? 28 : low ? 26 : W >= 460 ? 36 : g.barColumns == 1 ? 28 : 30;
-    g.gap = g.barColumns == 1 || low ? 4 : 6;
+    g.columns = lying ? 4 : low || W >= 460 ? 6 : 4;
+    g.cellH = lying ? 50 : low ? 40 : g.columns == 6 ? 60 : W >= 330 ? 52 : 40;
+    g.gap = low || W < 330 ? 4 : 6;
     const int nameH = low && !lying ? 38 : W >= 340 ? 52 : 44, vehicleH = low && !lying ? 30 : W >= 340 ? 36 : 32;
     g.nameText = low && !lying ? 40.0f : W >= 340 ? 58.0f : 48.0f;
     g.vehicleText = low && !lying ? 30.0f : W >= 340 ? 38.0f : 33.0f;
-    const int rows = kGarageSlots / g.columns, lines = (kGarageBars + g.barColumns - 1) / g.barColumns;
-    const int gridH = rows * (g.cellH + g.gap) - g.gap, barsH = lines * (g.barH + g.gap) - g.gap;
+    const int rows = kGarageSlots / g.columns, gridH = rows * (g.cellH + g.gap) - g.gap;
     g.drift = {x, H - pad - driftH, w, driftH};
-    g.bars = {x, g.drift.y - 8 - barsH, w, barsH};
-    g.grid = {x, g.bars.y - 8 - gridH, w, gridH};
+    g.staggered = !beside && (low || W >= 330);
+    // (Rows closed up where there is little height: the words keep their size.)
+    g.barPitch = beside ? kStatPitch : lying ? 64.0f : low ? 58.0f : g.staggered ? kStatPitch : 67.5f;
+    const float across = static_cast<float>(w - 10) / (2.0f * kStatW);
+    g.barScale = beside ? 0.835f : lying ? std::min(0.68f, across) : low ? std::min(0.5f, across) : g.staggered ? std::min(0.72f, across) : 0.6f;
+    const int barsH = StatsHeight(g), barsW = g.staggered ? w : static_cast<int>(kStatW * g.barScale) + 1;
+    if (beside) {
+        g.grid = {x, g.drift.y - 8 - gridH, w, gridH};
+        g.bars = {x + 6, 50, barsW, barsH};
+    } else {
+        g.bars = {x + (w - barsW) / 2, g.drift.y - 8 - barsH, barsW, barsH};
+        g.grid = {x, g.bars.y - (low ? 8 : 10) - gridH, w, gridH};
+    }
     const int foot = lying ? H - pad : g.grid.y - 8, nx = pad, nw = lying ? x - 2 * pad : w;
     g.vehicle = {nx, foot - vehicleH, nw, vehicleH};
     g.name = {nx, g.vehicle.y - 2 - nameH, nw, nameH};
     g.model = {nx, 44, nw, g.name.y - 6 - 44}; // (under the player's tag and name tag)
+    if (beside) {
+        g.model.x = g.bars.Right() + 4;
+        g.model.w = W - pad - g.model.x;
+        g.model.h -= 22;
+    }
     return g;
 }
 // Vehicle `slot`'s cell: 0-5 the karts, 6-11 the bikes, read in rows. With only the standard kart and bike allowed
@@ -378,10 +400,11 @@ constexpr Rect GarageCell(const Garage& g, int slot, bool two = false) {
     const int c = at % columns, left = (g.grid.w + g.gap) * c / columns, right = (g.grid.w + g.gap) * (c + 1) / columns;
     return {g.grid.x + left, g.grid.y + (two ? 0 : at / columns * (g.cellH + g.gap)), right - left - g.gap, two ? g.grid.h : g.cellH};
 }
-// Bar `i`: down the first column, then the second (seven in two: four and three).
+// Stat `i`'s row: its word and the plate it stands on.
 constexpr Rect GarageBar(const Garage& g, int i) {
-    const int lines = (kGarageBars + g.barColumns - 1) / g.barColumns, w = (g.bars.w - (g.barColumns - 1) * g.gap) / g.barColumns;
-    return {g.bars.x + i / lines * (w + g.gap), g.bars.y + i % lines * (g.barH + g.gap), w, g.barH};
+    const int rowW = static_cast<int>(kStatW * g.barScale), side = g.staggered && i % 2 != 0 ? g.bars.w - rowW : 0;
+    return {g.bars.x + side, g.bars.y + static_cast<int>(static_cast<float>(i) * g.barPitch * g.barScale / (g.staggered ? 2.0f : 1.0f)),
+            rowW, static_cast<int>(kStatH * g.barScale)};
 }
 // The stick on the vehicle step: across a row round to its other end, up and down a column round.
 constexpr int GarageMove(int columns, int slot, int across, int down) {
