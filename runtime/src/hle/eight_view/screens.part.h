@@ -407,7 +407,15 @@ void ComputeDualSplit(const GridShape& base) {
         }
         ++n[d];
     }
-    FillDualSplit(base, half, n);
+    // 8 players as 7 + 1: the 4x2 with 7 has a free cell, which gets a ninth screen, a TV screen, as 7 players on one
+    // display have one there.
+    GridShape shape = base;
+    if (screens == kBankedScreens && (n[0] == 7 || n[1] == 7)) {
+        const uint32_t d = n[0] == 7 ? 0u : 1u;
+        half[shape.screens++] = static_cast<int32_t>(d);
+        ++n[d];
+    }
+    FillDualSplit(shape, half, n);
 }
 // 2-4 players on two displays from our front end: only their own screens, each on the display its player chose, no CPU's
 // or TV screen (ActivateSmallSplit). False when a display has nobody or a player has no choice: nothing is split.
@@ -899,6 +907,11 @@ void Activate() {
     if (const GridShape* base = GridFor(state.screens); base != nullptr) {
         ComputeDualSplit(*base); // (before anything asks for a cell: RaceGrid and CellAt follow it)
     }
+    const bool splitCamera = g_split.uneven && g_split.grid.screens > state.screens; // (7 + 1: the free cell's TV screen)
+    if (splitCamera) {
+        state.screens = g_state.screens = g_split.grid.screens;
+        raceScenario.ScreenCount().Set(static_cast<uint8_t>(state.screens));
+    }
     if (DualDisplay() && g_split.uneven) {
         AuroraSetDualCanvas(true);
         RT_LOGF("eight-view", "dual display: %u screens, uneven: %u left (%ux%u), %u right (%ux%u)%c", state.screens,
@@ -922,7 +935,9 @@ void Activate() {
     // The TV screens: with the six-screen switch, every screen past players 5-N's. Past 8 screens, every screen
     // past the 9-12 pick's players (10 players on 12 screens: 2, 11 players: 1).
     g_tvFirst = 0xFF;
-    if (SixScreenSwitch() && PadsForSpectators() && state.screens <= kBankedScreens) {
+    if (splitCamera) {
+        g_tvFirst = state.screens - 1;
+    } else if (SixScreenSwitch() && PadsForSpectators() && state.screens <= kBankedScreens) {
         const uint32_t first = state.nativeScreens + PadSlotCount();
         if (first < state.screens) {
             g_tvFirst = first;
@@ -1524,7 +1539,10 @@ extern "C" void RaceCameraMgr_ct_805a8468(CpuContext* ctx) {
     const mkw::RaceCameraMgr mgr = mkw::RaceCameraMgr::Get();
     std::string racers;
     for (uint32_t s = kBankedScreens; s < g_state.screens; ++s) {
-        const int32_t racer = ScreenRacerAt(s);
+        int32_t racer = ScreenRacerAt(s);
+        if (racer < 0 && IsTvScreen(s)) {
+            racer = ScreenRacerAt(0); // (no CPU of its own: player 1 until the director's first shot)
+        }
         if (const mkw::RaceCamera camera = mgr.Camera(s); camera && racer >= 0) {
             camera.Racer().Set(static_cast<int8_t>(racer));
         }
