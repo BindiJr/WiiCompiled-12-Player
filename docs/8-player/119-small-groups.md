@@ -108,5 +108,6 @@ for the line, `#shade` in `front_end_art.cpp`). `front_end_layout.h` `StatRowFor
 ## 5. Words on these pages
 
 The user's rule: no lines that explain what is evident. The bottom line starts empty; words only for a hidden button, a
-refusal, or a difference nobody can see. So: Teams and the standings between races have none, Courses keeps "B: take it
-back.  Y: random.", Cup is over keeps "B: join or change characters."
+refusal, or a difference nobody can see. So: Teams has none, Courses keeps "B: take it back.
+Y: random.", Cup is over keeps "B: join or change characters.", and between races the cup's twist stands by its name alone
+(the user, Dec 24), with who can still win once someone can't.
