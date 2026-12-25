@@ -41,6 +41,25 @@ the players on it**: 1 player full screen, 2 one above the other, 3 or 4 in quar
   corner belongs to an earlier screen and stayed dark (a block at the bottom right). In this split every screen puts it back.
   Half-height views use a corner below the picture, so they never showed it.
 
+### Comparison with main (Dec 25, 2026)
+
+Branch merged with main `a658c001`, against main's own build, `MKW_RACE_DETERMINISTIC=1 MKW_FRAMERATE=60` (main repeats
+itself exactly with these: 12 of 12; without them the crowd and the battle timer's last digits differ every run).
+Pictures at race steps 60, 300, 900 and 1500. **0 pixels different in every one:**
+
+| Where | What | Pictures |
+|---|---|---|
+| One TV, 2-4 players | race, twist, battle, Coin Runners (Luigi Circuit; battle on its arena), Rainbow Road | 12 each |
+| One TV, 2-4 players | fall sweep held halfway (`MKW_EXP_WIPE_FRAME=0.5`) | 6 |
+| Two TVs | FETV9 + FETV11 on Luigi Circuit and on Rainbow Road | 8 each |
+| Two TVs | FECOIN5, SCREENS48, SCREENS2 | 3, 6, 3 |
+
+- **Not a strong-glow test:** Rainbow Road (0x0D) draws no glow with 2 or more views (0 bloom cells in the log;
+  `MKW_GLOW=original` and `clean` give the same picture). Still to do on DK Summit: `MKW_FRONT_END_COURSE=0x06`
+  (`MKW_CHECK_COURSE` does nothing in a race started from our menus).
+- **Three players on one of the TVs (1 + 3):** the fourth quarter is black. On one TV, the game's 3-player race shows a
+  course camera there. Open: whether to draw it in the split too.
+
 ## How it is built
 
 | Part | Where | What |
