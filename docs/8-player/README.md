@@ -133,6 +133,7 @@ not reused or renumbered.
 | [116](116-podium.md) | The podium after a cup | The game's award ceremony after every cup in the cup's own order, coins included; what the game does per mode, how it gets our totals, checks | prototype, `w/podium`, Dec 23, 2026 |
 | [117](117-minimap-at-9-players.md) | The minimap at 9 players | Where the map sits at every count; 9 is the only one-TV grid with it wholly on one player; the mockups; no map is drawn in the 3x3 grid or while a cup twist is on, `MKW_MINIMAP_9P=1` brings it back | built (w/minimap-9p) |
 | [118](118-picked-checks.md) | Picked checks: 10-15 minutes per merge, everything overnight | `Merge-Branch -Checks auto` picks cases by what changed (`Pick-Checks.ps1`, `check-map.json`), `Overnight-Check.ps1` runs all; the last 12 merges replayed; which cases to combine, unit tests, missing pairs of settings | built on `w/fast-checks`, opt-in |
+| [119](119-small-groups.md) | Our menus with 2 to 4 players (survey, mockups) | Which pages are empty; all 12 vehicles and the game's own stat bars on Characters & Vehicles; a card per player on Courses and the standings; the Modern / Classic hint | waiting for the user's pick |
 
 Other files here: `aurora-buffer-sizes.patch` and `aurora-render-worker-busy.patch` (aurora patches kept for
 reference), `51-mod-support-poc/` (proof-of-concept scripts for doc 51), no `images/` folder: game screenshots are kept out of the repo since Dec 10, 2026 (docs name the picture that was there).
