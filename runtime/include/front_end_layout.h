@@ -398,7 +398,9 @@ constexpr Garage GarageFor(int W, int H) {
     const int foot = lying ? H - pad : g.grid.y - 8, nx = pad, nw = lying ? x - 2 * pad : w;
     g.vehicle = {nx, foot - vehicleH, nw, vehicleH};
     g.name = {nx, g.vehicle.y - 2 - nameH, nw, nameH};
-    g.model = {nx, 44, nw, g.name.y - 6 - 44}; // (under the player's tag and name tag)
+    // (Under the player's tag and name tag; in a tall narrow panel beside the tag, where only the tallest heads reach.)
+    const int modelY = low || beside ? 44 : 18;
+    g.model = {nx, modelY, nw, g.name.y - 6 - modelY};
     if (beside) {
         g.model.x = g.bars.Right() + 4;
         g.model.w = W - pad - g.model.x;

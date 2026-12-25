@@ -1156,7 +1156,7 @@ std::string PageRml() {
             table += "<div class=\"cell\" id=\"cdr" + m + "\"></div><div id=\"cdc" + m + "\"></div><div id=\"cdq" + m + "\"></div><div id=\"cdg" + m + "\"></div><img id=\"cdi" + m + "\" src=\"" + kCoin +
                      "\"/><div id=\"cdo" + m + "\"></div>";
         }
-        table += "<div id=\"cdO" + n + "\"></div><div id=\"cdU" + n + "\"></div><div id=\"cdG" + n + "\"></div></div>\n";
+        table += "<div id=\"cdO" + n + "\"></div><div id=\"cdU" + n + "\"></div><div id=\"cdG" + n + "\"></div><div id=\"cdH" + n + "\"></div></div>\n";
     }
     table += "<div class=\"hide\" id=\"cuLine\"></div><div class=\"opt cside2\" id=\"cuS\"><div class=\"cm t-lit\" id=\"cuH\" style=\"top: 14dp; font-size: 64dp; line-height: 60dp;\"></div>"
              "<div class=\"hr\" id=\"cuL0\"></div><div class=\"hr\" id=\"cuL1\"></div>"
@@ -1424,7 +1424,7 @@ void CheckClicks(const char* page) {
         const Rml::String& id = e->GetId();
         uint32_t n = 0;
         bool button = id == "start" || id == "go" || id == "rulesbtn" || id == "playersbtn" || id == "back";
-        for (const char* prefix : {"o", "rl", "rr", "vl", "vr", "al", "ar", "dc", "dm", "row", "card", "course", "arena", "cubtn", "yc", "pal", "yb"}) {
+        for (const char* prefix : {"o", "rl", "rr", "vl", "vr", "al", "ar", "dc", "dm", "gv", "row", "card", "course", "arena", "cubtn", "yc", "pal", "yb"}) {
             button = button || IdNumber(id, prefix, n);
         }
         if (!button || !e->IsVisible(true)) continue;
@@ -3547,19 +3547,18 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
         // (Narrow cards: two short lines, not one too small to read.)
         const bool sudden = nightEnd && t.words != nullptr && std::string_view(t.words) != "left";
         const bool lines = c.two && (sudden || (!nightEnd && t.here && t.gap > 0));
-        const std::string behind = lines ? (sudden ? std::string("sudden\ndeath") : std::to_string(t.gap) + "\nbehind")
+        const std::string behind = lines ? (sudden ? std::string("sudden") : std::to_string(t.gap))
                                    : nightEnd ? (t.words != nullptr ? std::string(t.words) : std::to_string(t.total) + (t.total == 1 ? " pt" : " pts"))
                                    : !t.here ? "left" : t.gap > 0 ? std::to_string(t.gap) + " behind" : t.rank > 1 ? "level" : "";
         const int from = foot + numberW + (c.two ? 68 : 92), room = in - c.inset - from;
         const char* const side = nightEnd && t.live && t.words != nullptr ? "cr t-lit" : "cr t-white";
         if (lines) {
-            SetBox("cdG" + n, from, c.footY + 8, std::max(room, 10), 82);
-            SetProp("cdG" + n, "line-height", "41dp");
-            SetProp("cdG" + n, "font-size", std::to_string(std::min(34, room * 10 / 25)) + "dp"); // (six letters)
-            SetClasses("cdG" + n, side);
-            SetText("cdG" + n, behind);
+            const float text = static_cast<float>(std::min(34, room * 10 / 25)); // (six letters)
+            put("cdG" + n, from, c.footY + 8, room, 41, text, side, behind);
+            put("cdH" + n, from, c.footY + 49, room, 41, text, side, sudden ? "death" : "behind");
         } else {
             put("cdG" + n, from, c.footY + 8, room, 82, c.two ? 38.0f : 45.0f, side, behind);
+            put("cdH" + n, from, c.footY + 49, room, 41, 10.0f, side, "");
         }
     }
     for (int m = 0; m < 4 * kCupCardRaces; ++m) SetProp("cdc" + std::to_string(m), "font-size", std::to_string(static_cast<int>(names)) + "dp");

@@ -47,7 +47,7 @@ void CheckGarage(const Shape& s, int players, const Chars& c) {
             }
         }
     }
-    if (g.model.h < 100 || g.model.w < 200) Fail("garage: the model too small", s.width, players, g.model, {0, 0, c.panelW, c.panelH});
+    if (g.model.h < 110 || g.model.w < 200) Fail("garage: the model too small", s.width, players, g.model, {0, 0, c.panelW, c.panelH});
 }
 void Expect(bool ok, const char* what) {
     if (!ok) {
