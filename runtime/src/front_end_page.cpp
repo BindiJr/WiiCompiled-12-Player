@@ -2647,7 +2647,7 @@ void DrawGarage(int k, uint32_t p, const front_end_layout::Rect& panel, bool far
         SetClass("gb" + id, "hide", !table.read);
         const front_end_layout::Rect c = front_end_layout::GarageBar(g, b);
         // (The word's line is taller than its capitals: the row's box starts a little higher.)
-        const int lift = static_cast<int>(std::ceil(6.0f * g.statSize)), plate = lift + row.plateY;
+        const int lift = static_cast<int>(std::ceil(6.0f * g.statSize)) + 1, plate = lift + row.plateY;
         SetBox("gb" + id, c.x, c.y - lift, c.w + 8, c.h + lift);
         char text[64];
         const auto dp = [&](float v) { return std::snprintf(text, sizeof(text), "%.2fdp", v), std::string(text); };
@@ -2666,8 +2666,9 @@ void DrawGarage(int k, uint32_t p, const front_end_layout::Rect& panel, bool far
         SetProp("gf" + id, "top", std::to_string(plate + row.grooveY) + "dp");
         SetProp("gf" + id, "height", std::to_string(row.grooveH) + "dp");
         SetProp("gf" + id, "width", dp(static_cast<float>(groove) * std::clamp(bars[static_cast<size_t>(b)], 0.0f, 1.0f)));
-        SetBox("gw" + id, 2, 0, c.w + 4, row.cap + 2 * lift);
-        SetProp("gw" + id, "line-height", std::to_string(row.cap + 2 * lift) + "dp");
+        // (Its letters a pixel up, clear of the line: the line's end shows under every letter, a "g" too.)
+        SetBox("gw" + id, 2, 0, c.w + 4, row.cap + 2 * lift - 2);
+        SetProp("gw" + id, "line-height", std::to_string(row.cap + 2 * lift - 2) + "dp");
         FitText("gw" + id, c.w, 53.5f * g.statSize);
     }
 }

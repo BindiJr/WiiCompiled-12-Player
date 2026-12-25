@@ -47,6 +47,12 @@ void CheckGarage(const Shape& s, int players, const Chars& c) {
             }
         }
     }
+    // The line's end shows under any letter: a "g" hangs a quarter of a capital under the word's feet, with its outline.
+    const StatRow row = StatRowFor(g.statSize);
+    const float under = static_cast<float>(row.cap) * 1.25f - 1.0f + 3.0f * g.statSize;
+    if (static_cast<float>(row.plateY + row.grooveY + row.grooveH) - under < 2.0f || row.plateY + row.grooveY < row.cap) {
+        Fail("garage: a word hides its line", s.width, players, {0, row.plateY + row.grooveY, 0, row.grooveH}, {0, row.cap, 0, 0});
+    }
     if (g.model.h < 110 || g.model.w < 200) Fail("garage: the model too small", s.width, players, g.model, {0, 0, c.panelW, c.panelH});
 }
 void Expect(bool ok, const char* what) {
