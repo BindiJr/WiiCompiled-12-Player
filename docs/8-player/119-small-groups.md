@@ -73,16 +73,24 @@ The user, on the first bars: "that isn't how the game shows stats in one-player 
   and Wild Wing (one-player page); a medium Mii on Standard Kart M (row 25), Baby Mario and Toad on Standard Kart S
   (two-player page).
 
-`119-small-groups/stats_mock.py` drew ours that way. The user picked A for 4 players: the kart stays, the words at 60%.
-The build draws the game's two textures from the disc (`tt_window_vol1` for the plate and its shadow, `tt_ability_graph_00`
-for the line, `#shade` in `front_end_art.cpp`) and shrinks the control as a whole (`Garage::barScale`):
+`119-small-groups/stats_mock.py` drew ours as that control, shrunk: at 4 players the words were 60% of the game's size and
+the thin line vanished from the couch. The user (Dec 24): "use those base game designs but make them more space efficient or
+readable". `stats_mock2.py` drew two arrangements; the user picked **design 1**, for 2, 3 and 4 players alike:
 
-| Panel | Stats | Size |
+- The word stands down on its plate, so a row is little taller than the word. The plate is as wide as its column.
+- The line fills half the plate's height and is brighter; the words are white. Slant, plate, shadow, groove and the fade to
+  the player's colour stay the game's.
+- The kart stays; at 4 players it starts beside the player's tag instead of under it.
+
+The build draws the game's two textures from the disc (`tt_window_vol1` for the plate and its shadow, `tt_ability_graph_00`
+for the line, `#shade` in `front_end_art.cpp`). `front_end_layout.h` `StatRowFor` has a row's pieces, `GarageFor` the sizes:
+
+| Panel | Stats | Words, of the game's size |
 |---|---|---|
-| 460 wide or more (2 players) | one column beside the kart, as the one-player page | 84% |
-| 330 to 459 (3 players; 4 at 21:9) | under the vehicles, two columns, the right one half a row lower, as the two-player page | up to 72% |
-| under 330 (4 players at 16:9) | under the vehicles, one column, rows closed up 5% | 60% |
-| low (4:3) | two columns, rows closed up | 50%; 68% with 2 players |
+| 480 wide or more (2 players) | one column beside the kart | 92% |
+| narrower (3 and 4 players) | under the vehicles, one column | 78% |
+| low and wide (2 players at 4:3) | right of the kart, one column | 62% |
+| low (3 and 4 players at 4:3) | under the vehicles, two columns read across | 52% |
 
 ## 4b. What the build settled
 
@@ -93,7 +101,9 @@ for the line, `#shade` in `front_end_art.cpp`) and shrinks the control as a whol
   player's id, so through a rename and a leave and return (`cup_score_tests.cpp`).
 - **Night is over:** a row a cup, "Won" for its winners. Courses show their names on Cup is over, from the race's own course.
 - **No `machine_para.bin`:** no bars, one log line.
-- Checks: `CARDS2`, `CARDS4` (a cup of four) and `CARDS3` (a cup of eight).
+- **Only the standard kart and bike allowed** (battle): the two share the vehicles' whole place.
+- **The gap on narrow cards** (Cup is over with 4) is on two lines: "15" over "behind".
+- Checks: `CARDS2`, `CARDS4` (two cups of two, to the night's end) and `CARDS3` (a cup of eight).
 
 ## 5. Words on these pages
 
