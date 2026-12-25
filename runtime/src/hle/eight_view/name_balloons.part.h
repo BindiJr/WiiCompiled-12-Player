@@ -48,6 +48,20 @@ extern "C" void RaceHUD_UpdateRaceBalloons_80858ae4(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80858AE4, RaceHUD_UpdateRaceBalloons_80858ae4, "RaceHUD_UpdateRaceBalloons_80858ae4");
 
+// CtrlRaceNameBalloon::InitSelf (USA 0x807E58A0): the pane's scale by the screen count, 1, 2 or 3-4; else the layout's,
+// 1.4 times the 4-player one. With 4 players and the course camera (5 screens): the 4 players' size, as without it.
+extern "C" void CtrlRaceNameBalloon_InitSelf_807ef14c(CpuContext* ctx) {
+    const uint32_t scenario = RaceScenario();
+    if (!SmallCourseCamera() || scenario == 0) {
+        MKW_GUEST_NEXT(807EF14C)(ctx);
+        return;
+    }
+    const mkw::ScopedGuestWrite<uint8_t> players(mkw::RaceScenario(scenario).ScreenCount(),
+                                                 static_cast<uint8_t>(g_state.nativeScreens));
+    MKW_GUEST_NEXT(807EF14C)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x807EF14C, CtrlRaceNameBalloon_InitSelf_807ef14c, "CtrlRaceNameBalloon_InitSelf_807ef14c");
+
 void CupTwistBalloonNamed(uint32_t balloon, uint32_t racer); // cup_twist_hud.part.h (end of this file)
 void CupTwistBalloonCoins(CpuContext* ctx, uint32_t balloon);
 

@@ -353,12 +353,6 @@ extern "C" void RaceHUD_InitCtrlRaceBase_80857cc0(CpuContext* ctx) {
         g_hud14Build = true;
         g_hudBuildSlot = -1;
     }
-    // 4 players and the course camera: built for the 4 players' screens. The name balloons take their size from the screen
-    // count (1, 2 or 3-4: CtrlRaceNameBalloon::InitSelf) and are too big with 5.
-    std::optional<mkw::ScopedGuestWrite<uint8_t>> playersOnly;
-    if (const uint32_t scenario = RaceScenario(); SmallCourseCamera() && scenario != 0) {
-        playersOnly.emplace(mkw::RaceScenario(scenario).ScreenCount(), static_cast<uint8_t>(g_state.nativeScreens));
-    }
     WithHudLocalsRaised(true, [&] { MKW_GUEST_NEXT(80857CC0)(ctx); });
     if (record14) {
         g_hud14Build = false;
