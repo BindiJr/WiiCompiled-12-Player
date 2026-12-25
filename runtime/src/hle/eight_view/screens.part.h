@@ -179,7 +179,7 @@ constexpr uint32_t kDisplayMostScreens = kBankedScreens; // a display's most: 4x
 struct DualSplit {
     bool uneven = false;
     bool small = false;                  // 2-4 players, each display the game's own screen (ComputeSmallSplit)
-    std::array<uint32_t, 2> players{};   // small: the players on each display (count has the course camera too)
+    std::array<uint32_t, 2> players{};   // small and own (ComputeOwnSplit): the players on each display (count: + its camera)
     std::array<uint32_t, 2> count{}; // screens on each display
     std::array<uint32_t, 2> cols{};  // and their columns (0 for a display with none)
     std::array<uint8_t, kMaxScreens> side{}, index{}; // each screen's display and cell on it (row by row)
@@ -407,15 +407,50 @@ void ComputeDualSplit(const GridShape& base) {
         }
         ++n[d];
     }
-    // 8 players as 7 + 1: the 4x2 with 7 has a free cell, which gets a ninth screen, a TV screen, as 7 players on one
-    // display have one there.
-    GridShape shape = base;
-    if (screens == kBankedScreens && (n[0] == 7 || n[1] == 7)) {
-        const uint32_t d = n[0] == 7 ? 0u : 1u;
-        half[shape.screens++] = static_cast<int32_t>(d);
-        ++n[d];
+    FillDualSplit(base, half, n);
+}
+// 5-12 players on two displays who all chose one, unevenly: each display is laid out for its own players alone, as one
+// display is (the game's own rule: 1 whole, 2 one above the other, 3-4 in quarters; then 3x2 and 4x2). A TV screen only
+// takes a cell that is free anyway (3, 5 or 7 players on a display). Up to kMaxScreens: 7 + 5 keeps its two free cells.
+// The other splits keep the even grid of 8 or 12 (DualDisplayCellOf): both displays then have 4, or 6, cells in use.
+// Returns the players (their screens come first, then the TV screens), or 0 when the race isn't split this way.
+uint32_t ComputeOwnSplit(const GridShape& base) {
+    const uint32_t twelve = EightViewMenuTwelvePlayers();
+    const uint32_t players = twelve != 0 ? twelve : EightViewMenuPlayers();
+    if (!DualDisplay() || players <= kNativeLocals || players > kMaxScreens || TwelveBattleCapped()) {
+        return 0;
     }
+    std::array<int32_t, kMaxScreens> half{};
+    std::array<uint32_t, 2> count{};
+    for (uint32_t s = 0; s < players; ++s) {
+        half[s] = EightViewMenuScreenChoice(s);
+        if (half[s] != 0 && half[s] != 1) {
+            return 0;
+        }
+        ++count[static_cast<uint32_t>(half[s])];
+    }
+    const uint32_t most = std::max(count[0], count[1]);
+    if (count[0] == 0 || count[1] == 0 || most > kDisplayMostScreens) {
+        return 0;
+    }
+    std::array<uint32_t, 2> n = count;
+    GridShape shape = base;
+    shape.screens = players;
+    // (The display with more players first: its TV screen is the director's, a display with 3 has the game's rotation.)
+    const uint32_t big = count[1] > count[0] ? 1u : 0u;
+    for (const uint32_t d : {big, big ^ 1u}) {
+        if (n[d] < DisplayGridCells(n[d]) && shape.screens < kMaxScreens && players != kMaxScreens) {
+            half[shape.screens++] = static_cast<int32_t>(d);
+            ++n[d];
+        }
+    }
+    if (n[0] == n[1] && (n[0] == kBankedScreens / 2 || n[0] == kMaxScreens / 2)) {
+        return 0; // the even grid
+    }
+    g_split = {};
+    g_split.players = count;
     FillDualSplit(shape, half, n);
+    return players;
 }
 // 2-4 players on two displays from our front end: only their own screens, each on the display its player chose, no CPU's
 // or TV screen (ActivateSmallSplit). False when a display has nobody or a player has no choice: nothing is split.
@@ -904,12 +939,20 @@ void Activate() {
     state.active = true;
     g_state = state;
     g_split = {};
+    uint32_t own = 0; // the players, with each display laid out for its own (ComputeOwnSplit)
     if (const GridShape* base = GridFor(state.screens); base != nullptr) {
-        ComputeDualSplit(*base); // (before anything asks for a cell: RaceGrid and CellAt follow it)
+        // (Before anything asks for a cell: RaceGrid and CellAt follow it.)
+        own = screens == kNativeLocals ? ComputeOwnSplit(*base) : 0u;
+        if (own - screens > state.spectatedCount) { // (0 too)
+            own = 0;
+            g_split = {};
+            ComputeDualSplit(*base);
+        }
     }
-    const bool splitCamera = g_split.uneven && g_split.grid.screens > state.screens; // (7 + 1: the free cell's TV screen)
-    if (splitCamera) {
-        state.screens = g_state.screens = g_split.grid.screens;
+    if (own != 0) { // only the players' screens and the free cells', which follow no CPU
+        state.screens = g_split.grid.screens;
+        state.spectatedCount = own - screens;
+        g_state = state;
         raceScenario.ScreenCount().Set(static_cast<uint8_t>(state.screens));
     }
     if (DualDisplay() && g_split.uneven) {
@@ -935,8 +978,8 @@ void Activate() {
     // The TV screens: with the six-screen switch, every screen past players 5-N's. Past 8 screens, every screen
     // past the 9-12 pick's players (10 players on 12 screens: 2, 11 players: 1).
     g_tvFirst = 0xFF;
-    if (splitCamera) {
-        g_tvFirst = state.screens - 1;
+    if (own != 0) {
+        g_tvFirst = own < state.screens ? own : 0xFFu;
     } else if (SixScreenSwitch() && PadsForSpectators() && state.screens <= kBankedScreens) {
         const uint32_t first = state.nativeScreens + PadSlotCount();
         if (first < state.screens) {

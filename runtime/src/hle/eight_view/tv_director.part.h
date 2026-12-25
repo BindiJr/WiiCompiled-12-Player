@@ -892,6 +892,41 @@ bool DirectTvCamera(uint32_t scenario, uint32_t cameras, uint32_t players) {
     return true;
 }
 
+// Two displays: the TV screen on a display with 3 players does what the game's own 3-player race does there: the
+// course camera on that display's players in turn, kTvSwitchSteps each. (The others are the director's.)
+void RotateDisplayCameras() {
+    const mkw::RaceCameraMgr mgr = mkw::RaceCameraMgr::Get();
+    for (uint32_t tv = g_tvFirst; tv < g_state.screens; ++tv) {
+        const int display = DisplayOfScreen(tv);
+        std::array<uint32_t, 3> on{};
+        uint32_t n = 0;
+        for (uint32_t s = 0; display >= 0 && s < g_tvFirst; ++s) {
+            if (DisplayOfScreen(s) == display) {
+                if (n < on.size()) {
+                    on[n] = s;
+                }
+                ++n;
+            }
+        }
+        if (n != on.size()) {
+            continue;
+        }
+        const uint32_t player = on[g_tvSteps / kTvSwitchSteps % on.size()];
+        const int32_t racer = ScreenRacerAt(player);
+        const mkw::RaceCamera camera = mgr.Camera(tv);
+        if (!camera || racer < 0) {
+            continue;
+        }
+        camera.Racer().Set(static_cast<int8_t>(racer));
+        static uint32_t s_seen = 0;
+        if (g_tvSteps % kTvSwitchSteps == 0 && s_seen < 8) {
+            ++s_seen;
+            RT_LOGF("eight-view", "dual display: screen %u, the course camera, follows player %u (racer %d)%c", tv + 1u, player + 1u,
+                    racer + 1, 10);
+        }
+    }
+}
+
 void RotateTvCamera() {
     if (g_tvFirst >= g_state.screens || !g_state.assigned) {
         return;
@@ -903,27 +938,9 @@ void RotateTvCamera() {
     if (scenario == 0 || cameras == 0 || players == 0) {
         return;
     }
-    if (SmallCourseCamera()) { // the game's own rotation, over the players on the camera's TV
-        if (g_tvSteps++ % kTvSwitchSteps == 0) {
-            std::array<uint32_t, kNativeLocals> on{};
-            uint32_t n = 0;
-            for (uint32_t s = 0; s < g_state.nativeScreens && n < on.size(); ++s) {
-                if (g_split.side[s] == g_split.side[g_tvFirst]) {
-                    on[n++] = s;
-                }
-            }
-            if (n == 0) {
-                return;
-            }
-            g_tvPlayer = g_tvSteps == 1 ? 0u : (g_tvPlayer + 1) % n;
-            const int32_t racer = ScreenRacerAt(on[g_tvPlayer]);
-            WriteTvRacer(cameras, static_cast<uint32_t>(racer));
-            static uint32_t s_seen = 0;
-            if (s_seen < 6) {
-                ++s_seen;
-                RT_LOGF("eight-view", "dual display: the course camera follows player %u (racer %d)%c", on[g_tvPlayer] + 1u, racer + 1, 10);
-            }
-        }
+    if (SmallCourseCamera()) {
+        RotateDisplayCameras();
+        ++g_tvSteps;
         return;
     }
     const mkw::Settings settings = mkw::RaceScenario(scenario).Settings();
@@ -964,6 +981,7 @@ void RotateTvCamera() {
             // Before the race stage: player 1, as the game's rotation starts.
             WriteTvRacer(cameras, static_cast<uint8_t>(ScreenRacerAt(0)));
         }
+        RotateDisplayCameras();
         ++g_tvSteps;
         return;
     }
