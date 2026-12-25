@@ -45,28 +45,16 @@ struct Row {
     int Total() const { return points + coins; }
     int LastTotal() const { return lastPoints + lastCoins; } // (what the last race added)
 };
-// What a player's card shows of the cup (doc 119): the races done, a line each, the newest first (the user, Dec 25), up to `most`.
-// Of more, the newest and then, at the foot, one line for every race before them (`earlier`), so the lines always add up to the
-// row's Total().
+// What a player's card shows of the cup (doc 119): the newest races done, a line each, the newest first, `most` at most; older ones
+// aren't shown (the user, Dec 25). Up to `most` races they add up to the row's Total(), which always counts the whole cup.
 struct CardLine {
-    int race = 0;         // (from 0; `earlier`: how many it stands for)
-    bool earlier = false;
+    int race = 0; // (from 0)
     Past past{};
 };
 inline std::vector<CardLine> CardLines(const Row& row, int done, int most) {
     std::vector<CardLine> lines;
-    const auto past = [&](int r) { return r < static_cast<int>(row.races.size()) ? row.races[static_cast<size_t>(r)] : Past{}; };
-    const int before = done > most ? done - (most - 1) : 0; // (their line takes one race's)
-    for (int r = done - 1; r >= before; --r) lines.push_back({r, false, past(r)});
-    if (before > 0) {
-        CardLine all{before, true, {}};
-        for (int r = 0; r < before; ++r) {
-            const Past p = past(r);
-            all.past.in = all.past.in || p.in;
-            all.past.points += p.points;
-            all.past.coins += p.coins;
-        }
-        lines.push_back(all);
+    for (int r = done - 1; r >= std::max(0, done - most); --r) {
+        lines.push_back({r, r < static_cast<int>(row.races.size()) ? row.races[static_cast<size_t>(r)] : Past{}});
     }
     return lines;
 }

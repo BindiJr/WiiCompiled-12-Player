@@ -3492,7 +3492,7 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
             const bool used = nightEnd ? r < length : r < static_cast<int>(lines.size());
             for (const char* id : {"cdr", "cdc", "cdq", "cdg", "cdi", "cdo"}) SetClass(id + m, "hide", !used);
             if (!used) continue;
-            const cup_score::CardLine line = nightEnd ? cup_score::CardLine{length - 1 - r, false, {}} : lines[static_cast<size_t>(r)];
+            const cup_score::CardLine line = nightEnd ? cup_score::CardLine{length - 1 - r, {}} : lines[static_cast<size_t>(r)];
             const int race = line.race;
             SetBox("cdr" + m, 6, y, in - 12, c.rowH);
             std::string label = nightEnd ? (night.won[static_cast<size_t>(race)].last ? std::string("Final cup") : "Cup " + std::to_string(night.won[static_cast<size_t>(race)].number))
@@ -3505,15 +3505,14 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
                 place = best ? "Won" : "";
                 grey = !best;
             } else {
-                const int course = line.earlier ? -1 : cup.courses[static_cast<size_t>(race)];
-                if (line.earlier) label = "Earlier";
+                const int course = cup.courses[static_cast<size_t>(race)];
                 if (course >= 0) label = course >= 0x20 ? ArenaName(static_cast<uint32_t>(course) - 0x20u) : CourseName(static_cast<uint32_t>(course));
                 const cup_score::Past& x = line.past;
                 grey = !x.in; // (they weren't in it: nothing, not a zero)
                 if (x.in) {
                     best = x.place == 1;
                     place = x.place > 0 ? Ordinal(x.place) : "";
-                    points = "+" + std::to_string(x.Total()); // (with its coins: the column adds up to the total below)
+                    points = "+" + std::to_string(x.Total()); // (with its coins, as the total below counts them)
                     coins = std::to_string(x.coins);
                 }
             }

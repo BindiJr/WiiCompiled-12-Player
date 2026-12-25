@@ -100,7 +100,7 @@ for the line, `#shade` in `front_end_art.cpp`). `front_end_layout.h` `StatRowFor
   edge, the largest. They count the coins (2nd with 2 coins: +14), so the column adds up to the total under it
   (`cup_score.h` `CardLines`, drawn and tested). A narrow card has the place over the other two.
 - **The newest race is the top row** (the user, Dec 25), down to race 1; races still to come have no row.
-- **After more than five races:** the last four, then "Earlier" with everything before at the foot, so it still adds up.
+- **After more than five races** the newest five show and older ones don't (as the night's cups); the total counts them all.
 - **Lists of cups are newest first** (the user, Dec 25): the night's cards (the last five cups; older ones aren't shown) and
   "Tonight" on Cup is over (the last three). So are a cup's races. The last cup is called the
   **Final cup** wherever a player reads it (log lines and code still say last).

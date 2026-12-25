@@ -320,7 +320,8 @@ int main() {
             }
             Expect(adds, "table: each row's race adds up to its total, the teams' to theirs");
         }
-        // The cards: after every race of a cup of any length, each player's lines add up to the total under them.
+        // The cards: after every race of a cup of any length, each player's newest five races, and up to five they add up to the total
+        // under them; the total is the whole cup's.
         for (const bool coins : {true, false}) {
             for (int length = 1; length <= 12; ++length) {
                 Night c;
@@ -339,17 +340,18 @@ int main() {
                         int sum = 0, next = race - 1; // (the newest first)
                         for (const CardLine& l : lines) {
                             sum += l.past.Total();
-                            fits = fits && (l.earlier ? &l == &lines.back() && l.race > 1 && l.race == next + 1 : l.race == next);
-                            next = l.earlier ? -1 : next - 1;
-                            limit = limit && (r.id != a || l.earlier || l.past.Total() == 15 - (l.race + 1) + (coins ? 5 : 0));
+                            fits = fits && l.race == next--;
+                            limit = limit && (r.id != a || l.past.Total() == 15 - (l.race + 1) + (coins ? 5 : 0));
                             plain = plain && (coins || l.past.coins == 0);
                         }
-                        adds = adds && sum == r.Total();
-                        fits = fits && static_cast<int>(lines.size()) == std::min(race, 5) && lines.back().earlier == (race > 5) && next == -1; // (down to race 1)
+                        int whole = 0;
+                        for (const Past& p : r.races) whole += p.Total();
+                        adds = adds && whole == r.Total() && (race > 5 || sum == whole);
+                        fits = fits && static_cast<int>(lines.size()) == std::min(race, 5);
                     }
                 }
-                Expect(adds, "cards: the lines add up to the total");
-                Expect(fits, "cards: the races done, the newest first, down to race 1; the earlier ones' line last");
+                Expect(adds, "cards: up to five races add up to the total, which is always the whole cup's");
+                Expect(fits, "cards: the newest five races done, the newest first");
                 Expect(limit && plain, "cards: a race's points are its place's and up to 5 coins; none with the twist off");
             }
         }
