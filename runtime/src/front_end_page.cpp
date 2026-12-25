@@ -4777,8 +4777,9 @@ bool DrawRml(bool active) {
             CheckTextFits(kNames[screen]);
         }
         DrawCountdown(tv == 0);
-        static uint32_t s_clicked = 0;
-        if (tv == 0 && s_frames >= 40 && screen < 8 && (s_clicked & bit) == 0 && !front_end::AskNow().open) { // (the page has slid in: about 25 frames)
+        static uint32_t s_clicked = 0, s_noAsk = 0;
+        if (tv == 0) s_noAsk = front_end::AskNow().open ? 0 : s_noAsk + 1;
+        if (tv == 0 && s_frames >= 40 && screen < 8 && (s_clicked & bit) == 0 && s_noAsk > 5) { // (the question gone, the page laid out without it) // (the page has slid in: about 25 frames)
             s_clicked |= bit;
             CheckClicks(kNames[screen]);
         }
