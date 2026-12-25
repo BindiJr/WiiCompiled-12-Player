@@ -62,8 +62,18 @@ Pictures at race steps 60, 300, 900 and 1500. **0 pixels different in every one:
   `MKW_GLOW=original` and `clean`, 0 pixels different. Rainbow Road (0x0D) draws no glow with 2 or more views, and
   `MKW_CHECK_COURSE` does nothing in a race started from our menus.
 - All of this was measured before the 7 + 1 fix above, which leaves every layout in the table alone.
-- **Three players on one of the TVs (1 + 3):** the fourth quarter is black. On one TV, the game's 3-player race shows a
-  course camera there. Open: whether to draw it in the split too.
+### The camera in the free cell (Dec 25, 2026)
+
+User, on the split's pictures: the empty bottom right needs the spectator camera.
+
+- **4 players as 3 + 1:** a fifth screen in the free quarter (`SmallCourseCamera`, `screens.part.h`), as the game's own
+  3-player race has: its automatic camera, following the 3 players of that TV in turn, 600 race steps each
+  (`RotateTvCamera`). No HUD, name tags, sweep or Lakitu. It belongs to nobody: no CPU is needed, so it is there with
+  CPUs off (race table: a TV screen with racer -1; `hudPlayerIds[4]` is -1, as the 3-player race's entry 3).
+  The players' own HUD, countdown and view angle still go by the 4 players (`nativeScreens`), not by the 5 screens.
+- **8 players as 7 + 1:** a ninth screen in the free cell of the 4x2 (`ComputeDualSplit`), with our TV director, as 7
+  players on one TV have there. Log: "twelve-screen: ... screens 9-9 are TV screens".
+- **Still black:** 5 + 3 (8 players) and 7 + 5 (12 players), one cell on each TV.
 
 ## How it is built
 
