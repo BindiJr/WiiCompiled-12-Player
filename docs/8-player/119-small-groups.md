@@ -96,7 +96,11 @@ for the line, `#shade` in `front_end_art.cpp`). `front_end_layout.h` `StatRowFor
 
 - **Cards or the table:** up to 4 rows and no teams, cards. A team cup keeps the table (its team totals), and so does a cup
   with more than 4 rows (someone left and another joined).
-- **A cup longer than five races:** a card shows the last five.
+- **A race's numbers** (the user, Dec 24): the place, the coin with its number close beside it, then the race's points at the
+  edge, the largest. They count the coins (2nd with 2 coins: +14), so the column adds up to the total under it
+  (`cup_score.h` `CardLines`, drawn and tested). A narrow card has the place over the other two.
+- **A cup longer than five races:** a line "Earlier" with everything before, then the last four, so it still adds up.
+- **The table for 5 to 12** has the points left of the coins between races, without them ("+12", coin, "+2", total). Unchanged.
 - **A race someone missed** shows nothing on their card, not a zero (`cup_score::Past::in`). The history goes with the
   player's id, so through a rename and a leave and return (`cup_score_tests.cpp`).
 - **Night is over:** a row a cup, "Won" for its winners. Courses show their names on Cup is over, from the race's own course.
