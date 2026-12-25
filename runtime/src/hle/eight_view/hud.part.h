@@ -905,7 +905,7 @@ void DrawSharedHud(CpuContext* ctx) {
                 PlaceAsFourPlayers(pane, c.name, Hud14Region(slot, layout, halfW * 0.5f, halfH), cl);
                 CentreCountInCell(pane, c.name, cl, fromX, fromY);
                 if (c.name.rfind("count", 0) == 0) {
-                    const uint32_t race = g_state.screens <= 2 ? g_state.screens : kNativeLocals;
+                    const uint32_t race = g_state.nativeScreens <= 2 ? g_state.nativeScreens : kNativeLocals;
                     const float k = SmallCountScale(layout, slot) / SmallCountScale(race, owner);
                     Pane(pane).ScaleX().Set(Pane(pane).ScaleX().Get() * k);
                     Pane(pane).ScaleY().Set(Pane(pane).ScaleY().Get() * k);
@@ -1236,7 +1236,7 @@ void DrawSharedHud(CpuContext* ctx) {
         for (size_t i = 0; i < sharedAt.size(); ++i) {
             const bool points = sharedNames[i]->rfind("total_point_", 0) == 0;
             const uint32_t d = side < 0 ? 0u : 1u;
-            const SmallMove m = SmallMoveFor(*sharedNames[i], points ? g_split.count[d] : SmallLayout(d));
+            const SmallMove m = SmallMoveFor(*sharedNames[i], points ? g_split.players[d] : SmallLayout(d));
             const float k = m.to.scale / m.from.scale;
             const Pane p(sharedPanes[i]);
             p.TransX().Set(m.to.x + (sharedX[i] - m.from.x) * k + static_cast<float>(side) * halfW * 0.5f);

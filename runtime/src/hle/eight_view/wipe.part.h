@@ -578,7 +578,7 @@ extern "C" void MainLayout_Draw_805e9268(CpuContext* ctx) {
     float bx = kGrow * (cellX - CellScale(target) * quadX) + (1.0f - kGrow) * cx;
     float by = kGrow * (cellTop - rowScale * quadTop) + (1.0f - kGrow) * cy;
     if (small) {
-        const Rect from = Hud14Region(screen, g_state.screens, halfW * 0.5f, halfH);
+        const Rect from = Hud14Region(screen, g_state.nativeScreens, halfW * 0.5f, halfH);
         sx = cellW / from.w * kGrow;
         sy = cellH / from.h * kGrow;
         bx = cx - (from.x + from.w / 2.0f) * sx;

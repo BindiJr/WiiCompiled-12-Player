@@ -351,7 +351,7 @@ bool HudSolverOn() {
         const char* v = EnvSwitches::Get("MKW_EIGHT_VIEW_HUD_SOLVER");
         return v == nullptr || std::strcmp(v, "0") != 0;
     }();
-    return on && g_state.active && g_state.screens > kNativeLocals; // every grid past the game's 4 screens
+    return on && g_state.active && g_state.screens > kNativeLocals && !SmallSplit(); // every grid past the game's 4 screens
 }
 
 // Battle has no place or lap: its point count (balloons / coins) takes the place's anchor and its "+1 / -1"
