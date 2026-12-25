@@ -293,6 +293,39 @@ int main() {
             whole = whole && r.races.size() == 4 && sum == r.Total();
         }
         Expect(whole, "history: as many as the cup's races, and they add up to the total");
+        // The cards: after every race of a cup of any length, each player's lines add up to the total under them.
+        for (const bool coins : {true, false}) {
+            for (int length = 1; length <= 12; ++length) {
+                Night c;
+                c.Start(length, false, false, coins);
+                const uint32_t a = c.Enter(0, "A", 0, 0), b = c.Enter(0, "B", 1, 1);
+                uint32_t late = 0;
+                bool adds = true, fits = true, limit = true, plain = true;
+                for (int race = 1; race <= length; ++race) {
+                    Results results{{a, race % 12 + 1, 15 - race, 9}}; // (9 coins picked up: 5 count)
+                    if (race % 3 != 0) results.push_back({b, 12, 0, race % 6}); // (B misses every third)
+                    if (race == 2) late = c.Enter(0, "", 2, 2);
+                    if (late != 0) results.push_back({late, 2, 12, 1});
+                    c.Record(results, race);
+                    for (const Row& r : c.cup.rows) {
+                        const std::vector<CardLine> lines = CardLines(r, length, race, 5);
+                        int sum = 0, next = 0;
+                        for (const CardLine& l : lines) {
+                            sum += l.past.Total();
+                            fits = fits && (l.earlier ? &l == &lines[0] && l.race > 1 : l.race == next && l.done == (l.race < race)) && (l.done || !l.past.in);
+                            next = l.earlier ? l.race : l.race + 1;
+                            limit = limit && (r.id != a || l.earlier || !l.done || l.past.Total() == 15 - (l.race + 1) + (coins ? 5 : 0));
+                            plain = plain && (coins || l.past.coins == 0);
+                        }
+                        adds = adds && sum == r.Total();
+                        fits = fits && static_cast<int>(lines.size()) == std::min(length, 5) && lines.front().earlier == (std::min(race + 1, length) > 5) && next > std::min(race, length - 1);
+                    }
+                }
+                Expect(adds, "cards: the lines add up to the total");
+                Expect(fits, "cards: up to five lines in order, the earlier races' first, the next one there");
+                Expect(limit && plain, "cards: a race's points are its place's and up to 5 coins; none with the twist off");
+            }
+        }
         Expect(n.AsCards(), "cards: three players");
         n.Start(4, true, false, false); // (other rules: a new cup)
         n.Record(Results{{alex, 1, 15, 0}});

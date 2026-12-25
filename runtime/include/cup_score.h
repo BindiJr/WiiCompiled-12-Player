@@ -32,6 +32,7 @@ struct Result {
 struct Past {
     bool in = false;
     int place = 0, points = 0, coins = 0;
+    int Total() const { return points + coins; }
 };
 struct Row {
     uint32_t id = 0;
@@ -43,6 +44,32 @@ struct Row {
     std::vector<Past> races{};         // the cup's, one each (as many as Cup::race)
     int Total() const { return points + coins; }
 };
+// What a player's card shows of the cup (doc 119): a line a race, up to `most`. A longer cup has its last races, and first of all
+// one line for every race before them (`earlier`), so the lines always add up to the row's Total().
+struct CardLine {
+    int race = 0;                       // (from 0; `earlier`: how many it stands for)
+    bool earlier = false, done = false; // done: not one still to come
+    Past past{};
+};
+inline std::vector<CardLine> CardLines(const Row& row, int length, int done, int most) {
+    std::vector<CardLine> lines;
+    int first = std::max(0, std::min(done + 1, length) - most); // (the next race too)
+    if (first > 0) {
+        ++first; // (its line takes one race's)
+        CardLine all{first, true, true, {}};
+        for (int r = 0; r < first && r < static_cast<int>(row.races.size()); ++r) {
+            const Past& p = row.races[static_cast<size_t>(r)];
+            all.past.in = all.past.in || p.in;
+            all.past.points += p.points;
+            all.past.coins += p.coins;
+        }
+        lines.push_back(all);
+    }
+    for (int r = first; r < length && static_cast<int>(lines.size()) < most; ++r) {
+        lines.push_back({r, false, r < done, r < done && r < static_cast<int>(row.races.size()) ? row.races[static_cast<size_t>(r)] : Past{}});
+    }
+    return lines;
+}
 struct Player { // the night's
     uint32_t id = 0;
     std::string tag; // empty: a guest

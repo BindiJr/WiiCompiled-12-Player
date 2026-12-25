@@ -3484,32 +3484,35 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
         SetSrc("cdF" + n, posed.empty() ? NightFace(*t.player, t.playing) : posed);
         models += posed.empty() ? 0 : 1;
         put("cdN" + n, 12, c.nameY, in - 24, 56, 53.0f, ("cm " + how).c_str(), NightName(*t.player, t.playing));
+        const std::vector<cup_score::CardLine> lines = nightEnd ? std::vector<cup_score::CardLine>{} : cup_score::CardLines(*t.row, length, done, kCupCardRaces);
         for (int r = 0; r < kCupCardRaces; ++r) {
             const std::string m = std::to_string(k * kCupCardRaces + r);
-            const int race = first + r, y = c.rowY + r * c.pitch;
-            const bool used = race < length;
+            const int y = c.rowY + r * c.pitch;
+            const bool used = nightEnd ? first + r < length : r < static_cast<int>(lines.size());
             for (const char* id : {"cdr", "cdc", "cdq", "cdg", "cdi", "cdo"}) SetClass(id + m, "hide", !used);
             if (!used) continue;
+            const cup_score::CardLine line = nightEnd ? cup_score::CardLine{first + r, false, true, {}} : lines[static_cast<size_t>(r)];
+            const int race = line.race;
             SetBox("cdr" + m, 6, y, in - 12, c.rowH);
             std::string label = nightEnd ? (night.won[static_cast<size_t>(race)].last ? std::string("Last cup") : "Cup " + std::to_string(night.won[static_cast<size_t>(race)].number))
                                          : std::string(cup.battle ? "Battle " : "Race ") + std::to_string(race + 1);
             std::string place, points, coins;
-            bool best = false, grey = race >= done;
+            bool best = false, grey = !line.done;
             if (nightEnd) {
                 const std::vector<uint32_t>& w = night.won[static_cast<size_t>(race)].winners;
                 best = std::find(w.begin(), w.end(), t.player->id) != w.end();
                 place = best ? "Won" : "";
                 grey = !best;
-            } else if (race < done) {
-                const int course = cup.courses[static_cast<size_t>(race)];
+            } else if (line.done) {
+                const int course = line.earlier ? -1 : cup.courses[static_cast<size_t>(race)];
+                if (line.earlier) label = "Earlier";
                 if (course >= 0) label = course >= 0x20 ? ArenaName(static_cast<uint32_t>(course) - 0x20u) : CourseName(static_cast<uint32_t>(course));
-                const std::vector<cup_score::Past>& races = t.row->races;
-                const cup_score::Past x = static_cast<size_t>(race) < races.size() ? races[static_cast<size_t>(race)] : cup_score::Past{};
+                const cup_score::Past& x = line.past;
                 grey = !x.in; // (they weren't in it: nothing, not a zero)
                 if (x.in) {
                     best = x.place == 1;
                     place = x.place > 0 ? Ordinal(x.place) : "";
-                    points = "+" + std::to_string(x.points);
+                    points = "+" + std::to_string(x.Total()); // (with its coins: the column adds up to the total below)
                     coins = std::to_string(x.coins);
                 }
             }
@@ -3549,13 +3552,13 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
         put("cdU" + n, foot + numberW + 6, c.footY + 10, 80, 82, c.two ? 38.0f : 45.0f, ("cl " + how).c_str(), unit);
         // (Narrow cards: two short lines, not one too small to read.)
         const bool sudden = nightEnd && t.words != nullptr && std::string_view(t.words) != "left";
-        const bool lines = c.two && (sudden || (!nightEnd && t.here && t.gap > 0));
-        const std::string behind = lines ? (sudden ? std::string("sudden") : std::to_string(t.gap))
+        const bool twoLines = c.two && (sudden || (!nightEnd && t.here && t.gap > 0));
+        const std::string behind = twoLines ? (sudden ? std::string("sudden") : std::to_string(t.gap))
                                    : nightEnd ? (t.words != nullptr ? std::string(t.words) : std::to_string(t.total) + (t.total == 1 ? " pt" : " pts"))
                                    : !t.here ? "left" : t.gap > 0 ? std::to_string(t.gap) + " behind" : t.rank > 1 ? "level" : "";
         const int from = foot + numberW + (c.two ? 68 : 92), room = in - c.inset - from;
         const char* const side = nightEnd && t.live && t.words != nullptr ? "cr t-lit" : "cr t-white";
-        if (lines) {
+        if (twoLines) {
             const float text = static_cast<float>(std::min(34, room * 10 / 25)); // (six letters)
             put("cdG" + n, from, c.footY + 8, room, 41, text, side, behind);
             put("cdH" + n, from, c.footY + 49, room, 41, text, side, sudden ? "death" : "behind");
