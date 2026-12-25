@@ -153,7 +153,8 @@ double, Casey takes it 45 to 43 and it ends 3 to 3; Alex wins on points over the
 | Battle | Battle points; cups work the same | A separate battle rating, as in the original game |
 | Quit from the pause menu | Doesn't count | Doesn't count |
 
-Today people can only join or leave on the lobby, between cups. With cups of 4 the wait is at most three races. The
+(Since Dec 25 people join and leave between races too, and player 1 can end a cup or the night early: doc 119, section 6.)
+At the time people could only join or leave on the lobby, between cups. With cups of 4 the wait is at most three races. The
 simulation lets people come and go mid-cup; that would be extra work.
 
 ## 7. The Players screen
@@ -435,6 +436,7 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
 - **A twist changed in the middle of a cup** counts from the next one; its row's band starts with "From the next cup."
 - **Quit from pause:** that race doesn't count. Join shows, and Go carries on with the same race of the same cup ("A: join. Go: cup 2,
   race 3 of 4."). The game's own totals on its results pages are rewritten to match, since people may sit in other slots.
+- **Join between races, End cup, End the night** (Dec 25): doc 119, section 6.
 - **Back to Join between cups:** B (or the Back button) on Cup is over. The cup pick there holds, so B on "Last cup" still makes the
   next one the last. Everyone then goes through Characters & Vehicles again.
 - **After a last cup** the page shows the night: cups won, points, the winner. A goes to Join and a new night starts at cup 1.
