@@ -569,6 +569,13 @@ void FrontEndModelsStep(CpuContext* ctx) {
         }
         // Off the kart first: a riding driver uses its kart archive's animations, which the new character's archive
         // replaces (menu_kart_select.part.h, DetachExtraDriverAnims).
+        // (Not a new seat's slot: it starts on Mario's model, and someone who stayed may be riding as him.)
+        if (g_feModel[p] < 0 && g_fePose[p] != kStand) {
+            const uint32_t model = SlotModel(p);
+            for (uint32_t q = 0; q < kMaxLocals; ++q) {
+                if (q != p && (g_fe.joined >> q & 1u) != 0 && g_feModel[q] >= 0 && model != 0 && g_feModelPtr[q] == model) g_fePose[p] = kStand;
+            }
+        }
         if (g_fePose[p] != kStand && FrontEndPose(ctx, p, kStand, 0)) g_fePose[p] = kStand;
         if (g_fePose[p] != kStand) {
             static std::array<uint32_t, kMaxLocals> s_waits{};
