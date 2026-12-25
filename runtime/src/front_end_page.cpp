@@ -91,6 +91,7 @@ uint32_t PickerPort();
 uint32_t JoinEnds(); // Join's fourth button: 0 none, 1 End cup, 2 End the night
 AskView AskNow();
 bool PicksKept();         // (from Join between races: whoever stayed is done, their B changes it)
+bool PicksWait();         // (nobody new: the page goes on by itself, or on PickerPort's A)
 bool CoursesBackToJoin(); // (after a race: B, with no vote in, goes to Join)
 uint32_t SeriesRace();
 uint32_t SeriesRaces();
@@ -2873,7 +2874,9 @@ void DrawChars(uint32_t joined) {
         drifting |= (own >> p & 1u) != 0 && front_end::StageOf(p) == 2;
         kept |= (own >> p & 1u) != 0 && front_end::StageOf(p) >= 3 && front_end::PicksKept();
     }
-    SetText("band", drifting ? "Modern: flick the stick to trick.  Classic: trick with the D-pad." : kept ? "B: change your pick." : "");
+    SetText("band", drifting ? std::string("Modern: flick the stick to trick.  Classic: trick with the D-pad.")
+                    : front_end::PicksWait() ? "P" + N(front_end::PickerPort() + 1) + "'s A: go on.  B: change your pick."
+                    : kept ? std::string("B: change your pick.") : std::string());
     FitBand(reach, 1180);
     int chip = 0;
     for (uint32_t p = 0; p < 12; ++p) {

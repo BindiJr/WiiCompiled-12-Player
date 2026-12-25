@@ -3176,6 +3176,7 @@ int32_t VoteOf(uint32_t port) { return g_fe.vote[port]; }
 uint32_t PickerPort() { return Picker(); }
 bool CoursesBackToJoin() { return !g_fe.fromPicks; }
 bool PicksKept() { return HopOn(); }
+bool PicksWait() { return DoneFrames() > 40; }
 uint32_t JoinEnds() {
     const std::lock_guard<std::mutex> lock(g_nightMutex);
     return ::JoinEnds();
