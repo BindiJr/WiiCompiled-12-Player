@@ -73,6 +73,13 @@ User, on the split's pictures: the empty bottom right needs the spectator camera
   The players' own HUD, countdown and view angle still go by the 4 players (`nativeScreens`), not by the 5 screens.
 - **8 players as 7 + 1:** a ninth screen in the free cell of the 4x2 (`ComputeDualSplit`), with our TV director, as 7
   players on one TV have there. Log: "twelve-screen: ... screens 9-9 are TV screens".
+  Only with 8 players: with 5 as 4 + 1 the display's 7 screens include spare ones (`FECOIN5` caught that).
+- **Name balloons:** the game sizes them by the screen count (1, 2 or 3-4: `CtrlRaceNameBalloon::InitSelf`, `0x807EFEC8`)
+  and 5 fell through to the layout's size, 1.4 times too big. The hook shows it the players' 4.
+- **One TV:** 3, 4, 8 and 12 players on DK Summit, steps 300 and 900: 0 pixels different from main `4a172f9c`.
+- **Cost** (`Bench-Race.ps1`, 60 fps, 3 runs each, taking turns with main; other programs used 1-3 of 16 threads, so to
+  about 0.1 ms): median game thread CPU per frame 2.35 -> 2.60 ms at 3 + 1 and 3.91 -> 3.96 ms at 7 + 1, GX worker + 0.15 and
+  + 0.12 ms, draws + 170 and + 250. Both stay at 59.9 fps. The GPU's time was not measured.
 - **Still black:** 5 + 3 (8 players) and 7 + 5 (12 players), one cell on each TV.
 
 ## How it is built
