@@ -142,7 +142,7 @@ through the results.
 | FEBATTLE2 | 2 | balloon battle | off | 1 | | 85 | passed |
 | FECOIN2 | 2 | Coin Runners | off | 1 | | 85 | passed |
 | FETEAM2 | 2 | teams, 1 v 1 | off | 1 | | 64 | passed |
-| FEBATTLE4 | 4 | balloon battle | off | 2 | | 85 | **fails: game bug 1** |
+| FEBATTLE4 | 4 | balloon battle | off | 2 | | 85 | parked until 2-4 players are split (game bug 1), then back unchanged |
 | FECOIN3 | 3 | Coin Runners | on | 1 | | 67 | passed |
 | FETEAM6 | 6 | teams, 3 v 3 | off | 1 | cup twist | 71 | passed |
 | FEBATTLE10 | 10 | balloon battle | off | 2 | | 71 | failed (game bug 2); passed twice with the fix |
