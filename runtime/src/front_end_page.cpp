@@ -188,7 +188,7 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 #clock { left: 783dp; top: 839dp; width: 354dp; height: 76dp; }
 .dg { width: 75.8dp; height: 75.8dp; top: 0dp; }
 .dg.sh { image-color: #000000; }
-#band { right: 96dp; padding: 0dp 4dp; top: 929.65dp; line-height: 56.7dp; white-space: pre; }
+#band { right: 96dp; text-align: right; padding: 0dp 4dp 0dp 14dp; /* (room to the left: a small window measures a long line a little wider than its box) */ top: 929.65dp; line-height: 56.7dp; white-space: pre; }
 .glass { border: 2dp #808088; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); }
 .opt { border: 2dp #6b6900; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); text-align: center; }
 /* The picked option (the game's Rules page, measured at 1080 lines): red running to orange down the button under a
