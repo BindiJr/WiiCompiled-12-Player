@@ -432,6 +432,12 @@ extern "C" void snprintf_80011938(CpuContext* ctx) {
         if (ctx->gpr[7] >= g_state.nativeScreens && ctx->gpr[7] < g_state.screens) {
             ctx->gpr[7] = QuadrantOf(ctx->gpr[7]);
         }
+        // A display with one player or two has the game's own screen for them (OwnHud): that variant of the control.
+        if (IsPerPlayerFormat(fmt) && slot >= 0 && static_cast<uint32_t>(slot) < g_state.screens && !IsTvScreen(static_cast<uint32_t>(slot)) &&
+            OwnHud(UnevenSide(static_cast<uint32_t>(slot)))) {
+            ctx->gpr[6] = g_split.count[UnevenSide(static_cast<uint32_t>(slot))];
+            ctx->gpr[7] = g_split.index[slot];
+        }
     }
     const uint32_t buffer = ctx->gpr[3];
     MKW_GUEST_NEXT(80011938)(ctx);
