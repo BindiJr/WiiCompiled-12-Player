@@ -708,6 +708,7 @@ void SeatCupPlayers();
 void MarkLastRace(bool loading = false);
 uint32_t PodiumSection(uint32_t from, uint32_t to);                          // menu_front_end_podium.part.h
 bool PodiumStep(CpuContext* ctx, uint32_t section, PADStatus* statuses); // (the award ceremony after a cup)
+bool PodiumFromPage(CpuContext* ctx);                                     // (and after one ended on Join)
 void WriteCupTotals(const mkw::RaceScenario& menu);
 void WriteStartOrder(const mkw::RaceScenario& menu);
 uint32_t CupTwist();
@@ -718,7 +719,10 @@ bool HopJoinQuiet();
 void HopLeft(uint32_t port, uint32_t was);
 void HopJoined(uint32_t port, uint32_t was);
 void HopNext(uint32_t from);
+void HopGo();
 void HopVotesBack();
+void HopLookPress(uint32_t port, bool b);
+uint32_t DoneFrames();
 void ToCharacters() {
     g_fe.screen = 1;
     g_fe.stage = {};
@@ -796,6 +800,9 @@ void CharsStep(uint32_t port, uint16_t now) {
     } else if (b) {
         st = kStageDrift;
         Sfx(kSndBack, port);
+        HopLookPress(port, true);
+    } else if (a) {
+        HopLookPress(port, false);
     }
 }
 void MiiChooserStep(uint32_t port, uint16_t now) {
@@ -1721,7 +1728,7 @@ bool TryStart(uint32_t port) {
     // (The page changes once Go's OK animation has played, as the game's buttons: ChangeAfterOk.)
     ChangeAfterOk([] {
         g_fe.rulesOpen = false; // (back from the race: Join)
-        if (HopOn()) HopNext(0);
+        if (HopOn()) HopGo();
         else if (TvsPageShown()) ToTvs();
         else ToCharacters();
     });
@@ -2706,6 +2713,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             g_fe.screen = 0;
             g_fe.fromPicks = false;
             if (g_fe.racing) BackFromRace(g_fe.backReason == 1);
+            else if (g_early.ceremony) EarlyOver(false);
             g_fe.racing = false;
             g_fe.backReason = 0;
         }
@@ -2861,10 +2869,11 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         }
         const bool done = g_fe.screen == 1 ? AllDone() : PanelScreen() && PanelsDone();
         g_fe.allDone = done && !waiting ? g_fe.allDone + 1 : 0;
-        if (g_fe.allDone == 40 && HopOn()) {
+        const uint32_t doneFrames = DoneFrames();
+        if (g_fe.allDone == doneFrames && HopOn()) {
             if (PanelScreen()) RT_LOGF("eight-view", "front end: %s: %s%c", g_fe.screen == kScreenTvs ? "screens" : "teams", PanelList(g_fe.screen == kScreenTvs).c_str(), 10);
             HopNext(g_fe.screen == kScreenTvs ? 1 : g_fe.screen == kScreenChars ? 2 : 3);
-        } else if (g_fe.allDone == 40) {
+        } else if (g_fe.allDone == doneFrames) {
             if (g_fe.screen == kScreenTvs) {
                 RT_LOGF("eight-view", "front end: screens: %s%c", PanelList(true).c_str(), 10);
                 if (g_fe.testStart > 0 && g_fe.visits == 1 && !PickIdleTest()) EnterTestChars();
@@ -2924,6 +2933,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             }
         }
         (void)press;
+        if (g_early.wanted) EarlyCeremony(ctx);
         if (g_fe.startWanted && !waiting) {
             g_fe.startWanted = false;
             if (ctx != nullptr) {
@@ -3165,6 +3175,7 @@ uint32_t CupColumn(uint32_t cup) { return kCupColumn[cup % 8]; }
 int32_t VoteOf(uint32_t port) { return g_fe.vote[port]; }
 uint32_t PickerPort() { return Picker(); }
 bool CoursesBackToJoin() { return !g_fe.fromPicks; }
+bool PicksKept() { return HopOn(); }
 uint32_t JoinEnds() {
     const std::lock_guard<std::mutex> lock(g_nightMutex);
     return ::JoinEnds();

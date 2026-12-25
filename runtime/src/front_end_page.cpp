@@ -90,6 +90,7 @@ bool PoseFits(uint32_t port, bool riding);
 uint32_t PickerPort();
 uint32_t JoinEnds(); // Join's fourth button: 0 none, 1 End cup, 2 End the night
 AskView AskNow();
+bool PicksKept();         // (from Join between races: whoever stayed is done, their B changes it)
 bool CoursesBackToJoin(); // (after a race: B, with no vote in, goes to Join)
 uint32_t SeriesRace();
 uint32_t SeriesRaces();
@@ -2867,9 +2868,12 @@ void DrawChars(uint32_t joined) {
         }
     }
     // (Only while someone on this TV is on the drift step: the two differ in nothing the page shows.)
-    bool drifting = false;
-    for (uint32_t p = 0; p < 12; ++p) drifting |= (own >> p & 1u) != 0 && front_end::StageOf(p) == 2;
-    SetText("band", drifting ? "Modern: flick the stick to trick.  Classic: trick with the D-pad." : "");
+    bool drifting = false, kept = false;
+    for (uint32_t p = 0; p < 12; ++p) {
+        drifting |= (own >> p & 1u) != 0 && front_end::StageOf(p) == 2;
+        kept |= (own >> p & 1u) != 0 && front_end::StageOf(p) >= 3 && front_end::PicksKept();
+    }
+    SetText("band", drifting ? "Modern: flick the stick to trick.  Classic: trick with the D-pad." : kept ? "B: change your pick." : "");
     FitBand(reach, 1180);
     int chip = 0;
     for (uint32_t p = 0; p < 12; ++p) {

@@ -1,14 +1,18 @@
 // Part of our front end (menu_front_end.part.h includes it): hop in, hop out (doc 119, the user, Dec 25, 2026). Between two
 // races of a cup, B from any player on the standings, or on Courses after a race, goes to Join with everyone still in: people
 // leave and join there, and Go asks only what the new group needs. The new people pick a character and vehicle, a TV and a
-// team; whoever stayed is shown as done (their own B still changes a pick). Nobody new: straight on. The cup, its points
-// and the votes already cast stay; a leaver's vote goes with them.
+// team; whoever stayed is shown as done (their own B still changes a pick). Nobody new: Characters & Vehicles all the same, as
+// the game's own menus always pass it, everyone done, for a few seconds: B changes a pick, and if nobody does it moves on.
+// The cup, its points and the votes already cast stay; a leaver's vote goes with them.
 // (Join after a Quit, or by B from Cup is over, asks everyone again, as before: people change characters there.)
 
 constexpr uint32_t kHopJoinQuiet = 60; // frames on Join before B leaves (whoever pressed B once too often stays in)
+constexpr uint32_t kHopLook = 360;     // frames Characters & Vehicles stays up with nobody new, for a B
 constexpr uint32_t kGuestBack = 600;   // frames a guest who left has to press A again and keep their points
 struct Hop {
     bool on = false;     // Join, and the picks after it, came from between two races
+    bool pass = false;   // Go on Join: Characters & Vehicles comes next, also with nobody new
+    bool look = false;   // that page is up, nobody new and nobody's B yet
     uint32_t stayed = 0; // who was in then and still is
     uint32_t at = 0;     // the page frame Join came up
     uint32_t mode = 0, tvs = 0;
@@ -25,6 +29,15 @@ struct GuestLeft {
 std::vector<GuestLeft> g_guestsLeft;
 
 bool HopOn() { return g_hop.on; }
+// How long everyone has to be done before the page goes on (g_fe.allDone).
+uint32_t DoneFrames() { return g_fe.screen == kScreenChars && g_hop.on && g_hop.look ? kHopLook : 40u; }
+// Someone done on Characters & Vehicles presses: B back to change it (then it is a page like any other); player 1's A goes on.
+void HopLookPress(uint32_t port, bool b) {
+    if (!g_hop.look || (!b && port != Picker())) return;
+    g_hop.look = false;
+    if (!b) g_fe.allDone = std::min(g_fe.allDone, 39u);
+    RT_LOGF("eight-view", "front end: player %u's %s: %s%c", port + 1, b ? "B" : "A", b ? "another pick" : "on", 10);
+}
 void HopToJoin(uint32_t port) {
     g_hop.on = true;
     g_hop.stayed = g_fe.joined;
@@ -101,6 +114,7 @@ void HopJoined(uint32_t port, uint32_t was) {
 // Go, and each page of picks done (`from`: 0 Go, 1 Screens, 2 Characters & Vehicles, 3 Teams): the next page the new group
 // needs, else the race.
 void HopNext(uint32_t from) {
+    g_hop.look = false;
     if (JoinedCount() < 2) return ToJoinAgain();
     const uint32_t stayed = g_hop.stayed & g_fe.joined, fresh = g_fe.joined & ~stayed;
     if (from < 1 && TvsPageShown()) {
@@ -111,10 +125,16 @@ void HopNext(uint32_t from) {
             return;
         }
     }
-    if (from < 2 && fresh != 0) {
+    if (from < 2 && (fresh != 0 || g_hop.pass)) {
+        g_hop.pass = false;
         ToCharacters();
         for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
             if ((stayed >> p & 1u) != 0) g_fe.stage[p] = kStageDone;
+        }
+        g_hop.look = fresh == 0;
+        if (fresh == 0) {
+            RT_LOGF("eight-view", "front end: nobody new: %u keep their picks unless they press B%c", static_cast<uint32_t>(std::popcount(stayed)), 10);
+            return;
         }
         g_fe.mousePort = static_cast<uint32_t>(std::countr_zero(fresh));
         RT_LOGF("eight-view", "front end: %u new to pick, %u are done%c", static_cast<uint32_t>(std::popcount(fresh)), static_cast<uint32_t>(std::popcount(stayed)), 10);
@@ -131,6 +151,10 @@ void HopNext(uint32_t from) {
     g_hop.on = false;
     RT_LOGF("eight-view", "front end: the cup goes on with %u (%u new)%c", JoinedCount(), static_cast<uint32_t>(std::popcount(fresh)), 10);
     NextRace();
+}
+void HopGo() { // (Go on Join)
+    g_hop.pass = true;
+    HopNext(0);
 }
 // Courses comes up: the votes of whoever stayed are back in (all of them: the light runs).
 void HopVotesBack() {

@@ -134,7 +134,9 @@ and Courses say it leads to joining and leaving (section 6).
   goes with them; their points stay in the table. Their name tag brings them back; a guest is still themself if the same
   controller presses A within ten seconds.
 - Go asks only what the new group needs (`HopNext`): Screens, Characters & Vehicles and Teams come up only for new people,
-  everyone else shown as done. Nobody new: straight to Courses. A new person starts on the TV and the team with fewer people.
+  everyone else shown as done. Nobody new: Characters & Vehicles all the same (as the game's own
+  menus always pass it), everyone done, for six seconds: anyone's B changes their pick; if nobody does, it goes on by itself.
+  Player 1's A goes on at once. A new person starts on the TV and the team with fewer people.
   Teams or a second TV switched on there: everyone picks. A TV left with nobody: everyone picks theirs.
 - Join after a Quit, or by B from Cup is over, asks everyone again, as before.
 
@@ -146,6 +148,7 @@ selected first:
 - Cup is over, and Join between two cups: **End the night**, as it stands: no final cup, nothing doubled; a cup nobody has raced
   in is dropped.
 - A night that would end level on cups: the question offers sudden death or a tie.
-- No award ceremony after End cup: it belongs to a race's way out.
+- After End cup the award ceremony, as after a cup's last race, for those still in (`PodiumFromPage`, `EarlyOver`); not if the
+  one who won has left, and not after End the night (its cups have had theirs).
 
 Test: `MKW_TEST_LEAVE=hop,<visit>:<steps>` (`HopTest`). Cases HOP4, HOP8, HOP10, EARLY4, EARLYTIE4, EARLYTEAM10.

@@ -1,9 +1,9 @@
 // Part of our front end (menu_front_end.part.h includes it): ending early (doc 119, the user, Dec 25, 2026). Player 1's, and asked
 // once, with going on selected first (front_end_page.cpp DrawAsk says what happens, from the night as it would be):
-//   - Join, a cup under way: End cup. It counts as it stands (cup_score.h EndCupNow), then Cup is over, or the night's end if it
-//     was the final one;
-//   - Cup is over, and Join between two cups: End the night, as it stands, no final cup.
-// A night that would end level on cups: sudden death, or a tie. No ceremony: it belongs to a race's way out.
+//   - Join, a cup under way: End cup. It counts as it stands (cup_score.h EndCupNow), then as after a cup's last race: the
+//     ceremony, and Cup is over, or the night's end if it was the final one;
+//   - Cup is over, and Join between two cups: End the night, as it stands, no final cup (its cups have had their ceremonies).
+// A night that would end level on cups: sudden death, or a tie.
 
 struct Ask {
     bool open = false;
@@ -44,6 +44,32 @@ void CloseAsk() {
     const std::lock_guard<std::mutex> lock(g_nightMutex);
     g_ask.open = false;
 }
+struct Early {
+    bool wanted = false;   // a cup has just ended on Join: its ceremony next
+    bool ceremony = false; // (it runs; our page after it: EarlyOver)
+};
+Early g_early;
+// What follows a cup or night ended early, and its ceremony. `up`: the page has been up all along.
+void EarlyOver(bool up) {
+    g_early = {};
+    // (Whoever joined since the last race still has to pick: Next cup asks them, HopNext.)
+    g_hop.on = true;
+    g_hop.votes = g_hop.pass = g_hop.look = false;
+    g_fe.seriesRaces = 0;
+    g_fe.rulesOpen = false;
+    g_cup.pick = 0;
+    if (!g_night.SuddenDeath().empty()) SuddenBegin();
+    if (SuddenOn()) {
+        if (up) ReloadExtraKarts(); // (the seats traded with the page up)
+        return ToCupScreen(kScreenSudden);
+    }
+    ToCupScreen(kScreenCupOver);
+}
+void EarlyCeremony(CpuContext* ctx) {
+    g_early.wanted = false;
+    g_early.ceremony = ctx != nullptr && PodiumFromPage(ctx);
+    if (!g_early.ceremony) EarlyOver(true);
+}
 void EndEarly(bool night, bool tie) {
     const std::vector<uint32_t> here = IdsHere();
     const int race = g_night.cup.race, length = g_night.cup.length;
@@ -58,18 +84,8 @@ void EndEarly(bool night, bool tie) {
     if (night) RT_LOGF("eight-view", "front end: the night ends early, after cup %d: %d ahead%s%c", g_night.cup.number, g_night.NightLeaders(), tie ? ", a tie" : "", 10);
     else RT_LOGF("eight-view", "front end: cup %d ends early, after %d of %d: won by%s%s%s%c", g_night.cup.number, race, length, winners.c_str(), g_night.over ? "; the night is over" : "", tie ? ", a tie" : "", 10);
     if (!night) g_cup.before = g_cup.twist;
-    // (Whoever joined since the last race still has to pick: Next cup asks them, HopNext.)
-    g_hop.on = true;
-    g_hop.votes = false;
-    g_fe.seriesRaces = 0;
-    g_fe.rulesOpen = false;
-    g_cup.pick = 0;
-    if (!g_night.SuddenDeath().empty()) SuddenBegin();
-    if (SuddenOn()) {
-        ReloadExtraKarts(); // (the seats traded with the page up)
-        return ToCupScreen(kScreenSudden);
-    }
-    ToCupScreen(kScreenCupOver);
+    if (night) EarlyOver(true);
+    else g_early.wanted = true;
 }
 void AnswerAsk(uint32_t port, uint32_t answer) {
     const bool night = g_ask.night;

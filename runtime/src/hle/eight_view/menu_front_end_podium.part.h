@@ -154,6 +154,64 @@ bool PreparePodium() {
     return true;
 }
 
+uint32_t PodiumSectionFor(const cup_score::Cup& cup) { return cup.battle ? kSectionAwardBattle : cup.teams ? kSectionAwardTeamVs : kSectionAwardVs; }
+
+// A cup ended on Join (menu_front_end_early.part.h): its ceremony from our page. The menu scenario may hold racers who have
+// left since the last race, so whoever is in now is written there as for a race (StartRace), each on the team they raced for;
+// someone new, not in the cup, isn't in the ceremony. The scenario goes back as it was after it. False: no ceremony (off, or
+// the one who won the cup has left).
+bool PodiumFromPage(CpuContext* ctx) {
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    const mkw::SectionParams params = mkw::SectionParams::Get();
+    const cup_score::Cup& cup = RaceCup();
+    if (!PodiumOn() || !racedata.Valid() || !params.Valid() || cup.rows.empty() || (!cup.teams && !cup.battle && !cup.rows[0].here)) return false;
+    std::vector<uint32_t> menu;
+    for (uint32_t a = 0; a < kScenarioSize; a += 4) menu.push_back(Memory::Read32(racedata.Menu().Address() + a));
+    // The seats close up, as for a race: who stayed (HopNext) by who they are.
+    std::vector<uint32_t> stayed;
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        if ((g_hop.stayed & g_fe.joined & 1u << p) != 0) stayed.push_back(g_cup.id[p]);
+    }
+    CloseGaps();
+    SeatCupPlayers();
+    g_hop.stayed = 0;
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+        if ((g_fe.joined >> p & 1u) != 0 && std::find(stayed.begin(), stayed.end(), g_cup.id[p]) != stayed.end()) g_hop.stayed |= 1u << p;
+    }
+    g_fe.players = std::clamp<uint32_t>(JoinedCount(), 2, kMaxLocals);
+    const uint32_t mode = g_fe.mode; // (the rules may have been changed since)
+    g_fe.mode = cup.battle ? std::max(mode, 2u) : cup.teams ? 1u : 0u;
+    g_fe.teams = g_fe.mode != 0;
+    LoadRaceMiis(ctx);
+    WriteScenario();
+    g_fe.mode = mode;
+    uint32_t ports = g_fe.joined;
+    for (uint32_t r = 0; r < mkw::kRacerCount && ports != 0; ++r, ports &= ports - 1) {
+        const uint32_t id = g_cup.id[std::countr_zero(ports)];
+        const auto row = std::find_if(cup.rows.begin(), cup.rows.end(), [&](const cup_score::Row& x) { return x.id == id; });
+        if (g_fe.teams && row != cup.rows.end()) racedata.Menu().Player(r).Team().Set(static_cast<uint32_t>(row->team));
+    }
+    SetMenuState();
+    SetPadSlots(ctx);
+    const CpuContext saved = *ctx;
+    ctx->gpr[3] = params.Address();
+    MKW_GUEST_FUNC(805E39D8)(ctx); // SectionParams::CopyMiisToRacedata (StartRace)
+    *ctx = saved;
+    const bool ready = PreparePodium();
+    g_podium.menu = menu;
+    if (!ready) {
+        for (uint32_t i = 0; i < menu.size(); ++i) Memory::Write32(racedata.Menu().Address() + i * 4, menu[i]);
+        return false;
+    }
+    params.MenuPlayerCount().Set(std::min<uint32_t>(g_fe.players, kNativeLocals));
+    const uint32_t section = PodiumSectionFor(cup);
+    RT_LOGF("eight-view", "podium: section 0x%02X from Join, the cup ended early%c", section, 10);
+    g_fe.leaving = true;
+    g_fe.onPage = false;
+    ChangeSection(ctx, section);
+    return true;
+}
+
 // SectionMgr::SetNextSection's hook: the section to go to instead of our page as the last race of a cup is left (its
 // race already in the cup), our page from the ceremony; 0: not ours.
 uint32_t PodiumSection(uint32_t from, uint32_t to) {
@@ -166,7 +224,7 @@ uint32_t PodiumSection(uint32_t from, uint32_t to) {
         return kSectionMultiMenus;
     }
     if (!PodiumOn() || g_fe.backReason != 1 || !IsRaceSection(from) || !RaceCup().Over() || !PreparePodium()) return 0;
-    const uint32_t section = RaceCup().battle ? kSectionAwardBattle : RaceCup().teams ? kSectionAwardTeamVs : kSectionAwardVs;
+    const uint32_t section = PodiumSectionFor(RaceCup());
     RT_LOGF("eight-view", "podium: section 0x%02X (the game asked for 0x%02X)%c", section, to, 10);
     return section;
 }
