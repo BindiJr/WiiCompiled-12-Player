@@ -80,7 +80,18 @@ User, on the split's pictures: the empty bottom right needs the spectator camera
 - **Cost** (`Bench-Race.ps1`, 60 fps, 3 runs each, taking turns with main; other programs used 1-3 of 16 threads, so to
   about 0.1 ms): median game thread CPU per frame 2.35 -> 2.60 ms at 3 + 1 and 3.91 -> 3.96 ms at 7 + 1, GX worker + 0.15 and
   + 0.12 ms, draws + 170 and + 250. Both stay at 59.9 fps. The GPU's time was not measured.
-- **Still black:** 5 + 3 (8 players) and 7 + 5 (12 players), one cell on each TV.
+### Each TV laid out for its own players (Dec 25, 2026)
+User: "exercise discretion, do what you think is sensible". Uneven splits of 5-11 players (`ComputeOwnSplit`): each TV has
+the layout of the players on it and nothing else. Before, spare screens filled the race's 8 or 12 views, so a player alone
+on a TV got a quarter of it. Even splits, 2-4 players, 12 players and one TV take the code they had.
+- 1 on a TV: all of it; 2: one above the other; 3: quarters, 4: quarters; 5-6: 3x2; 7-8: 4x2. The one cell 3, 5 or 7
+  players leave has a TV screen. These splits change: 4 + 1, 3 + 2, 5 + 1, 4 + 2, 6 + 1, 5 + 3, 8 + 1, 7 + 2, 6 + 3, 5 + 4,
+  8 + 2, 6 + 4.
+- **Its camera:** with 3 on the TV the game's 3-player rotation, 10 s on each of them (`RotateDisplayCameras`); with 5 or
+  7 our TV director. At 5 + 3 the rotation passes over whoever the director is showing, so the TVs never show one shot.
+- **HUD** (`OwnHud`): a TV with 1 or 2 players has the game's own 1- or 2-player controls and map. On the 4-player values
+  the map lay over a lone player's kart. During a cup twist these TVs keep the grid's HUD: its solver places the coins.
+- **Still black:** 7 + 5 (12 players), one cell on each TV: both cameras would make 14 views, and 12 is the most.
 
 ## How it is built
 
