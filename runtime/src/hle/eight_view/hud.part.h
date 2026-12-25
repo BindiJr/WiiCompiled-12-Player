@@ -268,7 +268,9 @@ void NewFrameForSolver();                                           // hud_layou
 // screen, so its HUD keeps the game's 4-player arrangement as well as its sizes (user, Dec 13, 2026: "Match 4p
 // layout too"; doc 99): each control stays where the game put it in its quadrant, moved to its cell. The game lays
 // the quadrants out on a canvas one display wide at the middle of the double-wide one (GameQuadrant).
-bool FourPlayerHud() { return HudGrid().row == nullptr && g_state.nativeScreens == kNativeLocals; }
+// Not while a cup twist shows its coins: only the grid's solver finds them a free corner (they lay over the place).
+bool TwistShown(); // cup_twist_hud.part.h
+bool FourPlayerHud() { return HudGrid().row == nullptr && g_state.nativeScreens == kNativeLocals && !TwistShown(); }
 Rect GameQuadrant(uint32_t q, float halfW, float halfH) {
     const float w = halfW * 0.5f;
     return Rect{(q & 1u) ? 0.0f : -w, (q < 2) ? halfH : 0.0f, w, halfH};
@@ -344,8 +346,7 @@ float SmallCountScale(uint32_t count, uint32_t slot) {
 
 // More players than 4 on two displays, unevenly: a display with one player or two (one above the other) is the game's own
 // 1- or 2-player screen, its HUD included (their variants of the controls, and the map beside the kart, not over it).
-// Not while a cup twist shows its coins: those are placed by the grid's solver (hud_layout.part.h).
-bool TwistShown(); // cup_twist_hud.part.h
+// Not during a cup twist, as FourPlayerHud.
 bool OwnHud(uint32_t display) {
     return UnevenSplit() && !SmallSplit() && g_state.nativeScreens == kNativeLocals && display < 2 &&
            g_split.count[display] >= 1 && g_split.count[display] <= 2 && !TwistShown();

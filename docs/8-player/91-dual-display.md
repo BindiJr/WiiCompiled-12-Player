@@ -90,7 +90,8 @@ on a TV got a quarter of it. Even splits, 2-4 players, 12 players and one TV tak
 - **Its camera:** with 3 on the TV the game's 3-player rotation, 10 s on each of them (`RotateDisplayCameras`); with 5 or
   7 our TV director. At 5 + 3 the rotation passes over whoever the director is showing, so the TVs never show one shot.
 - **HUD** (`OwnHud`): a TV with 1 or 2 players has the game's own 1- or 2-player controls and map. On the 4-player values
-  the map lay over a lone player's kart. During a cup twist these TVs keep the grid's HUD: its solver places the coins.
+  the map lay over a lone player's kart. During a cup twist these TVs keep the grid's HUD: its solver places the coins. So do
+  2x2 TVs then (8 as 4 + 4 too, `FourPlayerHud`): the coins lay over the place numbers there.
 - **Still black:** 7 + 5 (12 players), one cell on each TV: both cameras would make 14 views, and 12 is the most.
 
 ## How it is built
