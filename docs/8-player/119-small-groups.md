@@ -59,6 +59,34 @@ chosen the panel follows the card under the cursor. The slot order (6 karts, 6 b
   first version of these mockups said so, wrongly, from section 8, which later rounds replaced). RB also tricks for
   Classic if "Right bumper does tricks" is turned on in F10; it is off by default.
 
+## 4a. The stats: the game's own look (Dec 24, a mockup until the user says yes)
+
+The user, on the first bars: "that isn't how the game shows stats in one-player mode". What the game draws, from
+`common_w099_machine_ability.brlyt` (the same file for one and two players), its `.brctr` files and captures of the page:
+
+- One player: one column, seven rows, 71 px apart at 1080 lines. Two players: two columns, the right one half a row lower.
+- A row: a grey rounded plate 246x24 (81,81,81) with a black shadow under it; in it a dark groove, 62 at the left to 11 at
+  the right; along the groove's top edge a **thin line**, 4-5 px, its length the value, near white at the left and the
+  player's colour at the right. The word stands on the plate: grey (203), black outline, slanted, left aligned.
+- The character's share isn't marked. A new vehicle changes only the lines' lengths.
+- Our numbers against its lines on the one-player page, Mario on Standard Kart M, Classic Dragster and Wild Wing: all 21
+  within 0.006 of the bar, less than a pixel.
+
+`119-small-groups/stats_mock.py` draws ours that way. At 2 players it fits at 84% of the game's size, beside the kart. At 4
+a 275 px panel can't hold seven rows at a size to read from a couch and the kart too: A keeps the kart, words at 60%;
+B drops it, words at 80%.
+
+## 4b. What the build settled
+
+- **Cards or the table:** up to 4 rows and no teams, cards. A team cup keeps the table (its team totals), and so does a cup
+  with more than 4 rows (someone left and another joined).
+- **A cup longer than five races:** a card shows the last five.
+- **A race someone missed** shows nothing on their card, not a zero (`cup_score::Past::in`). The history goes with the
+  player's id, so through a rename and a leave and return (`cup_score_tests.cpp`).
+- **Night is over:** a row a cup, "Won" for its winners. Courses show their names on Cup is over, from the race's own course.
+- **No `machine_para.bin`:** no bars, one log line.
+- Checks: `CARDS2`, `CARDS4` (a cup of four) and `CARDS3` (a cup of eight).
+
 ## 5. Words on these pages
 
 The user's rule: no lines that explain what is evident. The bottom line starts empty; words only for a hidden button, a
