@@ -39,7 +39,10 @@ the players on it**: 1 player full screen, 2 one above the other, 3 or 4 in quar
 - **The glow's work corner** (`gx_bloom.cpp`): the game builds the glow in the frame's bottom right corner and puts the
   picture back there only on the last screen, which owns that corner in its own layouts. With player 1 alone on TV 2 the
   corner belongs to an earlier screen and stayed dark (a block at the bottom right). In this split every screen puts it back.
-  Half-height views use a corner below the picture, so they never showed it.
+  Half-height views use a corner below the picture, so they never showed it. The same block showed with 8 players as 7 + 1,
+  in the lone player's view (seen on main `a658c001`, DK Summit; and on Luigi Circuit before the fix). So any player alone
+  on a TV in an uneven split has it put back now (`EightViewKeepGlowCorner`); on DK Summit only the block's own 129 x 42
+  pixels of the test picture changed. 5 players as 4 + 1 never had it (12 screens, the lone player's TV is in quarters).
 
 ### Comparison with main (Dec 25, 2026)
 
@@ -54,9 +57,11 @@ Pictures at race steps 60, 300, 900 and 1500. **0 pixels different in every one:
 | Two TVs | FETV9 + FETV11 on Luigi Circuit and on Rainbow Road | 8 each |
 | Two TVs | FECOIN5, SCREENS48, SCREENS2 | 3, 6, 3 |
 
-- **Not a strong-glow test:** Rainbow Road (0x0D) draws no glow with 2 or more views (0 bloom cells in the log;
-  `MKW_GLOW=original` and `clean` give the same picture). Still to do on DK Summit: `MKW_FRONT_END_COURSE=0x06`
-  (`MKW_CHECK_COURSE` does nothing in a race started from our menus).
+- **The glow, on DK Summit** (`MKW_FRONT_END_COURSE=0x06`; Original and Clean differ in 15-95% of the pixels there, so the
+  glow is in the pictures): one TV with 2-4 players 12 of 12 and two TVs with 9 and 11 players 8 of 8, each with
+  `MKW_GLOW=original` and `clean`, 0 pixels different. Rainbow Road (0x0D) draws no glow with 2 or more views, and
+  `MKW_CHECK_COURSE` does nothing in a race started from our menus.
+- All of this was measured before the 7 + 1 fix above, which leaves every layout in the table alone.
 - **Three players on one of the TVs (1 + 3):** the fourth quarter is black. On one TV, the game's 3-player race shows a
   course camera there. Open: whether to draw it in the split too.
 

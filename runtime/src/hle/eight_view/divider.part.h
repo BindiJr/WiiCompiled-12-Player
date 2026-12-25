@@ -533,5 +533,8 @@ extern "C" void Page_Draw_8060235c(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8060235C, Page_Draw_8060235c, "Page_Draw_8060235c");
 
-// 2-4 players split across two TVs, for gx_bloom.cpp (the glow's work corner, doc 91).
-bool EightViewSmallSplit() { return SmallSplit(); }
+// For gx_bloom.cpp (the glow's work corner, doc 91): a race where one player has a whole TV to themselves (8 players as
+// 7 + 1) or 2-4 players are split across two TVs. Every other race keeps the game's own handling.
+bool EightViewKeepGlowCorner() {
+    return UnevenSplit() && (SmallSplit() || g_split.count[0] == 1 || g_split.count[1] == 1);
+}

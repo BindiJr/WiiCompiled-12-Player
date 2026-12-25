@@ -19,7 +19,7 @@ full set runs overnight. **The cost: some bugs show up the next morning instead 
 
 - **By hand:** each case's feature, `rules` (which files need which cases; the first match wins), `always` and `wide`.
 - **Measured:** each case's players, screens, TVs, mode, CPUs, twist, and its time (the median of up to 4 passing runs
-  with the case's own switches). All 132 have a time (FEBATTLE4, which fails, by hand). SNDREF is a recording that always runs out its 150 s and reports
+  with the case's own switches). All 132 have a time (FEBATTLE4's by hand: it failed when measured). SNDREF is a recording that always runs out its 150 s and reports
   FAIL; it is marked, and nothing counts it as a failure.
 - **Which code a case really ran:** 573 log lines that only one source file prints, and the cases that printed them
   (106 files). This needed no build. Its limit: code that logs nothing is only covered by the hand-written rules.
@@ -142,7 +142,7 @@ through the results.
 | FEBATTLE2 | 2 | balloon battle | off | 1 | | 85 | passed |
 | FECOIN2 | 2 | Coin Runners | off | 1 | | 85 | passed |
 | FETEAM2 | 2 | teams, 1 v 1 | off | 1 | | 64 | passed |
-| FEBATTLE4 | 4 | balloon battle | off | 2 | | 85 | failed (game bug 1); see below for the fix |
+| FEBATTLE4 | 4 | balloon battle | off | 2 | | 85 | failed (game bug 1); passes since the fix, in 30 s (Dec 25) |
 | FECOIN3 | 3 | Coin Runners | on | 1 | | 67 | passed |
 | FETEAM6 | 6 | teams, 3 v 3 | off | 1 | cup twist | 71 | passed |
 | FEBATTLE10 | 10 | balloon battle | off | 2 | | 71 | failed (game bug 2); passed twice with the fix |
