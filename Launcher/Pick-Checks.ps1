@@ -11,16 +11,18 @@
 # What has to be covered, most important first:
 #   1. cases the branch itself added or changed;
 #   2. each changed file, by the first rule in check-map.json that matches it: one case of each of the rule's groups.
+#      A rule's "first" cases are taken before everything else (a crash that has really happened there).
 #      "wide" files (shared by everything) ask for the wide set. A file with no rule goes by the log lines its cases
 #      printed, else by the files that include it, else it is UNMAPPED: the wide set runs and the file is named;
 #   3. each changed function's own log lines: a case that is known to have printed them.
 # Cases are taken cheapest-per-need first, up to -MaxMinutes. What doesn't fit is listed as LEFT FOR THE OVERNIGHT RUN,
 # never dropped quietly. Time left under -TargetMinutes goes to a second case for the needs that have only one.
+# -Add's cases come on top of all that: they never take a picked case's place, and the time is printed with and without.
 [CmdletBinding()]
 param(
     [string]$Branch = 'HEAD',
     [string]$Base = '',                                 # default: eight-player-split-screen
-    [string[]]$Add = @(),                               # cases to run whatever the picker thinks
+    [string[]]$Add = @(),                               # cases to run on top of the picked ones
     [double]$TargetMinutes = 11,                        # 0 = no second look
     [double]$MaxMinutes = 15,                           # 0 = no limit
     [ValidateRange(1, 2)][int]$Parallel = 2,
@@ -185,7 +187,8 @@ function Resolve-File([string]$f, [string]$what, [int]$depth) {
     if ($rule) {
         $note = if ($rule.PSObject.Properties['note']) { $rule.note } else { '' }
         if ($note -like 'NO CASE COVERS*') { $script:notes.Add("${f}: $note") }
-        if ($rule.PSObject.Properties['need']) { foreach ($g in $rule.need) { Add-Need 2 $what @($g) }; return "rule: $((@($rule.need) | ForEach-Object { $_ -join '/' }) -join ' + ')" }
+        if ($rule.PSObject.Properties['first']) { foreach ($c in $rule.first) { Add-Need 0 $what @($c) } }
+        if ($rule.PSObject.Properties['need']) { foreach ($g in $rule.need) { Add-Need 2 $what @($g) }; return "rule: $(if ($rule.PSObject.Properties['first']) { "$($rule.first -join ' + ') first + " })$((@($rule.need) | ForEach-Object { $_ -join '/' }) -join ' + ')" }
         if ($rule.use -eq 'wide') { $script:wideFor.Add($f); return "wide ($note)" }
         if ($rule.use -eq 'always') { return "always set ($note)" }
         return "no game check ($note)"
@@ -230,13 +233,13 @@ $always = @($m.always | Where-Object { $Order -contains $_ })
 $added = @($Add | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToUpperInvariant() } | Where-Object { $_ } | Select-Object -Unique)
 foreach ($a in $added) { if ($Order -notcontains $a) { throw "No case named $a (-Add)" } }
 $chosen = New-Object System.Collections.Generic.List[string]
-foreach ($c in $always + $added) { if (-not $chosen.Contains($c)) { $chosen.Add($c) } }
+foreach ($c in $always) { if (-not $chosen.Contains($c)) { $chosen.Add($c) } }
 function Test-Covered($need) { foreach ($c in $need.Cases) { if ($script:chosen.Contains($c)) { return $true } }; return $false }
 function Test-Fits([string]$Name, [double]$Limit) { return $Limit -le 0 -or (Get-CheckMinutes (@($script:chosen) + $Name)) -le $Limit }
 $left = New-Object System.Collections.ArrayList
 # The branch's own new cases take at most 60% of the time first (its worker has just run them), so a branch with many
 # long ones still gets its files covered; whatever of them is left comes back at the end.
-foreach ($pass in @(1, 0.6), @(2, 1), @(3, 1), @(1, 1)) {
+foreach ($pass in @(0, 1), @(1, 0.6), @(2, 1), @(3, 1), @(1, 1)) {
     $rank = $pass[0]; $cap = $MaxMinutes * $pass[1]
     $open = @($needs | Where-Object { $_.Rank -eq $rank -and -not (Test-Covered $_) })
     while ($open.Count) {
@@ -251,7 +254,7 @@ foreach ($pass in @(1, 0.6), @(2, 1), @(3, 1), @(1, 1)) {
 }
 # A case picked early can be made needless by later ones: drop it if every need it covers has another, longest first.
 $leftSet = @($left)
-foreach ($c in @($chosen | Where-Object { $always -notcontains $_ -and $added -notcontains $_ } | Sort-Object { - (Get-CaseSeconds $_) })) {
+foreach ($c in @($chosen | Where-Object { $always -notcontains $_ } | Sort-Object { - (Get-CaseSeconds $_) })) {
     $null = $chosen.Remove($c)
     if (@($needs | Where-Object { $leftSet -notcontains $_ -and $_.Cases -contains $c -and -not (Test-Covered $_) }).Count) { $chosen.Add($c) }
 }
@@ -270,13 +273,19 @@ while ($limit -gt 0) {
     $chosen.Add($best); $second.Add($best)
 }
 
+# The added ones last, so the picked set is the same with and without them.
+$picked = @($Order | Where-Object { $chosen.Contains($_) })
+$pickedMinutes = [Math]::Round((Get-CheckMinutes $picked), 1)
+foreach ($a in $added) { if (-not $chosen.Contains($a)) { $chosen.Add($a) } }
+$onTop = @($added | Where-Object { $picked -notcontains $_ })
+$left = @($left | Where-Object { -not (Test-Covered $_) })
 $names = @($Order | Where-Object { $chosen.Contains($_) })
 $minutes = [Math]::Round((Get-CheckMinutes $names), 1)
 $untimed = @($names | Where-Object { -not $Known.ContainsKey($_) -or -not $Known[$_].PSObject.Properties['secs'] -or -not $Known[$_].secs })
 
 if ($NamesOnly) { $names -join ','; exit 0 }
 if ($AsJson) {
-    [pscustomobject]@{ range = $range; checks = $names; minutes = $minutes; always = $always; added = $added; second = @($second); changedCases = @($changedCases)
+    [pscustomobject]@{ range = $range; checks = $names; minutes = $minutes; picked = $picked; pickedMinutes = $pickedMinutes; always = $always; added = $added; second = @($second); changedCases = @($changedCases)
         unmapped = @($unmapped); wideFor = @($wideFor); untimed = $untimed; notes = @($notes); files = @($rows)
         left = @($left | ForEach-Object { [pscustomobject]@{ what = $_.What; cases = $_.Cases } })
         needs = @($needs | ForEach-Object { [pscustomobject]@{ rank = $_.Rank; what = $_.What; cases = $_.Cases } }) } | ConvertTo-Json -Depth 5
@@ -287,7 +296,7 @@ foreach ($r in $rows) { "  {0}  <- {1}" -f $r.File, $r.How }
 foreach ($u in $unmapped) { "WARNING: UNMAPPED FILE $u - no rule, log line or user of it is known, so the wide set runs. Add a rule to Launcher/check-map.json." }
 foreach ($n in @($notes | Select-Object -Unique)) { "NOTE: $n" }
 foreach ($n in $names) {
-    $why = if ($always -contains $n) { 'always' } elseif ($added -contains $n) { 'added by hand' } elseif ($second.Contains($n)) { 'second look' }
+    $why = if ($always -contains $n) { 'always' } elseif ($onTop -contains $n) { 'added by hand' } elseif ($second.Contains($n)) { 'second look' }
         else { "$(@($needs | Where-Object { $_.Cases -contains $n } | ForEach-Object { $_.What } | Select-Object -Unique -First 1))" }
     $feature = if ($Known.ContainsKey($n)) { $Known[$n].feature } else { 'new, not in the map yet' }
     "  {0,-13} {1,4} s  {2}  [{3}]" -f $n, [int](Get-CaseSeconds $n), $feature, $why
@@ -300,4 +309,5 @@ if ($left.Count) {
     }
 }
 "CHECKS: $($names -join ',')"
-"$($names.Count) cases, about $minutes min with $Parallel at once"
+if ($added.Count) { "$($picked.Count) picked, about $pickedMinutes min; with the $($onTop.Count) added on top $($names.Count) cases, about $minutes min with $Parallel at once" }
+else { "$($names.Count) cases, about $minutes min with $Parallel at once" }

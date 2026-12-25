@@ -31,7 +31,7 @@ try {
             @{ files = @('docs/*'); use = 'none'; note = 'docs' }, @{ files = @('src/shared.cpp', 'aurora-main'); use = 'wide'; note = 'shared' }
             @{ files = @('src/table.cpp'); use = 'always'; note = 'every case' }, @{ files = @('src/settings.cpp'); use = 'always'; note = 'NO CASE COVERS THIS, here or overnight: look yourself' }
             @{ files = @('src/x.cpp'); need = @(, @('CHEAP', 'DEAR')) }, @{ files = @('src/y.cpp'); need = @(@('DEAR', 'BOTH'), @('CHEAP', 'BOTH')) }
-            @{ files = @('src/z.cpp'); need = @(, @('LONG')) }, @{ files = @('src/alone.cpp'); need = @(, @('ALONE', 'NEVER')) }, @{ files = @('src/new.cpp'); need = @(, @('NEW')) })
+            @{ files = @('src/z.cpp'); need = @(, @('LONG')) }, @{ files = @('src/crashed.cpp'); need = @(, @('CHEAP')); first = @('DEAR') }, @{ files = @('src/alone.cpp'); need = @(, @('ALONE', 'NEVER')) }, @{ files = @('src/new.cpp'); need = @(, @('NEW')) })
     }
     $map = Join-Path $tmp 'map.json'
     [IO.File]::WriteAllText($map, ($small | ConvertTo-Json -Depth 8), $utf8)
@@ -62,10 +62,25 @@ try {
     Assert 'what does not fit is not run, and is listed' ($r.checks -notcontains 'LONG' -and $r.left.Count -eq 1 -and $r.left[0].cases -contains 'LONG') ($r.left | ConvertTo-Json -Compress)
     $text = (& $picker -ChangedFiles 'src/z.cpp' -Map $map -MaxMinutes 5) -join "`n"
     Assert 'and the printed report says so' ($text -match 'LEFT FOR THE OVERNIGHT RUN[\s\S]*LONG') $text
+    $tight = @{ MaxMinutes = (Pick 'docs/a.md' @{ Add = 'DEAR' }).minutes + 0.1 }
+    $r = Pick @('src/crashed.cpp', 'src/shared.cpp') $tight.Clone()
+    Assert "a rule's first case is taken before all the others" ($r.checks -contains 'DEAR' -and $r.left.Count -gt 0) $r.checks
+    $r = Pick @('src/x.cpp', 'src/shared.cpp') $tight.Clone()
+    Assert 'which it would not be otherwise' ($r.checks -notcontains 'DEAR') $r.checks
     $r = Pick 'src/z.cpp' @{ MaxMinutes = 0 }
     Assert '-MaxMinutes 0 lifts the limit' ($r.checks -contains 'LONG' -and $r.left.Count -eq 0) $r.checks
     $r = Pick 'src/z.cpp' @{ MaxMinutes = 5; Add = 'long,w1' }
     Assert '-Add always runs, limit or not' ($r.checks -contains 'LONG' -and $r.checks -contains 'W1') $r.checks
+    # -Add comes on top: src/x and src/y pick BOTH in 5 min; LONG and W1 must not push it out, nor count against the limit
+    foreach ($limits in @{ MaxMinutes = 5; TargetMinutes = 0 }, @{ MaxMinutes = 5; TargetMinutes = 5 }, @{ MaxMinutes = 0; TargetMinutes = 11 }) {
+        $without = Pick @('src/x.cpp', 'src/y.cpp', 'src/logged.cpp') $limits.Clone()
+        $with = Pick @('src/x.cpp', 'src/y.cpp', 'src/logged.cpp') ($limits + @{ Add = 'long,w1,a' })
+        $name = "(limit $($limits.MaxMinutes), target $($limits.TargetMinutes))"
+        Assert "the picked set is the same with and without additions $name" ((Same $with.picked $without.checks) -and $with.pickedMinutes -eq $without.minutes) "$($with.picked) / $($without.checks)"
+        Assert "and all of it runs, with the added ones $name" (Same $with.checks (@($without.checks) + 'LONG' + 'W1' | Select-Object -Unique)) $with.checks
+    }
+    $text = (& $picker -ChangedFiles 'src/x.cpp' -Map $map -TargetMinutes 0 -Add 'long,w1,a') -join "`n"
+    Assert 'the picked and the total minutes are both printed' ($text -match '(?m)^4 picked, about [\d.,]+ min; with the 2 added on top 6 cases, about [\d.,]+ min') $text
     $threw = $false; try { $null = Pick 'docs/a.md' @{ Add = 'NOSUCH' } } catch { $threw = $true }
     Assert '-Add with a name that does not exist stops' $threw
     $r = Pick 'src/alone.cpp'
@@ -158,7 +173,7 @@ try {
     Assert "every case of Pre-Playtest-Check.ps1 is in the map ($($tableNames.Count))" ($missing.Count -eq 0 -and $tableNames.Count -gt 50) ($missing -join ', ')
     $gone = @($names | Where-Object { $tableNames -notcontains $_ })
     Assert 'and the map has no others' ($gone.Count -eq 0) ($gone -join ', ')
-    $asked = @(@($real.always) + @($real.wide) + @($real.rules | Where-Object { $_.PSObject.Properties['need'] } | ForEach-Object { $_.need } | ForEach-Object { $_ }) | Select-Object -Unique)
+    $asked = @(@($real.always) + @($real.wide) + @($real.rules | Where-Object { $_.PSObject.Properties['need'] } | ForEach-Object { $_.need } | ForEach-Object { $_ }) + @($real.rules | Where-Object { $_.PSObject.Properties['first'] } | ForEach-Object { $_.first }) | Select-Object -Unique)
     $bad = @($asked | Where-Object { $names -notcontains $_ })
     Assert 'every case a rule names exists' ($bad.Count -eq 0) ($bad -join ', ')
     $all = @(& git -C $repo ls-files runtime/src runtime/include runtime/game Launcher docs translator projects | Where-Object { $_ })
@@ -170,6 +185,11 @@ try {
     Assert 'no rule names a source file that is gone' ($dead.Count -eq 0) ($dead -join ', ')
     $r = (& $picker -ChangedFiles 'runtime/src/hle/eight_view_counts.h' -AsJson) -join "`n" | ConvertFrom-Json
     Assert "the wide set fits the limit ($($r.minutes) min, $($r.checks.Count) cases)" ($r.left.Count -eq 0 -and $r.minutes -le 15) $r.minutes
+    # (the crash of Dec 24: someone left between cups; the late-join merge had left NIGHT10, which catches it, for the night)
+    foreach ($f in 'eight_view/menu_front_end.part.h', 'eight_view/menu_front_end_models.part.h', 'eight_view/menu_front_end_cups.part.h', 'eight_view/menu_models.part.h', 'eight_view_picks.cpp') {
+        $r = (& $picker -ChangedFiles "runtime/src/hle/$f", 'aurora-main' -AsJson) -join "`n" | ConvertFrom-Json
+        Assert "$f picks LEAVER10, even beside the wide set" ($r.checks -contains 'LEAVER10') $r.checks
+    }
 } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 "$($script:passed) passed, $($script:failed) failed"
 exit $(if ($script:failed) { 1 } else { 0 })

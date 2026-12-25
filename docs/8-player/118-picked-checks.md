@@ -2,7 +2,7 @@
 
 **Status:** built on `w/fast-checks`. `-Checks auto` is opt-in; Merge-Branch's default is still M8, B8, M12.
 
-The full set is 106 cases, 173 case-minutes: about **91 minutes** with two games at once. The last three merges ran 25,
+The full set is 132 cases, 224 case-minutes: about **2 hours** with two games at once (106 cases and 91 minutes when this was built). The last three merges ran 25,
 29 and 38 hand-picked cases in 49 (one at a time), 36 and 50 minutes. Now a merge runs what its files need, and the
 full set runs overnight. **The cost: some bugs show up the next morning instead of at the merge.**
 
@@ -19,10 +19,10 @@ full set runs overnight. **The cost: some bugs show up the next morning instead 
 
 - **By hand:** each case's feature, `rules` (which files need which cases; the first match wins), `always` and `wide`.
 - **Measured:** each case's players, screens, TVs, mode, CPUs, twist, and its time (the median of up to 4 passing runs
-  with the case's own switches). All 106 have a time. SNDREF is a recording that always runs out its 150 s and reports
+  with the case's own switches). All 132 have a time (FEBATTLE4, which fails, by hand). SNDREF is a recording that always runs out its 150 s and reports
   FAIL; it is marked, and nothing counts it as a failure.
-- **Which code a case really ran:** 531 log lines that only one source file prints, and the cases that printed them
-  (102 files). This needed no build. Its limit: code that logs nothing is only covered by the hand-written rules.
+- **Which code a case really ran:** 573 log lines that only one source file prints, and the cases that printed them
+  (106 files). This needed no build. Its limit: code that logs nothing is only covered by the hand-written rules.
 
 **A better way, not built:** the profile build (`Train-Pgo.ps1`) already counts every function that runs. One full set
 on such a build, with one profile file per case, would give the exact functions each case reaches, logged or not. Cost:
@@ -30,12 +30,15 @@ one slow night now and then, and a reader for `llvm-profdata show`. Worth it if 
 
 ## 2. How it picks
 
-1. M8, B8, M12, and anything added by hand.
+1. M8, B8, M12.
 2. Cases the branch added or changed (at most 60% of the time to begin with; their worker has just run them).
 3. For each changed file, one case from each group of its rule. For each changed function, a case known to have printed
-   its log lines.
+   its log lines. A rule's `first` cases go before everything else: they catch a crash that really happened
+   there, so a merge that also touches shared files can't push them out.
 4. The cheapest set that covers all that, up to 15 minutes. **What doesn't fit is printed as "LEFT FOR THE OVERNIGHT
    RUN"**, never dropped quietly. Below 11 minutes, the time left goes to second cases.
+5. Cases added by hand come on top. They never push out a picked case, so the total can pass 15 minutes; the picked and
+   the total minutes are both printed.
 
 | Changed file | Result |
 |---|---|
@@ -130,17 +133,42 @@ One game case each stays, to prove the rule is connected.
 ### 4.3 Pairs of settings
 
 Players x mode x CPUs x twist x TVs x menus: 6 x 4 x 2 x 2 x 2 x 3 = 576 combinations. Most bugs need only two of them
-at once, and a couple of dozen cases can hold every pair. From the map, **pairs no case has today** (menu-only cases
-and FEDEMO / FEDROP left out):
+at once, and a couple of dozen cases can hold every pair. Eight short cases (`w/check-gaps`) take the likeliest evenings
+that no case had. All start from our front end, check the rules, teams, racers and screens, and come back to our page
+through the results.
 
-- **2 players with battle, Coin Runners or teams; 3-4 players with battle or Coin Runners; 5-7 with teams; 9-11 with balloon battle**
-- **CPUs off with 5-7 or 9-11 players**
-- **two TVs with anything but 8 or 12 players; two TVs with Coin Runners**
-- a cup twist with 5-7 players
+| Case | Players | Mode | CPUs | TVs | Also | Seconds | Two runs, Dec 24 |
+|---|---|---|---|---|---|---|---|
+| FEBATTLE2 | 2 | balloon battle | off | 1 | | 85 | passed |
+| FECOIN2 | 2 | Coin Runners | off | 1 | | 85 | passed |
+| FETEAM2 | 2 | teams, 1 v 1 | off | 1 | | 64 | passed |
+| FEBATTLE4 | 4 | balloon battle | off | 2 | | 85 | parked until 2-4 players are split (game bug 1), then back unchanged |
+| FECOIN3 | 3 | Coin Runners | on | 1 | | 67 | passed |
+| FETEAM6 | 6 | teams, 3 v 3 | off | 1 | cup twist | 71 | passed |
+| FEBATTLE10 | 10 | balloon battle | off | 2 | | 71 | failed (game bug 2); passed twice with the fix |
+| FECOIN5 | 5 | Coin Runners | off | 2 | an odd split | 70 | passed |
 
-(A twist in battle is missing too, if the rules allow it at all.) The cup twist bug needed three: twist, CPUs off, few
-racers. So "CPUs off, few racers" belongs with every mode. Six to eight short cases built from these pairs would add
-more than the repeats in 4.1 do, and could replace M10, M11, MII12 and one of SHARED3 / SHARED7.
+- **Now covered:** 2 players with battle, Coin Runners and teams; 3-4 with battle and Coin Runners; 5-7 with teams and
+  with a twist; CPUs off with 5-7 and 9-11 players; 9-11 with balloon battle; two TVs with 3-4, 5-7 and 9-11 players;
+  two TVs with Coin Runners.
+- **Game bug 1, FEBATTLE4: 4 players on two TVs with CPUs off are not split.** Log: `not applied: no racer without a
+  screen to spectate`, and no `dual display:` line. The split is only set up in `Activate()` (`screens.part.h`), which
+  gives up when no CPU is left for an extra screen. Doc 91 says 2-4 players are not split, but our front end offers
+  them two TVs and asks who sits where.
+- **Game bug 2, FEBATTLE10: 9-11 players' own choice of TVs can be ignored.** Log: `dual display: 2 and 10 screens
+  chosen, more than 8 on a display: the even split`. The race has 12 screens there, and `SetMenuState()`
+  (`menu_front_end.part.h`) books the spare ones on TV 2, so they count towards its 8. From the code: 6 or more of 9
+  players on TV 2, 7 of 10, or 8 of 11 give everyone the even split instead. The same players on TV 1 are fine.
+  **Fixed Dec 24** (`w/two-tv-fixes`): the spare screens claim no TV. FETV9 (6 of 9 on TV 2) and FETV11 (8 of 11) race it.
+- **LEAVERBATTLE10** (141 s, passed twice) is LEAVER10 in balloon battle: someone leaves between cups, the next battle
+  starts.
+- **Still missing:** two TVs with 2 players. A twist in battle can't happen (the game turns it off there).
+- **2-4 racers in all run to the game's own end.** `MKW_TEST_END_RACE` only works while extra screens are on, so
+  FEBATTLE2, FECOIN2, FETEAM2 and FEBATTLE4 play the whole battle or race, at up to 4 times the speed
+  (`MKW_TEST_FAST`); that is why the battles take 85 s. A bonus: the real battle clock and last lap are checked, not the test's ending.
+
+The cup twist bug needed three settings at once: twist, CPUs off, few racers. So "CPUs off, few racers" now has a case in
+every mode (TWIST2 is the race). These could replace M10, M11, MII12 and one of SHARED3 / SHARED7 (not done).
 
 ## 5. Real runs (Dec 24, 2026) and what isn't tested
 
@@ -151,6 +179,5 @@ more than the repeats in 4.1 do, and could replace M10, M11, MII12 and one of SH
 
 Not tested with the real thing:
 
-- `Merge-Branch.ps1 -Checks auto` in a real merge.
 - A whole overnight run, its `-Build`, and its second try of a failed case. The failure part of the report is tested on
   made-up results only.
