@@ -294,6 +294,54 @@ void PlaceAsFourPlayers(uint32_t pane, const std::string& name, const Rect& quad
     Pane(pane).TransY().Set(y);
 }
 
+// The 2-4 player split (SmallSplit): the game's own numbers for its shared controls and countdown per screen count, from
+// their layouts' variants (Race.szs map.brctr, time_number.brctr, battle_total_point.brctr, count.brctr), 16:9 and 4:3.
+struct SmallSpot {
+    float x, y, scale;
+};
+struct SmallVariant {
+    const char* name; // the variant's name up to its count
+    uint32_t count;
+    SmallSpot wide, narrow;
+};
+constexpr SmallVariant kSmallVariants[] = {
+    {"map_", 1, {250.0f, -65.0f, 1.3f}, {185.0f, -80.0f, 1.1f}},
+    {"map_", 2, {270.0f, -10.0f, 1.3f}, {180.0f, -10.0f, 1.1f}},
+    {"map_", 4, {0.0f, -10.0f, 1.3f}, {0.0f, -10.0f, 1.0f}},
+    {"CtrlRaceTime_", 1, {188.0f, 181.0f, 1.0f}, {135.0f, 183.0f, 0.8f}},
+    {"CtrlRaceTime_", 2, {220.0f, 195.0f, 0.9f}, {120.0f, 183.0f, 0.9f}},
+    {"CtrlRaceTime_", 4, {-60.0f, 195.0f, 0.9f}, {-50.0f, 183.0f, 0.8f}},
+    {"total_point_", 1, {250.0f, 130.0f, 1.0f}, {190.0f, 130.0f, 1.0f}},
+    {"total_point_", 2, {280.0f, 145.0f, 1.0f}, {190.0f, 140.0f, 0.9f}},
+    {"total_point_", 3, {0.0f, 90.0f, 1.0f}, {0.0f, 90.0f, 1.0f}},
+    {"total_point_", 4, {0.0f, 140.0f, 1.0f}, {0.0f, 125.0f, 0.9f}},
+};
+const SmallVariant* FindSmallVariant(const std::string& name) {
+    for (const SmallVariant& v : kSmallVariants) {
+        if (name == v.name + std::to_string(v.count)) {
+            return &v;
+        }
+    }
+    return nullptr;
+}
+// A shared control built as variant `name` (the race's count) -> where the variant of `count` puts it: x' = to + (x - from) * k.
+struct SmallMove {
+    SmallSpot from{0.0f, 0.0f, 1.0f}, to{0.0f, 0.0f, 1.0f};
+};
+SmallMove SmallMoveFor(const std::string& name, uint32_t count) {
+    const SmallVariant* from = FindSmallVariant(name);
+    const SmallVariant* to = from != nullptr ? FindSmallVariant(from->name + std::to_string(count)) : nullptr;
+    if (to == nullptr) {
+        return {};
+    }
+    const bool wide = MkwWidescreenInUse();
+    return {wide ? from->wide : from->narrow, wide ? to->wide : to->narrow};
+}
+// The countdown and FINISH! at a slot of a screen count (CountGO_<count>_<slot>).
+float SmallCountScale(uint32_t count, uint32_t slot) {
+    return !MkwWidescreenInUse() || count == 1 ? 1.0f : count == 2 ? (slot == 0 ? 1.0f : 0.9f) : 0.7f;
+}
+
 // Moves one control from its quadrant into a cell, uniformly scaled by k.
 void PlaceInCell(uint32_t pane, const Rect& quad, const Rect& cell, float k) {
     const float x = Pane(pane).TransX().Get();
@@ -664,6 +712,7 @@ void DrawSharedHud(CpuContext* ctx) {
     struct SharedTag;
     ScratchVector<uint32_t, SharedTag> sharedScratch;
     std::vector<uint32_t>& sharedPanes = sharedScratch.Get();
+    std::vector<const std::string*> sharedNames; // the 2-4 player split only: the control each pane belongs to
     for (const HudControl& c : g_hudControls) {
         if (UIControl(c.ctrl).Pass().Get() != pass) {
             continue;
@@ -774,6 +823,7 @@ void DrawSharedHud(CpuContext* ctx) {
             }
             if (perDisplayShared) {
                 sharedPanes.push_back(pane);
+                if (SmallSplit()) sharedNames.push_back(&c.name);
             }
             continue;
         }
@@ -789,6 +839,7 @@ void DrawSharedHud(CpuContext* ctx) {
             moveMap(pane);
             if (perDisplayShared) {
                 sharedPanes.push_back(pane);
+                if (SmallSplit()) sharedNames.push_back(&c.name);
             }
             // Like the rank and lap, the map slides in by animating its "race_null" child (parked
             // 360 units down before the countdown). Shrunk with the map, that parked spot was
@@ -839,6 +890,7 @@ void DrawSharedHud(CpuContext* ctx) {
                 }
                 if (perDisplayShared) {
                     sharedPanes.push_back(childPane);
+                    if (SmallSplit()) sharedNames.push_back(&c.name);
                 }
             }
         } else {
@@ -846,6 +898,20 @@ void DrawSharedHud(CpuContext* ctx) {
             const Rect q = quadrant(QuadrantOf(owner));
             const Rect cl = cell(owner);
             const float fromX = Pane(pane).TransX().Get(), fromY = Pane(pane).TransY().Get();
+            if (SmallSplit()) {
+                // Built as its display's own 1-, 2- or 4-player control (snprintf, tv_tower_rows.part.h): moved to that
+                // display as it is. The countdown's variant is the race's count, so it takes its display's size here.
+                const uint32_t display = UnevenSide(owner), slot = g_split.index[owner], layout = SmallLayout(display);
+                PlaceAsFourPlayers(pane, c.name, Hud14Region(slot, layout, halfW * 0.5f, halfH), cl);
+                CentreCountInCell(pane, c.name, cl, fromX, fromY);
+                if (c.name.rfind("count", 0) == 0) {
+                    const uint32_t race = g_state.screens <= 2 ? g_state.screens : kNativeLocals;
+                    const float k = SmallCountScale(layout, slot) / SmallCountScale(race, owner);
+                    Pane(pane).ScaleX().Set(Pane(pane).ScaleX().Get() * k);
+                    Pane(pane).ScaleY().Set(Pane(pane).ScaleY().Get() * k);
+                }
+                continue;
+            }
             if (FourPlayerHud()) {
                 PlaceAsFourPlayers(pane, c.name, GameQuadrant(QuadrantOf(owner), halfW, halfH), cl);
                 CentreCountInCell(pane, c.name, cl, fromX, fromY);
@@ -1157,9 +1223,26 @@ void DrawSharedHud(CpuContext* ctx) {
         }
     } plainIcons;
     const bool highlightPerDisplay = MapHighlightPerDisplay();
+    std::vector<std::array<float, 3>> sharedAt; // the 2-4 player split: each pane's y and scale before it is moved
+    for (size_t i = 0; i < sharedNames.size(); ++i) {
+        const Pane p(sharedPanes[i]);
+        sharedAt.push_back({p.TransY().Get(), p.ScaleX().Get(), p.ScaleY().Get()});
+    }
     for (const int side : {-1, 1}) {
         for (size_t i = 0; i < sharedPanes.size(); ++i) {
             Pane(sharedPanes[i]).TransX().Set(sharedX[i] + static_cast<float>(side) * halfW * 0.5f);
+        }
+        // The 2-4 player split: where the game puts them on a screen of this display's player count.
+        for (size_t i = 0; i < sharedAt.size(); ++i) {
+            const bool points = sharedNames[i]->rfind("total_point_", 0) == 0;
+            const uint32_t d = side < 0 ? 0u : 1u;
+            const SmallMove m = SmallMoveFor(*sharedNames[i], points ? g_split.count[d] : SmallLayout(d));
+            const float k = m.to.scale / m.from.scale;
+            const Pane p(sharedPanes[i]);
+            p.TransX().Set(m.to.x + (sharedX[i] - m.from.x) * k + static_cast<float>(side) * halfW * 0.5f);
+            p.TransY().Set(m.to.y + (sharedAt[i][0] - m.from.y) * k);
+            p.ScaleX().Set(sharedAt[i][1] * k);
+            p.ScaleY().Set(sharedAt[i][2] * k);
         }
         const float x0 = side < 0 ? vx : vx + vw * 0.5f;
         GX__SetScissor_80173430(static_cast<uint32_t>(x0 + 0.5f), static_cast<uint32_t>(vy + 0.5f),
