@@ -32,11 +32,11 @@ void CheckGarage(const Shape& s, int players, const Chars& c) {
         std::vector<Rect> all{g.model, g.name, g.vehicle, g.drift};
         for (int i = 0; i < kGarageSlots; i += two ? 6 : 1) {
             all.push_back(GarageCell(g, i, two));
-            if (all.back().w < 51 || all.back().h < 40) Fail("garage: a vehicle too small", s.width, players, all.back());
+            if (all.back().w < 51 || all.back().h < 36) Fail("garage: a vehicle too small", s.width, players, all.back());
         }
         for (int i = 0; i < kGarageBars; ++i) {
             all.push_back(GarageBar(g, i));
-            if (all.back().w < 120 || all.back().h < 29) Fail("garage: a bar too small", s.width, players, all.back());
+            if (all.back().w < 155 || all.back().h < 28) Fail("garage: a bar too small", s.width, players, all.back());
         }
         for (size_t i = 0; i < all.size(); ++i) {
             const Rect& a = all[i];
@@ -47,7 +47,7 @@ void CheckGarage(const Shape& s, int players, const Chars& c) {
             }
         }
     }
-    if (g.model.h < 115 || g.model.w < 200) Fail("garage: the model too small", s.width, players, g.model, {0, 0, c.panelW, c.panelH});
+    if (g.model.h < 100 || g.model.w < 200) Fail("garage: the model too small", s.width, players, g.model, {0, 0, c.panelW, c.panelH});
 }
 void Expect(bool ok, const char* what) {
     if (!ok) {

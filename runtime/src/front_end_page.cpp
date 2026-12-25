@@ -539,10 +539,9 @@ img.model { width: 116dp; height: 116dp; }
 .gcell.on { border: 2dp #6c6c72; }
 .gcell img { opacity: 0.45; }
 .gcell.on img, .gcell.pl img { opacity: 1; }
-/* A stat: the game's control common_w099_machine_ability, at its one-player page's size at 1080 lines, shrunk as a whole
-   (.gplate; front_end_layout.h Garage::barScale). The plate and its shadow: the game's one corner texture, mirrored, drawn
-   as the layout does, 2.25 x its texels across and 0.75 down. The groove: the plate's inside. The line: tt_ability_graph
-   times the vertex colours (.gline.pN), as long as the value. */
+/* A stat: the parts of the game's control common_w099_machine_ability (front_end_layout.h StatRow has their places). The
+   plate and its shadow: the game's one corner texture, mirrored, stretched wider than tall as the layout does (DrawGarage
+   scales it). The line: tt_ability_graph, its two darkest ends left out, times the player's colour (.gline.pN). */
 @spritesheet ability {
   src: game://Scene/UI/MenuMulti.szs/control/timg/tt_window_vol1.tpl;
   resolution: 1x;
@@ -551,15 +550,18 @@ img.model { width: 116dp; height: 116dp; }
   ab-l: 0px 6px 7px 1px;
   ab-m: 5px 5px 1px 1px;
 }
-.gplate { left: 0dp; width: 246dp; height: 30dp; transform-origin: 0dp 0dp; }
-.gframe, .gshadow { left: 0dp; top: 0dp; width: 109.33dp; height: 32dp; transform-origin: 0dp 0dp; transform: scale(2.25, 0.75);
+@spritesheet abilityline {
+  src: game://Scene/UI/MenuMulti.szs/control/timg/tt_ability_graph_00.tpl#shade;
+  resolution: 1x;
+  ab-line: 0px 12px 24px 46px;
+}
+.gframe, .gshadow { left: 0dp; height: 25dp; transform-origin: 0dp 0dp;
           decorator: tiled-box(ab-c, ab-t, ab-c flip-horizontal, ab-l, ab-m, ab-l flip-horizontal,
                                ab-c flip-vertical, ab-t flip-vertical, ab-c rotate-180); }
 .gframe { image-color: #515151; }
-.gshadow { top: 5dp; image-color: #000000; }
-.ggroove { left: 21.5dp; top: 5.8dp; width: 202.5dp; height: 12.8dp; decorator: horizontal-gradient(#3e3e3e #0b0b0b); }
-.gline { left: 21.5dp; top: 5.8dp; height: 5.4dp; }
-.gword { left: 0dp; top: 0dp; font-family: "KartStat"; color: #cbcbcb; transform: skewX(-11.3deg); }
+.gshadow { image-color: #000000; }
+.ggroove { decorator: horizontal-gradient(#323232 #080808); }
+.gword { left: 2dp; top: 0dp; transform: skewX(-11.3deg); }
 /* The slanted look (MKW_FRONT_END_LOOK=slant, doc 102 section 8.4): as the game's pages, whole stacks of buttons turn
    a few degrees and step over each other on the flag; the buttons themselves stay square. */
 #page.slant #lstack { transform: rotate(-1.5deg); transform-origin: 1000dp 560dp; }
@@ -885,10 +887,10 @@ std::string PageRml() {
         css += buf;
         std::snprintf(buf, sizeof(buf), ".own.vcard.p%d .ov { border: 3dp %s; }\n", p + 1, Hex(c, 1, "").c_str());
         css += buf;
-        const auto pale = [&](size_t k) { return static_cast<int>(std::lround(static_cast<double>(c[k]) + (255.0 - static_cast<double>(c[k])) * 0.63)); };
-        std::snprintf(buf, sizeof(buf), ".gline.p%d { decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_ability_graph_00.tpl#shade), "
-                      "linear-gradient(90deg, #%02x%02x%02x 0%%, #%02x%02x%02x 35%%, %s 100%%); }\n",
-                      p + 1, pale(0), pale(1), pale(2), pale(0), pale(1), pale(2), Hex(c, 1, "").c_str());
+        const auto full = [&](size_t k) { return std::min(255, static_cast<int>(static_cast<double>(c[k]) * 1.04 + 6.5)); };
+        const auto pale = [&](size_t k) { return static_cast<int>(std::lround(full(k) + (255.0 - full(k)) * 0.7)); };
+        std::snprintf(buf, sizeof(buf), ".gline.p%d { decorator: image(ab-line fill), linear-gradient(90deg, #%02x%02x%02x 0%%, #%02x%02x%02x 15%%, #%02x%02x%02x 75%%, #%02x%02x%02x 100%%); }\n",
+                      p + 1, pale(0), pale(1), pale(2), pale(0), pale(1), pale(2), full(0), full(1), full(2), full(0), full(1), full(2));
         css += buf;
         std::snprintf(buf, sizeof(buf),
                       ".pbox.pad.p%d { border: 3dp %s; decorator: repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp), vertical-gradient(#141416dc #0c0c0edc); }\n"
@@ -2611,8 +2613,8 @@ void DrawGarage(int k, uint32_t p, const front_end_layout::Rect& panel, bool far
             for (int v = 0; v < front_end_layout::kGarageSlots; ++v) r += "<div class=\"gcell\" id=\"gv" + N(i * 12 + v) + "\"><img id=\"gi" + N(i * 12 + v) + "\" src=\"\"/></div>";
             for (int b = 0; b < front_end_layout::kGarageBars; ++b) {
                 const std::string id = N(i * 12 + b);
-                r += "<div class=\"gbar\" id=\"gb" + id + "\"><div class=\"gplate\" id=\"gp" + id + "\"><div class=\"gshadow\"></div><div class=\"gframe\"></div><div class=\"ggroove\"></div>" +
-                     "<div class=\"gline\" id=\"gf" + id + "\"></div></div><div class=\"gword\" id=\"gw" + id + "\">" + vehicle_stats::kNames[static_cast<size_t>(b)] + "</div></div>";
+                r += "<div class=\"gbar\" id=\"gb" + id + "\"><div class=\"gshadow\" id=\"gs" + id + "\"></div><div class=\"gframe\" id=\"gp" + id + "\"></div><div class=\"ggroove\" id=\"gg" + id + "\"></div>" +
+                     "<div class=\"gline\" id=\"gf" + id + "\"></div><div class=\"gword t-white\" id=\"gw" + id + "\">" + vehicle_stats::kNames[static_cast<size_t>(b)] + "</div></div>";
             }
             r += "</div>";
         }
@@ -2639,25 +2641,34 @@ void DrawGarage(int k, uint32_t p, const front_end_layout::Rect& panel, bool far
     }
     const vehicle_stats::Table& table = StatsTable();
     const auto bars = vehicle_stats::Bars(table, front_end::StatsCharacter(p), front_end::VehicleOf(p));
+    const front_end_layout::StatRow row = front_end_layout::StatRowFor(g.statSize);
     for (int b = 0; b < front_end_layout::kGarageBars; ++b) {
         const std::string id = N(static_cast<uint32_t>(k * 12 + b));
         SetClass("gb" + id, "hide", !table.read);
         const front_end_layout::Rect c = front_end_layout::GarageBar(g, b);
         // (The word's line is taller than its capitals: the row's box starts a little higher.)
-        const int lift = static_cast<int>(std::ceil(7.0f * g.barScale));
-        SetBox("gb" + id, c.x, c.y - lift, c.w + 10, c.h + lift);
-        const float scale = g.barScale;
+        const int lift = static_cast<int>(std::ceil(6.0f * g.statSize)), plate = lift + row.plateY;
+        SetBox("gb" + id, c.x, c.y - lift, c.w + 8, c.h + lift);
         char text[64];
         const auto dp = [&](float v) { return std::snprintf(text, sizeof(text), "%.2fdp", v), std::string(text); };
-        SetProp("gp" + id, "top", dp(front_end_layout::kStatPlateY * scale + static_cast<float>(lift)));
-        std::snprintf(text, sizeof(text), "scale(%.4f)", scale);
-        SetProp("gp" + id, "transform", text);
+        // (The corners, 7 texels: up to 14 wide and 28% of the plate tall.)
+        const float across = std::min(14.0f, static_cast<float>(row.plateH) * 0.6f) / 7.0f, down = static_cast<float>(row.plateH) / 25.0f;
+        for (const char* piece : {"gs", "gp"}) {
+            SetProp(piece + id, "top", std::to_string(piece[1] == 's' ? plate + row.shadow : plate) + "dp");
+            SetProp(piece + id, "width", dp(static_cast<float>(c.w) / across));
+            std::snprintf(text, sizeof(text), "scale(%.4f, %.4f)", across, down);
+            SetProp(piece + id, "transform", text);
+        }
+        const int groove = c.w - 2 * row.inset;
+        SetBox("gg" + id, row.inset, plate + row.grooveY, groove, row.grooveH);
         SetClasses("gf" + id, "gline" + colour);
-        SetProp("gf" + id, "width", dp(202.5f * std::clamp(bars[static_cast<size_t>(b)], 0.0f, 1.0f)));
-        const int wordH = static_cast<int>(std::lround(26.0f * scale)) + 2 * lift; // (its capitals' feet 2.5 above the plate)
-        SetBox("gw" + id, 0, 0, c.w + 8, wordH);
-        SetProp("gw" + id, "line-height", std::to_string(wordH) + "dp");
-        FitText("gw" + id, c.w + 4, 53.5f * scale); // ("Acceleration" as long as the plate, as the game's)
+        SetProp("gf" + id, "left", std::to_string(row.inset) + "dp");
+        SetProp("gf" + id, "top", std::to_string(plate + row.grooveY) + "dp");
+        SetProp("gf" + id, "height", std::to_string(row.grooveH) + "dp");
+        SetProp("gf" + id, "width", dp(static_cast<float>(groove) * std::clamp(bars[static_cast<size_t>(b)], 0.0f, 1.0f)));
+        SetBox("gw" + id, 2, 0, c.w + 4, row.cap + 2 * lift);
+        SetProp("gw" + id, "line-height", std::to_string(row.cap + 2 * lift) + "dp");
+        FitText("gw" + id, c.w, 53.5f * g.statSize);
     }
 }
 
