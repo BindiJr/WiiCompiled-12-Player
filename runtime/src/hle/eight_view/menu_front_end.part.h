@@ -58,7 +58,8 @@ void Start(); // below (the page's Start)
 enum : int {
     kClickOption, kClickRuleLeft, kClickRuleRight, kClickStart, kClickCard, kClickBox, kClickVehicleLeft,
     kClickVehicleRight, kClickVehicle, kClickDriftLeft, kClickDriftRight, kClickDrift, kClickBack, kClickCup, kClickCourse,
-    kClickRules, kClickCupOver, kClickPlayers, kClickPlayerCard, kClickPlayerFlip, kClickPlayerButton
+    kClickRules, kClickCupOver, kClickPlayers, kClickPlayerCard, kClickPlayerFlip, kClickPlayerButton,
+    kClickVehicleSlot // (port * 16 + slot)
 };
 void Clicked(int kind, uint32_t index);
 uint32_t Tv(uint32_t port); // below
@@ -67,6 +68,10 @@ bool Active();               // below
 // cursor's up, down, left and right to follow what is drawn.
 std::array<uint32_t, 2> g_cardColumns{6, 6};
 void SetCardColumns(uint32_t tv, uint32_t columns) { g_cardColumns[tv % 2] = columns; }
+// 2 to 4 players (doc 119): the 12 vehicles all shown, this many a row, so the vehicle step goes up and down too; 0 with
+// more players, one vehicle at a time.
+uint32_t g_vehicleColumns = 0;
+void SetVehicleColumns(uint32_t columns) { g_vehicleColumns = columns; }
 // The 12-wide grid's order (the user's pick, Double Dash's roster): pairs in columns, the first above the second
 // (Mario / Luigi, Peach / Daisy, Yoshi / Birdo, Toad / Toadette, the babies, Koopa / Dry Bones, Donkey / Diddy Kong,
 // Bowser / Bowser Jr., Wario / Waluigi, Rosalina / King Boo, Funky Kong / Dry Bowser). Card indices (kCards) by
@@ -678,6 +683,16 @@ void StepVehicle(uint32_t port, int dir) {
     if (g_fe.mode >= 2) s = SlotShown(port) == 0 ? 6u : 0u;
     else s = (s + (dir > 0 ? 1u : 11u)) % 12;
 }
+// The same with the 12 shown at once: along the row or down the column, round at the edges. True when it moved.
+bool MoveVehicle(uint32_t port, int across, int down) {
+    if (g_fe.mode >= 2) {
+        if (across != 0) StepVehicle(port, across);
+        return across != 0;
+    }
+    uint32_t& s = g_fe.slot[port];
+    s = static_cast<uint32_t>(front_end_layout::GarageMove(static_cast<int>(front_end::g_vehicleColumns), static_cast<int>(s % 12), across, down));
+    return true;
+}
 
 bool TvsPageShown();
 void ToTvs();
@@ -758,7 +773,10 @@ void CharsStep(uint32_t port, uint16_t now) {
             else g_fe.screen = 0;        // back to the lobby
         }
     } else if (st == kStageVehicle) {
-        if (left) { StepVehicle(port, -1); Sfx(kSndLeft, port); ArrowPressed(port, false); }
+        const bool up = (now & PAD_BUTTON_UP) != 0, down = (now & PAD_BUTTON_DOWN) != 0;
+        if (front_end::g_vehicleColumns != 0 && (left || right || up || down)) {
+            if (MoveVehicle(port, right ? 1 : left ? -1 : 0, left || right ? 0 : down ? 1 : -1)) Sfx(kSndMove, port);
+        } else if (left) { StepVehicle(port, -1); Sfx(kSndLeft, port); ArrowPressed(port, false); }
         else if (right) { StepVehicle(port, 1); Sfx(kSndRight, port); ArrowPressed(port, true); }
         else if (a) { st = kStageDrift; Sfx(kSndOk, port, PickStep(port, kStageVehicle)); Sfx(kVoice | 1, port); }
         else if (b) { st = kStageCharacter; Sfx(kSndBack, port); }
@@ -1800,6 +1818,19 @@ void TakeClicks(bool waiting) {
                 MiiChooserStep(c.index, c.kind == front_end::kClickVehicleRight ? PAD_BUTTON_RIGHT : PAD_BUTTON_LEFT);
             }
             break;
+        case front_end::kClickVehicleSlot: { // one of the 12: the cursor goes there, and on the one it is on, picks it
+            const uint32_t p = c.index / 16, slot = c.index % 16;
+            if (p >= PAD_MAX_CONTROLLERS || slot >= 12 || (g_fe.joined >> p & 1u) == 0) break;
+            g_fe.mousePort = p;
+            if (g_fe.stage[p] != kStageVehicle) break;
+            if (SlotShown(p) == slot) {
+                CharsStep(p, PAD_BUTTON_A);
+            } else {
+                g_fe.slot[p] = slot;
+                Sfx(kSndMove, p);
+            }
+            break;
+        }
         case front_end::kClickVehicle: // the vehicle picked (or picked again)
             g_fe.mousePort = c.index;
             if (g_fe.stage[c.index] != kStageCharacter) {
@@ -3072,6 +3103,10 @@ uint32_t StageOf(uint32_t port) { return g_fe.stage[port]; }
 int32_t CountdownLeft() { return g_countdown.shown ? static_cast<int32_t>(g_countdown.left) : -1; }
 uint32_t ArrowPress(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_fe.arrowPress[port] : 0u; }
 uint32_t VehicleOf(uint32_t port) { return PortVehicle(port); }
+uint32_t VehicleAt(uint32_t port, uint32_t slot) { return VehicleId(PortWeight(port), slot); }
+uint32_t SlotOf(uint32_t port) { return SlotShown(port); }
+bool TwoVehicles() { return g_fe.mode >= 2; }
+uint32_t StatsCharacter(uint32_t port) { return OnMiiCard(port) ? 24u + PortWeight(port) : PortCharacter(port); }
 uint32_t MousePort() { return g_fe.mousePort; }
 uint32_t CursorOf(uint32_t port) { return g_fe.cursor[port] % 32; }
 uint32_t VoteOrderOf(uint32_t port) { return g_fe.voteOrder[port]; }

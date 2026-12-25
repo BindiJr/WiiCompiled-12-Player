@@ -91,6 +91,11 @@ uint32_t SeriesRace();
 uint32_t SeriesRaces();
 uint32_t DriftOf(uint32_t port);
 void SetCardColumns(uint32_t tv, uint32_t columns);
+void SetVehicleColumns(uint32_t columns); // (the vehicles all shown at once: how many a row; 0 one at a time)
+uint32_t SlotOf(uint32_t port);           // which of the 12, as shown: 0-5 the karts, 6-11 the bikes
+bool TwoVehicles();                       // battle: the standard kart and bike only
+uint32_t StatsCharacter(uint32_t port);   // the character's row in the game's table (vehicle_stats.h)
+uint32_t VehicleAt(uint32_t port, uint32_t slot);
 uint32_t CardPlace(uint32_t card, uint32_t columns);
 uint32_t RaceCount();
 int32_t WaitingPort();
@@ -118,7 +123,8 @@ std::string CupRuleNote(uint32_t row); // (a pick that starts the cup under way 
 enum : int {
     kClickOption, kClickRuleLeft, kClickRuleRight, kClickStart, kClickCard, kClickBox, kClickVehicleLeft,
     kClickVehicleRight, kClickVehicle, kClickDriftLeft, kClickDriftRight, kClickDrift, kClickBack, kClickCup, kClickCourse,
-    kClickRules, kClickCupOver, kClickPlayers, kClickPlayerCard, kClickPlayerFlip, kClickPlayerButton
+    kClickRules, kClickCupOver, kClickPlayers, kClickPlayerCard, kClickPlayerFlip, kClickPlayerButton,
+    kClickVehicleSlot // (port * 16 + slot)
 };
 void Clicked(int kind, uint32_t index);
 } // namespace front_end
@@ -128,8 +134,10 @@ void* GuestToHostPtr(uint32_t addr, size_t len); // hle/gx: an EFB copy's destin
 #include "front_end_pointer.h"
 #include "player_stats_reader.h"
 #include "players_page.h"
+#include "vehicle_stats.h"
 #include "vr_file.h"
 namespace front_end_art {
+std::vector<uint8_t> ReadFile(const std::string& archive, std::string_view path);
 void Register(); // front_end_art.cpp
 }
 namespace front_end_font {
@@ -510,7 +518,18 @@ img.model { width: 116dp; height: 116dp; }
 .stack { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
 /* The mouse: these pages' layers, frames, tags and models let a click through to the button under them. */
 #chars, #courses { pointer-events: none; }
-.card, .player, .ctile, .cup, .acup { pointer-events: auto; }
+.card, .player, .ctile, .cup, .acup, .gcell { pointer-events: auto; }
+/* 2 to 4 players (doc 119): the 12 vehicles in each panel, the one picked its player's lit plate, the rest dark, dimmer off
+   the vehicle step; the seven bars as the game's own vehicle page has them, the word over its bar. */
+#gars { pointer-events: none; }
+.garage.far { opacity: 0.72; }
+.gcell { border: 2dp #46464a; background-color: #0a0a0c; }
+.gcell.on { border: 2dp #6c6c72; }
+.gcell img { opacity: 0.45; }
+.gcell.on img, .gcell.pl img { opacity: 1; }
+.gbar { border: 2dp #6c6c72; background-color: #08080a; }
+.gfill { left: 1dp; top: 1dp; }
+.gword { left: 10dp; top: 0dp; }
 /* The slanted look (MKW_FRONT_END_LOOK=slant, doc 102 section 8.4): as the game's pages, whole stacks of buttons turn
    a few degrees and step over each other on the flag; the buttons themselves stay square. */
 #page.slant #lstack { transform: rotate(-1.5deg); transform-origin: 1000dp 560dp; }
@@ -834,6 +853,9 @@ std::string PageRml() {
                       Hex(c, 1, "").c_str(), p + 1, Hex(light, 1, "").c_str(), p + 1,
                       Hex(c, 0.45, "00").c_str(), Hex(c, 0.45, "d2").c_str(), Hex(c, 0.45, "d2").c_str(), Hex(c, 0.45, "00").c_str());
         css += buf;
+        std::snprintf(buf, sizeof(buf), ".gfill.p%d { decorator: repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp), vertical-gradient(%s %s); }\n",
+                      p + 1, Hex(c, 0.86, "").c_str(), Hex(c, 0.72, "").c_str());
+        css += buf;
         std::snprintf(buf, sizeof(buf),
                       ".pbox.pad.p%d { border: 3dp %s; decorator: repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp), vertical-gradient(#141416dc #0c0c0edc); }\n"
                       ".pbox.pad.picked.p%d { border: 3dp #ffffff; decorator: repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp), vertical-gradient(%s %s); }\n",
@@ -972,7 +994,7 @@ std::string PageRml() {
         models[p % 2] += buf;
     }
     chars += "<div class=\"stack\" id=\"lcol\">" + cols[0] + models[0] + "</div><div class=\"stack\" id=\"rcol\">" + cols[1] + models[1] +
-             "</div>";
+             "</div><div class=\"stack\" id=\"gars\"></div>"; // (filled when 2 to 4 play: DrawGarage)
     for (int p = 0; p < 12; ++p) {
         std::snprintf(buf, sizeof(buf), "<div class=\"chip pl p%d hide\" id=\"oc%d\">%s<img id=\"ocf%d\" src=\"\"/></div>\n", p + 1, p,
                       Tag("", p + 1, 0, 0).c_str(), p);
@@ -1158,6 +1180,8 @@ bool IdNumber(const Rml::String& id, const char* prefix, uint32_t& out) {
     out = static_cast<uint32_t>(std::strtoul(id.c_str() + n, &end, 10));
     return end != nullptr && *end == 0;
 }
+int g_clockX = 783; // the countdown's left on Characters & Vehicles: under the cards, which three players move right
+std::array<uint32_t, front_end_layout::kGaragePlayers> g_garagePort{}; // whose panel each garage is in
 class ClickListener final : public Rml::EventListener {
 public:
     void ProcessEvent(Rml::Event& event) override {
@@ -1188,6 +1212,7 @@ public:
             if (IdNumber(id, "db", n)) return front_end::Clicked(front_end::kClickDrift, n);
             if (IdNumber(id, "row", n)) return front_end::Clicked(front_end::kClickBox, n);
             if (IdNumber(id, "card", n)) return front_end::Clicked(front_end::kClickCard, n);
+            if (IdNumber(id, "gv", n)) return front_end::Clicked(front_end::kClickVehicleSlot, g_garagePort[n / 12 % 4] * 16 + n % 12);
             if (IdNumber(id, "cup", n)) return front_end::Clicked(front_end::kClickCup, n);
             if (IdNumber(id, "course", n)) return front_end::Clicked(front_end::kClickCourse, n);
             if (IdNumber(id, "acup", n)) return front_end::Clicked(front_end::kClickCup, n);
@@ -2470,6 +2495,116 @@ RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t 
     return r;
 }
 
+// 2 to 4 players (doc 119, the user's pick A): the panel's other pieces round the 12 vehicles and the bars, which are drawn
+// over it (DrawGarage).
+RowA PlaceGarage(const std::string& n, int left, int top, int W, int H, uint32_t stage, uint32_t character, uint32_t vehicle) {
+    const front_end_layout::Garage g = front_end_layout::GarageFor(W, H);
+    SetBox("row" + n, left, top, W, H);
+    SetBox("pnum" + n, left + 6, top + 6, 78, 34);
+    SetProp("pnum" + n, "line-height", "30dp");
+    SetProp("pnum" + n, "font-size", "36dp");
+    SetBox("pwho" + n, left + 90, top + 6, std::max(W - 98, 20), 34);
+    const auto high = [&](const char* id, int h) { SetProp(id + n, "line-height", std::to_string(h) + "dp"); };
+    RowA r{};
+    SetBox("who" + n, g.name.x, g.name.y, g.name.w, g.name.h);
+    high("who", g.name.h);
+    r.text = g.nameText;
+    r.nameRoom = g.name.w - 16;
+    r.vehicleText = g.vehicleText;
+    r.vehicleX = g.vehicle.x;
+    r.vehicleY = g.vehicle.y;
+    r.vehicleW = g.vehicle.w;
+    r.lineH = g.vehicle.h;
+    r.vehicleRoom = g.vehicle.w - 8;
+    r.oneLine = true;
+    high("vn", g.vehicle.h);
+    const int bw = (g.drift.w - g.gap) / 2;
+    SetBox("dc" + n, g.drift.x, g.drift.y, bw, g.drift.h);
+    SetBox("dm" + n, g.drift.x + bw + g.gap, g.drift.y, g.drift.w - bw - g.gap, g.drift.h);
+    high("dc", g.drift.h - 4);
+    high("dm", g.drift.h - 4);
+    r.driftRoom = bw - 16;
+    r.driftText = static_cast<float>(g.drift.h) * 0.98f;
+    r.okX = g.drift.x;
+    r.okH = g.drift.h + 14; // (over the buttons' place, a little into the space round it)
+    r.okY = g.drift.y - 7;
+    r.okW = g.drift.w;
+    // The model, as PlaceStack: a kart's height 57% of its picture, its width 72%; its feet over the name.
+    const int floor = g.model.Bottom(), mx = g.model.x + g.model.w / 2;
+    const int kart = std::min({660, g.model.w * 100 / 72, g.model.h * 100 / front_end_layout::kTallPercent});
+    int s = std::min(kart, g.model.h * 100 / front_end_layout::TallPercent(character, stage == 0 ? vehicle % 3 : vehicle));
+    if (stage == 0) s = s * front_end_layout::StandingPercent(vehicle % 3) / 100;
+    r.model = s;
+    r.modelLeft = mx - s / 2;
+    r.modelTop = floor - s * (stage == 0 ? 82 : 91) / 100;
+    const int aw = 30, ah = std::min(84, g.model.h * 6 / 10); // (the arrows: a Mii being chosen)
+    SetBox("al" + n, g.model.x, g.model.y + (g.model.h - ah) / 2, aw, ah);
+    SetBox("ar" + n, g.model.Right() - aw, g.model.y + (g.model.h - ah) / 2, aw, ah);
+    const int rideW = std::min(140, g.model.w), rideH = rideW * 46 / 88;
+    const int face = std::min({84, g.model.w, stage == 0 ? g.model.h : g.model.h - rideH + 10});
+    SetBox("ride" + n, mx - rideW / 2, floor - rideH, rideW, rideH);
+    SetBox("face" + n, mx - face / 2, stage == 0 ? floor - face : floor - (rideH + face - 10), face, face);
+    return r;
+}
+// The game's table for the bars, read off the player's disc once.
+const vehicle_stats::Table& StatsTable() {
+    static const vehicle_stats::Table s_table = [] {
+        const vehicle_stats::Table t = vehicle_stats::Read(front_end_art::ReadFile("/Scene/UI/MenuMulti.szs", "parameter/machine_para.bin"));
+        RT_LOGF("front-end", "front end: the vehicles' numbers %s%c", t.read ? "read" : "not found: no bars", 10);
+        return t;
+    }();
+    return s_table;
+}
+// The 12 vehicles and the bars of the `k`th panel shown (player `p`'s), over it. A page's pieces are made the first time 2
+// to 4 play, so with more nothing is there to walk.
+void DrawGarage(int k, uint32_t p, const front_end_layout::Rect& panel, bool far) {
+    if (Rml::Element* all = Find("gars"); all != nullptr && !all->HasChildNodes()) {
+        std::string r;
+        for (int i = 0; i < front_end_layout::kGaragePlayers; ++i) {
+            r += "<div class=\"garage hide\" id=\"gar" + N(i) + "\">";
+            for (int v = 0; v < front_end_layout::kGarageSlots; ++v) r += "<div class=\"gcell\" id=\"gv" + N(i * 12 + v) + "\"><img id=\"gi" + N(i * 12 + v) + "\" src=\"\"/></div>";
+            for (int b = 0; b < front_end_layout::kGarageBars; ++b) {
+                r += "<div class=\"gbar\" id=\"gb" + N(i * 12 + b) + "\"><div class=\"gfill\" id=\"gf" + N(i * 12 + b) + "\"></div><div class=\"gword t-white\" id=\"gw" + N(i * 12 + b) + "\">" +
+                     vehicle_stats::kNames[static_cast<size_t>(b)] + "</div></div>";
+            }
+            r += "</div>";
+        }
+        all->SetInnerRML(r);
+    }
+    const front_end_layout::Garage g = front_end_layout::GarageFor(panel.w, panel.h);
+    const std::string n = N(static_cast<uint32_t>(k)), colour = " p" + N(p + 1);
+    if (g_tv == 0) g_garagePort[static_cast<size_t>(k)] = p;
+    SetClasses("gar" + n, far ? "garage far" : "garage");
+    SetBox("gar" + n, panel.x, panel.y, panel.w, panel.h);
+    const uint32_t stage = front_end::StageOf(p), slot = front_end::SlotOf(p);
+    const bool two = front_end::TwoVehicles();
+    for (int v = 0; v < front_end_layout::kGarageSlots; ++v) {
+        const std::string id = N(static_cast<uint32_t>(k * 12 + v));
+        const bool here = !two || v % 6 == 0, picked = here && stage >= 1 && static_cast<uint32_t>(v) == slot;
+        SetClasses("gv" + id, !here ? "gcell hide" : picked ? "gcell pl lit" + colour : stage == 1 ? "gcell on" : "gcell");
+        if (!here) continue;
+        const front_end_layout::Rect c = front_end_layout::GarageCell(g, v, two);
+        SetBox("gv" + id, c.x, c.y, c.w, c.h);
+        SetSrc("gi" + id, VehicleArt(front_end::VehicleAt(p, static_cast<uint32_t>(v))));
+        // (The pictures are 88 x 46: as large as the cell takes, inside its frame, 3 dp on the picked one, 2 on the rest.)
+        const int border = picked ? 3 : 2, w = std::min({c.w - 10, (c.h - 6) * 88 / 46, 176}), h = w * 46 / 88;
+        SetBox("gi" + id, (c.w - w) / 2 - border, (c.h - h) / 2 - border, w, h);
+    }
+    const vehicle_stats::Table& table = StatsTable();
+    const auto bars = vehicle_stats::Bars(table, front_end::StatsCharacter(p), front_end::VehicleOf(p));
+    for (int b = 0; b < front_end_layout::kGarageBars; ++b) {
+        const std::string id = N(static_cast<uint32_t>(k * 12 + b));
+        SetClass("gb" + id, "hide", !table.read);
+        const front_end_layout::Rect c = front_end_layout::GarageBar(g, b);
+        SetBox("gb" + id, c.x, c.y, c.w, c.h);
+        SetClasses("gf" + id, "gfill" + colour);
+        SetBox("gf" + id, 1, 1, static_cast<int>(std::lround(static_cast<float>(c.w - 6) * bars[static_cast<size_t>(b)])), c.h - 6);
+        SetBox("gw" + id, 10, 0, c.w - 24, c.h - 4);
+        SetProp("gw" + id, "line-height", std::to_string(c.h - 4) + "dp");
+        FitText("gw" + id, c.w - 24, std::min(static_cast<float>(c.h) * 1.22f, 42.0f));
+    }
+}
+
 // The title, the band and the Back button at this window's shape (doc 113): out where the page's own pieces reach.
 // (While a page goes out its words stay where they were.)
 void PlaceFrame(int reach) {
@@ -2586,6 +2721,13 @@ void DrawChars(uint32_t joined) {
     static const bool cardsOn = EnvSwitches::Get("MKW_FRONT_END_CARDS") != nullptr;
     const bool cards = cardsOn && std::popcount(own) >= 1 && std::popcount(own) <= 6;
     front_end::SetCardColumns(g_tv, cards ? kGridCols : layout.columns);
+    const bool garage = !cards && count <= front_end_layout::kGaragePlayers;
+    front_end::SetVehicleColumns(garage ? static_cast<uint32_t>(front_end_layout::GarageFor(panelW, panelH).columns) : 0u);
+    g_clockX = garage && g_shape.exact ? layout.cardX + 161 : 783;
+    SetClass("gars", "hide", !garage);
+    for (int k = count; garage && k < front_end_layout::kGaragePlayers; ++k) {
+        if (Rml::Element* all = Find("gars"); all != nullptr && all->HasChildNodes()) SetClass("gar" + N(static_cast<uint32_t>(k)), "hide", true);
+    }
     const bool shelf = cards && g_perTv && others != 0;
     bool anyChoosing = false;
     for (uint32_t p = 0; p < 12; ++p) anyChoosing |= (own >> p & 1u) != 0 && front_end::StageOf(p) == 0;
@@ -2673,8 +2815,9 @@ void DrawChars(uint32_t joined) {
         if (cards && (in || far)) modelBox = PlaceCard(n, place[p], far, stage >= 3 ? 3 : 2); // (.pl's border: 3 dp lit)
         RowA rowA{};
         // (The arrow panels round the figure on the vehicle step and while choosing a Mii.)
-        const bool miiChoosing = stage == 0 && front_end::MiiChoosing(p), arrows = stage == 1 || miiChoosing;
-        if (!(cards && (in || far))) rowA = PlaceStack(n, rowX, rowY, panelW, panelH, stage, arrows, layout.style, front_end::CardOf(p), front_end::VehicleOf(p));
+        const bool miiChoosing = stage == 0 && front_end::MiiChoosing(p), arrows = (stage == 1 && !garage) || miiChoosing;
+        if (garage && (shown >> p & 1u) != 0) rowA = PlaceGarage(n, rowX, rowY, panelW, panelH, stage, front_end::CardOf(p), front_end::VehicleOf(p));
+        else if (!(cards && (in || far))) rowA = PlaceStack(n, rowX, rowY, panelW, panelH, stage, arrows, layout.style, front_end::CardOf(p), front_end::VehicleOf(p));
         const bool rowIn = cards ? in || far : (shown >> p & 1u) != 0;
         SetClasses("row" + n, std::string(cards ? "player pl p" : "player own pl p") + N(p + 1) + (stage >= 3 ? " lit" : "") +
                                   (cards ? " card" : "") + (far ? " far" : "") + (rowIn ? "" : " hide"));
@@ -2721,7 +2864,8 @@ void DrawChars(uint32_t joined) {
             SetClass("ride" + n, "hide", shown || stage == 0);
             SetClasses("who" + n, "nstrip t-white" + col);
             // The vehicle's name, a step under the name (one line centred in its two, or two); "Vehicle" till then.
-            const auto [line1, line2] = stage == 0 ? std::pair<std::string, std::string>{"Vehicle", ""}
+            // (With the vehicles all shown, the one they would drive, dim: the bars are its and theirs.)
+            const auto [line1, line2] = stage == 0 && !garage ? std::pair<std::string, std::string>{"Vehicle", ""}
                                                    : rowA.oneLine ? std::pair<std::string, std::string>{VehicleName(front_end::VehicleOf(p)), ""}
                                                                  : TwoLines(VehicleName(front_end::VehicleOf(p)), rowA.narrow);
             SetText("vn" + n, line1);
@@ -2736,8 +2880,8 @@ void DrawChars(uint32_t joined) {
             const bool modern = front_end::DriftOf(p) == 0;
             SetText("dc" + n, "Classic");
             SetText("dm" + n, "Modern");
-            SetClasses("dc" + n, std::string("dbtn pl") + (!modern ? " lit t-lit" : " t-dim") + col + (stage == 2 ? "" : " hide"));
-            SetClasses("dm" + n, std::string("dbtn pl") + (modern ? " lit t-lit" : " t-dim") + col + (stage == 2 ? "" : " hide"));
+            SetClasses("dc" + n, std::string("dbtn pl") + (!modern && stage == 2 ? " lit t-lit" : " t-dim") + col + (stage == 2 || (garage && stage < 2) ? "" : " hide"));
+            SetClasses("dm" + n, std::string("dbtn pl") + (modern && stage == 2 ? " lit t-lit" : " t-dim") + col + (stage == 2 || (garage && stage < 2) ? "" : " hide"));
             for (const char* piece : {"veh", "vl", "vr", "dl", "dr", "db"}) SetClass(piece + n, "hide", true);
             SetClass("ok" + n, "hide", stage < 3);
             if (stage >= 3) {
@@ -2756,6 +2900,7 @@ void DrawChars(uint32_t joined) {
             FitText("vb" + n, rowA.vehicleRoom, vehicleText);
             FitText("dc" + n, rowA.driftRoom, std::min(rowA.text, rowA.driftText));
             FitText("dm" + n, rowA.driftRoom, std::min(rowA.text, rowA.driftText));
+            if (garage) DrawGarage(index, p, panel, far);
             continue;
         }
         LogPicture(p, model != 0 ? 1 : stage == 0 || far ? 2 : 3);
@@ -3820,7 +3965,7 @@ void DrawCountdown(bool step) { // (step: once a frame, the first TV's draw)
     if (!shown) return;
     // (16:9: over the bottom band. The arena votes and other shapes' players or votes reach down to the band: under it.)
     const bool arenas = front_end::Screen() == 2 && front_end::Mode() >= 2;
-    SetBox("clock", 783, g_shape.exact && !arenas ? 839 : 1000, 354, 76);
+    SetBox("clock", front_end::Screen() == 1 ? g_clockX : 783, g_shape.exact && !arenas ? 839 : 1000, 354, 76);
     if (Rml::Element* e = Find("clock")) {
         char buf[48];
         std::snprintf(buf, sizeof(buf), "translateX(%.1fdp)", (s_in ? Curve(kIn, f) : Curve(kOut, f)) * 2.368f);

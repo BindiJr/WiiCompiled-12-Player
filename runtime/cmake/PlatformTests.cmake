@@ -68,6 +68,10 @@ add_executable(mkw_front_end_layout_tests "${MKW_TEST_RUNTIME_DIR}/tests/front_e
 target_include_directories(mkw_front_end_layout_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
 target_compile_features(mkw_front_end_layout_tests PRIVATE cxx_std_20)
 add_test(NAME mkw_front_end_layout_tests COMMAND mkw_front_end_layout_tests)
+add_executable(mkw_vehicle_stats_tests "${MKW_TEST_RUNTIME_DIR}/tests/vehicle_stats_tests.cpp")
+target_include_directories(mkw_vehicle_stats_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
+target_compile_features(mkw_vehicle_stats_tests PRIVATE cxx_std_20)
+add_test(NAME mkw_vehicle_stats_tests COMMAND mkw_vehicle_stats_tests)
 
 add_executable(mkw_front_end_profiles_tests
     "${MKW_TEST_RUNTIME_DIR}/tests/front_end_profiles_tests.cpp"

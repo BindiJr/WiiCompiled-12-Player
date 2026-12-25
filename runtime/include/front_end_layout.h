@@ -214,6 +214,10 @@ constexpr int TallPercent(uint32_t card, uint32_t vehicle) {
     return vehicle == kBoosterSeat ? 71 : card == 23 ? 64 : kTallPercent;
 }
 
+// A page with this many players or fewer has room for the 12 vehicles at once and their bars in each panel (doc 119, the
+// user's pick A, Dec 24).
+constexpr int kGaragePlayers = 4;
+
 struct Chars {
     // The cards: `columns` across; 24 characters, the two Mii outfits (`miiTiles`: ordinary cards at the rows' ends).
     int columns = 6, cardX = 622, cardY = 217, cardW = 106, cardH = 116, pitchX = 114, pitchY = 124;
@@ -240,6 +244,13 @@ constexpr Chars CharsFor(const Shape& s, int players, bool miis) {
         c.perRow = n > 8 ? 3 : n > 2 ? 2 : 1;
         c.panelW = (c.sideW - 10 * (c.perRow - 1)) / c.perRow;
         c.panelH = n > 4 ? 371 : 752;
+        if (n == 3) { // (three of one width, two left and one right: the cards move right by what the third leaves)
+            const int w = (2 * c.sideW - c.gap) / 3, end = c.rightX + c.sideW;
+            c.cardX += 2 * w + c.gap - c.sideW;
+            c.panelW = w;
+            c.sideW = 2 * w + c.gap;
+            c.rightX = end - w - (c.sideW - w) / 2;
+        }
         return c;
     }
     if (s.kind == Kind::Narrow) {
@@ -258,7 +269,7 @@ constexpr Chars CharsFor(const Shape& s, int players, bool miis) {
         const int rows = n > 6 ? 2 : 1;
         c.perRow = rows == 2 ? (n + 1) / 2 : n;
         c.panelH = rows == 2 ? 250 : 510;
-        c.panelW = std::min((in - 10 * (c.perRow - 1)) / c.perRow, 420);
+        c.panelW = std::min((in - 10 * (c.perRow - 1)) / c.perRow, n <= kGaragePlayers ? 700 : 420);
         c.top = 392;
         c.leftX = x;
         c.sideW = in;
@@ -322,6 +333,61 @@ constexpr Rect PanelRect(const Chars& c, int players, int index) {
     int x = x0 + (c.sideW - (inLine * c.panelW + (inLine - 1) * c.gap)) / 2;
     // (A side narrower than its room stands by the cards, not in the middle of the gap.)
     return {x + (within % c.perRow) * (c.panelW + c.gap), c.top + line * (c.panelH + c.gap), c.panelW, c.panelH};
+}
+
+// A panel with the garage (2 to 4 players): the model over the names, the 12 vehicles, the seven bars, the drift buttons;
+// a low, wide panel (4:3 with two players) has the names under the model at the left and the rest at the right. In the
+// panel's own dp.
+constexpr int kGarageSlots = 12, kGarageBars = 7;
+struct Garage {
+    Rect model, name, vehicle;  // the model's area; the character's name; the vehicle's
+    Rect grid, bars, drift;
+    int columns = 6, cellH = 60; // the vehicles
+    int barColumns = 2, barH = 36;
+    int gap = 6;
+    float nameText = 64, vehicleText = 42;
+};
+constexpr Garage GarageFor(int W, int H) {
+    Garage g;
+    const bool low = H < 600, lying = low && W >= 600;
+    const int pad = W > 400 ? 12 : 8, driftH = low ? 38 : 42;
+    const int x = lying ? W / 2 : pad, w = W - pad - x;
+    g.columns = lying ? 4 : low || W >= 460 ? 6 : W >= 330 ? 4 : 3;
+    g.cellH = lying ? 50 : low ? 40 : g.columns == 6 ? 60 : g.columns == 4 ? 52 : 44;
+    g.barColumns = lying || (!low && W < 344) ? 1 : 2; // (a bar holds "Acceleration")
+    g.barH = lying ? 28 : low ? 26 : W >= 460 ? 36 : g.barColumns == 1 ? 28 : 30;
+    g.gap = g.barColumns == 1 || low ? 4 : 6;
+    const int nameH = low && !lying ? 38 : W >= 340 ? 52 : 44, vehicleH = low && !lying ? 30 : W >= 340 ? 36 : 32;
+    g.nameText = low && !lying ? 40.0f : W >= 340 ? 58.0f : 48.0f;
+    g.vehicleText = low && !lying ? 30.0f : W >= 340 ? 38.0f : 33.0f;
+    const int rows = kGarageSlots / g.columns, lines = (kGarageBars + g.barColumns - 1) / g.barColumns;
+    const int gridH = rows * (g.cellH + g.gap) - g.gap, barsH = lines * (g.barH + g.gap) - g.gap;
+    g.drift = {x, H - pad - driftH, w, driftH};
+    g.bars = {x, g.drift.y - 8 - barsH, w, barsH};
+    g.grid = {x, g.bars.y - 8 - gridH, w, gridH};
+    const int foot = lying ? H - pad : g.grid.y - 8, nx = pad, nw = lying ? x - 2 * pad : w;
+    g.vehicle = {nx, foot - vehicleH, nw, vehicleH};
+    g.name = {nx, g.vehicle.y - 2 - nameH, nw, nameH};
+    g.model = {nx, 44, nw, g.name.y - 6 - 44}; // (under the player's tag and name tag)
+    return g;
+}
+// Vehicle `slot`'s cell: 0-5 the karts, 6-11 the bikes, read in rows. With only the standard kart and bike allowed
+// (battle), those two share the whole place.
+constexpr Rect GarageCell(const Garage& g, int slot, bool two = false) {
+    const int columns = two ? 2 : g.columns, at = two ? slot / 6 : slot;
+    const int c = at % columns, left = (g.grid.w + g.gap) * c / columns, right = (g.grid.w + g.gap) * (c + 1) / columns;
+    return {g.grid.x + left, g.grid.y + (two ? 0 : at / columns * (g.cellH + g.gap)), right - left - g.gap, two ? g.grid.h : g.cellH};
+}
+// Bar `i`: down the first column, then the second (seven in two: four and three).
+constexpr Rect GarageBar(const Garage& g, int i) {
+    const int lines = (kGarageBars + g.barColumns - 1) / g.barColumns, w = (g.bars.w - (g.barColumns - 1) * g.gap) / g.barColumns;
+    return {g.bars.x + i / lines * (w + g.gap), g.bars.y + i % lines * (g.barH + g.gap), w, g.barH};
+}
+// The stick on the vehicle step: across a row round to its other end, up and down a column round.
+constexpr int GarageMove(int columns, int slot, int across, int down) {
+    const int rows = kGarageSlots / columns;
+    const int c = (slot % columns + across + columns) % columns, r = (slot / columns + down + rows) % rows;
+    return r * columns + c;
 }
 
 // ---- Courses and Arenas ---------------------------------------------------------------------------------------------

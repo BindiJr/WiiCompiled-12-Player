@@ -25,6 +25,30 @@ void Check(const char* page, const Shape& s, int players, const std::vector<Rect
         }
     }
 }
+// A panel with the 12 vehicles and the bars (doc 119): everything inside it, nothing on anything else, each big enough.
+void CheckGarage(const Shape& s, int players, const Chars& c) {
+    const Garage g = GarageFor(c.panelW, c.panelH);
+    for (const bool two : {false, true}) {
+        std::vector<Rect> all{g.model, g.name, g.vehicle, g.drift};
+        for (int i = 0; i < kGarageSlots; i += two ? 6 : 1) {
+            all.push_back(GarageCell(g, i, two));
+            if (all.back().w < 51 || all.back().h < 40) Fail("garage: a vehicle too small", s.width, players, all.back());
+        }
+        for (int i = 0; i < kGarageBars; ++i) {
+            all.push_back(GarageBar(g, i));
+            if (all.back().w < 160 || all.back().h < 26) Fail("garage: a bar too small", s.width, players, all.back());
+        }
+        for (size_t i = 0; i < all.size(); ++i) {
+            const Rect& a = all[i];
+            if (a.x < 6 || a.y < 6 || a.Right() > c.panelW - 6 || a.Bottom() > c.panelH - 6) Fail("garage: outside its panel", s.width, players, a, {0, 0, c.panelW, c.panelH});
+            for (size_t j = i + 1; j < all.size(); ++j) {
+                const Rect& b = all[j];
+                if (a.x < b.Right() && b.x < a.Right() && a.y < b.Bottom() && b.y < a.Bottom()) Fail("garage: on top of each other", s.width, players, a, b);
+            }
+        }
+    }
+    if (g.model.h < 115 || g.model.w < 200) Fail("garage: the model too small", s.width, players, g.model, {0, 0, c.panelW, c.panelH});
+}
 void Expect(bool ok, const char* what) {
     if (!ok) {
         ++failures;
@@ -43,6 +67,7 @@ int main() {
                 for (uint32_t i = 0; i < (miis ? 26u : 24u); ++i) all.push_back(CardRect(c, i));
                 for (int p = 0; p < n; ++p) all.push_back(PanelRect(c, n, p));
                 Check("characters", s, n, all, 98);
+                if (n <= kGaragePlayers) CheckGarage(s, n, c);
             }
             for (const bool battle : {false, true}) {
                 Courses c = CoursesFor(s, n);
@@ -164,6 +189,8 @@ int main() {
         Expect(TallPercent(0, kBoosterSeat) > kTallPercent && TallPercent(23, 2) > kTallPercent && TallPercent(16, 2) == kTallPercent, "the tall few");
         Expect(c.panelW == 180 && c.panelH == 371 && c.leftX == 30 && c.rightX == 1330, "16:9 panels, 12");
         Expect(CharsFor(s, 8, true).panelW == 275 && CharsFor(s, 4, true).panelH == 752 && CharsFor(s, 2, true).panelW == 560, "16:9 panels, fewer");
+        const Chars three = CharsFor(s, 3, true);
+        Expect(PanelRect(three, 3, 0).x == 30 && PanelRect(three, 3, 1).x == 410 && PanelRect(three, 3, 2).x == 1520 && three.panelW == 370 && three.cardX == 812, "16:9 panels, 3");
         const Rect outfit = CardRect(c, 25);
         Expect(CardRect(c, 7).x == 736 && CardRect(c, 7).y == 341 && outfit.x == 964 && outfit.y == 713 && outfit.w == 334, "16:9 cards");
         const Courses v = CoursesFor(s, 12);
@@ -171,6 +198,12 @@ int main() {
     }
     Expect(ShapeFor(1440, 1080).kind == Kind::Narrow && ShapeFor(1920, 1200).kind == Kind::Normal && ShapeFor(2560, 1080).kind == Kind::Wide &&
                ShapeFor(3440, 1440).kind == Kind::Wide && ShapeFor(5120, 1440).kind == Kind::Ultra, "the usual shapes");
+    for (const int columns : {3, 4, 6}) { // the stick over the vehicles: every one reached, and back the way it came
+        for (int slot = 0; slot < kGarageSlots; ++slot) {
+            Expect(GarageMove(columns, GarageMove(columns, slot, 1, 0), -1, 0) == slot && GarageMove(columns, GarageMove(columns, slot, 0, 1), 0, -1) == slot, "vehicles: there and back");
+        }
+        Expect(GarageMove(columns, 0, -1, 0) == columns - 1 && GarageMove(columns, 0, 0, -1) == kGarageSlots - columns, "vehicles: round the edges");
+    }
     std::printf(failures == 0 ? "front end layouts: all clear\n" : "front end layouts: %d failures\n", failures);
     return failures == 0 ? 0 : 1;
 }
