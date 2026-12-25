@@ -3464,7 +3464,9 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
     const int length = nightEnd ? static_cast<int>(night.won.size()) : cup.length, done = nightEnd ? length : cup.race;
     const int first = CupCardFirst(length, done);
     float names = c.two ? 38.0f : c.w < 700 ? 36.0f : 42.0f; // (one size for every course: the longest one's)
-    int models = 0;
+    int models = 0, digitsMost = 1;
+    for (const TableRow& t : rows) digitsMost = std::max(digitsMost, static_cast<int>(std::to_string(nightEnd ? t.coins : t.total).size()));
+    const bool under = CupFootUnder(c, digitsMost); // (how far behind: under the total)
     for (int k = 0; k < 4; ++k) {
         const std::string n = std::to_string(k);
         SetClass("cdR" + n, "hide", k >= count);
@@ -3547,18 +3549,21 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
         // The foot: the total, and how far behind; the night's end: the cups, and the points (or what else ordered them).
         const int big = nightEnd ? t.coins : t.total;
         const std::string unit = nightEnd ? (big == 1 ? "cup" : "cups") : big == 1 ? "pt" : "pts";
-        const int digits = static_cast<int>(std::to_string(big).size()), numberW = 42 * digits + 4, foot = c.inset + 2;
-        put("cdO" + n, foot, c.footY, numberW, 92, c.two ? 72.0f : 83.0f, ("cr " + how).c_str(), std::to_string(big));
-        put("cdU" + n, foot + numberW + 6, c.footY + 10, 80, 82, c.two ? 38.0f : 45.0f, ("cl " + how).c_str(), unit);
+        const int digits = static_cast<int>(std::to_string(big).size()), numberW = (under ? 35 : 42) * digits + 4, foot = c.inset + 2;
+        put("cdO" + n, foot, c.footY, numberW, under ? 58 : 92, under ? 60.0f : c.two ? 72.0f : 83.0f, ("cr " + how).c_str(), std::to_string(big));
+        put("cdU" + n, foot + numberW + 6, c.footY + (under ? 5 : 10), 80, under ? 53 : 82, under ? 34.0f : c.two ? 38.0f : 45.0f, ("cl " + how).c_str(), unit);
         // (Narrow cards: two short lines, not one too small to read.)
         const bool sudden = nightEnd && t.words != nullptr && std::string_view(t.words) != "left";
-        const bool twoLines = c.two && (sudden || (!nightEnd && t.here && t.gap > 0));
+        const bool twoLines = c.two && !under && (sudden || (!nightEnd && t.here && t.gap > 0));
         const std::string behind = twoLines ? (sudden ? std::string("sudden") : std::to_string(t.gap))
                                    : nightEnd ? (t.words != nullptr ? std::string(t.words) : std::to_string(t.total) + (t.total == 1 ? " pt" : " pts"))
                                    : !t.here ? "left" : t.gap > 0 ? std::to_string(t.gap) + " behind" : t.rank > 1 ? "level" : "";
         const int from = foot + numberW + (c.two ? 68 : 92), room = in - c.inset - from;
         const char* const side = nightEnd && t.live && t.words != nullptr ? "cr t-lit" : "cr t-white";
-        if (twoLines) {
+        if (under) {
+            put("cdG" + n, foot, c.footY + 57, in - c.inset - foot, 36, 34.0f, nightEnd && t.live && t.words != nullptr ? "cl t-lit" : "cl t-white", behind);
+            put("cdH" + n, foot, c.footY + 57, 10, 36, 10.0f, side, "");
+        } else if (twoLines) {
             const float text = static_cast<float>(std::min(34, room * 10 / 25)); // (six letters)
             put("cdG" + n, from, c.footY + 8, room, 41, text, side, behind);
             put("cdH" + n, from, c.footY + 49, room, 41, text, side, sudden ? "death" : "behind");

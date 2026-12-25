@@ -214,6 +214,10 @@ int main() {
                     if (c.nameW < 110 || c.points != c.w - 4 - c.inset || c.place > c.points) Fail("cup cards: the columns", width, n, what);
                     // (The coin's number nearer its coin than the points are, at two digits too.)
                     if (coins && c.coins != 0 && (c.points - 50 - (c.coins + c.coinW) < 12 || c.inset + c.nameW > c.coins || (!c.two && c.place > c.coins - 12))) Fail("cup cards: the coins", width, n, what);
+                    if (c.two && c.rowH / 2 < 29) Fail("cup cards: the place over the points", width, n, what);
+                    for (int digits = 1; digits <= 3; ++digits) { // (how far behind can be read: beside the total, or under it)
+                        if (c.two && !CupFootUnder(c, digits) && CupFootRoom(c, digits) * 10 / 25 < 32) Fail("cup cards: how far behind", width, n, what);
+                    }
                     if (coins && c.w >= 272 && c.coins == 0) Fail("cup cards: no coins", width, n, what);
                 }
             }

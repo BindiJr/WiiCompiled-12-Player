@@ -861,7 +861,7 @@ constexpr CupCards CupCardsFor(int wide, int players, bool withCoins) {
     }
     c.place = tight ? right : (c.coins != 0 ? c.coins : right - pointsW) - (narrow ? 14 : 34);
     c.nameW = (tight ? (c.coins != 0 ? c.coins : right - 54) - 8 : c.place - (narrow ? 62 : 76)) - c.inset;
-    if (tight) c.modelH = std::min(254, in * 66 / 100);
+    if (tight) c.modelH = std::min(183, in * 66 / 100); // (no more: its rows are two lines high)
     c.nameY = c.modelY + c.modelH + 6;
     c.rowY = c.nameY + 62;
     c.footY = c.h - 4 - 98;
@@ -871,6 +871,10 @@ constexpr CupCards CupCardsFor(int wide, int players, bool withCoins) {
     }
     return c;
 }
+// The foot of a narrow card: how much is left beside the total for how far behind; too little to read, and it goes under a smaller
+// total instead, on every card of the page alike (`digits`: the largest total's).
+constexpr int CupFootRoom(const CupCards& c, int digits) { return c.w - 4 - c.inset - (c.inset + 2 + 42 * std::max(digits, 2) + 4 + 68); }
+constexpr bool CupFootUnder(const CupCards& c, int digits) { return c.two && CupFootRoom(c, digits) < 80; }
 // The first race a card shows: every one of up to five, else five with the next one to come (or the last) at the foot.
 constexpr int CupCardFirst(int length, int done) { return std::max(0, std::min(done + 1, length) - kCupCardRaces); }
 
