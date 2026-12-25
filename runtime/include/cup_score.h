@@ -106,6 +106,30 @@ public:
     // first; with only one leader still here, that one alone and no race.
     Cup sudden;
 
+    bool tie = false; // ended early and level on cups, and they chose to leave it at that: no sudden death
+
+    // Ending early (doc 119, the user, Dec 25). `here`: who is in now; someone who left on Join since the last race isn't.
+    // A cup with a race done ends as it stands, for as many races as it had: its leader wins it, a final one counts double.
+    bool EndCupNow(const std::vector<uint32_t>& here) {
+        if (!UnderWay()) return false;
+        OnlyHere(here);
+        cup.length = cup.race;
+        End();
+        return true;
+    }
+    // The night ends as it stands, between two cups: no final cup, nothing doubled. A cup nobody has raced in is dropped.
+    bool CanEndNight() const { return !over && !won.empty() && !UnderWay(); }
+    bool EndNightNow(const std::vector<uint32_t>& here) {
+        if (!CanEndNight()) return false;
+        if (cup.race == 0) cup = m_lastCup;
+        OnlyHere(here);
+        over = true;
+        m_nextIsLast = false;
+        Settle();
+        return true;
+    }
+    void EndAsTie() { tie = over && NightLeaders() > 1; }
+
     // A name tag got a new name: its player keeps everything. Someone who left tonight and whose name was deleted may have
     // been called that: they keep their own row, and aren't who the name means (until it is renamed again).
     void Rename(const std::string& from, const std::string& to) {
@@ -292,7 +316,7 @@ public:
     }
     std::vector<uint32_t> LeadersHere() const {
         std::vector<uint32_t> ids;
-        if (!over || sudden.Over()) return ids;
+        if (!over || tie || sudden.Over()) return ids;
         int best = 0;
         for (const Player& p : players) best = std::max(best, p.cups);
         for (const Row& r : cup.rows) {
@@ -311,14 +335,18 @@ public:
     void NewNight() {
         for (Player& p : players) p.cups = p.points = 0;
         won.clear();
-        cup = sudden = {};
-        over = m_nextIsLast = false;
+        cup = sudden = m_lastCup = {};
+        over = tie = m_nextIsLast = false;
     }
 
 private:
     uint32_t m_lastId = 0;
     bool m_nextIsLast = false;
+    Cup m_lastCup; // the last one that ended (the next one may have begun)
 
+    void OnlyHere(const std::vector<uint32_t>& here) {
+        for (Row& r : cup.rows) r.here = !r.races.empty() && r.races.back().in && std::find(here.begin(), here.end(), r.id) != here.end();
+    }
     void End() {
         Won w;
         w.number = cup.number;
@@ -336,6 +364,7 @@ private:
         won.push_back(std::move(w));
         over = cup.last;
         m_nextIsLast = false;
+        m_lastCup = cup;
         Settle();
     }
 };

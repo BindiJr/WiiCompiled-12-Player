@@ -4,6 +4,7 @@
 // 1920x1080 page.
 #pragma once
 
+#include "cup_score.h"
 #include "front_end_layout.h"
 
 #include <array>
@@ -53,6 +54,13 @@ inline PointerRect KeyRect(int key) {
 inline PointerRect GoRect() { return ToPointer(g_join.go); }
 inline PointerRect RulesRect() { return ToPointer(g_join.rules); }
 inline PointerRect PlayersRect() { return ToPointer(g_join.players); }
+inline PointerRect EndRect() { return ToPointer(g_join.end); } // (End cup, End the night: when there is something to end)
+// The question before a cup or the night ends early, for the page (menu_front_end_early.part.h Ask).
+struct AskView { // (menu_front_end_early.part.h Ask)
+    bool open = false, night = false, sudden = false;
+    uint32_t pick = 0;
+    cup_score::Night then{};
+};
 inline PointerRect BackRect() { return {static_cast<float>(g_join.back), 940, 306, 72}; }
 
 struct PointerView {
@@ -62,7 +70,7 @@ struct PointerView {
     std::array<std::array<float, 2>, kPointerTrail> trail{};
 };
 // What a player's pointer is on.
-enum : int { kPointNone = -1, kPointBox, kPointGo, kPointRules, kPointBack, kPointPlayers, kPointKey = 100, kPointRow = 200 };
+enum : int { kPointNone = -1, kPointBox, kPointGo, kPointRules, kPointBack, kPointPlayers, kPointEnd, kPointKey = 100, kPointRow = 200 };
 PointerView PointerOf(uint32_t port);
 int PointerTarget(uint32_t port);
 

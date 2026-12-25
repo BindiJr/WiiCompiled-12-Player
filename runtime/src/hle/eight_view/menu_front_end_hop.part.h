@@ -45,6 +45,13 @@ void HopToJoin(uint32_t port) {
     g_fe.hold = kPageChangeHold; // (at once: another player's B this frame would have them leave)
     if (Picker() < PAD_MAX_CONTROLLERS) PointerPlace(Picker(), front_end::kPointGo);
 }
+// Join by another way (Quit, B on Cup is over, a new night): Go asks everyone again.
+void HopArrive() {
+    g_hop.on = g_hop.votes = false;
+    g_hop.stayed = g_fe.joined;
+    g_hop.mode = g_fe.mode;
+    g_hop.tvs = g_fe.tvs;
+}
 bool HopJoinQuiet() { return g_hop.on && g_fe.pageFrames - g_hop.at < kHopJoinQuiet; }
 
 // Someone has gone (`was`: who was in with them): the others' teams and TVs stay as they were, unless a TV has nobody now.
@@ -62,8 +69,8 @@ void HopCarriedOn(uint32_t seat) { g_hop.stayed &= ~(1u << seat); } // (gone by 
 // Join's leave and join (LobbyPress), `was` in before it.
 void HopLeft(uint32_t port, uint32_t was) {
     if (g_tags[port].name.empty() && g_cup.id[port] != 0) g_guestsLeft.push_back({PadKey(port), g_cup.id[port], g_fe.pageFrames, g_fe.visits});
-    if (!g_hop.on) return;
     g_hop.stayed &= ~(1u << port);
+    if (!g_hop.on) return;
     g_cup.resumed = true; // (other racers in the slots: the game's totals are written again)
     SplitsAfterLeaving(was);
 }
@@ -93,6 +100,7 @@ void HopJoined(uint32_t port, uint32_t was) {
 // Go, and each page of picks done (`from`: 0 Go, 1 Screens, 2 Characters & Vehicles, 3 Teams): the next page the new group
 // needs, else the race.
 void HopNext(uint32_t from) {
+    if (JoinedCount() < 2) return ToJoinAgain();
     const uint32_t stayed = g_hop.stayed & g_fe.joined, fresh = g_fe.joined & ~stayed;
     if (from < 1 && TvsPageShown()) {
         const bool all = g_fe.tvs != g_hop.tvs || g_fe.tvsFor != g_fe.joined;
@@ -142,9 +150,11 @@ void HopVotesBack() {
 }
 
 // Test switch MKW_TEST_LEAVE=hop,<visit>:<steps>,... (with the sets test): what happens on that visit of our page, a step every
-// half second: S the last player's B on the standings; C theirs on Courses; V players 1 and 2 vote; D player 2 takes theirs back
+// half second: S the last player's B on the standings; C theirs on Courses; E player 1 on
+// Join's End button, N on Cup is over's End the night, 0-2 the answer (0 B; 1, 2 down that often, then A); V players 1 and 2 vote; D player 2 takes theirs back
 // and presses B again at once (it must not count); -N player N leaves, + someone joins, R player 2 leaves and comes back; P a
 // picture. Then Go and the votes, by the sets test.
+void AskPress(uint32_t port, uint16_t now); // menu_front_end_early.part.h
 struct HopScript {
     uint32_t visit = 0;
     std::string steps;
@@ -167,11 +177,19 @@ bool HopTest() {
     const char step = script->steps[script->at];
     const uint32_t last = 31u - static_cast<uint32_t>(std::countl_zero(g_fe.joined | 1u));
     if (step == 'S' && g_fe.screen != kScreenStandings) return true;
+    if (step == 'N' && g_fe.screen != kScreenCupOver) return true;
     if ((step == 'C' || step == 'V' || step == 'D') && g_fe.screen != kScreenCourses) return true;
     ++script->at;
     switch (step) {
     case 'S': CupPagePress(last, PAD_BUTTON_B); break;
     case 'C': CoursesStep(last, PAD_BUTTON_B); break;
+    case 'E': PointerPlace(Picker(), front_end::kPointEnd), (void)LobbyPress(Picker(), PAD_BUTTON_A); break;
+    case 'N': CupPagePress(Picker(), PAD_BUTTON_UP), CupPagePress(Picker(), PAD_BUTTON_A); break;
+    case '0': AskPress(Picker(), PAD_BUTTON_B); break;
+    case '1': case '2':
+        for (char k = '0'; k < step; ++k) AskPress(Picker(), PAD_BUTTON_DOWN);
+        AskPress(Picker(), PAD_BUTTON_A);
+        break;
     case 'V': CoursesStep(0, PAD_BUTTON_A), CoursesStep(1, PAD_BUTTON_A); break;
     case 'D':
         CoursesStep(1, PAD_BUTTON_B), CoursesStep(1, PAD_BUTTON_B);
