@@ -408,9 +408,9 @@ void ComputeDualSplit(const GridShape& base) {
         ++n[d];
     }
     // 8 players as 7 + 1: the 4x2 with 7 has a free cell, which gets a ninth screen, a TV screen, as 7 players on one
-    // display have one there.
+    // display have one there. (With fewer players the 7 include spare screens.)
     GridShape shape = base;
-    if (screens == kBankedScreens && (n[0] == 7 || n[1] == 7)) {
+    if (EightViewMenuPlayers() == kBankedScreens && screens == kBankedScreens && (n[0] == 7 || n[1] == 7)) {
         const uint32_t d = n[0] == 7 ? 0u : 1u;
         half[shape.screens++] = static_cast<int32_t>(d);
         ++n[d];
