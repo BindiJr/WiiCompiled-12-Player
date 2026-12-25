@@ -373,10 +373,13 @@ bool PodiumStep(CpuContext* ctx, uint32_t section, PADStatus* statuses) {
 // player among those six is on it: winners who are all players 7-12 would lose. So while it looks the losers have the
 // points and aren't local (PodiumLoser): whoever the first six are, that leaves the winners. After: the real points and
 // players, which the rows show (the third scenario).
+// A racer who isn't in the cup isn't one either: racers 5-8 of a small cup with CPUs count as players in a race, and here
+// got rows (in a team ceremony rows past the twelfth: a crash).
 bool PodiumLoser(uint32_t racer) {
     const mkw::Racedata racedata = mkw::Racedata::Get();
     if (!g_podium.on || !racedata.Valid() || racer >= mkw::kRacerCount) return false;
-    return (g_podium.type == kAwardTeamVs || g_podium.type == kAwardBattle) && g_podium.place[racer] != 0 &&
+    if (g_podium.place[racer] == 0) return true;
+    return (g_podium.type == kAwardTeamVs || g_podium.type == kAwardBattle) &&
            static_cast<int>(racedata.Menu().Player(racer).Team().Get()) != g_podium.team;
 }
 void PodiumInitAwards(bool before) {
@@ -387,8 +390,9 @@ void PodiumInitAwards(bool before) {
     if (before) {
         for (uint32_t r = 0; r < mkw::kRacerCount && teams; ++r) {
             const mkw::ScenarioPlayer racer = menu.Player(r);
-            SetPoints(racer.Address(), PodiumLoser(r) ? 1 : 0);
-            if (PodiumLoser(r)) racer.PlayerType().Set(mkw::ScenarioPlayer::kTypeCpu);
+            const bool loser = g_podium.place[r] != 0 && PodiumLoser(r);
+            SetPoints(racer.Address(), loser ? 1 : 0);
+            if (loser) racer.PlayerType().Set(mkw::ScenarioPlayer::kTypeCpu);
         }
         if (g_podium.type == kAwardVs) menu.Settings().GameType().Set(kAwardGp);
         return;
