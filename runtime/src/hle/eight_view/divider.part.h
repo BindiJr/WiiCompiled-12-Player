@@ -121,6 +121,9 @@ void DrawGridDividers(CpuContext* ctx, uint32_t pass, uint32_t tate, uint32_t yo
     // Column lines, full height.
     Memory::WriteFloat32(yoko + 0x4C, 0.0f);
     for (uint32_t c = 1; c < grid.columns; ++c) {
+        if (SmallSplit() && c == g_split.cols[0]) {
+            continue; // the seam between the displays: neither has a neighbour there
+        }
         const float x = halfW * (2.0f * CellEdge(0.0f, kEfbWidth, c) / kEfbWidth - 1.0f);
         Memory::WriteFloat32(root + kPaneTrans, x0 + x);
         draw();
@@ -443,6 +446,10 @@ extern "C" void Page_Draw_8060235c(CpuContext* ctx) {
         }
     }
     if (!g_drawingSharedHud && g_hudPage != 0 && ctx->gpr[3] == g_hudPage) {
+        if (SmallSplit()) { // the game's own sizes
+            MKW_GUEST_NEXT(8060235C)(ctx);
+            return;
+        }
         DrawPlayerLayerWithSmallAlerts(ctx);
         return;
     }
@@ -525,3 +532,9 @@ extern "C" void Page_Draw_8060235c(CpuContext* ctx) {
     g_hudLogNow = false;
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8060235C, Page_Draw_8060235c, "Page_Draw_8060235c");
+
+// For gx_bloom.cpp (the glow's work corner, doc 91): a race where one player has a whole TV to themselves (8 players as
+// 7 + 1) or 2-4 players are split across two TVs. Every other race keeps the game's own handling.
+bool EightViewKeepGlowCorner() {
+    return UnevenSplit() && (SmallSplit() || g_split.count[0] == 1 || g_split.count[1] == 1);
+}

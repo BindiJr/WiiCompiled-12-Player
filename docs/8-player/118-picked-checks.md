@@ -19,7 +19,7 @@ full set runs overnight. **The cost: some bugs show up the next morning instead 
 
 - **By hand:** each case's feature, `rules` (which files need which cases; the first match wins), `always` and `wide`.
 - **Measured:** each case's players, screens, TVs, mode, CPUs, twist, and its time (the median of up to 4 passing runs
-  with the case's own switches). All 132 have a time (FEBATTLE4, which fails, by hand). SNDREF is a recording that always runs out its 150 s and reports
+  with the case's own switches). All 132 have a time (FEBATTLE4's by hand: it failed when measured). SNDREF is a recording that always runs out its 150 s and reports
   FAIL; it is marked, and nothing counts it as a failure.
 - **Which code a case really ran:** 573 log lines that only one source file prints, and the cases that printed them
   (106 files). This needed no build. Its limit: code that logs nothing is only covered by the hand-written rules.
@@ -142,7 +142,7 @@ through the results.
 | FEBATTLE2 | 2 | balloon battle | off | 1 | | 85 | passed |
 | FECOIN2 | 2 | Coin Runners | off | 1 | | 85 | passed |
 | FETEAM2 | 2 | teams, 1 v 1 | off | 1 | | 64 | passed |
-| FEBATTLE4 | 4 | balloon battle | off | 2 | | 85 | parked until 2-4 players are split (game bug 1), then back unchanged |
+| FEBATTLE4 | 4 | balloon battle | off | 2 | | 85 | failed (game bug 1); passes since the fix, in 30 s (Dec 25) |
 | FECOIN3 | 3 | Coin Runners | on | 1 | | 67 | passed |
 | FETEAM6 | 6 | teams, 3 v 3 | off | 1 | cup twist | 71 | passed |
 | FEBATTLE10 | 10 | balloon battle | off | 2 | | 71 | failed (game bug 2); passed twice with the fix |
@@ -153,8 +153,9 @@ through the results.
   two TVs with Coin Runners.
 - **Game bug 1, FEBATTLE4: 4 players on two TVs with CPUs off are not split.** Log: `not applied: no racer without a
   screen to spectate`, and no `dual display:` line. The split is only set up in `Activate()` (`screens.part.h`), which
-  gives up when no CPU is left for an extra screen. Doc 91 says 2-4 players are not split, but our front end offers
-  them two TVs and asks who sits where.
+  gives up when no CPU is left for an extra screen.
+  **Fixed Dec 24** (`w/two-tv-small-split`): 2-4 players are split (doc 91). FETV2, FETV3 and FETV4 race it, FEBATTLE4
+  plays the battle.
 - **Game bug 2, FEBATTLE10: 9-11 players' own choice of TVs can be ignored.** Log: `dual display: 2 and 10 screens
   chosen, more than 8 on a display: the even split`. The race has 12 screens there, and `SetMenuState()`
   (`menu_front_end.part.h`) books the spare ones on TV 2, so they count towards its 8. From the code: 6 or more of 9
@@ -162,7 +163,7 @@ through the results.
   **Fixed Dec 24** (`w/two-tv-fixes`): the spare screens claim no TV. FETV9 (6 of 9 on TV 2) and FETV11 (8 of 11) race it.
 - **LEAVERBATTLE10** (141 s, passed twice) is LEAVER10 in balloon battle: someone leaves between cups, the next battle
   starts.
-- **Still missing:** two TVs with 2 players. A twist in battle can't happen (the game turns it off there).
+- A twist in battle can't happen (the game turns it off there).
 - **2-4 racers in all run to the game's own end.** `MKW_TEST_END_RACE` only works while extra screens are on, so
   FEBATTLE2, FECOIN2, FETEAM2 and FEBATTLE4 play the whole battle or race, at up to 4 times the speed
   (`MKW_TEST_FAST`); that is why the battles take 85 s. A bonus: the real battle clock and last lap are checked, not the test's ending.

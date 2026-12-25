@@ -418,8 +418,9 @@ img.model { width: 116dp; height: 116dp; }
 /* A panel's vehicle name: a step under the character's (smaller, the game's lit gold). */
 .vline { text-align: center; }
 .okstamp { font-family: "KartFocus"; font-size: 72dp; line-height: 80dp; text-align: center; color: #ffe14a; }
-/* Two TVs: the other TV's players down the right, a step back. */
-.player.far, img.model.far { opacity: 0.72; }
+/* Two TVs: the other TV's players, there but not this TV's to follow: the alpha the game draws an empty controller place at
+   (con_00: c1 alpha 160, as .jb-con). Every piece of a card, and their rows and cards on Courses. */
+.far { opacity: 0.627; }
 .chip .tag { left: 6dp; top: 14dp; }
 .chip img { left: 100dp; top: 4dp; width: 56dp; height: 56dp; }
 .player .name { left: 150dp; top: 1.65dp; line-height: 56.7dp; }
@@ -539,7 +540,6 @@ img.model { width: 116dp; height: 116dp; }
 /* 2 to 4 players (doc 119): the 12 vehicles in each panel, the one picked its player's lit plate, the rest dark, dimmer off
    the vehicle step; the seven bars as the game's own vehicle page has them, the word over its bar. */
 #gars { pointer-events: none; }
-.garage.far { opacity: 0.72; }
 .gcell { border: 2dp #46464a; background-color: #0a0a0c; }
 .gcell.on { border: 2dp #6c6c72; }
 .gcell img { opacity: 0.45; }
@@ -2919,7 +2919,7 @@ void DrawChars(uint32_t joined) {
         const bool rowIn = cards ? in || far : (shown >> p & 1u) != 0;
         SetClasses("row" + n, std::string(cards ? "player pl p" : "player own pl p") + N(p + 1) + (stage >= 3 ? " lit" : "") +
                                   (cards ? " card" : "") + (far ? " far" : "") + (rowIn ? "" : " hide"));
-        SetClass("mdl" + n, "far", far);
+        for (const char* piece : {"mdl", "ok", "pnum", "pwho"}) SetClass(piece + n, "far", far);
         SetClass("pnum" + n, "hide", !rowIn || cards);
         const std::string tag = front_end::TagOf(p);
         SetClass("pwho" + n, "hide", !rowIn || cards || tag.empty());
@@ -4016,6 +4016,8 @@ void DrawCourses(uint32_t joined, bool two) {
                       [](uint32_t a, uint32_t b) { return front_end::VoteOrderOf(a) < front_end::VoteOrderOf(b); });
         }
     }
+    // (Two TVs: the other TV's players a step back, except the one under the roulette's light, the drawn one too.)
+    const auto far = [&](uint32_t p) { return g_perTv && front_end::Tv(p) != g_tv && static_cast<int32_t>(p) != front_end::RoulettePlayer() ? " far" : ""; };
     // The vote list's row under the roulette's light (-1 none).
     int32_t gold = -1;
     for (uint32_t k = 0; k < n; ++k) gold = static_cast<int32_t>(order[k]) == front_end::RoulettePlayer() ? static_cast<int32_t>(k) : gold;
@@ -4096,7 +4098,7 @@ void DrawCourses(uint32_t joined, bool two) {
         const uint32_t p = order[k];
         const int32_t v = front_end::VoteOf(p);
         const bool lit = static_cast<int32_t>(k) == gold;
-        SetClasses("vote" + N(k), v < 0 ? std::string("vrow glass") : lit ? std::string("vrow gold") : "vrow pl p" + N(p + 1));
+        SetClasses("vote" + N(k), (v < 0 ? std::string("vrow glass") : lit ? std::string("vrow gold") : "vrow pl p" + N(p + 1)) + far(p));
         if (Rml::Element* row = Find("vote" + N(k))) {
             if (lit) row->SetProperty("decorator", goldShine);
             else if (row->GetLocalProperty("decorator") != nullptr) row->RemoveProperty("decorator");
@@ -4146,7 +4148,7 @@ void DrawCourses(uint32_t joined, bool two) {
         }
         const uint32_t i = static_cast<uint32_t>(at[p]) % picks;
         const bool voted = front_end::VoteOf(p) >= 0, lit = static_cast<int32_t>(p) == front_end::RoulettePlayer();
-        SetClasses("own" + id, "own pl p" + N(p + 1) + (lit ? " gold" : voted ? " lit" : ""));
+        SetClasses("own" + id, "own pl p" + N(p + 1) + (lit ? " gold" : voted ? " lit" : "") + far(p));
         if (Rml::Element* panel = Find("own" + id)) {
             if (lit) panel->SetProperty("decorator", goldShine);
             else if (panel->GetLocalProperty("decorator") != nullptr) panel->RemoveProperty("decorator");
@@ -4161,7 +4163,7 @@ void DrawCourses(uint32_t joined, bool two) {
         if (cards) {
             const front_end_layout::Rect c = front_end_layout::VoteCardRect(g_shape, layout.c, bt, players, static_cast<int>(k));
             const front_end_layout::VoteCard at2 = front_end_layout::VoteCardFor(c.w - 4, c.h - 4);
-            SetClasses("own" + id, "own vcard pl p" + N(p + 1) + (lit ? " gold" : voted ? " lit" : ""));
+            SetClasses("own" + id, "own vcard pl p" + N(p + 1) + (lit ? " gold" : voted ? " lit" : "") + far(p));
             SetAttr("ownv" + id, "rect", CoverRect(bt, i, at2.picture.w - 6, at2.picture.h - 6));
             SetProp("ownv" + id, "opacity", "1");
             SetClasses("ownw" + id, "owho t-white");

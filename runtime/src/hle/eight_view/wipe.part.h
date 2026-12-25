@@ -539,7 +539,8 @@ extern "C" void MainLayout_Draw_805e9268(CpuContext* ctx) {
     if (EightViewMenuDrawCountButton(ctx, ctx->gpr[3] - kMainLayoutInCtrl)) {
         return;
     }
-    if (!g_state.active || g_state.screens <= kNativeLocals || g_state.nativeScreens < 3 || g_wipeControls.empty()) {
+    const bool small = SmallSplit(); // 2-4 players on two displays: from the race's own variant (Wipe<n>P<count>Div) to the cell
+    if (!g_state.active || (!small && (g_state.screens <= kNativeLocals || g_state.nativeScreens < 3)) || g_wipeControls.empty()) {
         MKW_GUEST_NEXT(805E9268)(ctx);
         return;
     }
@@ -572,10 +573,17 @@ extern "C" void MainLayout_Draw_805e9268(CpuContext* ctx) {
     constexpr float kGrow = 1.25f;
     const float cx = cellX + cellW / 2.0f;
     const float cy = cellTop - cellH / 2.0f;
-    const float sx = CellScale(target) * kGrow; // cell width / quarter width, grown
-    const float sy = rowScale * kGrow;
-    const float bx = kGrow * (cellX - CellScale(target) * quadX) + (1.0f - kGrow) * cx;
-    const float by = kGrow * (cellTop - rowScale * quadTop) + (1.0f - kGrow) * cy;
+    float sx = CellScale(target) * kGrow; // cell width / quarter width, grown
+    float sy = rowScale * kGrow;
+    float bx = kGrow * (cellX - CellScale(target) * quadX) + (1.0f - kGrow) * cx;
+    float by = kGrow * (cellTop - rowScale * quadTop) + (1.0f - kGrow) * cy;
+    if (small) {
+        const Rect from = Hud14Region(screen, g_state.screens, halfW * 0.5f, halfH);
+        sx = cellW / from.w * kGrow;
+        sy = cellH / from.h * kGrow;
+        bx = cx - (from.x + from.w / 2.0f) * sx;
+        by = cy - (from.top - from.h / 2.0f) * sy;
+    }
 
     struct PanesTag;
     ScratchVector<uint32_t, PanesTag> panesScratch;
