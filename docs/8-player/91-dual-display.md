@@ -86,7 +86,9 @@ still to do. The `DualDisplay` test folder is left at resolution Auto.
   opens on, fullscreen on the second display, and two displays at different refresh rates are untested.
 - The per-display map keeps the grid's map scale (0.55 of the 4-player size at 6x2 and 4x2). A 3x2 display in the
   single-screen six-screen layout uses 0.40; whether the dual map should be smaller is for the user's playtest.
-- Odd player counts are not balanced: TV screens fill the right display's last cells.
+- 9-11 players from our front end (Dec 24, 2026): the spare screens claim no display. With 6 or fewer players on each they
+  fill the even 3x2s (9 as 6 + 3); past that they go where there is room (8 + 2 players: 4x2 and 2x2). Before, they were
+  booked on TV 2, counted towards its 8, and dropped everyone's picks (FEBATTLE10, FETV9, FETV11).
 - 2-4 players are not split. 6 players with the six-screen switch race in 4x2 instead of 3x2.
 - Interpolation (120 fps) with dual display, vsync/FIFO, MetalFX, battle and Coin Runners, results screens after a
   split race (they are single-image by design), RmlUI screens: not checked.

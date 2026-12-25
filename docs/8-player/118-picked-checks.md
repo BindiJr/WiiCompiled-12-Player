@@ -142,10 +142,10 @@ through the results.
 | FEBATTLE2 | 2 | balloon battle | off | 1 | | 85 | passed |
 | FECOIN2 | 2 | Coin Runners | off | 1 | | 85 | passed |
 | FETEAM2 | 2 | teams, 1 v 1 | off | 1 | | 64 | passed |
-| FEBATTLE4 | 4 | balloon battle | off | 2 | | 85 | **fails: game bug 1** |
+| FEBATTLE4 | 4 | balloon battle | off | 2 | | 85 | parked until 2-4 players are split (game bug 1), then back unchanged |
 | FECOIN3 | 3 | Coin Runners | on | 1 | | 67 | passed |
 | FETEAM6 | 6 | teams, 3 v 3 | off | 1 | cup twist | 71 | passed |
-| FEBATTLE10 | 10 | balloon battle | off | 2 | | 71 | **fails: game bug 2** |
+| FEBATTLE10 | 10 | balloon battle | off | 2 | | 71 | failed (game bug 2); passed twice with the fix |
 | FECOIN5 | 5 | Coin Runners | off | 2 | an odd split | 70 | passed |
 
 - **Now covered:** 2 players with battle, Coin Runners and teams; 3-4 with battle and Coin Runners; 5-7 with teams and
@@ -159,6 +159,7 @@ through the results.
   chosen, more than 8 on a display: the even split`. The race has 12 screens there, and `SetMenuState()`
   (`menu_front_end.part.h`) books the spare ones on TV 2, so they count towards its 8. From the code: 6 or more of 9
   players on TV 2, 7 of 10, or 8 of 11 give everyone the even split instead. The same players on TV 1 are fine.
+  **Fixed Dec 24** (`w/two-tv-fixes`): the spare screens claim no TV. FETV9 (6 of 9 on TV 2) and FETV11 (8 of 11) race it.
 - **LEAVERBATTLE10** (141 s, passed twice) is LEAVER10 in balloon battle: someone leaves between cups, the next battle
   starts.
 - **Still missing:** two TVs with 2 players. A twist in battle can't happen (the game turns it off there).
