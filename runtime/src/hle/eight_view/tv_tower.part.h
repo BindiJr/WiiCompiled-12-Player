@@ -176,7 +176,7 @@ void UpdateTvBoard(CpuContext* ctx) {
     const uint32_t stage = raceinfo.Valid() ? raceinfo.RaceStage().Get() : 0;
     const mkw::RaceCameraMgr cameras = mkw::RaceCameraMgr::Get();
     const uint32_t players = HudSlots();
-    if (g_tvFirst >= g_state.screens || !g_state.assigned || scenario == 0 || raceinfo.PlayersArray() == 0 ||
+    if (g_tvFirst >= g_state.screens || SmallSplit() || !g_state.assigned || scenario == 0 || raceinfo.PlayersArray() == 0 ||
         cameras.CameraArray() == 0 || players == 0 || stage < 1) {
         std::lock_guard<std::mutex> lock(g_tvBoardMutex);
         g_tvBoardValid = false;

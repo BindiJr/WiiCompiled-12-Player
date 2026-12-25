@@ -114,10 +114,10 @@ void BuildRaceTable(const State& s, uint32_t tvFirst) {
             const uint32_t i = sc - s.nativeScreens;
             e.spectatorIndex = static_cast<int8_t>(i);
             e.racer = i < s.spectatedCount ? static_cast<int8_t>(s.spectated[i]) : -1;
-            if (e.racer < 0) {
-                e.kind = EightViewScreenKind::kNone;
-            } else if (sc >= tvFirst) {
+            if (sc >= tvFirst) { // (without a CPU too: a course camera on the split's players, SmallCourseCamera)
                 e.kind = EightViewScreenKind::kTv;
+            } else if (e.racer < 0) {
+                e.kind = EightViewScreenKind::kNone;
             } else if (i < t.padSlots) {
                 e.kind = EightViewScreenKind::kPadPlayer;
                 e.padSlot = static_cast<int8_t>(i);
@@ -193,7 +193,8 @@ bool TvRacer(const RaceTable& t, uint32_t racer) {
     return e != nullptr && e->kind == EightViewScreenKind::kTv;
 }
 // Players 5-8 have HUDs (the old HudForSpectators): more than 4 screens, some past the native ones.
-bool SpectatorHud(const RaceTable& t) { return t.active && t.screens > kNativeLocals && t.screens > t.nativeScreens; }
+// (Not 4 players and their course camera on two TVs: the fifth screen is nobody's.)
+bool SpectatorHud(const RaceTable& t) { return t.active && t.screens > kNativeLocals && t.hudSlots > t.nativeScreens; }
 
 // The racer on a screen, from the table: what hudPlayerIds[screen] holds once the spectated racers
 // have their screens, -1 for a screen 4-7 entry before that (it still holds the cup id then) and

@@ -42,7 +42,7 @@ the players on it**: 1 player full screen, 2 one above the other, 3 or 4 in quar
   Half-height views use a corner below the picture, so they never showed it. The same block showed with 8 players as 7 + 1,
   in the lone player's view (seen on main `a658c001`, DK Summit; and on Luigi Circuit before the fix). So any player alone
   on a TV in an uneven split has it put back now (`EightViewKeepGlowCorner`); on DK Summit only the block's own 129 x 42
-  pixels of the test picture changed. 5 players as 4 + 1 never had it (12 screens, the lone player's TV is in quarters).
+  pixels of the test picture changed. 5 players as 4 + 1 never had it (8 screens: the lone player's TV is in quarters, 3 of them TV cameras).
 
 ### Comparison with main (Dec 25, 2026)
 
