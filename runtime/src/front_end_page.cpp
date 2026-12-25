@@ -3364,10 +3364,10 @@ void DrawTable(bool over) {
     if (!over) {
         SetText("title", cupName + ": " + race + " " + std::to_string(cup.race) + " of " + std::to_string(cup.length));
         const int left = night.RacesLeft();
-        // (Who can still win, once someone can't: nothing before.)
-        std::string band;
+        // (The cup's twist by name, and who can still win, once someone can't.)
+        std::string band = cup.coins && front_end::CupTwist() != 0 ? std::string(kTwists[(front_end::CupTwist() - 1) % 5].name) : "";
         if (line) {
-            band = cup.coins && front_end::CupTwist() != 0 ? std::string(kTwists[(front_end::CupTwist() - 1) % 5].name) + ".  " : "";
+            if (!band.empty()) band += ".  ";
             band += (left == 1 ? std::string("One") : std::to_string(left)) + " " + race + (left == 1 ? "" : "s") + " left";
             if (canWin == 1) band += ": " + NightName(*night.Find(cup.rows[0].id), cup.rows[0].here) + " can't be caught.";
             else band += ": the top " + std::to_string(canWin) + " can still win the cup.";
