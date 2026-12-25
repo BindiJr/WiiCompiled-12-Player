@@ -109,6 +109,14 @@ bool CoinStackInCell(uint32_t slot, const float in[3], float out[3]) {
     }
     // The count in the slot's cell, as PlaceOuterEdge puts it.
     const Rect cell = CellInLayer(slot, halfW, halfH);
+    if (const uint32_t display = UnevenSide(slot); OwnHud(display)) {
+        // The game's own 1- or 2-player screen: the same, from that screen's region.
+        const Rect own = Hud14Region(g_split.index[slot], g_split.count[display], halfW * 0.5f, halfH);
+        out[0] = in[0] + cell.x - own.x;
+        out[1] = in[1] + cell.top - own.top;
+        out[2] = in[2];
+        return true;
+    }
     if (FourPlayerHud()) {
         // The game's own 4-player arrangement (hud.part.h): the stack moves with its count, quadrant to cell.
         const Rect gq = GameQuadrant(q, halfW, halfH);

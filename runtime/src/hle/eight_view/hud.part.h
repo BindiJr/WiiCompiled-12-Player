@@ -268,7 +268,9 @@ void NewFrameForSolver();                                           // hud_layou
 // screen, so its HUD keeps the game's 4-player arrangement as well as its sizes (user, Dec 13, 2026: "Match 4p
 // layout too"; doc 99): each control stays where the game put it in its quadrant, moved to its cell. The game lays
 // the quadrants out on a canvas one display wide at the middle of the double-wide one (GameQuadrant).
-bool FourPlayerHud() { return HudGrid().row == nullptr && g_state.nativeScreens == kNativeLocals; }
+// Not while a cup twist shows its coins: only the grid's solver finds them a free corner (they lay over the place).
+bool TwistShown(); // cup_twist_hud.part.h
+bool FourPlayerHud() { return HudGrid().row == nullptr && g_state.nativeScreens == kNativeLocals && !TwistShown(); }
 Rect GameQuadrant(uint32_t q, float halfW, float halfH) {
     const float w = halfW * 0.5f;
     return Rect{(q & 1u) ? 0.0f : -w, (q < 2) ? halfH : 0.0f, w, halfH};
@@ -340,6 +342,14 @@ SmallMove SmallMoveFor(const std::string& name, uint32_t count) {
 // The countdown and FINISH! at a slot of a screen count (CountGO_<count>_<slot>).
 float SmallCountScale(uint32_t count, uint32_t slot) {
     return !MkwWidescreenInUse() || count == 1 ? 1.0f : count == 2 ? (slot == 0 ? 1.0f : 0.9f) : 0.7f;
+}
+
+// More players than 4 on two displays, unevenly: a display with one player or two (one above the other) is the game's own
+// 1- or 2-player screen, its HUD included (their variants of the controls, and the map beside the kart, not over it).
+// Not during a cup twist, as FourPlayerHud.
+bool OwnHud(uint32_t display) {
+    return UnevenSplit() && !SmallSplit() && g_state.nativeScreens == kNativeLocals && display < 2 &&
+           g_split.count[display] >= 1 && g_split.count[display] <= 2 && !TwistShown();
 }
 
 // Moves one control from its quadrant into a cell, uniformly scaled by k.
@@ -664,7 +674,7 @@ void DrawSharedHud(CpuContext* ctx) {
 
     struct Saved {
         uint32_t pane;
-        float v[4];
+        std::array<float, 4> v;
     };
     // The TV tower's rows keep their layout's spacing (row 1 to row 12), shrunk to a share of the TV
     // cell's height and moved so row 1 sits at a point in the cell. As fractions of the cell: X the rows'
@@ -712,7 +722,8 @@ void DrawSharedHud(CpuContext* ctx) {
     struct SharedTag;
     ScratchVector<uint32_t, SharedTag> sharedScratch;
     std::vector<uint32_t>& sharedPanes = sharedScratch.Get();
-    std::vector<const std::string*> sharedNames; // the 2-4 player split only: the control each pane belongs to
+    std::vector<const std::string*> sharedNames;    // the control each pane belongs to
+    std::vector<std::array<float, 4>> sharedRaw;    // and where the game has it (x, y, scale x, y)
     for (const HudControl& c : g_hudControls) {
         if (UIControl(c.ctrl).Pass().Get() != pass) {
             continue;
@@ -823,7 +834,8 @@ void DrawSharedHud(CpuContext* ctx) {
             }
             if (perDisplayShared) {
                 sharedPanes.push_back(pane);
-                if (SmallSplit()) sharedNames.push_back(&c.name);
+                sharedNames.push_back(&c.name);
+                sharedRaw.push_back(saved.back().v);
             }
             continue;
         }
@@ -839,7 +851,8 @@ void DrawSharedHud(CpuContext* ctx) {
             moveMap(pane);
             if (perDisplayShared) {
                 sharedPanes.push_back(pane);
-                if (SmallSplit()) sharedNames.push_back(&c.name);
+                sharedNames.push_back(&c.name);
+                sharedRaw.push_back(s.v);
             }
             // Like the rank and lap, the map slides in by animating its "race_null" child (parked
             // 360 units down before the countdown). Shrunk with the map, that parked spot was
@@ -890,7 +903,9 @@ void DrawSharedHud(CpuContext* ctx) {
                 }
                 if (perDisplayShared) {
                     sharedPanes.push_back(childPane);
-                    if (SmallSplit()) sharedNames.push_back(&c.name);
+                    sharedNames.push_back(&c.name);
+                    sharedRaw.push_back(saved.back().v);
+                    if (parkedY < -halfH) sharedRaw.back()[1] = parkedY * 2.0f;
                 }
             }
         } else {
@@ -898,7 +913,7 @@ void DrawSharedHud(CpuContext* ctx) {
             const Rect q = quadrant(QuadrantOf(owner));
             const Rect cl = cell(owner);
             const float fromX = Pane(pane).TransX().Get(), fromY = Pane(pane).TransY().Get();
-            if (SmallSplit()) {
+            if (SmallSplit() || OwnHud(UnevenSide(owner))) {
                 // Built as its display's own 1-, 2- or 4-player control (snprintf, tv_tower_rows.part.h): moved to that
                 // display as it is. The countdown's variant is the race's count, so it takes its display's size here.
                 const uint32_t display = UnevenSide(owner), slot = g_split.index[owner], layout = SmallLayout(display);
@@ -1099,6 +1114,14 @@ void DrawSharedHud(CpuContext* ctx) {
                 Pane(pane).TransY().Set(sv.v[1]);
                 Pane(pane).ScaleX().Set(sv.v[2]);
                 Pane(pane).ScaleY().Set(sv.v[3]);
+                if (OwnHud(UnevenSide(screen))) { // the size it has on a screen of that display's player count
+                    const float k = SmallCountScale(g_split.count[UnevenSide(screen)], g_split.index[screen]) /
+                                    SmallCountScale(kNativeLocals, static_cast<uint32_t>(from));
+                    PlaceInCell(pane, quadrant(static_cast<uint32_t>(from)), cell(screen), k);
+                    CentreCountInCell(pane, c.name, cell(screen), sv.v[0], sv.v[1]);
+                    any = true;
+                    continue;
+                }
                 PlaceInCell(pane, quadrant(static_cast<uint32_t>(from)), cell(screen), HudCellScale(screen));
                 CentreCountInCell(pane, c.name, cell(screen), sv.v[0], sv.v[1]);
                 PlaceOuterEdge(pane, c.name, cell(screen), screen);
@@ -1233,16 +1256,26 @@ void DrawSharedHud(CpuContext* ctx) {
             Pane(sharedPanes[i]).TransX().Set(sharedX[i] + static_cast<float>(side) * halfW * 0.5f);
         }
         // The 2-4 player split: where the game puts them on a screen of this display's player count.
+        // So also a display with OwnHud: from where the game has them, not the grid's place and size.
+        const uint32_t d = side < 0 ? 0u : 1u;
+        const bool own = OwnHud(d);
         for (size_t i = 0; i < sharedAt.size(); ++i) {
+            Pane(sharedPanes[i]).TransY().Set(sharedAt[i][0]);
+            Pane(sharedPanes[i]).ScaleX().Set(sharedAt[i][1]);
+            Pane(sharedPanes[i]).ScaleY().Set(sharedAt[i][2]);
+            if (!own && !SmallSplit()) {
+                continue;
+            }
+            const float x = own ? sharedRaw[i][0] : sharedX[i], y = own ? sharedRaw[i][1] : sharedAt[i][0];
+            const float sx = own ? sharedRaw[i][2] : sharedAt[i][1], sy = own ? sharedRaw[i][3] : sharedAt[i][2];
             const bool points = sharedNames[i]->rfind("total_point_", 0) == 0;
-            const uint32_t d = side < 0 ? 0u : 1u;
             const SmallMove m = SmallMoveFor(*sharedNames[i], points ? g_split.players[d] : SmallLayout(d));
             const float k = m.to.scale / m.from.scale;
             const Pane p(sharedPanes[i]);
-            p.TransX().Set(m.to.x + (sharedX[i] - m.from.x) * k + static_cast<float>(side) * halfW * 0.5f);
-            p.TransY().Set(m.to.y + (sharedAt[i][0] - m.from.y) * k);
-            p.ScaleX().Set(sharedAt[i][1] * k);
-            p.ScaleY().Set(sharedAt[i][2] * k);
+            p.TransX().Set(m.to.x + (x - m.from.x) * k + static_cast<float>(side) * halfW * 0.5f);
+            p.TransY().Set(m.to.y + (y - m.from.y) * k);
+            p.ScaleX().Set(sx * k);
+            p.ScaleY().Set(sy * k);
         }
         const float x0 = side < 0 ? vx : vx + vw * 0.5f;
         GX__SetScissor_80173430(static_cast<uint32_t>(x0 + 0.5f), static_cast<uint32_t>(vy + 0.5f),
