@@ -3111,7 +3111,7 @@ CourseLayout PlaceCourses(bool bt, int players) {
             if (name == nullptr) continue;
             if (bt) {
                 SetSize(name, w, -1);
-                SetTop(name, h - 44);
+                SetTop(name, h - 50); // (clear of the picked fill's white edge)
                 continue;
             }
             SetSize(tile->GetChild(2), w, -1);
@@ -4004,7 +4004,7 @@ void DrawCourses(uint32_t joined, bool two) {
         SetClasses(tileId(i), lit ? tileClass + " gold live" : here && !in ? tileClass + " glass lit live who" : tileClass + " glass");
         // (Voted: filled, but for the one under the vote's light, whose picture shows.)
         const bool filled = here && voted[i] != 0 && !lit;
-        who::Fill((bt ? "afl" : "tfl") + N(i), t.w - 4, t.h - 4, filled ? voted[i] : 0u, "c8");
+        who::Fill((bt ? "afl" : "tfl") + N(i), t.w - 4, t.h - 4, filled ? voted[i] : 0u, "ec"); // (a trace of the picture: any more, and P9's brown and P12's grey look unpicked)
         // (Every name white, someone on it or not, so all 32 can be read; only the vote's light dims the others.)
         if (!bt) SetClasses("cn" + N(i), filled ? "cname t-white" : lit || (here && !in) ? "cname t-lit" : in ? "cname t-dim" : "cname t-white");
     }
