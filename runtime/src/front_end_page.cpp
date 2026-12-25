@@ -559,7 +559,7 @@ img.model { width: 116dp; height: 116dp; }
 .gshadow { top: 5dp; image-color: #000000; }
 .ggroove { left: 21.5dp; top: 5.8dp; width: 202.5dp; height: 12.8dp; decorator: horizontal-gradient(#3e3e3e #0b0b0b); }
 .gline { left: 21.5dp; top: 5.8dp; height: 5.4dp; }
-.gword { left: 0dp; top: 0dp; color: #cbcbcb; transform: skewX(-11.3deg); }
+.gword { left: 0dp; top: 0dp; font-family: "KartStat"; color: #cbcbcb; transform: skewX(-11.3deg); }
 /* The slanted look (MKW_FRONT_END_LOOK=slant, doc 102 section 8.4): as the game's pages, whole stacks of buttons turn
    a few degrees and step over each other on the flag; the buttons themselves stay square. */
 #page.slant #lstack { transform: rotate(-1.5deg); transform-origin: 1000dp 560dp; }
@@ -2612,7 +2612,7 @@ void DrawGarage(int k, uint32_t p, const front_end_layout::Rect& panel, bool far
             for (int b = 0; b < front_end_layout::kGarageBars; ++b) {
                 const std::string id = N(i * 12 + b);
                 r += "<div class=\"gbar\" id=\"gb" + id + "\"><div class=\"gplate\" id=\"gp" + id + "\"><div class=\"gshadow\"></div><div class=\"gframe\"></div><div class=\"ggroove\"></div>" +
-                     "<div class=\"gline\" id=\"gf" + id + "\"></div></div><div class=\"gword t-white\" id=\"gw" + id + "\">" + vehicle_stats::kNames[static_cast<size_t>(b)] + "</div></div>";
+                     "<div class=\"gline\" id=\"gf" + id + "\"></div></div><div class=\"gword\" id=\"gw" + id + "\">" + vehicle_stats::kNames[static_cast<size_t>(b)] + "</div></div>";
             }
             r += "</div>";
         }
@@ -2643,19 +2643,21 @@ void DrawGarage(int k, uint32_t p, const front_end_layout::Rect& panel, bool far
         const std::string id = N(static_cast<uint32_t>(k * 12 + b));
         SetClass("gb" + id, "hide", !table.read);
         const front_end_layout::Rect c = front_end_layout::GarageBar(g, b);
-        SetBox("gb" + id, c.x, c.y, c.w, c.h);
+        // (The word's line is taller than its capitals: the row's box starts a little higher.)
+        const int lift = static_cast<int>(std::ceil(7.0f * g.barScale));
+        SetBox("gb" + id, c.x, c.y - lift, c.w + 10, c.h + lift);
         const float scale = g.barScale;
         char text[64];
         const auto dp = [&](float v) { return std::snprintf(text, sizeof(text), "%.2fdp", v), std::string(text); };
-        SetProp("gp" + id, "top", dp(front_end_layout::kStatPlateY * scale));
+        SetProp("gp" + id, "top", dp(front_end_layout::kStatPlateY * scale + static_cast<float>(lift)));
         std::snprintf(text, sizeof(text), "scale(%.4f)", scale);
         SetProp("gp" + id, "transform", text);
         SetClasses("gf" + id, "gline" + colour);
         SetProp("gf" + id, "width", dp(202.5f * std::clamp(bars[static_cast<size_t>(b)], 0.0f, 1.0f)));
-        const int wordH = static_cast<int>(std::lround(24.0f * scale)); // (its capitals' feet 5 above the plate)
+        const int wordH = static_cast<int>(std::lround(26.0f * scale)) + 2 * lift; // (its capitals' feet 2.5 above the plate)
         SetBox("gw" + id, 0, 0, c.w + 8, wordH);
         SetProp("gw" + id, "line-height", std::to_string(wordH) + "dp");
-        FitText("gw" + id, c.w, 48.4f * scale);
+        FitText("gw" + id, c.w + 4, 53.5f * scale); // ("Acceleration" as long as the plate, as the game's)
     }
 }
 
@@ -3531,10 +3533,23 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
         const int digits = static_cast<int>(std::to_string(big).size()), numberW = 42 * digits + 4, foot = c.inset + 2;
         put("cdO" + n, foot, c.footY, numberW, 92, c.two ? 72.0f : 83.0f, ("cr " + how).c_str(), std::to_string(big));
         put("cdU" + n, foot + numberW + 6, c.footY + 10, 80, 82, c.two ? 38.0f : 45.0f, ("cl " + how).c_str(), unit);
-        const std::string behind = nightEnd ? (t.words != nullptr ? std::string(t.words) : std::to_string(t.total) + (t.total == 1 ? " pt" : " pts"))
+        // (Narrow cards: two short lines, not one too small to read.)
+        const bool sudden = nightEnd && t.words != nullptr && std::string_view(t.words) != "left";
+        const bool lines = c.two && (sudden || (!nightEnd && t.here && t.gap > 0));
+        const std::string behind = lines ? (sudden ? std::string("sudden\ndeath") : std::to_string(t.gap) + "\nbehind")
+                                   : nightEnd ? (t.words != nullptr ? std::string(t.words) : std::to_string(t.total) + (t.total == 1 ? " pt" : " pts"))
                                    : !t.here ? "left" : t.gap > 0 ? std::to_string(t.gap) + " behind" : t.rank > 1 ? "level" : "";
-        const int from = foot + numberW + 92;
-        put("cdG" + n, from, c.footY + 8, in - c.inset - from, 82, c.two ? 38.0f : 45.0f, nightEnd && t.live && t.words != nullptr ? "cr t-lit" : "cr t-white", behind);
+        const int from = foot + numberW + (c.two ? 68 : 92), room = in - c.inset - from;
+        const char* const side = nightEnd && t.live && t.words != nullptr ? "cr t-lit" : "cr t-white";
+        if (lines) {
+            SetBox("cdG" + n, from, c.footY + 8, std::max(room, 10), 82);
+            SetProp("cdG" + n, "line-height", "41dp");
+            SetProp("cdG" + n, "font-size", std::to_string(std::min(34, room * 10 / 25)) + "dp"); // (six letters)
+            SetClasses("cdG" + n, side);
+            SetText("cdG" + n, behind);
+        } else {
+            put("cdG" + n, from, c.footY + 8, room, 82, c.two ? 38.0f : 45.0f, side, behind);
+        }
     }
     for (int m = 0; m < 4 * kCupCardRaces; ++m) SetProp("cdc" + std::to_string(m), "font-size", std::to_string(static_cast<int>(names)) + "dp");
     static int s_models = -1; // (the check: every model up)

@@ -1989,6 +1989,11 @@ void HideGamePages() {
             const bool keep = keepPage;
             if (!keep) {
                 mkw::ui::UIControl(control).Hidden().Set(1);
+                // (Page 98, back from a race with 2 players, clears that on its "Add a Wii Remote" and its Back every
+                // frame after this: their layouts' root panes hidden too, nw4r::lyt::Pane's visible flag.)
+                if (const uint32_t root = Memory::Read32(control + 0xBC); IsGuestPointer(root)) {
+                    Memory::Write8(root + 0xBB, static_cast<uint8_t>(Memory::Read8(root + 0xBB) & ~1u));
+                }
             }
             if (log) {
                 names += (keep ? " [" : " ") + (name.empty() ? std::string("?") : name) + (keep ? "]" : "");
