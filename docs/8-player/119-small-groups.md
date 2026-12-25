@@ -120,4 +120,32 @@ for the line, `#shade` in `front_end_art.cpp`). `front_end_layout.h` `StatRowFor
 The user's rule: no lines that explain what is evident. The bottom line starts empty; words only for a hidden button, a
 refusal, or a difference nobody can see. So: Teams has none, Courses keeps "B: take it back.
 Y: random.", Cup is over keeps "B: join or change characters.", and between races the cup's twist stands by its name alone
-(the user, Dec 24), with who can still win once someone can't.
+(the user, Dec 24), with who can still win once someone can't. B between two races of a cup is a hidden button, so the standings
+and Courses say it leads to joining and leaving (section 6).
+
+## 6. Hop in, hop out, and ending early (Dec 25, every player count)
+
+**Hop in, hop out** (`menu_front_end_hop.part.h`). Between two races of a cup, B from any player goes to Join:
+
+- On the standings, whatever the Courses rule (with Random or In order there is no Courses page to press it on), and on Courses
+  after a race. A vote already in: the first B takes it back, and for half a second after that B does nothing more. Not once the
+  roulette runs.
+- On Join everyone is still in; the cup, its points and the votes stay. For its first second B doesn't leave. A leaver's vote
+  goes with them; their points stay in the table. Their name tag brings them back; a guest is still themself if the same
+  controller presses A within ten seconds.
+- Go asks only what the new group needs (`HopNext`): Screens, Characters & Vehicles and Teams come up only for new people,
+  everyone else shown as done. Nobody new: straight to Courses. A new person starts on the TV and the team with fewer people.
+  Teams or a second TV switched on there: everyone picks. A TV left with nobody: everyone picks theirs.
+- Join after a Quit, or by B from Cup is over, asks everyone again, as before.
+
+**Ending early** (`menu_front_end_early.part.h`, `cup_score.h` `EndCupNow`, `EndNightNow`). Player 1's, asked once with "Go on"
+selected first:
+
+- Join, a cup under way: **End cup**. It counts as it stands, its leader wins it (also one who has left), a final cup counts
+  double and ends the night.
+- Cup is over, and Join between two cups: **End the night**, as it stands: no final cup, nothing doubled; a cup nobody has raced
+  in is dropped.
+- A night that would end level on cups: the question offers sudden death or a tie.
+- No award ceremony after End cup: it belongs to a race's way out.
+
+Test: `MKW_TEST_LEAVE=hop,<visit>:<steps>` (`HopTest`). Cases HOP4, HOP8, HOP10, EARLY4, EARLYTIE4, EARLYTEAM10.

@@ -161,7 +161,8 @@ void SuddenEnd() {
 }
 
 void CarryOnWithout(uint32_t seat); // below
-void HopArrive(); // menu_front_end_hop.part.h
+void HopArrive(); // menu_front_end_hop.part.h, as the next
+void HopRaceDone();
 void OpenAsk(uint32_t port); // menu_front_end_early.part.h
 bool PanelScreen() { return g_fe.screen == kScreenTeams || g_fe.screen == kScreenTvs; }
 bool CupScreen() { return g_fe.screen >= kScreenTwist; }
@@ -192,6 +193,7 @@ void ToJoinAgain() {
     g_fe.screen = kScreenLobby;
     g_fe.rulesOpen = false;
     g_cup.resumed = true;
+    if (!HopOn()) HopArrive();
     if (Picker() < PAD_MAX_CONTROLLERS) PointerPlace(Picker(), front_end::kPointGo);
     RT_LOGF("eight-view", "front end: one player left: Join%c", 10);
 }
@@ -362,6 +364,7 @@ void RecordRace() {
 
 // Back on our page from a race.
 void BackFromRace(bool finished) {
+    HopRaceDone();
     if (SuddenOn()) {
         if (!finished) return ToCupScreen(kScreenSudden); // (Quit: once more)
         SuddenEnd();

@@ -52,6 +52,7 @@ void HopArrive() {
     g_hop.mode = g_fe.mode;
     g_hop.tvs = g_fe.tvs;
 }
+void HopRaceDone() { g_hop.votes = false; } // (never put back: the Courses rule was changed on Join)
 bool HopJoinQuiet() { return g_hop.on && g_fe.pageFrames - g_hop.at < kHopJoinQuiet; }
 
 // Someone has gone (`was`: who was in with them): the others' teams and TVs stay as they were, unless a TV has nobody now.
