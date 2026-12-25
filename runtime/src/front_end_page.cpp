@@ -544,6 +544,8 @@ img.model { width: 116dp; height: 116dp; }
 .gcell.on { border: 2dp #6c6c72; }
 .gcell img { opacity: 0.45; }
 .gcell.on img, .gcell.pl img { opacity: 1; }
+.garage.far .gcell img { opacity: 0.282; } /* (their own opacity, not the garage's: the two times each other) */
+.garage.far .gcell.on img, .garage.far .gcell.pl img { opacity: 0.627; }
 /* A stat: the parts of the game's control common_w099_machine_ability (front_end_layout.h StatRow has their places). The
    plate and its shadow: the game's one corner texture, mirrored, stretched wider than tall as the layout does (DrawGarage
    scales it). The line: tt_ability_graph, its two darkest ends left out, times the player's colour (.gline.pN). */
@@ -4165,7 +4167,7 @@ void DrawCourses(uint32_t joined, bool two) {
             const front_end_layout::VoteCard at2 = front_end_layout::VoteCardFor(c.w - 4, c.h - 4);
             SetClasses("own" + id, "own vcard pl p" + N(p + 1) + (lit ? " gold" : voted ? " lit" : "") + far(p));
             SetAttr("ownv" + id, "rect", CoverRect(bt, i, at2.picture.w - 6, at2.picture.h - 6));
-            SetProp("ownv" + id, "opacity", "1");
+            SetProp("ownv" + id, "opacity", *far(p) != 0 ? "0.627" : "1"); // (its own: a child's opacity replaces its card's)
             SetClasses("ownw" + id, "owho t-white");
             SetText("ownw" + id, front_end::TagOf(p).empty() ? WhoText(p) : front_end::TagOf(p));
             FitText("ownw" + id, at2.who.w, at2.beside ? 53.0f : 45.0f);
@@ -4184,7 +4186,7 @@ void DrawCourses(uint32_t joined, bool two) {
         SetText("ownk" + id, "OK!");
         SetProp("ownk" + id, "font-size", "46dp");
         SetAttr("ownv" + id, "rect", CoverRect(bt, i, r.w - 4, r.h - 4 - 122));
-        SetProp("ownv" + id, "opacity", voted ? "1" : "0.6");
+        SetProp("ownv" + id, "opacity", *far(p) != 0 ? (voted ? "0.627" : "0.376") : voted ? "1" : "0.6");
         SetClass("ownk" + id, "hide", !voted);
         const std::string who = front_end::TagOf(p);
         SetClass("ownw" + id, "hide", who.empty());
