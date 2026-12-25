@@ -4574,7 +4574,10 @@ void Watch(uint32_t joined) {
             if (stage > g_seen.stage[p]) { // a pick: its OK
                 Animate(stage == 1 ? "card" + std::to_string(card) : stage == 2 ? "ride" + n : stage == 3 ? "dt" + n : "row" + n, kAnimOk);
                 if (stage == 1) Animate("face" + n, kAnimOk);
-                if (stage == 3) Animate("row" + n, kAnimOk); // done: the player's plate lights
+                // Done: the player's plate lights and jumps. With the vehicles in it (2 to 4 players) the plate stays, its tiles and
+                // bars lie over it and would cut into the vehicle's name: the OK! jumps.
+                const Rml::Element* const vehicles = Find("gar0");
+                if (stage == 3) Animate((vehicles != nullptr && vehicles->IsVisible() ? "ok" : "row") + n, kAnimOk);
             } else if (stage == 1 && vehicle != g_seen.vehicle[p]) {
                 Animate("ride" + n, kAnimSelect);
             } else if (stage == 2 && drift != g_seen.drift[p]) {
