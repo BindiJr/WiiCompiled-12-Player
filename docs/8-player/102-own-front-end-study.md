@@ -294,6 +294,9 @@ same hermite curves at 60 frames a second, in `front_end_page.cpp` (`Animate`, `
   drift, the cup and the course.
 - **OK** (`text_light_01_ok` with `text_light_02_select`): the same, plus the text's pulse (1.054 wide at frame 5).
   On a pick, a vote, the player's plate when they're done, and the Back plate on B.
+  A vote (Dec 25): the course's own tile, with a white light over all of it (`.wash`), the player's number and their row or card.
+- **Picked** (the user, Dec 25): choosing on a card or a course is a frame in your colour; picked, it fills with it, white-edged,
+  as the picked boxes of Teams and Screens (`who::Fill`). Two who picked the same share the fill; whoever only looks has the frame.
 - **focus loop** (`fuchi_check_loop`, 200 frames): the light again at frame 100 of every 200 while the focus rests.
 - **page in** (`fade_in`, 11 frames): the page fades in and slides from the side it comes from.
 
