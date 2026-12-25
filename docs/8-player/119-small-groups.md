@@ -99,9 +99,10 @@ for the line, `#shade` in `front_end_art.cpp`). `front_end_layout.h` `StatRowFor
 - **A race's numbers** (the user, Dec 24): the place, the coin with its number close beside it, then the race's points at the
   edge, the largest. They count the coins (2nd with 2 coins: +14), so the column adds up to the total under it
   (`cup_score.h` `CardLines`, drawn and tested). A narrow card has the place over the other two.
-- **A cup longer than five races:** a line "Earlier" with everything before, then the last four, so it still adds up.
+- **The newest race is the top row** (the user, Dec 25), down to race 1; races still to come have no row.
+- **After more than five races:** the last four, then "Earlier" with everything before at the foot, so it still adds up.
 - **Lists of cups are newest first** (the user, Dec 25): the night's cards (the last five cups; older ones aren't shown) and
-  "Tonight" on Cup is over (the last three). A cup's races stay in the order they were played. The last cup is called the
+  "Tonight" on Cup is over (the last three). So are a cup's races. The last cup is called the
   **Final cup** wherever a player reads it (log lines and code still say last).
 - **The narrowest cards** (4 players at 4:3): how far behind goes under a smaller total (`CupFootUnder`).
 - **The table for 5 to 12** (and team cups) reads the same way between races: the coin and its number, the race's points with

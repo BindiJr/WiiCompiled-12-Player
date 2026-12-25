@@ -335,21 +335,21 @@ int main() {
                     if (late != 0) results.push_back({late, 2, 12, 1});
                     c.Record(results, race);
                     for (const Row& r : c.cup.rows) {
-                        const std::vector<CardLine> lines = CardLines(r, length, race, 5);
-                        int sum = 0, next = 0;
+                        const std::vector<CardLine> lines = CardLines(r, race, 5);
+                        int sum = 0, next = race - 1; // (the newest first)
                         for (const CardLine& l : lines) {
                             sum += l.past.Total();
-                            fits = fits && (l.earlier ? &l == &lines[0] && l.race > 1 : l.race == next && l.done == (l.race < race)) && (l.done || !l.past.in);
-                            next = l.earlier ? l.race : l.race + 1;
-                            limit = limit && (r.id != a || l.earlier || !l.done || l.past.Total() == 15 - (l.race + 1) + (coins ? 5 : 0));
+                            fits = fits && (l.earlier ? &l == &lines.back() && l.race > 1 && l.race == next + 1 : l.race == next);
+                            next = l.earlier ? -1 : next - 1;
+                            limit = limit && (r.id != a || l.earlier || l.past.Total() == 15 - (l.race + 1) + (coins ? 5 : 0));
                             plain = plain && (coins || l.past.coins == 0);
                         }
                         adds = adds && sum == r.Total();
-                        fits = fits && static_cast<int>(lines.size()) == std::min(length, 5) && lines.front().earlier == (std::min(race + 1, length) > 5) && next > std::min(race, length - 1);
+                        fits = fits && static_cast<int>(lines.size()) == std::min(race, 5) && lines.back().earlier == (race > 5) && next == -1; // (down to race 1)
                     }
                 }
                 Expect(adds, "cards: the lines add up to the total");
-                Expect(fits, "cards: up to five lines in order, the earlier races' first, the next one there");
+                Expect(fits, "cards: the races done, the newest first, down to race 1; the earlier ones' line last");
                 Expect(limit && plain, "cards: a race's points are its place's and up to 5 coins; none with the twist off");
             }
         }

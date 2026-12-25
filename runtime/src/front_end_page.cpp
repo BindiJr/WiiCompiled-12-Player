@@ -3485,26 +3485,26 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
         SetSrc("cdF" + n, posed.empty() ? NightFace(*t.player, t.playing) : posed);
         models += posed.empty() ? 0 : 1;
         put("cdN" + n, 12, c.nameY, in - 24, 56, 53.0f, ("cm " + how).c_str(), NightName(*t.player, t.playing));
-        const std::vector<cup_score::CardLine> lines = nightEnd ? std::vector<cup_score::CardLine>{} : cup_score::CardLines(*t.row, length, done, kCupCardRaces);
+        const std::vector<cup_score::CardLine> lines = nightEnd ? std::vector<cup_score::CardLine>{} : cup_score::CardLines(*t.row, done, kCupCardRaces);
         for (int r = 0; r < kCupCardRaces; ++r) {
             const std::string m = std::to_string(k * kCupCardRaces + r);
             const int y = c.rowY + r * c.pitch;
             const bool used = nightEnd ? r < length : r < static_cast<int>(lines.size());
             for (const char* id : {"cdr", "cdc", "cdq", "cdg", "cdi", "cdo"}) SetClass(id + m, "hide", !used);
             if (!used) continue;
-            const cup_score::CardLine line = nightEnd ? cup_score::CardLine{length - 1 - r, false, true, {}} : lines[static_cast<size_t>(r)];
+            const cup_score::CardLine line = nightEnd ? cup_score::CardLine{length - 1 - r, false, {}} : lines[static_cast<size_t>(r)];
             const int race = line.race;
             SetBox("cdr" + m, 6, y, in - 12, c.rowH);
             std::string label = nightEnd ? (night.won[static_cast<size_t>(race)].last ? std::string("Final cup") : "Cup " + std::to_string(night.won[static_cast<size_t>(race)].number))
                                          : std::string(cup.battle ? "Battle " : "Race ") + std::to_string(race + 1);
             std::string place, points, coins;
-            bool best = false, grey = !line.done;
+            bool best = false, grey = false;
             if (nightEnd) {
                 const std::vector<uint32_t>& w = night.won[static_cast<size_t>(race)].winners;
                 best = std::find(w.begin(), w.end(), t.player->id) != w.end();
                 place = best ? "Won" : "";
                 grey = !best;
-            } else if (line.done) {
+            } else {
                 const int course = line.earlier ? -1 : cup.courses[static_cast<size_t>(race)];
                 if (line.earlier) label = "Earlier";
                 if (course >= 0) label = course >= 0x20 ? ArenaName(static_cast<uint32_t>(course) - 0x20u) : CourseName(static_cast<uint32_t>(course));
