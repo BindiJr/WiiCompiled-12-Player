@@ -786,6 +786,23 @@ constexpr CupPage CupFor(const Shape& s) {
     c.tableW = c.w - c.sideW - (s.kind == Kind::Narrow ? 24 : 40);
     return c;
 }
+// The table between races, for 5 to 12 (the user, Dec 24: as the cards): past the name the coin with its number close beside it,
+// a clear gap, the race's points with its coins, then the cup's total. `h`: the rows' height, one for all.
+struct TableColumns {
+    int coin, icon, number, numberW; // left edges; the number up to two digits (a team's)
+    int points, pointsW, total;      // right edges; the points up to three digits
+};
+constexpr TableColumns TableColumnsFor(const CupPage& c, int h) {
+    TableColumns t{};
+    t.coin = c.At(800) + 8;
+    t.icon = h * 46 / 56;
+    t.number = t.coin + t.icon + 5;
+    t.numberW = 54 * h / 56;
+    t.points = c.At(1100);
+    t.pointsW = 100 * h / 56;
+    t.total = c.At(1310);
+    return t;
+}
 // The table's rows: 62 apart for 12, closer for more (teams have a row each; someone who left keeps theirs).
 struct CupRows {
     int pitch, h;

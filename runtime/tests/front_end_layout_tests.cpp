@@ -200,6 +200,12 @@ int main() {
                 if (v.picture.w < 200 || v.who.w < 90) Fail("course card: the picture or the name too small", width, n, v.picture);
             }
             const CupPage at = CupFor(s);
+            for (int rows = 5; rows <= kCupRowsMost; ++rows) { // (the table between races: the coin's number close to it, a clear gap, the points)
+                const TableColumns t = TableColumnsFor(at, EndRowsFor(0, 0, rows, 0).low);
+                const Rect what{t.number, t.numberW, t.points, t.pointsW};
+                if (t.number - t.coin - t.icon > 6 || t.points - t.pointsW * 75 / 100 - (t.number + t.numberW) < 20) Fail("table: the coins and the points", width, rows, what);
+                if (t.total - 110 < t.points || t.coin < 272 + 280 || t.total + 90 > at.At(1770)) Fail("table: the columns", width, rows, what);
+            }
             for (const int wide : {at.w, at.tableW}) {
                 for (const bool coins : {false, true}) {
                     const CupCards c = CupCardsFor(wide, n, coins);

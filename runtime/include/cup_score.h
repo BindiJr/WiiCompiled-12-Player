@@ -43,6 +43,7 @@ struct Row {
     bool here = true;                  // in the last race (false: left)
     std::vector<Past> races{};         // the cup's, one each (as many as Cup::race)
     int Total() const { return points + coins; }
+    int LastTotal() const { return lastPoints + lastCoins; } // (what the last race added)
 };
 // What a player's card shows of the cup (doc 119): a line a race, up to `most`. A longer cup has its last races, and first of all
 // one line for every race before them (`earlier`), so the lines always add up to the row's Total().
@@ -95,6 +96,7 @@ struct Cup {
     bool teamsLevel = false; // both have players here and the same total
     bool Running() const { return number > 0 && race < length; }
     bool Over() const { return number > 0 && race >= length; }
+    int TeamLastTotal(int t) const { return teamLastPoints[static_cast<size_t>(t)] + teamLastCoins[static_cast<size_t>(t)]; }
     int TeamTotal(int t) const { return teamPoints[static_cast<size_t>(t)] + teamCoins[static_cast<size_t>(t)]; }
 };
 

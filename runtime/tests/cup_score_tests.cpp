@@ -293,6 +293,33 @@ int main() {
             whole = whole && r.races.size() == 4 && sum == r.Total();
         }
         Expect(whole, "history: as many as the cup's races, and they add up to the total");
+        // The table between races: what each row says the race added, with its coins, is what its total grew by; a team's too.
+        for (const bool coins : {true, false}) {
+            Night t;
+            t.Start(6, true, true, coins);
+            Results results;
+            for (uint32_t p = 0; p < 12; ++p) results.push_back({t.Enter(0, "", p, p), static_cast<int>(p) + 1, 15 - static_cast<int>(p), static_cast<int>(p) % 8, static_cast<int>(p) % 2});
+            std::vector<std::pair<uint32_t, int>> before;
+            std::array<int, 2> teams{};
+            bool adds = true;
+            for (int race = 0; race < 6; ++race) {
+                t.Record(results);
+                std::array<int, 2> sum{};
+                for (const Row& r : t.cup.rows) {
+                    int was = 0;
+                    for (const auto& [id, total] : before) was = id == r.id ? total : was;
+                    adds = adds && was + r.LastTotal() == r.Total() && (coins || r.LastTotal() == r.lastPoints);
+                    sum[static_cast<size_t>(r.team)] += r.LastTotal();
+                }
+                before.clear();
+                for (const Row& r : t.cup.rows) before.push_back({r.id, r.Total()});
+                for (int k = 0; k < 2; ++k) {
+                    adds = adds && sum[static_cast<size_t>(k)] == t.cup.TeamLastTotal(k) && teams[static_cast<size_t>(k)] + t.cup.TeamLastTotal(k) == t.cup.TeamTotal(k);
+                    teams[static_cast<size_t>(k)] = t.cup.TeamTotal(k);
+                }
+            }
+            Expect(adds, "table: each row's race adds up to its total, the teams' to theirs");
+        }
         // The cards: after every race of a cup of any length, each player's lines add up to the total under them.
         for (const bool coins : {true, false}) {
             for (int length = 1; length <= 12; ++length) {

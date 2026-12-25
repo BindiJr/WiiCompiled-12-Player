@@ -3614,7 +3614,7 @@ void DrawTable(bool over) {
             t.player = night.Find(x.id);
             t.playing = x.here;
             t.rank = rank;
-            t.gained = x.lastPoints;
+            t.gained = x.LastTotal(); // (with its coins, as on the cards)
             t.coins = over ? x.coins : x.lastCoins;
             t.total = x.Total();
             t.gap = lead - x.Total();
@@ -3630,7 +3630,7 @@ void DrawTable(bool over) {
                 TableRow t;
                 t.team = team;
                 t.rank = cup.teamsLevel ? 1 : k + 1; // (level: both first, and at the end both win)
-                t.gained = cup.teamLastPoints[i];
+                t.gained = cup.TeamLastTotal(team);
                 t.coins = over ? cup.teamCoins[i] : cup.teamLastCoins[i];
                 t.total = cup.TeamTotal(team);
                 t.gap = cup.TeamTotal(cup.leadTeam) - t.total;
@@ -3716,17 +3716,20 @@ void DrawTable(bool over) {
             continue;
         }
         SetClass("cuA" + n, "hide", over);
-        if (!over) PlaceText("cuA" + n, x(800), x(870) - x(800), h, 52 * k, "cr t-white", t.here ? "+" + std::to_string(t.gained) : "");
+        const TableColumns tc = TableColumnsFor(at, h);
+        if (!over) PlaceText("cuA" + n, tc.points - tc.pointsW, tc.pointsW, h, 55 * k, "cr t-white", t.here ? "+" + std::to_string(t.gained) : "");
         const bool coins = showCoins && (over || t.here);
         SetClass("cuC" + n, "hide", !coins);
         SetClass("cuI" + n, "hide", !coins);
-        if (coins) {
-            const int edge = over ? x(860) : x(1070), room = 66, icon = h * 46 / 56;
-            PlaceText("cuC" + n, edge - room, room, h, 50 * k, "cr t-white",
-                      (over ? "" : "+") + std::to_string(t.coins));
-            SetBox("cuI" + n, edge - room - icon + (over ? 14 : 0), (h - icon) / 2 - 2, icon, icon);
+        if (coins && !over) {
+            PlaceText("cuC" + n, tc.number, tc.numberW, h, 45 * k, "cl t-white", std::to_string(t.coins));
+            SetBox("cuI" + n, tc.coin, (h - tc.icon) / 2 - 2, tc.icon, tc.icon);
+        } else if (coins) {
+            const int edge = x(860), room = 66, icon = h * 46 / 56;
+            PlaceText("cuC" + n, edge - room, room, h, 50 * k, "cr t-white", std::to_string(t.coins));
+            SetBox("cuI" + n, edge - room - icon + 14, (h - icon) / 2 - 2, icon, icon);
         }
-        const int total = over ? x(1080) - grown(t.total == 1 ? 29 : 43) : x(1310);
+        const int total = over ? x(1080) - grown(t.total == 1 ? 29 : 43) : tc.total;
         PlaceText("cuO" + n, total - 110, 110, h, 63 * k, (right + st).c_str(), std::to_string(t.total));
         PlaceText("cuU" + n, total + 9, 70, h, 38 * k, (leftText + st).c_str(), t.total == 1 ? "pt" : "pts");
         SetClass("cuG" + n, "hide", over);
