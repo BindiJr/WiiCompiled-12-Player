@@ -59,7 +59,7 @@ chosen the panel follows the card under the cursor. The slot order (6 karts, 6 b
   first version of these mockups said so, wrongly, from section 8, which later rounds replaced). RB also tricks for
   Classic if "Right bumper does tricks" is turned on in F10; it is off by default.
 
-## 4a. The stats: the game's own look (Dec 24, a mockup until the user says yes)
+## 4a. The stats: the game's own look (approved Dec 24)
 
 The user, on the first bars: "that isn't how the game shows stats in one-player mode". What the game draws, from
 `common_w099_machine_ability.brlyt` (the same file for one and two players), its `.brctr` files and captures of the page:
@@ -69,12 +69,20 @@ The user, on the first bars: "that isn't how the game shows stats in one-player 
   the right; along the groove's top edge a **thin line**, 4-5 px, its length the value, near white at the left and the
   player's colour at the right. The word stands on the plate: grey (203), black outline, slanted, left aligned.
 - The character's share isn't marked. A new vehicle changes only the lines' lengths.
-- Our numbers against its lines on the one-player page, Mario on Standard Kart M, Classic Dragster and Wild Wing: all 21
-  within 0.006 of the bar, less than a pixel.
+- Our numbers against its lines, all within 0.006 of the bar, less than a pixel: Mario on Standard Kart M, Classic Dragster
+  and Wild Wing (one-player page); a medium Mii on Standard Kart M (row 25), Baby Mario and Toad on Standard Kart S
+  (two-player page).
 
-`119-small-groups/stats_mock.py` draws ours that way. At 2 players it fits at 84% of the game's size, beside the kart. At 4
-a 275 px panel can't hold seven rows at a size to read from a couch and the kart too: A keeps the kart, words at 60%;
-B drops it, words at 80%.
+`119-small-groups/stats_mock.py` drew ours that way. The user picked A for 4 players: the kart stays, the words at 60%.
+The build draws the game's two textures from the disc (`tt_window_vol1` for the plate and its shadow, `tt_ability_graph_00`
+for the line, `#shade` in `front_end_art.cpp`) and shrinks the control as a whole (`Garage::barScale`):
+
+| Panel | Stats | Size |
+|---|---|---|
+| 460 wide or more (2 players) | one column beside the kart, as the one-player page | 84% |
+| 330 to 459 (3 players; 4 at 21:9) | under the vehicles, two columns, the right one half a row lower, as the two-player page | up to 72% |
+| under 330 (4 players at 16:9) | under the vehicles, one column, rows closed up 5% | 60% |
+| low (4:3) | two columns, rows closed up | 50%; 68% with 2 players |
 
 ## 4b. What the build settled
 
