@@ -70,7 +70,7 @@ extern "C" void CtrlRaceNameBalloon_UpdatePosition_807f1094(CpuContext* ctx) {
     const uint32_t balloon = ctx->gpr[3];
     MKW_GUEST_NEXT(807F1094)(ctx);
     CupTwistBalloonCoins(ctx, balloon); // (nothing with the twist off)
-    if (g_hudPage == 0) {
+    if (g_hudPage == 0 || SmallSplit()) {
         return;
     }
     const uint32_t pane = Memory::Read32(balloon + 0x180);
@@ -344,7 +344,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x805B41AC, RendererRaceUIScreen_Draw_805b41ac, "Rend
 
 // RendererRaceUIOrtho::Draw: the full-screen shared layer (Section::Draw(0)).
 extern "C" void RendererRaceUIOrtho_Draw_805b42d8(CpuContext* ctx) {
-    if (!g_state.active || g_state.screens <= kNativeLocals) {
+    if (!g_state.active || (g_state.screens <= kNativeLocals && !SmallSplit())) {
         MKW_GUEST_NEXT(805B42D8)(ctx);
         return;
     }

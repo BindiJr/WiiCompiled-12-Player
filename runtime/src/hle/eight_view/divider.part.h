@@ -121,6 +121,9 @@ void DrawGridDividers(CpuContext* ctx, uint32_t pass, uint32_t tate, uint32_t yo
     // Column lines, full height.
     Memory::WriteFloat32(yoko + 0x4C, 0.0f);
     for (uint32_t c = 1; c < grid.columns; ++c) {
+        if (SmallSplit() && c == g_split.cols[0]) {
+            continue; // the seam between the displays: neither has a neighbour there
+        }
         const float x = halfW * (2.0f * CellEdge(0.0f, kEfbWidth, c) / kEfbWidth - 1.0f);
         Memory::WriteFloat32(root + kPaneTrans, x0 + x);
         draw();
@@ -443,6 +446,10 @@ extern "C" void Page_Draw_8060235c(CpuContext* ctx) {
         }
     }
     if (!g_drawingSharedHud && g_hudPage != 0 && ctx->gpr[3] == g_hudPage) {
+        if (SmallSplit()) { // the game's own sizes
+            MKW_GUEST_NEXT(8060235C)(ctx);
+            return;
+        }
         DrawPlayerLayerWithSmallAlerts(ctx);
         return;
     }

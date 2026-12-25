@@ -189,6 +189,10 @@ uint32_t DisplayGridColumns(uint32_t n) { return n == 0 ? 0u : n <= 2 ? 1u : (n 
 uint32_t DisplayGridRows(uint32_t n) { return n <= 1 ? 1u : 2u; }
 uint32_t DisplayGridCells(uint32_t n) { return DisplayGridColumns(n) * DisplayGridRows(n); }
 bool UnevenSplit() { return g_split.uneven && g_state.active; }
+// 2-4 players on two displays (ActivateSmallSplit): each display is the game's own 1-, 2- or 4-player screen.
+bool SmallSplit() { return g_state.active && g_state.screens <= kNativeLocals && g_split.uneven; }
+// The screen count whose layouts (views, HUD variants "..._<count>_<slot>") a display of the small split has: 3 is 4's.
+uint32_t SmallLayout(uint32_t display) { return g_split.count[display] <= 2 ? g_split.count[display] : kNativeLocals; }
 // Where column `col` (0 to columns, the last the right edge) starts, as a share of the canvas width. Uneven split only.
 float ColumnFrac(uint32_t col) {
     const uint32_t c0 = g_split.cols[0], c1 = g_split.cols[1];
@@ -1381,7 +1385,8 @@ void ApplyRaceCamera() {
         // The cap never narrows a view below what the same cells show on a 16:9 window: the game's own layouts keep
         // their look at 16:9 and below (its 2-player top/bottom cells are 123 degrees across at 16:9), and only a wider
         // window is held at the larger of 110 degrees and that 16:9 view.
-        const float cell169 = (16.0f / 9.0f) * kCanvasStretch * static_cast<float>(rows) / static_cast<float>(cols);
+        // (The 2-4 player split: 16:9 is each display's shape, and the canvas has two.)
+        const float cell169 = (SmallSplit() ? 2.0f : 1.0f) * (16.0f / 9.0f) * kCanvasStretch * static_cast<float>(rows) / static_cast<float>(cols);
         const float most = std::max(std::tan(kCameraMaxAcross * 0.5f * deg) / (baseTan * cell), cell169 / cell);
         const bool tallTwo = !g_state.active && cols == 2 && rows == 1; // L3: side-by-side 2 players
         const float least = screens > kNativeLocals || tallTwo ? std::tan(kCameraMinAcross * 0.5f * deg) / (baseTan * cell) : 0.0f;
