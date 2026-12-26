@@ -136,6 +136,7 @@ not reused or renumbered.
 | [119](119-small-groups.md) | Our menus with 2 to 4 players (survey, mockups) | Which pages are empty; all 12 vehicles and the game's own stat bars on Characters & Vehicles; a card per player on Courses and the standings; the Modern / Classic hint | waiting for the user's pick |
 | [120](120-upstream-dec22.md) | Upstream round U6 | The speed round (GX frame overlap, movies on a worker), the ghost-save crash fix that must go with it, what we kept or took by timing, 8 and 12 screens against main | built on `w/upstream-u6`, not merged |
 | [121](121-upstream-overlap.md) | Where we and upstream overlap | Every engine part both sides solved, whose we use and why, and timing of the undecided ones (draw batching, ring FIFO, uniforms not zeroed, their array reuse, their voice path) | done on `w/upstream-overlap`, not merged: one part switched to theirs |
+| [122](122-toadette-hair-flicker.md) | Toadette's braids flickering onto other screens | Models loaded with a driver had view rings for 4 screens; now one per screen (B9's missed case). How it was found, and why U6 needs it | done on `w/flicker-12`, not merged |
 
 Other files here: `aurora-buffer-sizes.patch` and `aurora-render-worker-busy.patch` (aurora patches kept for
 reference), `51-mod-support-poc/` (proof-of-concept scripts for doc 51), no `images/` folder: game screenshots are kept out of the repo since Dec 10, 2026 (docs name the picture that was there).
