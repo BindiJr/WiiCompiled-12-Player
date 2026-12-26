@@ -66,6 +66,19 @@ two TVs is lost.
 **ded04df** (left out in U4: GX worker +1.6 to 2.6 ms) turned out to be seven separate pieces. Three are switches here,
 its array reuse came in with U6 (off), and the other three only matter while loading or on the render worker.
 
+## Pictures
+
+Main against the overlap build, same race, compared pixel by pixel:
+
+- **Draw batching on** (`AURORA_FIFO_BATCH=1`): 0 different at 4 and 8 players on one TV and at 6+6 on two. At 12 on one
+  TV, 112 pixels differed in one picture. **Main was the odd one there:** its picture differs from its own other 8 runs,
+  which all match the batching build.
+- **All three switches on** (batching, ring FIFO, uniforms not zeroed): 0 different, two runs each at 8 and 12.
+- **All switches off:** 0 different, two runs at 12.
+
+So main itself draws a few pixels differently now and then at 12 players (a racer's head, step 300, 1 run in 9). The cause
+isn't known. A single differing run at 12 needs a repeat before it is blamed on a change.
+
 ## Measured
 
 To be filled in from tonight's runs.
