@@ -9,6 +9,7 @@
 #include "guest_abi/guest_region.h"
 #include "guest_function_imports.h"
 #include "memory.h"
+#include "runtime_log.h"
 #include "hle/os/os_host_call.h"
 
 #include <array>
@@ -139,9 +140,15 @@ bool CanDecodeOnHost()
 extern "C" void THPVideoDecode_801b3bac(CpuContext* ctx)
 {
     const GuestFunctions::Entry decode = &MKW_GUEST_NEXT(801B3BAC);
-    if (!CanDecodeOnHost() ||
-        !OsHostCall::Run(ctx, MKW_GADDR(801B3BAC), DecodeWithPrivateCache, kDecodeStackReserve)) {
+    const bool onWorker =
+        CanDecodeOnHost() && OsHostCall::Run(ctx, MKW_GADDR(801B3BAC), DecodeWithPrivateCache, kDecodeStackReserve);
+    if (!onWorker) {
         decode(ctx);
+    }
+    // Once per way of decoding, so a check can see which one ran.
+    static std::atomic<bool> s_logged[2]{};
+    if (!s_logged[onWorker].exchange(true, std::memory_order_relaxed)) {
+        RT_LOGF("thp", "movie frame decoded %s%c", onWorker ? "on a worker" : "inline", 10);
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x801B3BAC, THPVideoDecode_801b3bac, "THPVideoDecode_801b3bac");
