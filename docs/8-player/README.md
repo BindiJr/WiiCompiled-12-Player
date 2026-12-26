@@ -135,6 +135,7 @@ not reused or renumbered.
 | [118](118-picked-checks.md) | Picked checks: 10-15 minutes per merge, everything overnight | `Merge-Branch -Checks auto` picks cases by what changed (`Pick-Checks.ps1`, `check-map.json`), `Overnight-Check.ps1` runs all; the last 12 merges replayed; which cases to combine, unit tests, missing pairs of settings | built on `w/fast-checks`, opt-in |
 | [119](119-small-groups.md) | Our menus with 2 to 4 players (survey, mockups) | Which pages are empty; all 12 vehicles and the game's own stat bars on Characters & Vehicles; a card per player on Courses and the standings; the Modern / Classic hint | waiting for the user's pick |
 | [120](120-upstream-dec22.md) | Upstream round U6 | The speed round (GX frame overlap, movies on a worker), the ghost-save crash fix that must go with it, what we kept or took by timing, 8 and 12 screens against main | built on `w/upstream-u6`, not merged |
+| [121](121-upstream-overlap.md) | Where we and upstream overlap | Every engine part both sides solved, whose we use and why, and timing of the undecided ones (draw batching, ring FIFO, uniforms not zeroed, their array reuse, their voice path) | in progress on `w/upstream-overlap` |
 
 Other files here: `aurora-buffer-sizes.patch` and `aurora-render-worker-busy.patch` (aurora patches kept for
 reference), `51-mod-support-poc/` (proof-of-concept scripts for doc 51), no `images/` folder: game screenshots are kept out of the repo since Dec 10, 2026 (docs name the picture that was there).
