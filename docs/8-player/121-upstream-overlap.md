@@ -85,4 +85,34 @@ interpolation on is probably the quicker way to reproduce it.
 
 ## Measured
 
-To be filled in from tonight's runs.
+Dec 26, 2:15-3:23 AM, idle PC, one release build (main `2da45f82` plus the switches, `ef2532bd`), three interleaved runs of
+80 s each. Milliseconds a frame, mean [lowest-highest run]. "Wait" is the game thread waiting on the GX worker.
+
+| 8 screens | Game busy | Wait | Idle | GX worker |
+|---|---|---|---|---|
+| ours | 3.47 [3.44-3.48] | 0.25 [0.20-0.32] | 12.92 [12.89-12.95] | 2.55 [2.51-2.61] |
+| ours again | 3.50 [3.46-3.53] | 0.19 [0.18-0.19] | 12.95 [12.93-12.99] | 2.47 [2.45-2.49] |
+| draw batching | 3.47 [3.45-3.50] | 0.18 [0.17-0.19] | 12.96 [12.93-12.98] | 2.55 [2.54-2.56] |
+| uniforms not zeroed | 3.47 [3.46-3.47] | 0.18 [0.16-0.20] | 12.99 [12.98-13.00] | 2.46 [2.43-2.48] |
+| ring FIFO | 3.46 [3.46-3.47] | 0.20 [0.19-0.22] | 12.97 [12.96-12.99] | 2.50 [2.48-2.51] |
+| their array reuse, our geometry cache off | 3.45 [3.44-3.45] | **1.81** [1.79-1.83] | **11.26** [11.24-11.28] | **4.20** [4.19-4.23] |
+| translated voice code | 3.49 [3.46-3.55] | 0.19 [0.17-0.20] | 12.95 [12.91-12.97] | 2.49 [2.47-2.51] |
+
+| 12 screens | Game busy | Wait | Idle | GX worker |
+|---|---|---|---|---|
+| ours | 5.16 [5.14-5.19] | 0.27 [0.25-0.29] | 11.24 [11.23-11.25] | 3.75 [3.73-3.77] |
+| ours again | 5.16 [5.14-5.18] | 0.27 [0.27-0.27] | 11.24 [11.23-11.25] | 3.74 [3.73-3.76] |
+| draw batching | 5.20 [5.13-5.28] | 0.28 [0.26-0.30] | 11.19 [11.14-11.22] | **3.96** [3.95-3.97] |
+| uniforms not zeroed | 5.19 [5.17-5.21] | 0.22 [0.21-0.24] | 11.26 [11.25-11.27] | 3.67 [3.65-3.71] |
+| ring FIFO | 5.22 [5.17-5.27] | 0.24 [0.22-0.26] | 11.22 [11.19-11.25] | 3.73 [3.67-3.78] |
+| their array reuse, our geometry cache off | 5.23 [5.21-5.26] | **2.63** [2.58-2.69] | **8.67** [8.60-8.72] | **6.26** [6.21-6.33] |
+| translated voice code | 5.19 [5.17-5.23] | 0.26 [0.25-0.27] | 11.21 [11.19-11.23] | 3.75 [3.73-3.77] |
+
+- **Our geometry cache stays.** It saves the GX worker 1.7 ms at 8 screens and 2.5 ms at 12 over upstream's array reuse, and
+  the game thread 1.7 and 2.6 ms of idle time.
+- **Draw batching: no.** It costs the GX worker 0.21 ms at 12 and gains nothing at 8.
+- **Ring FIFO: no.** No difference outside the spread, so ours stays.
+- **Uniforms not zeroed: qualifies on timing.** At 12 the worker saves about 0.08 ms and the wait 0.05 ms, both just outside
+  the baselines' spread; at 8 it is level. To be switched on only after its own pictures and checks.
+- **Voice code: a tie.** Our native version no longer measures faster than the translated code (the difference is at most
+  0.03 ms). Ours stays for now; it is a candidate to retire, since theirs is less to maintain.
