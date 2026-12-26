@@ -79,6 +79,10 @@ Main against the overlap build, same race, compared pixel by pixel:
 So main itself draws a few pixels differently now and then at 12 players (a racer's head, step 300, 1 run in 9). The cause
 isn't known. A single differing run at 12 needs a repeat before it is blamed on a change.
 
+Doc 120's interpolated runs differ in the same place: step 300, the same racer's head (x 526-569, y 42-97 in the 892x456
+picture; here x 525-569, y 33-97). There, 4 of 12 pictures, main's and U6's together, differ from the most common one, so
+interpolation on is probably the quicker way to reproduce it.
+
 ## Measured
 
 To be filled in from tonight's runs.
