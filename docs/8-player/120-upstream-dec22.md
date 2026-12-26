@@ -54,6 +54,9 @@ The rule from ea8917d3: no guest callback inside a wait that a pure GX native or
 ## Checks
 
 All on the dev PC (Mark is away), dev builds; main is `1c082fab`.
+The pixels at 60 fps, the game checks and the four GX tests the last changes touch were run again on the final code. The
+interpolated pictures, the self-checks, the movie comparison and the other tests are from just before the two defaults
+changed (array reuse off, upstream's layout hash).
 
 - **Tests:** translator 1421/1421; platform 56/56; the GX and aurora tests all pass: `gx_fifo_tests` 270,
   `gx_texture_cache_tests` 53, `mkw_gx_sync_tests` 41, and upstream's new `mkw_gx_pure_native_tests` 3,
