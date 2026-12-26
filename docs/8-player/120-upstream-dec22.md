@@ -96,6 +96,16 @@ The U6 column is the merged setting: array reuse off, upstream's layout hash. It
 `MKW_GX_LAYOUT_HASH=xxh`, which has since become the default. "U6, overlap off" still had our layout hash.
 Frame rate was 59.9 everywhere.
 
+These runs are from 21:53 to 22:42 on Dec 25. An earlier 12-screen set (20:40 to 21:00) overlapped another session's disk
+search and is thrown out; nothing here uses it. Lowest and highest run, game thread idle:
+
+| | main | main2 | U6 | U6, overlap off |
+|---|---|---|---|---|
+| 12 screens | 11.09-11.18 | 11.14-11.18 | 11.24-11.27 | 10.91-10.98 |
+| 8 screens | 12.84-12.86 | 12.85-12.87 | 13.01-13.02 | 12.73-12.76 |
+
+The worst frame is a single frame and main differs from itself by up to 0.8 ms there, so read nothing into it.
+
 - **Overall:** the game thread gets 0.1 ms (12 screens) to 0.16 ms (8) of spare time a frame. Small, but the same in
   every run. Nobody will see it at 60 fps. The game's own movies gain more (Checks, above).
 - **The overlap by itself:** worth 0.2 to 0.3 ms inside U6 (last two columns). Without it U6 would be slightly slower than
