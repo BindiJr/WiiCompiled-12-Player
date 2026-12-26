@@ -13,7 +13,7 @@ Cherry-picked one at a time with `-x`, as in [U5](107-upstream-dec21.md). Our au
 | 49faaef0 | 6573bce2 | The game thread no longer waits for the GX worker at the end of a frame; the worker finishes it while the game runs on. `MKW_GX_OVERLAP=0` waits as before (ours, for timing) |
 | ea8917d3 | 11f972d1 | The crash when saving ghosts that 49faaef0 brought in. **Never one without the other** |
 | 92a0e992 | abff0f9a | Movie (THP) frames decode on a worker thread; new hook at 0x801B3BAC |
-| a9a260e5 | 858f7747 | Display-list scan results reused (in part, below) |
+| a9a260e5 | 858f7747 | Display-list scan results reused, and a faster layout hash (in part, below) |
 | beee9fda | 31b7339c | Disc stream mappings cached |
 | e6630e6a | a08caa0c | Smaller AVX-512 code (not used on our PCs' default v3 builds) |
 | 781e8239 | c65e070b | setting.txt errors say why; by hand over our half-second retry, which stays |
@@ -32,9 +32,10 @@ the version bumps and upstream's aurora pointer bumps.
 
 - **GX worker:** our FIFO bytes wait in their own buffer, upstream's go straight into the ring. Ours stays. The delayed
   frame begin runs at the start of `Reserve`, when the bytes are still in the buffer, so it always goes ahead of them.
-- **Layout hash:** ours (a hash per part) stays the default; upstream's packed XXH3 is `MKW_GX_LAYOUT_HASH=xxh`.
-- **Vertex arrays:** upstream's reuse sits beside our geometry cache. `AURORA_STAGED_ARRAYS=0` turns it off, `check`
-  compares the bytes; `AURORA_STATIC_INDICES=0` turns the fixed index patterns off.
+- **Layout hash: upstream's taken.** It hashes the whole vertex layout in one packed go and measured faster than our hash
+  per part, which is `MKW_GX_LAYOUT_HASH=parts` now (`check` still checks the parts).
+- **Vertex arrays: ours kept.** Upstream's reuse across frames is built in but off (`AURORA_STAGED_ARRAYS=1`, `check`
+  compares the bytes): our geometry cache already does that work. `AURORA_STATIC_INDICES=0` turns the fixed index patterns off.
 - **Our additions for the overlap:** our two "Preparing shaders" loops end their own frames, so `EndAuroraFrame` now
   marks the frame inactive itself; a draw replay tape doesn't record the delayed frame begin.
 

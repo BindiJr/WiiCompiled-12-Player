@@ -550,10 +550,11 @@ static uint64_t HashScanLayoutState() {
     if (!g_hleGxState.vtxLayoutHashDirty) {
         return g_hleGxState.vtxLayoutHash;
     }
-    // 0 by parts, 1 full, 2 check, 3 upstream's packed hash of everything (a9a260e5)
+    // 3 (default, xxh): upstream's packed hash of everything (a9a260e5), 0.1 ms a frame faster on the GX worker than
+    // 0 (parts), ours before (docs/8-player/120-upstream-dec22.md). 1 full, 2 check (the parts against the full hash).
     static const int s_mode = [] {
         const char* v = EnvSwitches::Get("MKW_GX_LAYOUT_HASH");
-        return v == nullptr ? 0 : std::strcmp(v, "full") == 0 ? 1 : std::strcmp(v, "check") == 0 ? 2 : std::strcmp(v, "xxh") == 0 ? 3 : 0;
+        return v == nullptr ? 3 : std::strcmp(v, "full") == 0 ? 1 : std::strcmp(v, "check") == 0 ? 2 : std::strcmp(v, "parts") == 0 ? 0 : 3;
     }();
     if (s_mode == 3) {
         g_hleGxState.vtxLayoutHash =
