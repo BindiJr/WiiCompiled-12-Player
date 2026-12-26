@@ -10,7 +10,7 @@ Cherry-picked one at a time with `-x`, as in [U5](107-upstream-dec21.md). Our au
 
 | Upstream | Ours | What |
 |---|---|---|
-| 49faaef0 | 6573bce2 | The game thread no longer waits for the GX worker at the end of a frame; the worker finishes it while the game runs on. `MKW_GX_OVERLAP=0` waits as before (ours, for timing) |
+| 49faaef0 | 6573bce2 | The game thread no longer waits for the GX worker at the end of a frame; the worker finishes it while the game runs on. `MKW_GX_OVERLAP=0` waits as before (our switch) |
 | ea8917d3 | 11f972d1 | The crash when saving ghosts that 49faaef0 brought in. **Never one without the other** |
 | 92a0e992 | abff0f9a | Movie (THP) frames decode on a worker thread; new hook at 0x801B3BAC |
 | a9a260e5 | 858f7747 | Display-list scan results reused, and a faster layout hash (in part, below) |
@@ -71,3 +71,44 @@ All on the dev PC (Mark is away), dev builds; main is `1c082fab`.
   byte-identical to main's, and the game thread's work on that page falls from 3.15 to 1.11 ms a frame
   (`MKW_THP_HOST_DECODE=0` against on, one run each).
 
+## Timing
+
+Release builds (PGO, thin LTO) of main and U6, `Bench-Race.ps1` in the Timing slot, 60 fps, 3 runs of 80 s each,
+taking turns. `main2` is main again, to show the noise. Milliseconds a frame, means of the three runs.
+
+| | main | main2 | **U6** | U6, overlap off |
+|---|---|---|---|---|
+| **12 screens:** game thread work | 5.23 | 5.23 | **5.23** | 5.23 |
+| game thread waiting on the GX worker | 0.31 | 0.29 | **0.20** | 0.50 |
+| game thread idle | 11.15 | 11.17 | **11.26** | 10.95 |
+| GX worker | 3.63 | 3.61 | **3.55** | 3.69 |
+| worst frame of game thread work, one frame in all runs | 8.9 | 8.1 | **9.0** | 7.8 |
+| **8 screens:** game thread work | 3.51 | 3.48 | **3.47** | 3.49 |
+| game thread waiting on the GX worker | 0.27 | 0.29 | **0.17** | 0.41 |
+| game thread idle | 12.85 | 12.86 | **13.02** | 12.75 |
+| GX worker | 2.37 | 2.40 | **2.35** | 2.41 |
+| worst frame of game thread work, one frame in all runs | 5.1 | 5.6 | **5.5** | 6.3 |
+
+The U6 column is the merged setting: array reuse off, upstream's layout hash. It was timed with
+`MKW_GX_LAYOUT_HASH=xxh`, which has since become the default. "U6, overlap off" still had our layout hash.
+Frame rate was 59.9 everywhere.
+
+- **Overall:** the game thread gets 0.1 ms (12 screens) to 0.16 ms (8) of spare time a frame. Small, but the same in
+  every run. Nobody will see it at 60 fps. The game's own movies gain more (Checks, above).
+- **The overlap by itself:** worth 0.2 to 0.3 ms inside U6 (last two columns). Without it U6 would be slightly slower than
+  main, because the worker's end of frame takes 0.4 to 0.48 ms instead of 0.26 to 0.29; why was not looked into.
+- **Array reuse:** on, the GX worker was slower by 0.37 ms (12) and 0.20 ms (8), and the game thread lost 0.30 and
+  0.19 ms of idle time. All three runs agree. Off.
+- **Fixed index patterns:** no difference. Left on.
+- **Layout hash:** upstream's was faster on the GX worker by 0.13 ms (12) and 0.05 to 0.08 ms (8). Taken.
+
+The PGO profile is the old one, so the new code runs without a profile. Retraining is not needed for this, but the next
+retraining will cover it.
+
+## Not tested
+
+- **A real ghost save:** no boot switch reaches one. Only upstream's unit test covers the crash. Worth one time trial
+  with a new best time, saved.
+- The Vulkan surface change in the game (we run on D3D12); its unit test passes.
+- The installer's partial update, on a real install.
+- Real controllers and two real TVs.
