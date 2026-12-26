@@ -53,6 +53,8 @@ bool PerfStats::Enabled() noexcept { return false; }
 void PerfStats::AddWait(WaitSite, std::chrono::steady_clock::duration) noexcept {}
 void PerfStats::FlushTrace() noexcept {}
 void PerfStats::OnGxWorkerFrame() noexcept {}
+void PerfStats::AddGxWorkerFrameBegin(std::chrono::steady_clock::duration) noexcept {}
+void PerfStats::AddGxWorkerFrameEnd(std::chrono::steady_clock::duration) noexcept {}
 
 // Aurora's own waits: handling a resize, and releasing or recreating the surface at a frame begin,
 // join its render worker and run the registered callback meanwhile.

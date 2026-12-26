@@ -348,6 +348,7 @@ if(TARGET gx_fifo_tests)
     target_compile_definitions(mkw_gx_sync_tests PRIVATE MKW_GX_COPY_TESTING=1)
     add_executable(mkw_gx_pure_native_tests
         "${MKW_TEST_RUNTIME_DIR}/tests/gx_pure_native_tests.cpp"
+        "${MKW_TEST_RUNTIME_DIR}/tests/gx_runtime_test_stubs.cpp"
         "${MKW_AURORA_DIR}/tests/gx_test_stubs.cpp"
         ${_mkw_gx_encoder_sources})
     target_compile_definitions(mkw_gx_pure_native_tests PRIVATE MKW_GX_WORKER_TESTING=1)
