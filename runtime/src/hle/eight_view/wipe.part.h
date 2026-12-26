@@ -3,6 +3,8 @@
 // unit, as before the split on Dec 3, 2026). Not a standalone header: don't include it anywhere else.
 // Shared state and helpers are in eight_view_mode.cpp above the includes.
 
+#include "../gx/gx_dynamic_aspect.h"
+
 // ---- Out-of-bounds wipe ------------------------------------------------------------------------
 // When a racer goes out of bounds (Kart::Link::StartOobWipe) its screen closes and opens with a
 // black blinds wipe. The wipes are their own page (Pages::Wipe): one WipeControl per human screen
@@ -420,6 +422,73 @@ bool DrawResultRowPerDisplay(CpuContext* ctx) {
     return true;
 }
 
+namespace {
+// The canvas the game lays the wipe out for: always its own 832 x 456 (608 x 456 with the 4:3 setting), centred, whatever
+// is in use. Two displays double the canvas, ultrawide widens it and a window narrower than 16:9 makes it taller, so the
+// wipe is mapped from this canvas, not from the one in use (before Dec 26, 2026 it was: about half of each screen stayed open
+// on two TVs, the sides on ultrawide, a strip at 4:3). The in-use size is returned as it is where they agree, so a plain
+// 16:9 display gets the same numbers as before.
+Rect WipeCanvas(float halfW, float halfH) { // x, top: the half sizes; w, h: the in-use canvas against it
+    const float w = static_cast<float>(MkwWidescreenInUse() ? MkwDynamicAspect::kEggRecordWidth169 : MkwDynamicAspect::kEggRecordWidth43) * 0.5f;
+    const float h = static_cast<float>(MkwDynamicAspect::kEggScreenHeight) * 0.5f;
+    const float ownW = std::fabs(halfW - w) < 0.5f ? halfW : w;
+    const float ownH = std::fabs(halfH - h) < 0.5f ? halfH : h;
+    return Rect{ownW, ownH, halfW / ownW, halfH / ownH};
+}
+
+// Draws a wipe control with every pane's global matrix scaled by (sx, sy) and moved by (bx, by), clipped to screen `cell`'s
+// cell (-1: not clipped).
+void DrawWipeMapped(CpuContext* ctx, uint32_t root, float sx, float sy, float bx, float by, int32_t cell) {
+    struct PanesTag;
+    ScratchVector<uint32_t, PanesTag> panesScratch;
+    std::vector<uint32_t>& panes = panesScratch.Get();
+    CollectPanes(root, 0, panes);
+    struct SavedTag;
+    ScratchVector<std::array<uint32_t, 12>, SavedTag> savedScratch;
+    std::vector<std::array<uint32_t, 12>>& saved = savedScratch.Get();
+    saved.resize(panes.size());
+    for (size_t i = 0; i < panes.size(); ++i) {
+        const uint32_t m = panes[i] + kPaneGlobalMtx;
+        for (uint32_t k = 0; k < 12; ++k) {
+            saved[i][k] = Memory::Read32(m + k * 4);
+        }
+        for (uint32_t k = 0; k < 4; ++k) { // rows 0 (x) and 1 (y) scaled, then offset
+            Memory::WriteFloat32(m + k * 4, Memory::ReadFloat32(m + k * 4) * sx);
+            Memory::WriteFloat32(m + 16 + k * 4, Memory::ReadFloat32(m + 16 + k * 4) * sy);
+        }
+        Memory::WriteFloat32(m + 12, Memory::ReadFloat32(m + 12) + bx);
+        Memory::WriteFloat32(m + 28, Memory::ReadFloat32(m + 28) + by); // row 1 translation
+    }
+    const int32_t sl = g_scissorLeft, st = g_scissorTop, sw = g_scissorWidth, sh = g_scissorHeight;
+    // The panes' matrices and the scissor go back when this scope ends, also if the draw throws: a pane
+    // left scaled into one cell would be drawn that way on every later frame (audit A5).
+    struct RestoreAfterDraw {
+        const std::vector<uint32_t>& panes;
+        const std::vector<std::array<uint32_t, 12>>& saved;
+        bool clipped;
+        int32_t sl, st, sw, sh;
+        ~RestoreAfterDraw() {
+            try {
+                if (clipped) {
+                    GX__SetScissor_80173430(static_cast<uint32_t>(sl), static_cast<uint32_t>(st),
+                                            static_cast<uint32_t>(sw), static_cast<uint32_t>(sh));
+                }
+                for (size_t i = 0; i < panes.size(); ++i) {
+                    for (uint32_t k = 0; k < 12; ++k) {
+                        Memory::Write32(panes[i] + kPaneGlobalMtx + k * 4, saved[i][k]);
+                    }
+                }
+            } catch (...) {
+            }
+        }
+    } restore{panes, saved, cell >= 0, sl, st, sw, sh};
+    if (cell >= 0) {
+        ScissorToCell(static_cast<uint32_t>(cell), g_viewportState[0], g_viewportState[1], g_viewportState[2], g_viewportState[3]);
+    }
+    MKW_GUEST_NEXT(805E9268)(ctx);
+}
+} // namespace
+
 void EightViewMenuBeforeLayoutDraw(uint32_t control); // eight_view_menu.cpp
 bool EightViewMenuDrawCountButton(CpuContext* ctx, uint32_t control); // eight_view_menu.cpp: How many screens?'s pictures
 // MainLayout::Draw(mainLayout), called by LayoutUIControl::Draw with the control's MainLayout.
@@ -539,11 +608,6 @@ extern "C" void MainLayout_Draw_805e9268(CpuContext* ctx) {
     if (EightViewMenuDrawCountButton(ctx, ctx->gpr[3] - kMainLayoutInCtrl)) {
         return;
     }
-    const bool small = SmallSplit(); // 2-4 players on two displays: from the race's own variant (Wipe<n>P<count>Div) to the cell
-    if (!g_state.active || (!small && (g_state.screens <= kNativeLocals || g_state.nativeScreens < 3)) || g_wipeControls.empty()) {
-        MKW_GUEST_NEXT(805E9268)(ctx);
-        return;
-    }
     const uint32_t ctrl = ctx->gpr[3] - kMainLayoutInCtrl;
     uint32_t screen = 0xFFFFFFFFu;
     for (const auto& [c, s] : g_wipeControls) {
@@ -551,82 +615,57 @@ extern "C" void MainLayout_Draw_805e9268(CpuContext* ctx) {
             screen = s;
         }
     }
-    const uint32_t root = Memory::Read32(ctrl + kCtrlRootPane);
-    if (screen >= kNativeLocals || screen >= g_state.nativeScreens || !IsGuestPointer(root)) {
+    const uint32_t root = screen < kNativeLocals ? Memory::Read32(ctrl + kCtrlRootPane) : 0;
+    if (!IsGuestPointer(root)) {
         MKW_GUEST_NEXT(805E9268)(ctx);
         return;
     }
     const float halfW = g_projectionVector[1] != 0.0f ? 1.0f / g_projectionVector[1] : 416.0f;
     const float halfH = g_projectionVector[3] != 0.0f ? 1.0f / g_projectionVector[3] : 228.0f;
-    const float quadX = (screen & 1u) ? 0.0f : -halfW;
-    const float quadTop = (screen < 2) ? halfH : 0.0f;
+    const Rect own = WipeCanvas(halfW, halfH);
+    const bool small = SmallSplit(); // 2-4 players on two displays: from the race's own variant (Wipe<n>P<count>Div) to the cell
+    if (!g_state.active || (!small && (g_state.screens <= kNativeLocals || g_state.nativeScreens < 3))) {
+        // The game's own 1-4 player layout: the whole of its canvas onto the whole of the one in use.
+        if (own.w == 1.0f && own.h == 1.0f) {
+            MKW_GUEST_NEXT(805E9268)(ctx);
+        } else {
+            DrawWipeMapped(ctx, root, own.w, own.h, 0.0f, 0.0f, -1);
+        }
+        return;
+    }
+    if (screen >= g_state.nativeScreens) {
+        MKW_GUEST_NEXT(805E9268)(ctx);
+        return;
+    }
+    const float quadX = (screen & 1u) ? 0.0f : -own.x;
+    const float quadTop = (screen < 2) ? own.top : 0.0f;
     const uint32_t target = g_wipeTarget >= 0 ? static_cast<uint32_t>(g_wipeTarget) : screen;
     const Rect cell = CellInLayer(target, halfW, halfH);
     const float cellW = cell.w;
     const float cellX = cell.x;
     const float cellH = cell.h; // halfH in the 2-row grids
     const float cellTop = cell.top;
-    const float rowScale = cellH / halfH; // cell height / quarter height: 1 in the 2-row grids
+    const float rowScale = cellH / own.top; // cell height / quarter height: 1 in the 2-row grids at 16:9
+    const float colScale = CellScale(target) * own.w; // cell width / quarter width
     // The wipe doesn't quite reach the quarter's outer (TV) edge, which in a cell leaves a strip
     // uncovered on one side (about 5% of the cell, more in wider windows), so it is drawn 25% larger about the cell's
     // centre and clipped to the cell with the scissor.
     constexpr float kGrow = 1.25f;
     const float cx = cellX + cellW / 2.0f;
     const float cy = cellTop - cellH / 2.0f;
-    float sx = CellScale(target) * kGrow; // cell width / quarter width, grown
+    float sx = colScale * kGrow;
     float sy = rowScale * kGrow;
-    float bx = kGrow * (cellX - CellScale(target) * quadX) + (1.0f - kGrow) * cx;
+    float bx = kGrow * (cellX - colScale * quadX) + (1.0f - kGrow) * cx;
     float by = kGrow * (cellTop - rowScale * quadTop) + (1.0f - kGrow) * cy;
     if (small) {
-        const Rect from = Hud14Region(screen, g_state.nativeScreens, halfW * 0.5f, halfH);
+        const Rect from = Hud14Region(screen, g_state.nativeScreens, own.x, own.top);
         sx = cellW / from.w * kGrow;
         sy = cellH / from.h * kGrow;
         bx = cx - (from.x + from.w / 2.0f) * sx;
         by = cy - (from.top - from.h / 2.0f) * sy;
     }
 
-    struct PanesTag;
-    ScratchVector<uint32_t, PanesTag> panesScratch;
-    std::vector<uint32_t>& panes = panesScratch.Get();
-    CollectPanes(root, 0, panes);
-    struct SavedTag;
-    ScratchVector<std::array<uint32_t, 12>, SavedTag> savedScratch;
-    std::vector<std::array<uint32_t, 12>>& saved = savedScratch.Get();
-    saved.resize(panes.size());
-    for (size_t i = 0; i < panes.size(); ++i) {
-        const uint32_t m = panes[i] + kPaneGlobalMtx;
-        for (uint32_t k = 0; k < 12; ++k) {
-            saved[i][k] = Memory::Read32(m + k * 4);
-        }
-        for (uint32_t k = 0; k < 4; ++k) { // rows 0 (x) and 1 (y) scaled, then offset
-            Memory::WriteFloat32(m + k * 4, Memory::ReadFloat32(m + k * 4) * sx);
-            Memory::WriteFloat32(m + 16 + k * 4, Memory::ReadFloat32(m + 16 + k * 4) * sy);
-        }
-        Memory::WriteFloat32(m + 12, Memory::ReadFloat32(m + 12) + bx);
-        Memory::WriteFloat32(m + 28, Memory::ReadFloat32(m + 28) + by); // row 1 translation
-    }
-    const int32_t sl = g_scissorLeft, st = g_scissorTop, sw = g_scissorWidth, sh = g_scissorHeight;
-    // The panes' matrices and the scissor go back when this scope ends, also if the draw throws: a pane
-    // left scaled into one cell would be drawn that way on every later frame (audit A5).
-    struct RestoreAfterDraw {
-        const std::vector<uint32_t>& panes;
-        const std::vector<std::array<uint32_t, 12>>& saved;
-        int32_t sl, st, sw, sh;
-        ~RestoreAfterDraw() {
-            try {
-                GX__SetScissor_80173430(static_cast<uint32_t>(sl), static_cast<uint32_t>(st),
-                                        static_cast<uint32_t>(sw), static_cast<uint32_t>(sh));
-                for (size_t i = 0; i < panes.size(); ++i) {
-                    for (uint32_t k = 0; k < 12; ++k) {
-                        Memory::Write32(panes[i] + kPaneGlobalMtx + k * 4, saved[i][k]);
-                    }
-                }
-            } catch (...) {
-            }
-        }
-    } restore{panes, saved, sl, st, sw, sh};
-    ScissorToCell(target, g_viewportState[0], g_viewportState[1], g_viewportState[2], g_viewportState[3]);
-    MKW_GUEST_NEXT(805E9268)(ctx);
+    DrawWipeMapped(ctx, root, sx, sy, bx, by, static_cast<int32_t>(target));
 }
 REGISTER_NATIVE_WRAPPER_AS(0x805E9268, MainLayout_Draw_805e9268, "MainLayout_Draw_805e9268");
 
