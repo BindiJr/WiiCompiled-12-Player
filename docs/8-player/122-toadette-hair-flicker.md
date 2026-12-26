@@ -38,7 +38,7 @@ first few if there are any.
 
 | 12 players, steps 150-330 | Runs | Frames | Bad frames |
 |---|---|---|---|
-| main | 20 | 3,600 | 36 |
+| main | 20 | 3,620 | 36 |
 | main, geometry cache off (drawing runs later) | 10 | 1,800 | 72 |
 | U6 | 8 | 1,407 | 16 |
 | U6, geometry cache off | 8 | 1,440 | 572 |
