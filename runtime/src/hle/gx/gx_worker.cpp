@@ -363,13 +363,8 @@ namespace detail {
     }
 }
 
-// A FIFO record comes here with its bytes still buffered and g_fifoPending clear, so whatever the callback
-// records goes ahead of them.
-void* Reserve(size_t payloadSize, void (*run)(void*)) {
-    if (g_beforeNextRecord != nullptr) [[unlikely]] {
-        RunBeforeNextRecord();
-    }
-    const size_t total = kHeaderSize + AlignUp(payloadSize);
+// Free, contiguous ring space for one record at g_write, which stays where it is (past a wrap).
+static uint8_t* ReserveSpace(size_t total) {
     if (total > kCapacity) {
         RT_LOGF(RT_TAG_GX, "GX worker command of %zu bytes exceeds the ring\n", total);
         std::abort();
@@ -387,11 +382,42 @@ void* Reserve(size_t payloadSize, void (*run)(void*)) {
         offset = 0;
     }
     WaitForSpace(total);
-    auto* header = reinterpret_cast<Header*>(g_ring + offset);
+    return g_ring + offset;
+}
+
+// A FIFO record comes here with its bytes still buffered and g_fifoPending clear, so whatever the callback
+// records goes ahead of them.
+void* Reserve(size_t payloadSize, void (*run)(void*)) {
+    if (g_beforeNextRecord != nullptr) [[unlikely]] {
+        RunBeforeNextRecord();
+    }
+    const size_t total = kHeaderSize + AlignUp(payloadSize);
+    uint8_t* const record = ReserveSpace(total);
+    auto* header = reinterpret_cast<Header*>(record);
     header->run = run;
     header->size = static_cast<uint32_t>(total);
     g_write += total;
-    return g_ring + offset + kHeaderSize;
+    return record + kHeaderSize;
+}
+
+// MKW_GX_FIFO_RING: opens a span in the ring for gather-pipe bytes, at least `bytes` long. g_write stays at its
+// header until FlushFifo.
+static bool g_fifoRing = false;
+static void CloseRingFifo() {
+    g_fifoBase = g_fifoCursor = g_fifoFlushAt = nullptr;
+}
+[[gnu::noinline]] static void BeginRingFifo(size_t bytes) {
+    if (g_beforeNextRecord != nullptr) [[unlikely]] {
+        RunBeforeNextRecord();
+        if (g_fifoPending) {
+            FlushFifo();
+        }
+    }
+    // A final write (tag + word) can cross the flush threshold by four bytes.
+    const size_t capacity = std::max(bytes, kFifoFlushBytes + sizeof(uint32_t));
+    uint8_t* const record = ReserveSpace(kHeaderSize + AlignUp(sizeof(uint32_t) + capacity));
+    g_fifoBase = g_fifoCursor = record + kHeaderSize + sizeof(uint32_t);
+    g_fifoFlushAt = g_fifoBase + kFifoFlushBytes;
 }
 
 // Anything that waits on the worker publishes first (WaitForTail), so batching here only delays it.
@@ -403,8 +429,19 @@ void Commit() {
 
 void FlushFifo() {
     g_fifoPending = false;
-    const uint32_t size = static_cast<uint32_t>(g_fifoCursor - g_fifoBuffer);
+    const uint32_t size = static_cast<uint32_t>(g_fifoCursor - g_fifoBase);
     if (size == 0) {
+        return;
+    }
+    if (g_fifoRing) {
+        uint8_t* const payload = g_fifoBase - sizeof(size);
+        auto* header = reinterpret_cast<Header*>(payload - kHeaderSize);
+        header->run = &ReplayFifo;
+        header->size = static_cast<uint32_t>(kHeaderSize + AlignUp(sizeof(size) + size));
+        std::memcpy(payload, &size, sizeof(size));
+        g_write += header->size;
+        CloseRingFifo();
+        Commit();
         return;
     }
     void* payload = Reserve(sizeof(size) + size, &ReplayFifo);
@@ -429,19 +466,29 @@ void SubmitBurstRecord(const uint8_t* data, uint32_t sizeBytes) {
 // The buffer always has room for one more write: it is flushed once it reaches kFifoFlushBytes,
 // far below its capacity.
 void FifoWrite(uint32_t value, uint32_t sizeBytes) {
+    if (detail::g_fifoBase == nullptr) [[unlikely]] {
+        detail::BeginRingFifo(0);
+    }
     uint8_t* const at = detail::g_fifoCursor;
     at[0] = static_cast<uint8_t>(sizeBytes);
     std::memcpy(at + 1, &value, sizeof(value));
     detail::g_fifoCursor = at + 1 + sizeof(value);
     detail::g_fifoPending = true;
-    if (detail::g_fifoCursor - detail::g_fifoBuffer >= static_cast<ptrdiff_t>(detail::kFifoFlushBytes)) {
+    if (detail::g_fifoCursor >= detail::g_fifoFlushAt) {
         detail::FlushFifo();
     }
 }
 
 void FifoBurst(const uint8_t* data, uint32_t sizeBytes) {
     const size_t need = 1 + sizeof(sizeBytes) + sizeBytes;
-    if (static_cast<size_t>(detail::g_fifoCursor - detail::g_fifoBuffer) + need > detail::kFifoCapacity) {
+    if (detail::g_fifoRing) {
+        if (static_cast<size_t>(detail::g_fifoCursor - detail::g_fifoBase) + need > detail::kFifoFlushBytes) {
+            detail::FlushFifo();
+        }
+        if (detail::g_fifoBase == nullptr) {
+            detail::BeginRingFifo(need);
+        }
+    } else if (static_cast<size_t>(detail::g_fifoCursor - detail::g_fifoBase) + need > detail::kFifoCapacity) {
         // Keep the order: everything buffered goes first, then the burst.
         detail::FlushFifo();
         if (need > detail::kFifoCapacity) {
@@ -455,7 +502,7 @@ void FifoBurst(const uint8_t* data, uint32_t sizeBytes) {
     std::memcpy(at + 1 + sizeof(sizeBytes), data, sizeBytes);
     detail::g_fifoCursor = at + need;
     detail::g_fifoPending = true;
-    if (detail::g_fifoCursor - detail::g_fifoBuffer >= static_cast<ptrdiff_t>(detail::kFifoFlushBytes)) {
+    if (detail::g_fifoCursor >= detail::g_fifoFlushAt) {
         detail::FlushFifo();
     }
 }
@@ -485,7 +532,7 @@ void Kick() {
     Publish();
 }
 
-uint64_t RecordPosition() { return g_write + static_cast<uint64_t>(detail::g_fifoCursor - detail::g_fifoBuffer); }
+uint64_t RecordPosition() { return g_write + static_cast<uint64_t>(detail::g_fifoCursor - detail::g_fifoBase); }
 
 bool CaughtUp() {
     return !Active() || detail::t_onWorker ||
@@ -521,6 +568,14 @@ void Start() {
     }
     if (g_ring == nullptr) {
         g_ring = static_cast<uint8_t*>(::operator new(kCapacity, std::align_val_t{64}));
+    }
+    const char* const fifoRing = std::getenv("MKW_GX_FIFO_RING");
+    detail::g_fifoRing = fifoRing != nullptr && std::strcmp(fifoRing, "1") == 0;
+    if (detail::g_fifoRing) {
+        detail::CloseRingFifo();
+    } else {
+        detail::g_fifoBase = detail::g_fifoCursor = detail::g_fifoBuffer;
+        detail::g_fifoFlushAt = detail::g_fifoBuffer + detail::kFifoFlushBytes;
     }
     g_waitTarget.store(kNotWaiting, std::memory_order_relaxed);
     g_stop.store(false, std::memory_order_relaxed);

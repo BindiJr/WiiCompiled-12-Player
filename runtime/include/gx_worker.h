@@ -30,6 +30,11 @@ inline constexpr size_t kFifoFlushBytes = 8 * 1024;
 inline constexpr size_t kFifoCapacity = 64 * 1024;
 alignas(64) inline uint8_t g_fifoBuffer[kFifoCapacity];
 inline uint8_t* g_fifoCursor = g_fifoBuffer;
+// Where the pending bytes start and where they are flushed. MKW_GX_FIFO_RING=1 (upstream #468, off by default)
+// writes them straight into the worker's ring instead of g_fifoBuffer; all three are null then until the first
+// write opens a span, so FifoAppend leaves that write to FifoWrite.
+inline uint8_t* g_fifoBase = g_fifoBuffer;
+inline uint8_t* g_fifoFlushAt = g_fifoBuffer + kFifoFlushBytes;
 
 void* Reserve(size_t payloadSize, void (*run)(void*));
 void Commit();
@@ -126,7 +131,7 @@ void FifoWrite(uint32_t value, uint32_t sizeBytes);
 // written) when FifoWrite must handle it (it then flushes). Same bytes as FifoWrite.
 inline bool FifoAppend(uint32_t value, uint32_t sizeBytes) noexcept {
     uint8_t* const at = detail::g_fifoCursor;
-    if (at + 1 + sizeof(value) >= detail::g_fifoBuffer + detail::kFifoFlushBytes) {
+    if (reinterpret_cast<uintptr_t>(at) + 1 + sizeof(value) >= reinterpret_cast<uintptr_t>(detail::g_fifoFlushAt)) {
         return false;
     }
     at[0] = static_cast<uint8_t>(sizeBytes);
