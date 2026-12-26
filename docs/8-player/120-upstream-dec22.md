@@ -63,9 +63,12 @@ changed (array reuse off, upstream's layout hash).
   `vulkan_surface_tests` 1. Stubs were needed for our own code in the pure-native test, and `render_worker_tests`
   (not built since our render worker started including fmt) builds again: 7 pass. One new row in the hook table.
 - **Pixels, main against U6, same race: 0 different** at 1, 2, 4, 8 and 12 players on one TV, 2 + 2 and 6 + 6 on two,
-  and 8 players with the glow on Clean.
+  and 8 players with the glow on Clean. (The 1-player pictures first reported were of a 2-player race: the front-end test
+  has no 1. Done again Dec 26 with `CM1-DK` and `CM1-LUIGI`: 0 different.)
 - **12 players at 60 interpolated:** 0 different at race steps 200, 400, 500, 600 and 900. At step 300 two runs can differ
-  by up to 108 pixels, but main differs from itself by the same 108.
+  by up to 108 pixels, as main does from itself: Toadette's braids drawn on another screen (doc 122, `w/flicker-12`).
+  **Merge that fix before U6 or with it:** U6's overlap lets drawing run later, which is when it shows. As players would
+  run it the rate is about main's (1.1% of frames against 1.0%); in a stress test it was 40% against 4%.
 - **Self-checks in a race at 8 and 12:** 800,000 array reuses compared, 0 wrong; layout hash 0 stale; vertex state 0
   mismatches.
 - **Game checks:** M8, M12, B8, C12, FEDEMO, LATEJOINTV2, HOPTV8, CARDS4, FETV9, FEBATTLE12: 10/10.
@@ -76,40 +79,35 @@ changed (array reuse off, upstream's layout hash).
 
 ## Timing
 
-Release builds (PGO, thin LTO) of main and U6, `Bench-Race.ps1` in the Timing slot, 60 fps, 3 runs of 80 s each,
-taking turns. `main2` is main again, to show the noise. Milliseconds a frame, means of the three runs.
+Release builds (PGO, thin LTO) of main and the final U6 code, `Bench-Race.ps1` in the Timing slot, 60 fps, 3 runs of 80 s
+each, taking turns, 3:23 to 4:02 AM on Dec 26 with nobody at the PC. `main2` is main again, to show the noise.
+Milliseconds a frame, mean [lowest-highest run].
 
 | | main | main2 | **U6** | U6, overlap off |
 |---|---|---|---|---|
-| **12 screens:** game thread work | 5.23 | 5.23 | **5.23** | 5.23 |
-| game thread waiting on the GX worker | 0.31 | 0.29 | **0.20** | 0.50 |
-| game thread idle | 11.15 | 11.17 | **11.26** | 10.95 |
-| GX worker | 3.63 | 3.61 | **3.55** | 3.69 |
-| worst frame of game thread work, one frame in all runs | 8.9 | 8.1 | **9.0** | 7.8 |
-| **8 screens:** game thread work | 3.51 | 3.48 | **3.47** | 3.49 |
-| game thread waiting on the GX worker | 0.27 | 0.29 | **0.17** | 0.41 |
-| game thread idle | 12.85 | 12.86 | **13.02** | 12.75 |
-| GX worker | 2.37 | 2.40 | **2.35** | 2.41 |
-| worst frame of game thread work, one frame in all runs | 5.1 | 5.6 | **5.5** | 6.3 |
+| **12 screens:** game thread work | 5.21 | 5.18 | **5.15** | 5.19 |
+| waiting on the GX worker | 0.32 [0.29-0.34] | 0.33 [0.32-0.34] | **0.32** [0.31-0.33] | 0.62 [0.60-0.64] |
+| idle | 11.15 [11.13-11.16] | 11.17 [11.16-11.19] | **11.20** [11.19-11.21] | 10.87 [10.84-10.89] |
+| GX worker | 3.68 | 3.67 | **3.73** | 3.73 |
+| **8 screens:** game thread work | 3.48 | 3.50 | **3.47** | 3.49 |
+| waiting on the GX worker | 0.29 [0.28-0.30] | 0.29 [0.28-0.30] | **0.23** [0.21-0.24] | 0.50 [0.49-0.51] |
+| idle | 12.86 [12.84-12.89] | 12.83 [12.82-12.85] | **12.93** [12.91-12.97] | 12.65 [12.60-12.68] |
+| GX worker | 2.40 | 2.41 | **2.45** | 2.47 |
 
-The U6 column is the merged setting: array reuse off, upstream's layout hash. It was timed with
-`MKW_GX_LAYOUT_HASH=xxh`, which has since become the default. "U6, overlap off" still had our layout hash.
-Frame rate was 59.9 everywhere.
+Frame rate was 59.9 everywhere. A 12-screen set 90 minutes earlier says the same (idle 11.18 and 11.14 on main, 11.19 on
+U6). Its 8-screen partner is not used: other programs were busy during it.
 
-These runs are from 21:53 to 22:42 on Dec 25. An earlier 12-screen set (20:40 to 21:00) overlapped another session's disk
-search and is thrown out; nothing here uses it. Lowest and highest run, game thread idle:
+- **Overall: about level.** The game thread has 0.03 to 0.05 ms more spare time at 12 screens and 0.07 to 0.10 ms at 8.
+  Nobody will see it. The game's own movies gain more (Checks, above).
+- **These replace better numbers** from the evening before (0.1 ms at 12, 0.16 ms at 8). Those came from an earlier U6
+  build with upstream's layout hash switched on by hand. Why the final build does a little less well was not looked into.
+- **The overlap by itself** is worth about 0.3 ms inside U6 (last two columns), and the rest of U6 costs nearly as much:
+  without it U6 is slower than main. The worker's end of frame takes longer; why was not looked into. That is the place to
+  look for more.
+- The worst single frame differs by up to 0.8 ms between two runs of main, so it says nothing here.
 
-| | main | main2 | U6 | U6, overlap off |
-|---|---|---|---|---|
-| 12 screens | 11.09-11.18 | 11.14-11.18 | 11.24-11.27 | 10.91-10.98 |
-| 8 screens | 12.84-12.86 | 12.85-12.87 | 13.01-13.02 | 12.73-12.76 |
+These two were measured the evening before, on that earlier build (21:01 to 22:42 on Dec 25), as was the array reuse:
 
-The worst frame is a single frame and main differs from itself by up to 0.8 ms there, so read nothing into it.
-
-- **Overall:** the game thread gets 0.1 ms (12 screens) to 0.16 ms (8) of spare time a frame. Small, but the same in
-  every run. Nobody will see it at 60 fps. The game's own movies gain more (Checks, above).
-- **The overlap by itself:** worth 0.2 to 0.3 ms inside U6 (last two columns). Without it U6 would be slightly slower than
-  main, because the worker's end of frame takes 0.4 to 0.48 ms instead of 0.26 to 0.29; why was not looked into.
 - **Array reuse:** on, the GX worker was slower by 0.37 ms (12) and 0.20 ms (8), and the game thread lost 0.30 and
   0.19 ms of idle time. All three runs agree. Off.
 - **Fixed index patterns:** no difference. Left on.
