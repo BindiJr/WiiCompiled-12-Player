@@ -31,21 +31,44 @@ between "drawn" and "not drawn" is exactly the area an overlay covers.
 
 So nothing at 16:9 changes, for any player count. No spill into a neighbour's screen was seen in the pictures looked at.
 
-- **The tint is a sun glare, not a course colour.** Nearly every course has the same white one; the game fades it in per
-  screen when that camera looks at the sun. In 32 courses at 4 players (16:9 and 4:3, two pictures each) it never differed.
-- **Follow-up, not closed by #508:** the course camera in an empty cell gets neither overlay at 5, 7, 10 and 11 players, nor
-  on TV 2 with 6+3. The game's own 3-player course camera does darken.
+- **The forced tint was the lightning's own filter** (`CourseFilterEffect`, one per screen: white, then black). The sun glare
+  is a separate one in the course's colour. In 32 courses at 4 players (16:9 and 4:3, two pictures each) nothing differed.
+- **The course camera in an empty cell** got neither overlay at 5, 7, 10 and 11 players, nor on two TVs. Fixed here, below.
 
-**Other effects across a whole screen** (looked at, not measured; #508 touches none of them; nothing fixed here):
+**Other effects across a whole screen** (looked at, not measured; #508 touches none of them):
 
 | Effect | Forced with | Fills each player's screen? |
 |---|---|---|
-| Fall wipe (black, after falling off) | `MKW_EXP_WIPE_FRAME=0.6` | 16:9 on one TV: yes (1, 2, 4, 5, 12). **4:3: no,** strips at top and bottom (1, 2, 4, 12). **21:9 and 32:9: no,** the sides stay open (1, 2, 4, 8, 12). **Two TVs: about half of each screen stays open at 4+1, 6+3 and 6+6;** 2+2 is right. The same on main at 4:3 with 4, 21:9 with 2 and all four two-TV splits |
+| Fall wipe (black, after falling off) | `MKW_EXP_WIPE_FRAME=0.6` | Only at 16:9 on one TV and at 2+2. **4:3:** strips at top and bottom stayed open; **21:9 and 32:9:** the sides; **4+1, 6+3 and 6+6:** about half of each screen. Fixed here, below |
 | Blooper ink | `MKW_EXP_ITEM=blooper:1` | Splashes, not a full cover. At 21:9 and 32:9 with 2 players they stay in the middle 16:9 part; at 12 they spread over the cell |
 | POW block | `MKW_EXP_POW_FRAME=700` | Not a full-screen effect; the block shows in the middle of the screens that get it |
 | Credits bars | not run | They draw through the same setup as the tint, which #508 covers |
 
-The fall wipe on two TVs is the one that matters at an event.
+### The fall wipe fills the faller's screen
+
+The game lays the wipe out for its own 832 x 456 canvas (608 x 456 with the 4:3 setting) and we mapped it from the canvas in
+use, which two TVs double, ultrawide widens and 4:3 makes taller. `WipeCanvas` and `DrawWipeMapped` (`wipe.part.h`) map from
+the game's own canvas instead, and at 1-4 players on one TV scale the whole layout to the one in use. No new hook, no black
+box: the game's own panes, timing and blinds.
+
+Checked with `MKW_EXP_WIPE_FRAME` fully black (0.6) and partway (0.2):
+
+- 0 pixels different from main at 16:9 with 1, 2, 4, 8 and 12 players, during a wipe and (2 to 12) in a normal race.
+- Every player's screen covered at 2+1, 3+1, 2+2, 4+1, 6+3 and 6+6; at 4:3 with 1, 2, 4 and 12; at 21:9 with 1, 2, 4, 8 and
+  12; at 32:9 with 1 and 2. The place number, minimap and course camera are not covered, as before.
+- Real falls (CPU-driven players on Rainbow Road) at 6+3, 4:3 with 12 and 21:9 with 2: only the faller's screen goes black.
+
+### The course camera gets the lightning and the glare
+
+The game already draws both over every screen, the course camera included, with the players' colour and strength. It was
+clipped away there: a screen's flat projection starts with a depth range of 0 to 1, and only drawing the screen's HUD layer
+(`Section::Draw`, USA 0x805F18B0) widens it to -1000.5 to 1000.5. Our course camera screens draw no HUD.
+`GameScreen::CalcDimensions` now gives those screens the same range. No new hook.
+
+- Lightning at 16:9, two pictures before, four during and one after: at 5, 7, 10 and 11 players and at 3+1, 3+2, 4+3 and 6+3
+  only the course camera's cell differs from main, and only during the strike. 0 pixels different at 2, 3, 4, 8 and 12.
+- The sun glare is a second filter (`FilterEffect`), drawn through the same projection. It didn't come up by itself in four
+  courses, so a throwaway build forced it on: at 3 and 5 players it covers the course camera like the players' screens.
 
 ### The shader cache
 
