@@ -64,3 +64,5 @@ void GXColor3u8(u8, u8, u8) { NotInThisTest(); }
 void GXColor4u8(u8, u8, u8, u8) { NotInThisTest(); }
 void GXEnd() { NotInThisTest(); }
 void GXSetAlphaCompare(GXCompare, u8, GXAlphaOp, GXCompare, u8) { NotInThisTest(); }
+extern "C" bool AuroraDisplayListNeedsPromptPublish(const void*, uint32_t) { NotInThisTest(); }
+extern "C" void AuroraHintDisplayListPromptPublish(const void*, uint32_t, bool) { NotInThisTest(); }
