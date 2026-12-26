@@ -962,7 +962,12 @@ void VI_HLE_PresentFrame(bool presentedXfb, bool paceToRetrace) {
     DrawReplayStudyEndFrame();
     const auto endFrameStart = Clock::now();
     // A paced present is GXCopyDisp's: the guest's next GXDrawDone is where it waits for the GPU.
-    const bool beginDeferred = EndAuroraFrame(/*deferSync=*/paceToRetrace);
+    // MKW_GX_OVERLAP=0: join the worker here instead (before upstream 49faaef0).
+    static const bool s_overlap = [] {
+        const char* v = std::getenv("MKW_GX_OVERLAP");
+        return v == nullptr || std::strcmp(v, "0") != 0;
+    }();
+    const bool beginDeferred = EndAuroraFrame(/*deferSync=*/paceToRetrace && s_overlap);
     // Pacing can run guest callbacks that record the next frame.
     g_auroraFrameActive.store(false, std::memory_order_release);
     g_auroraFrameHadWork.store(false, std::memory_order_release);

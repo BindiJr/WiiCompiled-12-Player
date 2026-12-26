@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <utility>
 
 GxDisplayListState g_dlRecordState{};
 
@@ -100,7 +101,14 @@ void BeginDeferredAuroraFrame() {
         g_auroraFrameBeginDeferred = false;
         GxWorker::SetBeforeNextRecord(nullptr);
     } else {
+        // The begin's own record is not part of what a draw replay tape is taking down.
+        const auto mode = std::exchange(GxRecord::t_mode, GxRecord::Mode::Off);
+        auto* const stream = std::exchange(GxRecord::t_stream, nullptr);
+        auto* const tape = std::exchange(GxRecord::t_tape, nullptr);
         BeginAuroraFrame();
+        GxRecord::t_mode = mode;
+        GxRecord::t_stream = stream;
+        GxRecord::t_tape = tape;
     }
 }
 

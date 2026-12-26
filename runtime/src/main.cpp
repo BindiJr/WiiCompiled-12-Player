@@ -1336,7 +1336,7 @@ void ReportStructuredException(EXCEPTION_POINTERS* info) {
         const uintptr_t base = reinterpret_cast<uintptr_t>(module);
         RT_LOGF(RT_TAG_RUNTIME, "Fault module: %s +0x%llX; thread %lu (%s)\n", path,
                 static_cast<unsigned long long>(module != nullptr ? faultAddress - base : 0), GetCurrentThreadId(),
-                t_runningGuest ? "the guest thread" : "not the guest thread");
+                GuestWait::t_runningGuest ? "the guest thread" : "not the guest thread");
     }
 
     if (code == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters >= 2) {

@@ -225,6 +225,8 @@ inline bool EndAuroraFrame(bool deferSync = false) {
     if (GxWorker::ShouldDefer()) {
         AuroraImguiFrame* imgui = aurora_end_frame_window();
         GxWorker::Submit([imgui] { GxWorkerEndFrame(imgui); });
+        // Our warm-up frames (main.cpp, settings_live_video.cpp) end frames too, and a begin marks one active.
+        g_auroraFrameActive.store(false, std::memory_order_release);
         if (deferSync) {
             GxWorker::Kick();
             return true;
@@ -234,6 +236,7 @@ inline bool EndAuroraFrame(bool deferSync = false) {
     }
     aurora_end_frame();
     SetAuroraFrameGxBegun(false);
+    g_auroraFrameActive.store(false, std::memory_order_release);
     return false;
 }
 
