@@ -172,7 +172,6 @@ constexpr Entry kSwitches[] = {
     {"MKW_SHADER_WARMUP_WAIT", Tier::Kill},
     {"MKW_SIMPLE_LOG", Tier::Diagnostic},
     {"MKW_SIMPLE_RT_TRICK", Tier::OptIn},
-    {"MKW_SND_NATIVE_VOICE", Tier::OptIn},
     {"MKW_SOLO_PLAYER", Tier::Setting},
     {"MKW_SOLO_TESTING", Tier::Setting},
     {"MKW_TEST_ALERT_MEASURE", Tier::Diagnostic},
