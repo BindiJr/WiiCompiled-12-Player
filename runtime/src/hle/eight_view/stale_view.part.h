@@ -155,113 +155,44 @@ uint32_t ViewRingSize(uint32_t scn) {
     return count;
 }
 
-// The fix for B9. ModelDirector::CreateScn (USA 0x80557B90) gives a model a ring of (global screen count
-// + 1) views: one frame's worth for a model drawn on every screen, plus one, so the draws of a frame can
-// still be read while the next is computed. The drivers are made while DriverController::Load runs with
-// the global count at 4 (DriverController_Load_807c8758: their limb setup panics at 8), so with 8
-// screens a driver's ring had 5 views for up to 8 computes a frame: screen 3's view slot was written
-// again by screen 8 (3 + 5), and when the GX worker ran screen 3's draw after that, racer 8's driver
-// showed on screen 3 as screen 8 sees it (Dec 6, 2026 playtest). Right after Load, each driver model's
-// ring is grown to (screens + 1) views, the game's own rule: new arrays from the same heap (EGG::Heap::alloc,
-// 32-byte aligned like the game's), the existing views copied over, the extra ones filled with the
-// current view. The old arrays are part of the model's own allocation and go with it.
+// The fix for B9 and doc 122. ModelDirector::CreateScn (USA 0x80557B90) gives a model a ring of (global screen
+// count + 1) views: one frame's worth for a model drawn on every screen, plus one, so the draws of a frame can
+// still be read while the next is computed. The drivers are made while DriverController::Load runs with the
+// global count at 4 (DriverController_Load_807c8758: their limb setup panics at 8), so every model made there
+// had 5 views for up to 12 computes a frame: screen 3's view slot was written again by screen 8 (3 + 5), and
+// when the GX worker ran screen 3's draw after that, racer 8's driver showed on screen 3 as screen 8 sees it
+// (Dec 6, 2026 playtest). CreateScn reads the count for the ring and nothing else, so it gets the race's real
+// count back: the driver's two models, and what loads with them (Toadette's hair, doc 122; Rosalina's Luma, a
+// Mii's head). Until Dec 26, 2026 the two models' rings were grown after Load instead, which missed the others.
 // MKW_EIGHT_VIEW_DRIVER_RINGS=0 leaves the rings at 5 (to check the symptom with the check above).
 struct RingGrowth {
     uint32_t models = 0;
-    uint32_t bytes = 0;
-    uint32_t failed = 0;
-    uint32_t from = 0;
     uint32_t to = 0;
 };
 RingGrowth g_ringGrowth;
 
-bool GrowViewRing(CpuContext* ctx, uint32_t scn, uint32_t want) {
-    const uint32_t count = ViewRingSize(scn);
-    if (count == 0 || count >= want) {
-        return false;
-    }
-    const uint32_t matrices = Memory::Read16(scn + 258);
-    const uint32_t current = Memory::Read8(scn + 257);
-    const auto align32 = [](uint32_t v) { return (v + 31u) & ~31u; };
-    // pos (Mtx34), nrm (Mtx33), tex (Mtx34) arrays, each one stride per view; nrm and tex may be absent.
-    const std::array<uint32_t, 3> offsets{244u, 248u, 252u};
-    const std::array<uint32_t, 3> strides{align32(matrices * 48u), align32(matrices * 36u), align32(matrices * 48u)};
-    std::array<uint32_t, 3> old{};
-    uint32_t total = 0;
-    for (size_t a = 0; a < 3; ++a) {
-        old[a] = Memory::Read32(scn + offsets[a]);
-        if (IsGuestPointer(old[a])) {
-            total += strides[a] * want;
-        }
-    }
-    const CpuContext saved = *ctx;
-    // The heap the model itself lives in (EGG::Heap::FindContainHeap, PAL 0x80229ADC), so the new arrays
-    // go away with the model. "The current heap" (0) was assumed to be that heap; if it ever wasn't, the
-    // model kept arrays from a heap freed before it, which the GX worker reads every frame (audit A8).
-    ctx->gpr[3] = scn;
-    MKW_GUEST_FUNC(80229ADC)(ctx);
-    const uint32_t heap = IsGuestPointer(ctx->gpr[3]) ? ctx->gpr[3] : 0u;
-    if (heap == 0) {
-        static bool s_logged = false;
-        if (!s_logged) {
-            s_logged = true;
-            RT_LOGF("eight-view", "driver rings: no heap found for model %08X; using the current heap%c", scn, 10);
-        }
-    }
-    ctx->gpr[3] = total;
-    ctx->gpr[4] = 32;   // alignment
-    ctx->gpr[5] = heap; // 0: the current heap
-    MKW_GUEST_FUNC(80229814)(ctx); // EGG::Heap::alloc(size, align, heap)
-    const uint32_t block = ctx->gpr[3];
-    *ctx = saved;
-    if (!IsGuestPointer(block)) {
-        ++g_ringGrowth.failed;
-        return false;
-    }
-    uint32_t at = block;
-    for (size_t a = 0; a < 3; ++a) {
-        if (!IsGuestPointer(old[a])) {
-            continue;
-        }
-        for (uint32_t v = 0; v < want; ++v) {
-            const uint32_t from = old[a] + (v < count ? v : current) * strides[a];
-            const uint32_t to = at + v * strides[a];
-            for (uint32_t b = 0; b < strides[a]; b += 4) {
-                Memory::Write32(to + b, Memory::Read32(from + b));
-            }
-        }
-        Memory::Write32(scn + offsets[a], at);
-        at += strides[a] * want;
-    }
-    Memory::Write8(scn + 256, static_cast<uint8_t>(want));
-    ++g_ringGrowth.models;
-    g_ringGrowth.bytes += total;
-    g_ringGrowth.from = count;
-    g_ringGrowth.to = want;
-    return true;
-}
-
-void GrowDriverViewRings(CpuContext* ctx, uint32_t ctrl) {
-    static const bool s_off = [] {
+bool DriverRingsForAllScreens() {
+    static const bool s_on = [] {
         const char* v = EnvSwitches::Get("MKW_EIGHT_VIEW_DRIVER_RINGS");
-        return v != nullptr && std::strcmp(v, "0") == 0;
+        return v == nullptr || std::strcmp(v, "0") != 0;
     }();
-    if (s_off || !g_state.active || g_state.screens <= kNativeLocals || !IsGuestPointer(ctrl)) {
+    return s_on;
+}
+} // namespace
+
+extern "C" void ModelDirector_CreateScn_8055bf10(CpuContext* ctx) {
+    if (!g_driverLoading || !DriverRingsForAllScreens()) {
+        MKW_GUEST_NEXT(8055BF10)(ctx);
         return;
     }
-    const uint32_t want = g_state.screens + 1;
-    const mkw::DriverController driver(ctrl);
-    for (const uint32_t md : {driver.ModelA(), driver.ModelB()}) {
-        for (uint32_t sub = 0; IsGuestPointer(md) && sub < 2; ++sub) {
-            const uint32_t egg = Memory::Read32(md + 20 + sub * 4);
-            const uint32_t scn = IsGuestPointer(egg) ? Memory::Read32(egg) : 0;
-            if (IsGuestPointer(scn)) {
-                GrowViewRing(ctx, scn, want);
-            }
-        }
-    }
+    const mkw::ScopedGuestWrite<uint32_t> allScreens(mkw::GlobalScreenCount(), g_state.screens);
+    MKW_GUEST_NEXT(8055BF10)(ctx);
+    ++g_ringGrowth.models;
+    g_ringGrowth.to = g_state.screens + 1;
 }
+REGISTER_NATIVE_WRAPPER_AS(0x8055BF10, ModelDirector_CreateScn_8055bf10, "ModelDirector_CreateScn_8055bf10");
 
+namespace {
 // "racer N driver A/B" or "racer N (clip)" for a log line.
 void DescribeModel(uint32_t md, char* out, size_t size) {
     const mkw::KartObjectManager karts = mkw::KartObjectManager::Get();
@@ -333,9 +264,8 @@ void LogDriverRings() {
     }
     RT_LOGF("view-check", "view rings of the drivers (racers 1-12, model A/B): %s(global screen count %u, %u screens)%c",
             line, mkw::GlobalScreenCount().Get(), g_state.screens, 10);
-    if (g_ringGrowth.models != 0 || g_ringGrowth.failed != 0) {
-        RT_LOGF("view-check", "driver view rings grown from %u to %u views: %u models, %u KB (%u not grown: no memory)%c",
-                g_ringGrowth.from, g_ringGrowth.to, g_ringGrowth.models, g_ringGrowth.bytes / 1024, g_ringGrowth.failed, 10);
+    if (g_ringGrowth.models != 0) {
+        RT_LOGF("view-check", "driver view rings grown from 5 to %u views: %u models%c", g_ringGrowth.to, g_ringGrowth.models, 10);
     }
     if (smallest != 99 && smallest <= g_state.screens) {
         RT_LOGF("view-check", "a driver's view ring of %u is too small for %u screens%c", smallest, g_state.screens, 10);
@@ -417,6 +347,27 @@ void ForEachViewModel(F&& f) {
     }
 }
 
+// Once per race: every model of the race whose view ring holds fewer views than there are screens. One drawn on
+// more screens than its ring holds shows as a wrap below.
+void LogSmallRings() {
+    uint32_t models = 0, small = 0;
+    ForEachViewModel([&](uint32_t md, uint32_t sub, uint32_t scn) {
+        const uint32_t ring = ViewRingSize(scn);
+        ++models;
+        if (ring == 0 || ring >= g_state.screens) {
+            return;
+        }
+        if (++small <= 8) {
+            char what[64];
+            DescribeModel(md, what, sizeof(what));
+            RT_LOGF("view-check", "small view ring: model %08X sub %u (%s), %u views for %u screens%c", md, sub, what, ring,
+                    g_state.screens, 10);
+        }
+    });
+    RT_LOGF("view-check", "view rings of all models: %u of %u hold fewer views than %u screens%c", small, models,
+            g_state.screens, 10);
+}
+
 void ViewCheckAfterCalcView(CpuContext* ctx) {
     const int32_t index = ScreenBeingDrawn();
     if (index < 0 || index >= static_cast<int32_t>(kMaxScreens) || !IsGuestPointer(g_viewRoot)) {
@@ -425,6 +376,7 @@ void ViewCheckAfterCalcView(CpuContext* ctx) {
     if (!g_ringsLogged) {
         g_ringsLogged = true;
         LogDriverRings();
+        LogSmallRings();
     }
     const ViewCheckMode mode = GetViewCheckMode();
     // This screen's camera matrix (as ScnRoot::CalcView takes it), into scratch space below the guest
