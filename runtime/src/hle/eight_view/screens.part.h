@@ -1306,6 +1306,15 @@ extern "C" void GameScreen_CalcDimensions_80566e38(CpuContext* ctx) {
     gameScreen.X().Set(x);
     gameScreen.Y().Set(height * static_cast<float>(cell.row));
     gameScreen.Flags().SetBits(mkw::GameScreen::kFlagDirty);
+    // The near and far of a screen's flat (orthographic) projection start at 0 and 1, and Section::Draw (USA 0x805F18B0)
+    // widens them when it draws the screen's HUD layer. The course camera's screens draw no HUD (RendererRaceUIScreen_Draw),
+    // so they kept 0 to 1 and the game's own lightning flash and sun glare, drawn flat over every screen, were clipped away
+    // there. They get the values the HUD layer gives the players' screens, as the 3-player race's fourth screen has them.
+    if (IsTvScreen(static_cast<uint32_t>(index))) {
+        constexpr uint32_t kFlatNear = 0x100, kFlatFar = 0x104;
+        Memory::WriteFloat32(screen + kFlatNear, -1000.5f);
+        Memory::WriteFloat32(screen + kFlatFar, 1000.5f);
+    }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80566E38, GameScreen_CalcDimensions_80566e38, "GameScreen_CalcDimensions_80566e38");
 
