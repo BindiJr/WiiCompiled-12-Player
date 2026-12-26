@@ -44,6 +44,8 @@ first few if there are any.
 | U6, geometry cache off | 8 | 1,440 | 572 |
 | U6, geometry cache off, overlap off | 8 | 1,440 | 90 |
 | **fixed, geometry cache off** | 10 | 1,779 | **0** |
+| **fixed + U6 + doc 121, geometry cache off** | 8 | 1,448 | **0** |
+| **fixed + U6 + doc 121** | 8 | 1,444 | **0** |
 | **fixed, 60 fps interpolated, steps 290-310** | 40 | 440 | **0** |
 
 About half of main's runs also had one repeatable other picture around steps 188-205. That was the same fault; it is gone too.
@@ -59,7 +61,9 @@ About half of main's runs also had one repeatable other picture around steps 188
   states for all 12 racers on main and the fix.
 - **Game checks:** M8, M12, B8 and C12 pass.
 
-**With U6:** its frame overlap makes drawing run later, so it needs this fix. Merge this before U6 or with it.
+**With U6:** its frame overlap makes drawing run later, so it needs this fix. Merge this before U6 or with it. The two were joined on a local
+trial branch (`w/trial-flicker-u6`): only the doc index conflicts, and the hook table must be regenerated afterwards (its
+count line). M8, M12, B8, C12 and LATEJOIN12 pass there.
 
 **A trap found on the way:** the front-end test race never has fewer than 2 players, so `MKW_FRONT_END_PLAYERS=1` compares
 2-player pictures. Use a `CM1-` case for one player. (Those cases then report "race never ended" on main as well; their
