@@ -1312,7 +1312,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x80566E38, GameScreen_CalcDimensions_80566e38, "Game
 namespace {
 void ClearHiddenDriverModels();                 // with the full-detail code below
 void MakeSpectatorDriverSingle(uint32_t ctrl);  // with the full-detail code below
-void GrowDriverViewRings(CpuContext* ctx, uint32_t ctrl); // with the stale-view check (detail_culling.part.h)
+bool g_driverLoading = false; // DriverController::Load runs with four screens (stale_view.part.h: the view rings)
 bool SpectatorDetail();                         // with the full-detail code below
 bool HasFullArchive(uint32_t player);           // with the full-detail code below
 bool FullDetailDriver(uint32_t player);         // with the full-detail code below
@@ -1689,10 +1689,13 @@ extern "C" void DriverController_Load_807c8758(CpuContext* ctx) {
     }
     {
         const mkw::ScopedGuestWrite<uint32_t> fourScreens(mkw::GlobalScreenCount(), 4);
+        // The models made in there still get a view ring for every screen (ModelDirector_CreateScn_8055bf10).
+        struct Loading {
+            Loading() { g_driverLoading = true; }
+            ~Loading() { g_driverLoading = false; } // (also when a guest call throws)
+        } loading;
         MKW_GUEST_NEXT(807C8758)(ctx);
     }
-    // The driver's models were made with a view ring for 4 screens (backlog B9): grown for this race's.
-    GrowDriverViewRings(ctx, ctrl);
     MakeSpectatorDriverSingle(ctrl);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807C8758, DriverController_Load_807c8758, "DriverController_Load_807c8758");

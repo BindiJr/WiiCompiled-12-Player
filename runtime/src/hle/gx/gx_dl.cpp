@@ -19,6 +19,8 @@ bool in_display_list();
 bool submit_raw_draw(GXPrimitive prim, GXVtxFmt fmt, const uint8_t* vertices, uint16_t vtxCount,
                      uint32_t vertexBytes);
 }
+extern "C" bool AuroraDisplayListNeedsPromptPublish(const void* data, uint32_t size);
+extern "C" void AuroraHintDisplayListPromptPublish(const void* data, uint32_t size, bool promptPublish);
 
 namespace {
 
@@ -491,6 +493,8 @@ struct DlScanCacheRecord {
     // Answer of DisplayListMayContainDraw for these bytes
     bool mayContainDraw = false;
     bool streamIsSource = false;
+    // Whether Aurora must publish stream at once (AuroraDisplayListNeedsPromptPublish)
+    bool promptPublish = false;
     DlScanCacheEntry result{};
     std::vector<DlCpWrite> cpWrites{};
     std::vector<uint8_t> stream{};
@@ -550,11 +554,18 @@ static uint64_t HashScanLayoutState() {
     if (!g_hleGxState.vtxLayoutHashDirty) {
         return g_hleGxState.vtxLayoutHash;
     }
-    // 0 by parts, 1 full, 2 check
+    // 3 (default, xxh): upstream's packed hash of everything (a9a260e5), 0.1 ms a frame faster on the GX worker than
+    // 0 (parts), ours before (docs/8-player/120-upstream-dec22.md). 1 full, 2 check (the parts against the full hash).
     static const int s_mode = [] {
         const char* v = EnvSwitches::Get("MKW_GX_LAYOUT_HASH");
-        return v == nullptr ? 0 : std::strcmp(v, "full") == 0 ? 1 : std::strcmp(v, "check") == 0 ? 2 : 0;
+        return v == nullptr ? 3 : std::strcmp(v, "full") == 0 ? 1 : std::strcmp(v, "check") == 0 ? 2 : std::strcmp(v, "parts") == 0 ? 0 : 3;
     }();
+    if (s_mode == 3) {
+        g_hleGxState.vtxLayoutHash =
+            GxDisplayListScanCache::HashVtxLayout(g_hleGxState.vtxDesc, g_hleGxState.vtxAttrFmt);
+        g_hleGxState.vtxLayoutHashDirty = false;
+        return g_hleGxState.vtxLayoutHash;
+    }
     static ScanLayoutHashParts s_parts;
     ScanLayoutHashParts& parts = s_parts;
     const bool all = !parts.valid || s_mode == 1;
@@ -605,7 +616,7 @@ static void StoreDlScanCache(uint32_t listAddr, uint32_t nbytes, uint64_t layout
                              uint64_t contentDigest, uint64_t writeGeneration,
                              bool mayContainDraw, const DlScanCacheEntry& entry,
                              std::vector<DlCpWrite>&& cpWrites, const uint8_t* stream,
-                             uint32_t streamBytes, bool streamIsSource) try {
+                             uint32_t streamBytes, bool streamIsSource, bool promptPublish) try {
     auto& s_cache = DlScanCache();
     const uint64_t key = GxDisplayListScanCache::MakeIdentityKey(listAddr, nbytes, layoutHash);
     DlScanCacheRecord record{};
@@ -619,6 +630,7 @@ static void StoreDlScanCache(uint32_t listAddr, uint32_t nbytes, uint64_t layout
     record.writeGeneration = writeGeneration;
     record.cpWrites = std::move(cpWrites);
     record.streamIsSource = streamIsSource;
+    record.promptPublish = promptPublish;
     if (streamBytes != 0) {
         record.stream.assign(stream, stream + streamBytes);
     }
@@ -1564,7 +1576,16 @@ extern "C" void GX__CallDisplayList_80172f64(uint32_t listAddr, uint32_t nbytes)
         bool flattenOk = false;
         const uint8_t* auroraStream = nullptr;
         uint32_t auroraStreamBytes = 0;
+        // Aurora's prompt-publish answer for the stream it is handed, once the cache knows it.
+        std::optional<bool> promptPublish;
+        const auto callAuroraList = [&promptPublish](const uint8_t* data, uint32_t size) {
+            if (promptPublish) {
+                AuroraHintDisplayListPromptPublish(data, size, *promptPublish);
+            }
+            GXCallDisplayList(data, size);
+        };
         if (cached != nullptr) {
+            promptPublish = cached->promptPublish;
             const auto& entry = cached->result;
             scanOk = entry.scanOk;
             maxIdx = entry.maxIdx;
@@ -1638,11 +1659,15 @@ extern "C" void GX__CallDisplayList_80172f64(uint32_t listAddr, uint32_t nbytes)
                 entry.needsFlatten = needsFlatten;
                 entry.flattenOk = flattenOk;
                 const bool storeFlattened = needsFlatten && flattenOk && !flattenVerbatim;
+                const uint8_t* stream = storeFlattened ? flattened.data() : list;
+                const uint32_t streamBytes = storeFlattened ? static_cast<uint32_t>(flattened.size()) : nbytes;
+
+                // The stream stored is the one handed to Aurora below, so its answer serves both.
+                promptPublish = AuroraDisplayListNeedsPromptPublish(stream, streamBytes);
 
                 StoreDlScanCache(listAddr, nbytes, scanLayoutHash, bytes.Digest(),
-                                 writeGeneration, mayContainDraw, entry, std::move(cpWrites),
-                                 storeFlattened ? flattened.data() : list,
-                                 storeFlattened ? static_cast<uint32_t>(flattened.size()) : nbytes, !storeFlattened);
+                                 writeGeneration, mayContainDraw, entry, std::move(cpWrites), stream,
+                                 streamBytes, !storeFlattened, *promptPublish);
             }
         }
 
@@ -1659,7 +1684,7 @@ extern "C" void GX__CallDisplayList_80172f64(uint32_t listAddr, uint32_t nbytes)
             }
             if (flattenApplyOk) {
                 GXMarkFrameWork();
-                GXCallDisplayList(auroraStream, auroraStreamBytes);
+                callAuroraList(auroraStream, auroraStreamBytes);
                 // No flip back to GX_DIRECT here
                 SyncAppliedVtxStateFromHleReal();
                 return;
@@ -1678,7 +1703,7 @@ extern "C" void GX__CallDisplayList_80172f64(uint32_t listAddr, uint32_t nbytes)
             }
             if (applyOk) {
                 GXMarkFrameWork();
-                GXCallDisplayList(cached ? cached->stream.data() : bytes.Data(), nbytes);
+                callAuroraList(cached ? cached->stream.data() : bytes.Data(), nbytes);
 
                 SyncAppliedVtxStateFromHleReal();
                 return;

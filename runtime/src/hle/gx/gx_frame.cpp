@@ -1,9 +1,11 @@
 #include "gx_internal.h"
+#include "guest_wait.h"
 #include "perf_stats.h"
 #include "runtime_log.h"
 
 #include <chrono>
 #include <cstdio>
+#include <utility>
 
 GxDisplayListState g_dlRecordState{};
 
@@ -76,7 +78,6 @@ void BeginNextAuroraFrameWithRetry(std::chrono::milliseconds timeout) {
         UpdateAuroraAndProcessEvents();
         ++attempts;
         if (BeginAuroraFrame()) {
-            g_auroraFrameActive.store(true, std::memory_order_release);
             return;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -92,24 +93,52 @@ void BeginNextAuroraFrameWithRetry(std::chrono::milliseconds timeout) {
     ++s_beginExpiredLogCount;
 }
 
+void BeginDeferredAuroraFrame() {
+    if (!g_auroraFrameBeginDeferred) {
+        return;
+    }
+    if (g_auroraFrameActive.load(std::memory_order_acquire)) {
+        g_auroraFrameBeginDeferred = false;
+        GxWorker::SetBeforeNextRecord(nullptr);
+    } else {
+        // The begin's own record is not part of what a draw replay tape is taking down.
+        const auto mode = std::exchange(GxRecord::t_mode, GxRecord::Mode::Off);
+        auto* const stream = std::exchange(GxRecord::t_stream, nullptr);
+        auto* const tape = std::exchange(GxRecord::t_tape, nullptr);
+        BeginAuroraFrame();
+        GxRecord::t_mode = mode;
+        GxRecord::t_stream = stream;
+        GxRecord::t_tape = tape;
+    }
+}
+
+void BeginDeferredAuroraFrameBeforeRecord() {
+    // The calling GX entry may be a pure native, and may have updated the vertex shadow already.
+    GuestWait::BlockCallbacks block;
+    BeginDeferredAuroraFrame();
+}
+
 void EnsureAuroraFrameForFifoSlow() {
     // The game thread can't see where draws start in recorded FIFO bytes, so any write may begin the
     // frame. A failed begin is only retried once the next frame is presented.
     static int s_attemptedFrame = -1;
+    GuestWait::BlockCallbacks block;
+    BeginDeferredAuroraFrame();
     if (g_auroraFrameActive.load(std::memory_order_acquire) || s_attemptedFrame == g_gxFrameCount) {
         return;
     }
     s_attemptedFrame = g_gxFrameCount;
     UpdateAuroraAndProcessEvents();
-    if (BeginAuroraFrame()) {
-        g_auroraFrameActive.store(true, std::memory_order_release);
-    }
+    BeginAuroraFrame();
 }
 
 void EnsureAuroraFrameActive() {
     // The game thread begins frames before it records work for the GX worker.
     if (GxWorker::OnWorker()) {
         return;
+    }
+    if (!g_auroraFrameActive.load(std::memory_order_acquire)) {
+        BeginDeferredAuroraFrame();
     }
     if (!g_auroraFrameActive.load(std::memory_order_acquire)) {
         BeginNextAuroraFrameWithRetry();

@@ -12,4 +12,15 @@ void OnFifoBurst(const uint8_t*, uint32_t) {}
 void Invalidate(int) {}
 void KeepThroughNextInline() {}
 void NoteInlineCaller(void*) {}
+// For gx_vertex.cpp and gx_frame.cpp (gx_pure_native_tests.cpp).
+void OnSetVtxDesc(uint32_t, uint32_t) {}
+void OnClearVtxDesc() {}
+void OnSetVtxAttrFmt(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) {}
+void OnBegin(uint32_t, uint32_t) {}
+void OnEnd() {}
+void BeforeSync() {}
+bool TryGetVtxDesc(uint32_t, GXAttrType&) { return false; }
+bool TryGetVtxAttrFmt(uint32_t, uint32_t, VtxAttrFmt&) { return false; }
+void AfterSyncedVtxDesc(bool, uint32_t, GXAttrType) {}
+void AfterSyncedVtxAttrFmt(bool, uint32_t, uint32_t, const VtxAttrFmt&) {}
 } // namespace GxVtxShadow
