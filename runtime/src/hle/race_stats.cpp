@@ -841,12 +841,19 @@ extern "C" void ItemPlayer_LoseItemFromDmg_80798a30(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80798A30, ItemPlayer_LoseItemFromDmg_80798a30, "ItemPlayer_LoseItemFromDmg_80798a30");
 
-// Kart::Collision::ActivateOOB(collision, ...) (USA 0x8056ECB0): off the course.
+// Kart::Collision::ActivateOOB(collision, ...) (USA 0x8056ECB0): off the course. A Kart::Collision has its KartPointers
+// at +4 (other kart parts at +0; read at +0 no racer was ever found, so every fall went uncounted until Dec 26, 2026).
+// The game calls it again on many frames of the same fall and returns early then: state word +0x4 bit 0x10 (set by the
+// first call until the kart is put back; its rises equal the respawns in two traced races), or +0x14 bit 8.
 extern "C" void KartCollision_ActivateOOB_80573b00(CpuContext* ctx) {
     race_stats::Probe("oob", ctx);
     if (Mode() != 0 && g.active) {
-        const uint32_t r = race_stats::RacerOfKartPart(ctx->gpr[3]);
-        if (r < race_stats::kRacers && !g.t[r].finished) {
+        const uint32_t part = ctx->gpr[3] + 4;
+        const uint32_t r = race_stats::RacerOfKartPart(part);
+        const mkw::KartStatus status = r < race_stats::kRacers ? mkw::KartProxy(part).Pointers().Status() : mkw::KartStatus();
+        const bool already = status.Valid() && ((status.Flags0().Get() & 0x10u) != 0 ||
+                                                (Memory::Read32(status.Address() + 0x14) & 8u) != 0);
+        if (r < race_stats::kRacers && !already && !g.t[r].finished) {
             ++g.t[r].falls;
             race_stats::Add(race_stats::kFall, r, 0xFF, 0, 0);
         }

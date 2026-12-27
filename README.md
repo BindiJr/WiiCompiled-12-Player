@@ -34,6 +34,9 @@ and their own controller. It was built for game nights with a room full of peopl
 - **Every player picks** their own character, vehicle and drift type, on shared pick pages.
 - **Per-player HUD, sound, rumble and item effects** on every screen (place, lap, item box, Blooper ink, POW,
   Lakitu, name tags).
+- **Cup nights:** cups of 4 races with points, coins and a twist, a podium after each cup and a winner of the night.
+- **Names, ratings and race stats** that stay from one night to the next.
+- **Two TVs:** the players split over two screens, each laid out for the players on it.
 - **Up to 12 controllers** (Xbox, DualSense, Switch Pro and similar pads), assigned in the F10 bar. A "Modern"
   control scheme can be picked next to the game's own on the drift page.
 - **Frame rate "Auto"** in split-screen: 60 fps while the PC keeps up, otherwise the game runs at 30 and is
@@ -44,7 +47,7 @@ and their own controller. It was built for game nights with a room full of peopl
 
 ## Good to know
 
-- **Latest release:** [v0.9.7-12p.1](https://github.com/BindiJr/Wiicompiled-8player/releases/tag/v0.9.7-12p.1) (Dec 11, 2026), with 5 to 12 players.
+- **Latest release:** [v0.9.14-12p.1](https://github.com/BindiJr/WiiCompiled-12-Player/releases/tag/v0.9.14-12p.1) (Dec 27, 2026, a beta).
 - **Grand Prix and Time Trials** are 1 player and **online** is 1 to 2 players on one PC, as in the original
   game. The extra players are for VS races, Balloon Battle and Coin Runners.
 
