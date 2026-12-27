@@ -23,8 +23,12 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <system_error>
+#if defined(_WIN32)
+#include <sys/stat.h>
+#endif
 
 extern const char* const kMkwSetupVersion; // game/setup_version.cpp: the build's version and commit
 bool RaceStatsOn();                        // race_stats.cpp
@@ -219,6 +223,25 @@ std::string Json(const std::string& text) {
         if (static_cast<unsigned char>(c) >= 0x20) out += c;
     }
     return out + "\"";
+}
+
+// The build's version and commit. A playtest build has none: when its program file was written tells it from others.
+std::string BuildName() {
+    if (kMkwSetupVersion != nullptr && kMkwSetupVersion[0] != '\0') {
+        return kMkwSetupVersion;
+    }
+#if defined(_WIN32)
+    wchar_t program[1024] = L"";
+    struct __stat64 file {};
+    if (GetModuleFileNameW(nullptr, program, 1023) != 0 && _wstat64(program, &file) == 0) {
+        std::tm at{};
+        char text[48] = "";
+        _localtime64_s(&at, &file.st_mtime);
+        std::strftime(text, sizeof(text), "playtest build of %Y-%m-%d %H:%M:%S", &at);
+        return text;
+    }
+#endif
+    return "unknown";
 }
 
 // The mods' folder names (not where they are).
@@ -432,7 +455,7 @@ void WriteFile(const Recording& recording, const std::filesystem::path& file, co
         switches += (switches.empty() ? "" : ",") + Json(s);
     }
     const std::string header = "{\"format\":" + std::to_string(race_file::kFormat) + ",\"raceVersion\":" +
-                               std::to_string(race_file::kRaceVersion) + ",\"build\":" + Json(kMkwSetupVersion) + ",\"region\":" +
+                               std::to_string(race_file::kRaceVersion) + ",\"build\":" + Json(BuildName()) + ",\"region\":" +
                                Json(GuestRegion::CurrentFacts().area) + ",\"mods\":[" + Mods() + "],\"switches\":[" + switches + "]," +
                                "\"steps\":" + std::to_string(recording.race.steps) + "," + details + "}";
     race_file::Parsed race, again;
