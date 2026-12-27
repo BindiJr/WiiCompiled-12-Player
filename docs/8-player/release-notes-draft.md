@@ -1,41 +1,40 @@
-# Release notes
+**Mario Kart Wii for up to 12 people on one PC.** Everyone gets their own part of the screen, on one TV or two, in VS races, Balloon Battle and Coin Runners. It runs as a normal Windows program built from your own copy of the game, not in an emulator.
 
-## WiiCompiled 12-Player 0.9.14-12p.1: event nights and two TVs
+This is a beta. It passed the automatic checks, but it hasn't had many real game nights yet.
 
-A beta: it passed the automatic checks, but people have played it less than the last release.
+## What you need
 
-### New
+- A Windows 10 or 11 PC with about 20 GB free. More players need a faster PC.
+- Your own Mario Kart Wii disc image (USA version, unmodified). There is no Nintendo code or game data in this download.
+- A controller for each player. Xbox, DualSense and Switch Pro pads are supported.
 
-- **Cup nights.** Play cups of 4 races with a card for every player between races, a podium after each cup, and a winner
-  of the night. The final cup counts double, and a tie for the night goes to sudden death.
-- **Coins and cup twists.** Coins count as cup points (up to 5 a race), and each cup can have a twist: Bounty, Giant
-  killer, Revenge, Slipstream or Untouchable. It can be switched off.
-- **Names and ratings.** Players can use a name. Their VR, races and wins are kept, and the new Players page shows them.
-- **Two TVs.** Split the players over two screens, each laid out for the players on it.
-- **Come and go.** Players can join or leave between races.
-- **Race stats.** Every finished race is saved to `Stats` in the data folder, for later use.
-- **New menus.** The join, character, vehicle, course and results pages were rebuilt to fit 2 to 12 players.
-- **Any window shape.** 4:3, 16:10 and ultrawide work in races and menus.
-- Players can pick the same character.
+## How to install
 
-### Fixed
+1. Download `WiiCompiled12P-Setup.exe` below and run it. Windows may warn that it isn't signed.
+2. Choose your disc image. The game is then built on your PC, which takes a while.
+3. Plug in the controllers and pick the number of players in the multiplayer menu.
 
-- Rare flicker in 12-player races (hair from one screen drawn on another).
-- Falling off the course and lightning now cover each player's whole screen, whatever its shape.
-- The course camera darkens with lightning like every other screen.
+Already have an older version? Close the game and run the new setup. Your settings and saves stay.
 
-### Under the hood
+## New since 0.9.7
 
-- Based on upstream WiiCompiled 0.9.14, plus its fixes up to December 26, 2026.
+- **Cup nights:** 4-race cups with a card for every player between races, a podium after each cup and a winner of the night. The final cup counts double, and a tie goes to sudden death.
+- **Coins and cup twists:** coins count as cup points, and a cup can have a twist such as Bounty, Revenge or Giant killer. You can turn twists off.
+- **Names and ratings:** pick a name and it keeps your rating (VR), races and wins. See them on the new Players page.
+- **Two TVs:** split the players over two screens, each laid out for the people on it.
+- **Come and go:** join or leave between races.
+- **Race stats:** every finished race is saved on your PC, including who hit whom with what. Nothing is uploaded.
+- **New menus** for 2 to 12 players, and people can pick the same character.
+- **Any screen shape:** 4:3, 16:10 and ultrawide work in races and menus.
+- **Fixed:** flicker in 12-player races, a freeze when a 12-player battle started, a crash when someone left between cups, and falls and lightning not covering a player's whole screen.
 
-### Known issues
+## Known issues
 
-- Windows only. Retro Rewind is untested. GameCube adapters and Wii Remotes are untested beyond 4 players.
+- Windows only. Retro Rewind hasn't been tested with this version.
+- GameCube adapters and Wii Remotes haven't been tested with more than 4 players.
+- Online play is still 1 to 2 players on one PC, as in the original game.
 - With 2 players on an ultrawide screen, Blooper ink stays in the middle of the screen.
-- If the saved shader cache is damaged, two starts are slow instead of one.
 
-### Installing
+**Something broken?** Press F8 in the game to write a problem report, and attach it to an issue here.
 
-Run `WiiCompiled12P-Setup.exe` and choose your own Mario Kart Wii disc image. Windows may warn that the setup is
-unsigned. The game is built on your PC from your disc, which takes a while and needs about 20 GB free; nothing from the
-game is in the download. Installing over an older version keeps your settings and saves. Close the game first.
+Built on [WiiCompiled](https://github.com/patchzyy/Wiicompiled) 0.9.14, plus its fixes up to December 26, 2026. This is a fan project and is not connected to Nintendo.
