@@ -21,12 +21,13 @@ $ErrorActionPreference = 'Stop'
 $both = @{}
 foreach ($pair in (@($env:MKW_CHECK_SWITCHES) -join ',') -split ',' | Where-Object { $_ -match '=' }) {
     $k, $v = $pair -split '=', 2
-    switch ($k.Trim()) {
-        'MKW_TIME_SWITCH' { if (-not $Switch) { $Switch = $v.Trim() } }
-        'MKW_TIME_PAIRS' { $Pairs = [int]$v }
-        'MKW_TIME_SECONDS' { $Seconds = [int]$v }
-        default { $both[$k.Trim()] = $v.Trim() }
-    }
+    $k = $k.Trim(); $v = $v.Trim()
+    # not a switch statement: PowerShell keeps its state in $switch, which is this script's own -Switch, and then no
+    # branch ran, so every switch given here was dropped without a word (Dec 27, 2026)
+    if ($k -eq 'MKW_TIME_SWITCH') { if (-not $Switch) { $Switch = $v } }
+    elseif ($k -eq 'MKW_TIME_PAIRS') { $Pairs = [int]$v }
+    elseif ($k -eq 'MKW_TIME_SECONDS') { $Seconds = [int]$v }
+    else { $both[$k] = $v }
 }
 if ($env:MKW_TIME_SWITCH -and -not $Switch) { $Switch = $env:MKW_TIME_SWITCH }
 if ($env:MKW_TIME_PAIRS) { $Pairs = [int]$env:MKW_TIME_PAIRS }

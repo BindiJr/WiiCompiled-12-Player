@@ -15,6 +15,7 @@
 #include "memory.h"
 #include "mkw/guest_addresses.h"
 #include "mkw/guest_types.h"
+#include "race_recorder.h"
 #include "runtime_log.h"
 
 #include <algorithm>
@@ -116,6 +117,7 @@ extern "C" void Random_Ct_80555464(CpuContext* ctx) {
         Reseed(random, "Random::__ct");
     }
     TraceRandom(random, caller, true);
+    race_recorder::RandomSeeded(random, caller, true);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x80555464, Random_Ct_80555464, "Random_Ct_80555464");
 
@@ -128,6 +130,7 @@ extern "C" void Random_Reset_805554d0(CpuContext* ctx) {
         Reseed(random, "Random::Reset");
     }
     TraceRandom(random, caller, false);
+    race_recorder::RandomSeeded(random, caller, false);
 }
 REGISTER_NATIVE_FUNCTION_AS(0x805554D0, Random_Reset_805554d0, "Random_Reset_805554d0");
 
@@ -158,6 +161,9 @@ extern "C" void RaceTimerMgrBase_Reset_80532d44(CpuContext* ctx) {
     const uint32_t timer = ctx->gpr[3];
     MKW_GUEST_NEXT(80532D44)(ctx);
     ReseedRaceTimer(timer);
+    if (mkw::IsGuestPointer(timer)) {
+        race_recorder::TimerSeeded(timer + 40);
+    }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80532D44, RaceTimerMgrBase_Reset_80532d44, "RaceTimerMgrBase_Reset_80532d44");
 
@@ -165,6 +171,9 @@ extern "C" void RaceTimerMgr_Reset_80535864(CpuContext* ctx) {
     const uint32_t timer = ctx->gpr[3];
     MKW_GUEST_NEXT(80535864)(ctx);
     ReseedRaceTimer(timer);
+    if (mkw::IsGuestPointer(timer)) {
+        race_recorder::TimerSeeded(timer + 40);
+    }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80535864, RaceTimerMgr_Reset_80535864, "RaceTimerMgr_Reset_80535864");
 
@@ -762,6 +771,7 @@ void WriteStateTrace(const InputTape& tape, int32_t stage, const mkw::Raceinfo& 
 }
 
 void RaceInputsAfterInputUpdate(uint32_t manager) {
+    race_recorder::InputUpdated(manager);
     const mkw::Raceinfo raceinfo = mkw::Raceinfo::Get();
     RunMemDiffProbe(raceinfo ? static_cast<int32_t>(raceinfo.RaceStage().Get()) : -1);
     InputTape& tape = Tape();
@@ -850,3 +860,55 @@ void RaceInputsAfterInputUpdate(uint32_t manager) {
                 tape.recorded, tape.played, tape.missing, 10);
     }
 }
+
+// The race recorder (race_recorder.cpp) only reads in these three.
+// USA 0x8054EAB4, called by RaceScene::OnCalc only: one step of the race (not while paused), before anything in it runs.
+extern "C" void RaceScene_Step_80554ad4(CpuContext* ctx) {
+    race_recorder::StepBegins();
+    MKW_GUEST_NEXT(80554AD4)(ctx);
+    race_recorder::StepEnded();
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80554AD4, RaceScene_Step_80554ad4, "RaceScene_Step_80554ad4");
+
+// USA 0x807BC738, every step for every driver: whether it is far from every camera (+180). A full-detail driver throws from
+// its hands only when near, so on one screen a CPU's item leaves by where the camera is.
+extern "C" void DriverController_Near_807cb198(CpuContext* ctx) {
+    const mkw::DriverController driver(ctx->gpr[3]);
+    MKW_GUEST_NEXT(807cb198)(ctx);
+    if (!race_recorder::WatchesDrivers() || !driver.Valid()) {
+        return;
+    }
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    const mkw::KartParams params = driver.Pointers().Params();
+    const uint32_t racer = params.Valid() ? params.PlayerIndex().Get() : 0xFFu;
+    if (racer < kMaxRacers && racedata.Valid() && racedata.Race().Player(racer).IsCpu()) {
+        race_recorder::DriverFar(racer, driver.FarFromCameras().Get());
+    }
+}
+REGISTER_NATIVE_WRAPPER_AS(0x807cb198, DriverController_Near_807cb198, "DriverController_Near_807cb198");
+
+// The coin manager's update (USA 0x80874C3C). Coin Runners moves a group of coins to another place only while no player is
+// near and it is hidden on each of the first 4 screens (its model's flags, +32), so what the screens show decides where the
+// coins are.
+extern "C" void CoinMgr_Update_80881994(CpuContext* ctx) {
+    const uint32_t mgr = ctx->gpr[3];
+    if (race_recorder::Watching() && mkw::IsGuestPointer(mgr)) {
+        constexpr uint32_t kHidden = 0x01010101u;
+        const CpuContext saved = *ctx;
+        const uint32_t groups = std::min<uint32_t>(Memory::Read8(mgr), race_file::kCoinGroups);
+        for (uint32_t i = 0; i < groups; ++i) {
+            const uint32_t object = Memory::Read32(mgr + i * 28 + 12);
+            if (!mkw::IsGuestPointer(object)) {
+                continue;
+            }
+            ctx->gpr[3] = object;
+            InvokeIndirectCpu(Memory::Read32(Memory::Read32(object) + 48), ctx); // its model (a plain getter)
+            if (const uint32_t model = ctx->gpr[3]; mkw::IsGuestPointer(model)) {
+                race_recorder::CoinGroup(i, (Memory::Read32(model + 32) & kHidden) == kHidden);
+            }
+        }
+        *ctx = saved;
+    }
+    MKW_GUEST_NEXT(80881994)(ctx);
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80881994, CoinMgr_Update_80881994, "CoinMgr_Update_80881994");
