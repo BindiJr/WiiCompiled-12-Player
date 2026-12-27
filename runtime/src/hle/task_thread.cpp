@@ -222,14 +222,14 @@ PPC_NATIVE_OVERRIDE_VOID(80242D7C, TaskThread_run_HLE_80242d7c, (CpuContext* ctx
 // (System::LoadDvdFile's worker, 8000B53C), both by veygax: one hook for the two of them here. Ours: the switch, the
 // log, the queue is used as before when it holds other work (the order stays the game's), and the thread's done queue,
 // which the archive loader has, gets its message as from the worker.
-// MKW_SYNC_LOADS=1 turns it on. MKW_LOAD_LOG=1 logs every such request, on or off.
+// On by default (Dec 27, 2026: 24 kart archives in 10 ms, not 383, at 12 screens); MKW_SYNC_LOADS=0 turns it off. MKW_LOAD_LOG=1 logs every such request, on or off.
 namespace {
 
 bool SyncLoadsOn()
 {
     static const bool s_on = [] {
         const char* v = EnvSwitches::Get("MKW_SYNC_LOADS");
-        return v != nullptr && v[0] == '1';
+        return v == nullptr || v[0] != '0';
     }();
     return s_on;
 }
