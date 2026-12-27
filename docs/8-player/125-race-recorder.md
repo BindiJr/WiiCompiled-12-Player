@@ -3,7 +3,7 @@
 Every finished race is kept in a small file beside its race log (doc 114), so it can be watched again once there is a
 viewer. **There is no viewer yet**; the files are being collected for it. Playback itself is proven in doc 29.
 
-**State, Dec 27, 2026: built and tested with scripted pads; not merged.** Still open: the timing run, and real controllers (section 5).
+**State, Dec 27, 2026: merged (840c7778).** No measurable cost at 12 screens: 0.03 ms a frame over three pairs. Still open: real controllers (section 5).
 
 ## 1. What you get
 - `<user data>/Stats/races/<YYYY-MM>/<time>_<mode>_<course>.mkwrace`, the same name as the race's `.jsonl`.
