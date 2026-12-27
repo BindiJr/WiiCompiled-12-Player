@@ -279,8 +279,9 @@ void Sample() {
         Totals& t = g.t[r];
         const uint8_t place = ip.Position().Get();
         if (place != 0 && place != t.lastPlace) { // raw: every change is an event
-            if (t.lastPlace != 0) Add(kPlace, r, 0xFF, 0, t.lastPlace);
-            t.lastPlace = place;
+            const uint8_t old = t.lastPlace;
+            t.lastPlace = place; // first: Add reads it as the event's place (until Dec 27, 2026 "p" was the old place too)
+            if (old != 0) Add(kPlace, r, 0xFF, 0, old);
         }
         if (place != 0 && !t.finished) { // counted: only a place held for kPlaceHold steps
             if (place != t.candPlace) {
@@ -792,7 +793,10 @@ extern "C" void ItemObj_OnPlayerCollision_807a3790(CpuContext* ctx) {
 REGISTER_NATIVE_WRAPPER_AS(0x807A3790, ItemObj_OnPlayerCollision_807a3790, "ItemObj_OnPlayerCollision_807a3790");
 
 // Kart::Damage::SetDamage(damage, type, ?, ?, ?, ?) (USA 0x8056325C): r3's first word is the KartPointers*.
+// A hit event's "x" keeps two raw numbers until they are confirmed and used (doc 114): 0x10000 | what the game returned
+// (1 = the hit counted, 0 = refused) << 8 | r8, read in the game's code as the attacking racer from 0, 12 = nobody.
 extern "C" void KartDamage_SetDamage_805675dc(CpuContext* ctx) {
+    const uint32_t attacker = ctx->gpr[8] & 0xFFu;
     const uint32_t victim = race_stats::RacerOfKartPart(ctx->gpr[3]);
     const uint32_t type = ctx->gpr[4];
     race_stats::Probe("set-damage", ctx);
@@ -800,6 +804,7 @@ extern "C" void KartDamage_SetDamage_805675dc(CpuContext* ctx) {
         RT_LOGF("race-stats", "probe set-damage victim racer %u type %u step %u%c", victim + 1, type, g.step, 10);
     }
     MKW_GUEST_NEXT(805675DC)(ctx);
+    const uint32_t raw = 0x10000u | (ctx->gpr[3] & 0xFFu) << 8 | attacker;
     if (race_stats::Running() && g.active && victim < race_stats::kRacers && !g.t[victim].finished) { // (after the line: not counted)
         // SetDamage repeats every step while the cause lasts (a star or mega kart overlapping): one hit per run.
         const bool again = g.damageStep[victim] != 0 && g.step - g.damageStep[victim] <= 1;
@@ -812,7 +817,7 @@ extern "C" void KartDamage_SetDamage_805675dc(CpuContext* ctx) {
             if (owner == victim) ++g.t[victim].selfHits;
             else ++g.t[owner].hitsDealt;
         }
-        race_stats::Add(race_stats::kHit, victim, owner, touched ? g.touchItem[victim] : 0xFF, type);
+        race_stats::Add(race_stats::kHit, victim, owner, touched ? g.touchItem[victim] : 0xFF, type, raw);
         if (cup_twist::Counting()) {
             std::array<float, race_stats::kRacers> completion{};
             const mkw::Raceinfo info = mkw::Raceinfo::Get();
