@@ -3,7 +3,7 @@
 Every finished race is kept in a small file beside its race log (doc 114), so it can be watched again once there is a
 viewer. **There is no viewer yet**; the files are being collected for it. Playback itself is proven in doc 29.
 
-**State, Dec 27, 2026: written, not built or tested.** Section 5 lists what has to pass first.
+**State, Dec 27, 2026: built and tested with scripted pads; not merged.** Still open: the timing run, and real controllers (section 5).
 
 ## 1. What you get
 - `<user data>/Stats/races/<YYYY-MM>/<time>_<mode>_<course>.mkwrace`, the same name as the race's `.jsonl`.
@@ -22,7 +22,8 @@ viewer. **There is no viewer yet**; the files are being collected for it. Playba
 1. `MKWRPLY1`, then **one byte: the keep mark**. 1 means no clean-up may delete the file. It is set in place.
 2. **A JSON header, not packed**, so a list or a clean-up reads the first few KB and nothing else: date, race log's name,
    mode, course, twist, length in steps, number of players, and per racer the player number, name tag and its id, character,
-   vehicle, team, place and time; also format, **race version**, build, region, the mods' names, switches in effect.
+   vehicle, team, place and time; also format, **race version**, build (a playtest build: when its program file was written), region,
+   the mods' names, switches in effect.
 3. The race, packed: steps, solo testing, the race scenario (racers, karts, teams, course, rules, the race's own two
    seeds) and everything below, with a checksum.
 
@@ -53,6 +54,7 @@ What is in the race itself is only what comes from outside the simulation, and o
 | seeds | the generators the game seeds from the clock |
 | humans, inputs | who a controller drives, and their 20 input bytes |
 | input before | after a pause, what the controllers had the update before |
+| CPU holders' inputs at the start | a player who finishes is handed to the CPU, and for one step their kart reads what that CPU holder still had **from the race before**. Empty in the first race after the game starts, so only a cup shows it |
 | second generator | drawing takes numbers from it, and Coin Runners uses it |
 | far | on one screen a CPU's item leaves by whether a camera is near |
 | coins | Coin Runners moves a coin group only while no screen shows it |
@@ -75,15 +77,26 @@ the state hashes when it plays differently.
 - `race_stats.cpp`: takes the recording at the race's end and writes it after the log.
 - `w/race-recorder-play` joins it with doc 29's playback, for the tests only.
 
-## 5. What has to pass
+## 5. Tests (Dec 27, scripted pads, ordinary clock seeds; `Launcher\Test-RaceReplay.ps1 -Recorder` on `w/race-recorder-play`)
+"Exact" is every tick to the last finish, the stats log's events and every state check. All were recorded with a screen per
+player (at least 4).
+
 | Check | Result |
 |---|---|
-| The file format's own tests | not run |
-| Recorder on against off, 12 players, step time | not run |
-| 12 humans, and players with CPUs: the file plays back exactly | not run |
-| Coin Runners on 12 screens plays back exactly | not run |
-| A race with a pause in it | not run |
-| Four races in a row, each from its own file | not run |
-| Quit from the pause menu, again and again | not run |
-| No memory, over the limit, disk full, a failed write | not run |
-| Real controllers; joining and leaving between races | needs people |
+| The file format's own tests | pass |
+| 12 humans, DK Summit, played on 1 and 8 screens | exact (16,001 ticks; a 30 KB file) |
+| 3 players + 9 CPUs, Luigi Circuit, on 1 screen | exact (13,303 ticks; 6.6 KB) * |
+| Coin Runners, 12 players, on 1 screen | exact (11,205 ticks; 13 KB) |
+| **Four races in a row**, 5 players + 7 CPUs, each from its own file, on 1 screen | first run: races 2-4 parted as the first player finished (the CPU holders' left-over inputs). With those in the file: all four exact, one of them 123,288 ticks (33 KB) |
+| A race with a pause in it, 6 players + 6 CPUs, on 1 screen | exact (13,355 ticks) |
+| Quit from the pause menu, 5 races in a row | each recording dropped, no file, the next race starts |
+| No memory, over the limit, disk nearly full, a failed write (all by `MKW_TEST_RACE_REPLAY_FAIL`) | no race file, the race log is there, the game goes on |
+| What it costs while racing | 0.5-0.9 us a step on average by its own clock; the longest single step 107 us, most races under 15 us |
+| Recorder on against off, 12 players, step time | **not run** (needs a quiet PC) |
+| A disk that is really full | not run, only simulated |
+| Real controllers; joining and leaving between races; Team VS; Grand Prix | not run |
+
+\* On the build before the CPU holders' inputs were added. The other rows were run or run again with them in, or don't depend on them.
+
+**Known gap:** DK Summit's Shy Guys (doc 29): a one-screen race there after a split-screen one in the same run has 10 of
+them, and the file doesn't say so. Our own menus always make at least 2 screens, so a normal race can't get there.
