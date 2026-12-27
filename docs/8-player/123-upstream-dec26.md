@@ -78,7 +78,18 @@ clipped away there: a screen's flat projection starts with a depth range of 0 to
 
 ## Loading times
 
-@LOAD@
+Release builds, Dec 27, time from starting the program (middle value, lowest to highest). "Course load" is the time
+from leaving the menu to the race loading, without our own page.
+
+| Start | Starts each | main | this round |
+|---|---|---|---|
+| Cold (no shader cache), first frame | 3 | 24.0 s (23.6-24.9) | 24.2 s (23.4-24.5) |
+| First after an update, first frame | 3 | - | 1.3 s (1.3-1.4) |
+| Warm, first frame | 15 | 1.17 s (1.15-1.21) | 1.11 s (1.10-1.18) |
+| Warm, course load | 15 | 1.00 s | 1.01 s |
+
+Cold is a tie. A warm start is 0.06 s faster, from the cache no longer being checked in full. The cold set was quiet; all three
+warm sets had other programs busy at times, but agree with each other to 0.02 s in the middle value.
 
 ## The voice code
 
@@ -133,15 +144,55 @@ Not the palette fix (`74784878`), the first suspect. One build with the fix and 
 
 A 12-player race loads fewer than 20,000 palettes, about four a frame at most. The fix stays.
 
-@HALF@
+### Where the extra worker time comes from
+
+Two mixed builds split the round. Graphics worker, three quiet races each (Dec 27):
+
+| Players | main | only the new aurora | only the new runtime | both |
+|---|---|---|---|---|
+| 12 | 3.76 | 3.79 | 3.99 | 3.90 |
+| 8 | 2.51 | 2.59 | 2.61 | 2.75 |
+
+At 12 it follows the runtime; at 8 it splits evenly, with errors of 0.02-0.06.
+
+The overlay hooks run for every screen of every frame, so they were next. One program with a switch, and a control (main plus
+one harmless unused function in `gx_texture.cpp`, to see what a different code layout does). 12 players, three quiet races each:
+
+| | Graphics worker busy | Error |
+|---|---|---|
+| main | 3.79 | 0.01 |
+| the control | 3.81 | 0.02 |
+| matrix loaded for every screen | 3.94 | 0.03 |
+| only when a filter will draw | 3.89 | 0.02 |
+| never | 3.89 | 0.03 |
+| the game's filter setup skipped too when nothing draws | 3.92 | 0.03 |
+
+So not the overlays: without them it is still 0.10 above main. One control moved 0.02, which neither shows nor excludes a layout
+effect. Skipping the game's setup gains nothing and was dropped.
+
+The matrix is now loaded only when a filter will draw, and not when it would change nothing. It is less work, whatever the
+timing says. The race's caller draws only filters with an opacity above 0; the credits' caller also draws its bars, so there it
+always loads. @OVPIX@
+
+@END@
 
 ## Three pieces of ded04df
 
-Behind switches first: `AURORA_I8_DIRECT` (I8 textures detiled straight into staging), `AURORA_UPLOAD_DELTAS` (an op lists
-only new uploads, and an op with nothing to draw still copies its own), `AURORA_SHORT_IMMEDIATES` (only the draw constant
-that moved). All three on against main: 0 pixels different at 2, 4, 8, 12, 2+2 and 6+6, four pictures each.
+Each behind its own switch: `AURORA_I8_DIRECT` (I8 textures detiled straight into staging), `AURORA_UPLOAD_DELTAS` (an op
+lists only new uploads, and an op with nothing to draw still copies its own), `AURORA_SHORT_IMMEDIATES` (only the draw
+constant that moved). All three on against main: 0 pixels different at 2, 4, 8, 12, 2+2 and 6+6, four pictures each.
 
-@PIECES@
+Quiet 12-player races (three each, six without), milliseconds per frame:
+
+| | Game thread | Graphics worker | Render worker | Warm start, first frame | Verdict |
+|---|---|---|---|---|---|
+| None of them | 5.26 | 3.91 | 7.12 (6.90-7.32) | 1.11 s | |
+| I8 straight into staging | 5.31 | 3.91 | **7.68 (7.51-7.85)** | 1.11 s | off: no gain, and slower on the render worker in every race |
+| Only new uploads listed | 5.26 | 3.91 | 7.08 (6.90-7.40) | 1.11 s | **on**: a tie, so theirs |
+| Only the constant that moved | 5.28 | 3.91 | 6.89 (6.88-6.91) | not timed | **on**: a tie, so theirs |
+
+Course loads are the same with the first two (1.01 s). `=0` turns the two back off, `AURORA_I8_DIRECT=1` tries the third. Not timed
+at 8 players, since 12 shows no difference, nor on a cold start.
 
 ## Checks
 
