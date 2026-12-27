@@ -111,10 +111,24 @@ Same night and method, no lightning, the three pieces below off:
 | 8 | 18 | game thread busy | 3.47 (3.41-3.52) | 3.47 (3.44-3.51) | 0.00, noise (0.02) |
 | 8 | 18 | graphics worker busy | 2.52 (2.46-2.63) | 2.59 (2.55-2.67) | **+0.07** (noise 0.03) |
 
+Six of the 12-player races each had one touch of the mouse or keyboard during them. The six quiet ones alone give the
+same worker difference (3.76 and 3.90, +0.14).
+
 Frame rate the same. The worker's extra time is mostly in its end-of-frame step (+0.09 at 12, +0.05 at 8), and the game
-thread waits 0.06 / 0.04 ms longer at the start of a frame. Not proven yet: the palette fix (`74784878`) is the likely
-cause. A palette loaded through a reused descriptor is now set up again each time and gets a new id in aurora
-(`GXInitTlutObj`), so the texture caches keep more entries, which the end-of-frame step walks through.
+thread waits 0.06 / 0.04 ms longer at the start of a frame. The worker's own CPU time is almost level (12 players 3.90 and
+3.91, 8 players 2.42 and 2.42), so little of it is extra work: the "busy" clock also counts time the worker is held up.
+
+Not the palette fix (`74784878`), the first suspect. One build with the fix and the palette code from before it, six
+12-player and six 8-player races each, quiet PC (Dec 27, 6:17-6:57 AM):
+
+| Players | Graphics worker busy, with the fix | without | Difference |
+|---|---|---|---|
+| 12 | 3.84 | 3.85 | -0.01, noise (0.02) |
+| 8 | 2.55 | 2.54 | +0.01, noise (0.01) |
+
+A 12-player race loads fewer than 20,000 palettes, about four a frame at most. The fix stays.
+
+@HALF@
 
 ## Three pieces of ded04df
 
