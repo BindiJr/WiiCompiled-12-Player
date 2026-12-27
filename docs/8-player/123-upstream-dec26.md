@@ -73,8 +73,21 @@ clipped away there: a screen's flat projection starts with a depth range of 0 to
 ### The shader cache
 
 - **An existing cache keeps working.** Main's cache given to this branch: shaders ready in under 1 s, nothing rebuilt.
-- **A damaged one is rebuilt,** but it takes two slow starts here (main: one), then it is normal. That is how upstream's
-  repair works; a plain cold start needs only one.
+- **A damaged one is rebuilt, in one slow start.** As it came from upstream, damage in the middle of the file took two: the
+  reset ran in the same start, but threw away the shaders already loaded from the old file, and nothing stores those again.
+  On `w/cache-repair` (Dec 27) they are copied out first and put into the fresh file. Upstream's reset and locking are unchanged.
+
+| Damage (12 players, real game, shaders ready after) | First start | Next start |
+|---|---|---|
+| None | 1.8 s | 1.6 s |
+| Header overwritten | 31.4 s | 1.5 s |
+| Two spots in the middle | 28.8 s (4448 entries kept) | 1.1 s |
+| File cut in half | 28.8 s | 1.5 s |
+| Middle, without this fix | 26.2 s | **15.4 s** |
+| Middle, two games started on the same cache | 25.7 s | 1.1 s |
+
+One gap is upstream's and stays: two games that find the same damage within the same milliseconds can reset the file twice.
+The unit tests are in aurora's `gfx_recording_tests` (`GpuCacheTest`), which `Test-Platform.ps1` does not run.
 
 ## Loading times
 
