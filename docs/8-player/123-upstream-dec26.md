@@ -155,24 +155,21 @@ Two mixed builds split the round. Graphics worker, three quiet races each (Dec 2
 
 At 12 it follows the runtime; at 8 it splits evenly, with errors of 0.02-0.06.
 
-The overlay hooks run for every screen of every frame, so they were next. One program with a switch, and a control (main plus
-one harmless unused function in `gx_texture.cpp`, to see what a different code layout does). 12 players, three quiet races each:
+The overlay hooks were next, with a control (main plus one harmless unused function in `gx_texture.cpp`, to see what a
+different code layout does). 12 players, three quiet races each; the last row is one program with four settings:
 
 | | Graphics worker busy | Error |
 |---|---|---|
 | main | 3.79 | 0.01 |
 | the control | 3.81 | 0.02 |
-| matrix loaded for every screen | 3.94 | 0.03 |
-| only when a filter will draw | 3.89 | 0.02 |
-| never | 3.89 | 0.03 |
-| the game's filter setup skipped too when nothing draws | 3.92 | 0.03 |
+| this round, twelve races | 3.91 (four settings: 3.94, 3.89, 3.89, 3.92) | 0.01 |
 
-So not the overlays: without them it is still 0.10 above main. One control moved 0.02, which neither shows nor excludes a layout
-effect. Skipping the game's setup gains nothing and was dropped.
-
-The matrix is now loaded only when a filter will draw, and not when it would change nothing. It is less work, whatever the
-timing says. The race's caller draws only filters with an opacity above 0; the credits' caller also draws its bars, so there it
-always loads. @OVPIX@
+**Not the overlays.** The four settings (matrix always, only when a filter draws, never, game's setup skipped too) turned out
+to be the same thing: counters show the game runs the filter setup only while a filter is switched on. A plain race on the
+timing course calls it 0 times at 3, 4 and 12 players, a lightning strike too; the forced sun glare calls it once per screen per
+frame, always with something to draw. What is left in every race is one comparison per screen. So there is nothing to optimise: a
+check that loaded the matrix only when needed was written (`5dec0d27`) and taken out again (`f2d138be`). The hook is upstream's.
+The control moved 0.02, which neither shows nor excludes a layout effect.
 
 Last, timers inside the end-of-frame step (12 players, two quiet races each). Ten of its eleven parts are the same to within a
 microsecond or so. The other is the wait for aurora's drawing thread to catch up: 0.49 and 0.41 ms on main, 0.54 and 0.49 here.
