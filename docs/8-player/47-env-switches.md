@@ -141,6 +141,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_TWELVE_BATTLE` | kill | yes | `runtime/src/hle/eight_view/screens.part.h` (`TwelveBattleCapped`). Since Dec 11, 2026 a 9-12 player battle has 12 screens; `=0` puts the 8-screen cap back (players 9-12 sit out). Before that it was a test switch and `=1` meant 12 screens |
 | `MKW_RESULTS_EXPORT` | kill |  | `runtime/src/hle/results_export.cpp` (0 = no Results folder files after each race; doc 94) |
 | `MKW_PAD_WIRELESS_FRIENDLY` | opt-in |  | `runtime/src/hle/input/pad_health.cpp` |
+| `MKW_RACE_REPLAYS` | kill |  | `runtime/src/hle/race_recorder.cpp` (0 = no race files; on by default, one `.mkwrace` beside each race log; also off with `MKW_RACE_STATS=0`; doc 125) |
 | `MKW_RACE_STATS` | kill |  | `runtime/src/hle/race_stats.cpp` (0 = no race stats files; on by default, written under `UserData/Stats` after each race; `probe` also logs raw hook arguments; doc 114) |
 | `MKW_BOOT_SECTION` | test | yes | `runtime/src/hle/boot_race.cpp:80` |
 | `MKW_EIGHT_VIEW_PADS_CPU` | test | yes | `runtime/src/hle/eight_view/pads.part.h:78` |
@@ -188,6 +189,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_TEST_PADS` | test | yes | `runtime/src/hle/eight_view_cpu_picks.cpp:113` |
 | `MKW_TEST_PAD_DROP` | test |  | `runtime/src/hle/eight_view/race_input.part.h:272` |
 | `MKW_TEST_PAD_START` | test |  | `runtime/src/hle/eight_view/race_input.part.h:280` |
+| `MKW_TEST_RACE_REPLAY_FAIL` | test |  | `runtime/src/hle/race_recorder.cpp` (`memory`, `size`, `space` or `write` goes wrong: the recording must be dropped and the race and its log must not notice; doc 125) |
 | `MKW_TEST_ROUND_FROM_CHARS` | test |  | `runtime/src/hle/eight_view_picks.cpp:316` |
 | `MKW_TEST_SKIP_INTRO` | test | yes | `runtime/src/hle/boot_race.cpp:493` (1 = with --race=, the opening pan / menu flyover skipped the game's own way; Pre-Playtest-Check race cases) |
 | `MKW_TEST_SOUNDLOG` | diagnostic |  | `runtime/src/hle/eight_view/menu_team_select.part.h:591` |

@@ -35,6 +35,7 @@
 #include "cup_twist.h"
 #include "eight_view_race_table.h"
 #include "front_end_profiles.h"
+#include "race_recorder.h"
 #include "vr.h"
 
 #include <algorithm>
@@ -387,6 +388,7 @@ struct Snapshot {
     cup_twist::Twist twist = cup_twist::Twist::Off; // the race's cup twist (doc 114 section 7)
     std::array<uint8_t, kRacers> coins{};
     std::time_t when = 0;
+    std::shared_ptr<race_recorder::Recording> recording; // what it takes to run the race again (doc 125), or null
     // Filled by Tally() on the writer thread, from the events (so a cut-short race undercounts them).
     std::array<std::map<std::string, uint16_t>, kRacers> hitBy{};   // item, "kart" or "other": adds up to hitsTaken
     std::array<std::map<std::string, uint16_t>, kRacers> otherTypes{}; // the "other" hits by damage type
@@ -619,6 +621,17 @@ void Write(std::shared_ptr<Snapshot> s) {
         }
     }
     std::filesystem::rename(tmp, file, error);
+    if (s->recording) {
+        std::string details = "\"log\":" + Json(name) + ",\"mode\":" + Json(s->mode) + ",\"course\":" + Json(s->course) +
+                              ",\"courseId\":" + std::to_string(s->courseId) + ",\"twist\":" + Json(cup_twist::TwistName(s->twist)) + ",\"results\":[";
+        for (uint32_t r = 0; r < s->state.racers; ++r) {
+            details += (r == 0 ? "" : ",") + ("{\"racer\":" + std::to_string(r + 1)) + ",\"place\":" + std::to_string(s->racers[r].place) +
+                       ",\"timeMs\":" + std::to_string(s->racers[r].timeMs) + "}";
+        }
+        std::filesystem::path replay = file;
+        race_recorder::WriteFile(*s->recording, replay.replace_extension(".mkwrace"), details + "]");
+        s->recording.reset();
+    }
     for (uint32_t r = 0; r < s->state.racers; ++r) {
         if (!s->racers[r].tagId.empty()) AppendLine(root / "tags" / (s->racers[r].tagId + ".jsonl"), RacerSummary(*s, r, fileRef));
     }
@@ -683,6 +696,7 @@ void Finish(uint32_t scenarioAddress) {
     s->laps = settings.LapCount().Get();
     s->battle = settings.GameMode().Get() == mkw::Settings::kGameModeBattle;
     s->when = std::time(nullptr);
+    s->recording = race_recorder::Take();
     SetOf(*s);
     s->suddenDeath = front_end::SuddenDeath();
     s->twist = cup_twist::Counting() ? cup_twist::CurrentTwist() : cup_twist::Twist::Off;
