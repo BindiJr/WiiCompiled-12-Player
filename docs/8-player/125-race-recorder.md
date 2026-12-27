@@ -19,13 +19,34 @@ viewer. **There is no viewer yet**; the files are being collected for it. Playba
 - The file is written as `.tmp` and renamed: whole or absent.
 
 ## 3. The file (`runtime/include/race_file.h`, format 1)
-`MKWRPLY1`, a JSON header, then the race: steps, solo testing, the race scenario (racers, characters, karts, teams, course,
-rules, the race's own two seeds), a stream of changes, a checksum.
+1. `MKWRPLY1`, then **one byte: the keep mark**. 1 means no clean-up may delete the file. It is set in place.
+2. **A JSON header, not packed**, so a list or a clean-up reads the first few KB and nothing else: date, race log's name,
+   mode, course, twist, length in steps, number of players, and per racer the player number, name tag and its id, character,
+   vehicle, team, place and time; also format, **race version**, build, region, the mods' names, switches in effect.
+3. The race, packed: steps, solo testing, the race scenario (racers, karts, teams, course, rules, the race's own two
+   seeds) and everything below, with a checksum.
 
-The header is for people and lists: format, **race version**, build, region, the names of the mods, switches in effect,
-the race log's name, mode, course, twist, and each racer's place and time.
+One file per race, and nothing else points to it: it can be deleted alone, and the race log never needs it. A size limit
+for all replays (oldest unkept ones first) can be added later from the headers. Not built.
 
-The stream has only what comes from outside the simulation, and only when it changes:
+**Small.** Only changes are kept, each kind of data together (`ToColumns`), then zstd level 19, which aurora's shader cache
+already links, on the writer thread. An input state has the stick as raw steps and again as floats, and the trick button
+twice; in 597,152 recorded states from five races the second copy always followed from the first. So the copy is taken out and
+put back by the same sum; one that doesn't follow is kept, so nothing can be lost. The two button fields are both kept: seven of
+32 raw values went with two different results. Before a file is saved it is read back and compared.
+
+A Python model of this layout on doc 29's recordings (Dec 27; without the header and state hashes, 0.4-0.8 KB):
+
+| Recording | Raw | xz on raw | This layout, zstd 19 |
+|---|---|---|---|
+| sv-01, 3 players + 9 CPUs | 1095 KB | 31 KB (fs-01) | 4.3 KB |
+| sv-05, 3 players + 9 CPUs | 1743 KB | 35 KB (fs-05) | 6.3 KB |
+| gv12, 12 players, long race | 6059 KB | 138 KB | 15.2 KB |
+| w-summit, 12 players | 5166 KB | | 20.0 KB |
+
+xz on the same columns would save another 4-7%. Scripted sticks move less than people's, so real races will be larger.
+
+What is in the race itself is only what comes from outside the simulation, and only when it changes:
 
 | Record | Why the race needs it |
 |---|---|
@@ -36,7 +57,7 @@ The stream has only what comes from outside the simulation, and only when it cha
 | far | on one screen a CPU's item leaves by whether a camera is near |
 | coins | Coin Runners moves a coin group only while no screen shows it |
 | end | the step the race was let go, which depends on who had a screen |
-| hash | the race's state once a second, so a playback can say where it drifted |
+| hash | 16 bits of the race's state once a second, so a playback can say where it drifted |
 
 **Steps, not frames.** The file counts race steps. While the game is paused no step runs, so a pause takes no room and
 doesn't shift anything.

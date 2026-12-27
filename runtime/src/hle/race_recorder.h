@@ -20,8 +20,10 @@ void StepEnded();
 void DriverFar(uint32_t racer, uint8_t away); // asked every step for every driver
 bool WatchesDrivers();                        // whether DriverFar wants to know (a one-screen race)
 void CoinGroup(uint32_t group, bool hidden);  // as the coin manager's update begins
+std::string Pack(const std::string& data); // zstd, for race_file::Build and Parse
+std::string Unpack(const uint8_t* data, size_t packed, size_t size);
 bool Watching();                              // a race is being recorded
-uint32_t StateHashNow();                      // the race's state in 32 bits, as in the file (a playback compares it)
+uint32_t StateHashNow();                      // the race's state in 32 bits; the file keeps the low 16
 
 // The race that just finished, or null when it wasn't recorded (off, dropped, never seen from its start).
 struct Recording {

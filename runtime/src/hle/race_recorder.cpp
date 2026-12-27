@@ -29,6 +29,15 @@
 extern const char* const kMkwSetupVersion; // game/setup_version.cpp: the build's version and commit
 bool RaceStatsOn();                        // race_stats.cpp
 
+// zstd, from the archive aurora's shader cache already links (level 19: a race takes milliseconds, on the writer thread).
+// Its header isn't in the runtime's include path, so its stable functions are named here.
+extern "C" {
+size_t ZSTD_compressBound(size_t size);
+size_t ZSTD_compress(void* to, size_t capacity, const void* from, size_t size, int level);
+size_t ZSTD_decompress(void* to, size_t capacity, const void* from, size_t size);
+unsigned ZSTD_isError(size_t code);
+}
+
 namespace race_recorder {
 namespace {
 
@@ -227,6 +236,19 @@ std::string Mods() {
 
 } // namespace
 
+std::string Pack(const std::string& data) {
+    std::string out(ZSTD_compressBound(data.size()), '\0');
+    const size_t size = ZSTD_compress(out.data(), out.size(), data.data(), data.size(), 19);
+    out.resize(ZSTD_isError(size) != 0 ? 0 : size);
+    return out;
+}
+std::string Unpack(const uint8_t* data, size_t packed, size_t size) {
+    std::string out(size, '\0');
+    const size_t got = ZSTD_decompress(out.data(), out.size(), data, packed);
+    out.resize(ZSTD_isError(got) != 0 ? 0 : got);
+    return out;
+}
+
 void RandomSeeded(uint32_t random, uint32_t caller, bool constructed) {
     if (!On()) {
         return;
@@ -412,8 +434,18 @@ void WriteFile(const Recording& recording, const std::filesystem::path& file, co
     const std::string header = "{\"format\":" + std::to_string(race_file::kFormat) + ",\"raceVersion\":" +
                                std::to_string(race_file::kRaceVersion) + ",\"build\":" + Json(kMkwSetupVersion) + ",\"region\":" +
                                Json(GuestRegion::CurrentFacts().area) + ",\"mods\":[" + Mods() + "],\"switches\":[" + switches + "]," +
-                               details + "}";
-    const std::string bytes = race_file::Build(header, recording.race, recording.stream.Data(), recording.stream.Size());
+                               "\"steps\":" + std::to_string(recording.race.steps) + "," + details + "}";
+    race_file::Parsed race, again;
+    race.race = recording.race;
+    if (!race_file::ReadStream(recording.stream.Data(), recording.stream.Size(), race)) {
+        RT_LOGF("race-recorder", "not saved: the recording doesn't read back%c", 10);
+        return;
+    }
+    const std::string bytes = race_file::Build(header, race, Pack);
+    if (const std::string wrong = race_file::Parse(bytes, again, Unpack); !wrong.empty() || !again.SameRace(race)) {
+        RT_LOGF("race-recorder", "not saved: the file doesn't read back (%s)%c", wrong.c_str(), 10);
+        return;
+    }
     std::filesystem::path tmp = file;
     tmp += ".tmp";
     bool written = false;

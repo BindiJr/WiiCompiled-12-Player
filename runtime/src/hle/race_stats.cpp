@@ -622,11 +622,16 @@ void Write(std::shared_ptr<Snapshot> s) {
     }
     std::filesystem::rename(tmp, file, error);
     if (s->recording) {
-        std::string details = "\"log\":" + Json(name) + ",\"mode\":" + Json(s->mode) + ",\"course\":" + Json(s->course) +
-                              ",\"courseId\":" + std::to_string(s->courseId) + ",\"twist\":" + Json(cup_twist::TwistName(s->twist)) + ",\"results\":[";
-        for (uint32_t r = 0; r < s->state.racers; ++r) {
-            details += (r == 0 ? "" : ",") + ("{\"racer\":" + std::to_string(r + 1)) + ",\"place\":" + std::to_string(s->racers[r].place) +
-                       ",\"timeMs\":" + std::to_string(s->racers[r].timeMs) + "}";
+        std::string details = "\"date\":" + Json(stamp) + ",\"log\":" + Json(name) + ",\"mode\":" + Json(s->mode) + ",\"course\":" + Json(s->course) +
+                              ",\"courseId\":" + std::to_string(s->courseId) + ",\"twist\":" + Json(cup_twist::TwistName(s->twist)) +
+                              ",\"players\":" + std::to_string(s->players) + ",\"racers\":[";
+        for (uint32_t r = 0; r < s->state.racers; ++r) { // (player 0: a CPU; no tag: a guest)
+            const Racer& x = s->racers[r];
+            details += (r == 0 ? "" : ",") + ("{\"player\":" + std::to_string(x.player)) +
+                       (x.tagId.empty() ? std::string() : ",\"id\":" + Json(x.tagId) + ",\"name\":" + Json(x.tag)) +
+                       ",\"character\":" + std::to_string(x.character) + ",\"vehicle\":" + std::to_string(x.vehicle) +
+                       ",\"team\":" + std::to_string(x.team) + ",\"place\":" + std::to_string(x.place) +
+                       ",\"timeMs\":" + std::to_string(x.timeMs) + "}";
         }
         std::filesystem::path replay = file;
         race_recorder::WriteFile(*s->recording, replay.replace_extension(".mkwrace"), details + "]");
