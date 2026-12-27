@@ -174,7 +174,12 @@ The matrix is now loaded only when a filter will draw, and not when it would cha
 timing says. The race's caller draws only filters with an opacity above 0; the credits' caller also draws its bars, so there it
 always loads. @OVPIX@
 
-@END@
+Last, timers inside the end-of-frame step (12 players, two quiet races each). Ten of its eleven parts are the same to within a
+microsecond or so. The other is the wait for aurora's drawing thread to catch up: 0.49 and 0.41 ms on main, 0.54 and 0.49 here.
+So in that step the worker does no extra work, it waits about 0.07 ms longer. Our logs don't time the drawing thread itself.
+
+**Result: about 0.1 ms on the graphics thread at 12 players, cause not found.** The game thread and the frame rate are level,
+and the frame has room for it. Not looked at further. If it matters one day, time aurora's drawing thread first.
 
 ## Three pieces of ded04df
 
