@@ -90,7 +90,31 @@ clipped away there: a screen's flat projection starts with a depth range of 0 to
   players with lightning. Every field they write: 800,000 calls each, 0 mismatches. All 88 MB of game memory, every
   3001st call: 260 comparisons each, **0 bytes different** (apart from the dead stack and the saved return address).
 
-@VOICE@
+Timing (Dec 27, quiet PC, lightning on so most voices play, 80 s races, main's build with the switch each way,
+milliseconds per frame, mean and lowest to highest race):
+
+| Players | Races each | Our native copy | The game's own code | Difference |
+|---|---|---|---|---|
+| 12 | 12 | 5.37 (5.29-5.41) | 5.38 (5.34-5.42) | +0.01, inside the noise (0.03) |
+| 8 | 4 | 3.55 (3.54-3.56) | 3.55 (3.55-3.56) | +0.01, inside the noise (0.01) |
+
+A tie, so the native copy stays out.
+
+## The whole round against main in a race
+
+Same night and method, no lightning, the three pieces below off:
+
+| Players | Races each | | main | this round | Difference |
+|---|---|---|---|---|---|
+| 12 | 12 | game thread busy | 5.28 (5.20-5.39) | 5.27 (5.24-5.30) | -0.01, noise (0.04) |
+| 12 | 12 | graphics worker busy | 3.77 (3.70-3.85) | 3.91 (3.87-3.96) | **+0.14** (noise 0.03) |
+| 8 | 18 | game thread busy | 3.47 (3.41-3.52) | 3.47 (3.44-3.51) | 0.00, noise (0.02) |
+| 8 | 18 | graphics worker busy | 2.52 (2.46-2.63) | 2.59 (2.55-2.67) | **+0.07** (noise 0.03) |
+
+Frame rate the same. The worker's extra time is mostly in its end-of-frame step (+0.09 at 12, +0.05 at 8), and the game
+thread waits 0.06 / 0.04 ms longer at the start of a frame. Not proven yet: the palette fix (`74784878`) is the likely
+cause. A palette loaded through a reused descriptor is now set up again each time and gets a new id in aurora
+(`GXInitTlutObj`), so the texture caches keep more entries, which the end-of-frame step walks through.
 
 ## Three pieces of ded04df
 
