@@ -98,6 +98,15 @@ Compare-Set (Get-QuotedList $installedLayout '(?s)DependencyNames\s*=\s*\[(.*?)\
     (Get-QuotedList $buildInstaller '(?s)\$requiredDependencies\s*=\s*@\((.*?)\)' "'([^']+)'" `
         'Build-Installer.ps1 $requiredDependencies') `
     'InstalledLayout.DependencyNames' 'Build-Installer.ps1 $requiredDependencies'
+# Everything Prepare-Dependencies.ps1 downloads has to ship as well: rmlui did not until Dec 27, 2026, and an installed
+# 0.9.14-12p.1 could not configure its build. (The shipped set also has cppwinrt and native_prebuilt, made elsewhere.)
+$shippedDependencies = Get-QuotedList $buildInstaller '(?s)\$requiredDependencies\s*=\s*@\((.*?)\)' "'([^']+)'" `
+    'Build-Installer.ps1 $requiredDependencies'
+$prepareDependencies = Read-SourceFile (Join-Path $launcher 'Prepare-Dependencies.ps1') 'Prepare-Dependencies.ps1'
+$downloaded = @([regex]::Matches($prepareDependencies, "(?m)^\s*Name = '([^']+)'") | ForEach-Object { $_.Groups[1].Value })
+if ($downloaded.Count -lt 10) { Add-Failure 'Prepare-Dependencies.ps1: its dependency names could not be read; update Test-PinnedFacts.ps1.' }
+$unshipped = @($downloaded | Where-Object { $shippedDependencies -notcontains $_ })
+if ($unshipped.Count -gt 0) { Add-Failure "Build-Installer.ps1 `$requiredDependencies does not ship: $($unshipped -join ', ') (downloaded by Prepare-Dependencies.ps1)." }
 
 # --- The runtime assets copied beside a product: the host hashes exactly these names, so the build
 # --- script must publish every one of them or every product reports its support files as stale.
