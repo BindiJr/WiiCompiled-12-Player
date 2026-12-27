@@ -47,7 +47,7 @@ and their own controller. It was built for game nights with a room full of peopl
 
 ## Good to know
 
-- **Latest release:** [v0.9.14-12p.1](https://github.com/BindiJr/WiiCompiled-12-Player/releases/tag/v0.9.14-12p.1) (Dec 27, 2026, a beta).
+- **Latest release:** [v0.9.14-12p.2](https://github.com/BindiJr/WiiCompiled-12-Player/releases/tag/v0.9.14-12p.2) (Dec 27, 2026, a beta).
 - **Grand Prix and Time Trials** are 1 player and **online** is 1 to 2 players on one PC, as in the original
   game. The extra players are for VS races, Balloon Battle and Coin Runners.
 

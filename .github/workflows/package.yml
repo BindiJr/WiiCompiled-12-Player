@@ -341,5 +341,6 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --title "$TAG" \
               --verify-tag \
+              --notes-file docs/8-player/release-notes-draft.md \
               --generate-notes
           fi
