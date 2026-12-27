@@ -37,4 +37,4 @@ Already have an older version? Close the game and run the new setup. Your settin
 
 **Something broken?** Press F8 in the game to write a problem report, and attach it to an issue here.
 
-Built on [WiiCompiled](https://github.com/patchzyy/Wiicompiled) 0.9.14, plus its fixes up to December 26, 2026. This is a fan project and is not connected to Nintendo.
+Built on [WiiCompiled](https://github.com/patchzyy/Wiicompiled) 0.9.14, plus most of its later changes up to December 26, 2026. This is a fan project and is not connected to Nintendo.
