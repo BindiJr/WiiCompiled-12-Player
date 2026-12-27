@@ -80,6 +80,10 @@
 #include "hle_stubs.h"
 #include "runtime_config.h"
 #include "runtime_log.h"
+#include "log_paths.h"
+#if defined(__linux__)
+#include "linux_graphics_retry.h"
+#endif
 #include "runtime_product.h"
 #include "recomp_mod_loader.h"
 #include "problem_report.h"
@@ -267,14 +271,24 @@ const std::filesystem::path& GetRunLogDirectory() {
 #else
         const auto pid = static_cast<unsigned long>(::getpid());
 #endif
+#if defined(__linux__)
+        const auto secs = LinuxGraphicsRetry::RunStart();
+#else
         const auto now = std::chrono::system_clock::now();
         const auto secs = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
+#endif
 
         std::ostringstream name;
         name << (RuntimeProduct::IsRetroRewind() ? "retro_rewind" : "base")
              << "_" << secs << "_pid" << pid;
         const std::filesystem::path directory = logRoot / name.str();
         std::filesystem::create_directories(directory, ec);
+#if defined(__linux__)
+        // keep the first attempt's error separate from a terminal crash in the retried process
+        if (std::getenv(LinuxGraphicsRetry::Marker)) {
+            std::filesystem::rename(directory / "crash_summary.json", directory / "graphics_retry.json", ec);
+        }
+#endif
         return directory;
     }();
     return runDirectory;
@@ -285,17 +299,51 @@ ProcessTranscriptState& GetProcessTranscriptState() {
     return state;
 }
 
-void WriteProcessTranscriptChunk(ProcessTranscriptState& state, const char* data, size_t size) {
-    if (!state.enabled || !state.file || size == 0) {
-        return;
-    }
+const LogPaths::Filter& LogFilter() {
+    static const auto filter = [] {
+#if defined(_WIN32)
+        LogPaths::Filter paths(true);
+        if (const auto* home = _wgetenv(L"USERPROFILE"); home && *home) {
+            paths.AddHome(RuntimeConfigFile::PathToUtf8(home));
+            std::wstring shortPath(32768, L'\0');
+            const auto length = GetShortPathNameW(home, shortPath.data(), static_cast<DWORD>(shortPath.size()));
+            if (length && length < shortPath.size()) {
+                shortPath.resize(length);
+                paths.AddHome(RuntimeConfigFile::PathToUtf8(shortPath));
+            }
+        }
+#else
+        LogPaths::Filter paths(false);
+        if (const auto* home = std::getenv("HOME")) paths.AddHome(home);
+#endif
+        return paths;
+    }();
+    return filter;
+}
 
-    std::lock_guard<std::mutex> lock(state.fileMutex);
-    state.file.write(data, static_cast<std::streamsize>(size));
-    state.file.flush();
+void WriteProcessTranscriptChunk(ProcessTranscriptState& state, int mirrorFd, std::string_view chunk) {
+    if (chunk.empty()) return;
+
+    {
+        std::lock_guard<std::mutex> lock(state.fileMutex);
+        if (state.file) {
+            state.file << chunk;
+            state.file.flush();
+        }
+    }
+    while (mirrorFd >= 0 && !chunk.empty()) {
+#if defined(_WIN32)
+        const int written = _write(mirrorFd, chunk.data(), static_cast<unsigned int>(chunk.size()));
+#else
+        const ssize_t written = ::write(mirrorFd, chunk.data(), chunk.size());
+#endif
+        if (written <= 0) break;
+        chunk.remove_prefix(static_cast<size_t>(written));
+    }
 }
 
 void PumpTranscriptPipe(ProcessTranscriptState& state, int readFd, int mirrorFd) {
+    std::string pending;
     std::array<char, 4096> buffer{};
     for (;;) {
 #if defined(_WIN32)
@@ -303,31 +351,12 @@ void PumpTranscriptPipe(ProcessTranscriptState& state, int readFd, int mirrorFd)
 #else
         const ssize_t bytesRead = ::read(readFd, buffer.data(), buffer.size());
 #endif
-        if (bytesRead <= 0) {
-            break;
-        }
+        if (bytesRead <= 0) break;
 
-        if (mirrorFd >= 0) {
-            size_t offset = 0;
-            while (offset < static_cast<size_t>(bytesRead)) {
-#if defined(_WIN32)
-                const int written = _write(mirrorFd,
-                                           buffer.data() + offset,
-                                           static_cast<unsigned int>(static_cast<size_t>(bytesRead) - offset));
-#else
-                const ssize_t written = ::write(mirrorFd,
-                                                buffer.data() + offset,
-                                                static_cast<size_t>(bytesRead) - offset);
-#endif
-                if (written <= 0) {
-                    break;
-                }
-                offset += static_cast<size_t>(written);
-            }
-        }
-
-        WriteProcessTranscriptChunk(state, buffer.data(), static_cast<size_t>(bytesRead));
+        const std::string_view bytes(buffer.data(), static_cast<size_t>(bytesRead));
+        WriteProcessTranscriptChunk(state, mirrorFd, LogFilter().Read(bytes, pending));
     }
+    WriteProcessTranscriptChunk(state, mirrorFd, LogFilter().Clean(pending));
 }
 
 #if defined(_WIN32)
@@ -465,35 +494,43 @@ void InitializeProcessTranscript(int argc, char** argv) {
         return;
     }
 
+    // initialize before registering the exit handler, which also filters fatal diagnostics
+    const auto& filter = LogFilter();
     const std::filesystem::path path = GetRunLogDirectory() / "console.log";
-    state.file.open(path, std::ios::out | std::ios::trunc | std::ios::binary);
-    if (!state.file) {
-        return;
-    }
-
-    state.enabled = true;
-    state.path = path;
-
-#if defined(_WIN32)
-    const unsigned long pid = ::GetCurrentProcessId();
-#else
-    const auto pid = static_cast<unsigned long>(::getpid());
+    auto mode = std::ios::trunc;
+#if defined(__linux__)
+    const char* retry = std::getenv(LinuxGraphicsRetry::Marker);
+    if (retry) mode = std::ios::app;
 #endif
-
-    const std::string setupVersion = ReadInstalledSetupVersion();
-
-    {
-        std::lock_guard<std::mutex> lock(state.fileMutex);
+    // keep filtering the console even if the log directory is unwritable
+    state.file.open(path, std::ios::out | mode | std::ios::binary);
+    if (state.file) {
+        state.path = path;
+#if defined(_WIN32)
+        const unsigned long pid = ::GetCurrentProcessId();
+#else
+        const auto pid = static_cast<unsigned long>(::getpid());
+#endif
+        const std::string setupVersion = ReadInstalledSetupVersion();
+#if defined(__linux__)
+        if (retry) {
+            const auto* signal = std::strchr(retry, ':');
+            state.file << "\n[runtime] graphics startup failed";
+            if (signal) state.file << " with " << filter.Clean(signal + 1);
+            state.file << ", retrying without implicit Vulkan layers\n";
+        }
+#endif
         state.file << "[runtime] WiiCompiled "
                    << (setupVersion.empty() ? "version unknown" : setupVersion) << "\n";
         state.file << "[runtime] process transcript started\n";
         state.file << "[runtime] pid=" << pid << "\n";
-        state.file << "[runtime] argv=";
-        for (int i = 0; i < argc; ++i) {
-            if (i != 0) {
+        // omit the executable path, which can use the windows ansi code page
+        state.file << "[runtime] args=";
+        for (int i = 1; i < argc; ++i) {
+            if (i != 1) {
                 state.file << ' ';
             }
-            state.file << argv[i];
+            state.file << filter.Clean(argv[i]);
         }
         state.file << "\n";
         state.file.flush();
@@ -536,8 +573,7 @@ void InitializeProcessTranscript(int argc, char** argv) {
             CloseFileDescriptor(state.savedStderrFd);
             state.savedStderrFd = -1;
         }
-        state.enabled = false;
-        state.file.close();
+        if (state.file.is_open()) state.file.close();
     };
 
     if (!InstallTranscriptPipe(state.stdoutPipeReadFd, state.stdoutPipeWriteFd, GetFileDescriptor(stdout)) ||
@@ -546,6 +582,7 @@ void InitializeProcessTranscript(int argc, char** argv) {
         return;
     }
 
+    state.enabled = true;
     state.stdoutThread = std::thread([&state]() {
         PumpTranscriptPipe(state, state.stdoutPipeReadFd, state.savedStdoutFd);
     });
@@ -605,12 +642,10 @@ void ShutdownProcessTranscript() {
         state.savedStderrFd = -1;
     }
 
-    {
-        std::lock_guard<std::mutex> lock(state.fileMutex);
+    if (state.file.is_open()) {
         state.file << "\n[runtime] process transcript ended\n";
-        state.file.flush();
+        state.file.close();
     }
-    state.file.close();
     state.enabled = false;
 }
 
@@ -804,7 +839,7 @@ void WriteFatalLogImpl(std::string_view reason, std::string_view extraDetails = 
     out << "[runtime] game: " << GuestRegion::CurrentFacts().gameId << std::endl;
     out << "[runtime] entry: " << (g_lastEntryLabel.empty() ? "<unknown>" : g_lastEntryLabel) << std::endl;
     if (!extraDetails.empty()) {
-        out << "[runtime] details: " << extraDetails << std::endl;
+        out << "[runtime] details: " << LogFilter().Clean(extraDetails) << std::endl;
     }
     if (missingGuestTarget) {
         out << "[runtime] guest jump target: 0x" << std::hex << std::uppercase
@@ -848,7 +883,7 @@ void WriteFatalLogImpl(std::string_view reason, std::string_view extraDetails = 
 
     out.flush();
     RT_LOG(RT_TAG_RUNTIME) << "crash artifacts written to "
-                           << RuntimeConfigFile::PathToUtf8(runDirectory) << std::endl;
+                           << LogFilter().Clean(RuntimeConfigFile::PathToUtf8(runDirectory)) << std::endl;
 
     // A problem report on the desktop too (problem_report.h), once per process: report.txt only, with
     // the log folders' paths; copying the logs waits for the player's "Report on GitHub" (audit B5).
@@ -984,9 +1019,9 @@ void WriteCrashSummary(std::string_view category, std::string_view details) {
     std::string json;
     json.reserve(details.size() + 256);
     json.append("{\"schema\":1,\"category\":");
-    AppendJsonString(json, category.empty() ? std::string_view("a fatal error occurred") : category);
+    AppendJsonString(json, LogFilter().Clean(category.empty() ? "a fatal error occurred" : category));
     json.append(",\"details\":");
-    AppendJsonString(json, details.substr(0, std::min(details.size(), kMaxPopupDetails)));
+    AppendJsonString(json, LogFilter().Clean(details).substr(0, kMaxPopupDetails));
     json.append(",\"gameId\":");
     const char* gameId = GuestRegion::CurrentFacts().gameId;
     AppendJsonString(json, gameId != nullptr ? std::string_view(gameId) : std::string_view());
@@ -1523,6 +1558,10 @@ void StartNativeCrashTest() {
     }
 }
 #else
+#if defined(__linux__)
+LinuxGraphicsRetry g_graphicsRetry;
+#endif
+
 // POSIX counterpart to SehLogger above. Unlike Windows' AddVectoredExceptionHandler, which lets
 // GuestFlat and this module each install their own handler and defensively re-check each other,
 // sigaction only allows one handler per signal - the second registration replaces the first
@@ -1581,6 +1620,10 @@ void PosixMemoryFaultHandler(int sig, siginfo_t* info, void* ucontextVoid) {
         return;
     }
 
+#if defined(__linux__)
+    g_graphicsRetry.OnFault(sig);
+#endif
+
     // Guard against re-entrancy: if we crash while reporting, don't recurse.
     static std::atomic_flag s_inCrashHandler = ATOMIC_FLAG_INIT;
     if (s_inCrashHandler.test_and_set()) {
@@ -1626,6 +1669,9 @@ void InstallPosixMemoryFaultHandler() {
 #endif
 
 void AbortSignalHandler(int signum) {
+#if defined(__linux__)
+    g_graphicsRetry.OnFault(signum);
+#endif
     // Guard against re-entrancy if multiple aborts are raised in quick succession
     if (g_abortSignalHandled.test_and_set()) {
         std::_Exit(EXIT_FAILURE);
@@ -1695,6 +1741,9 @@ static void AtExitHandler() {
 
 // Global terminate handler for uncaught exceptions
 static void TerminateHandler() {
+#if defined(__linux__)
+    g_graphicsRetry.Disarm();
+#endif
     SteamInputLayout::Release();
     // Skip detailed dump if already reported
     if (g_fatalErrorReported.load(std::memory_order_acquire)) {
@@ -1969,8 +2018,16 @@ int RuntimeMain(int argc, char** argv) {
         // SDL_JOYSTICK_RAWINPUT=0 turns it off again.
         SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_RAWINPUT, "1", SDL_HINT_DEFAULT);
 
+#if defined(__linux__)
+        auto& transcript = GetProcessTranscriptState();
+        g_graphicsRetry.Arm(argv, {transcript.savedStdoutFd, transcript.stdoutPipeWriteFd},
+                            {transcript.savedStderrFd, transcript.stderrPipeWriteFd});
+#endif
         RuntimeCrash::LogStartupStep("window and graphics setup starts");
         const AuroraInfo auroraInfo = aurora_initialize(0, nullptr, &auroraConfig);
+#if defined(__linux__)
+        g_graphicsRetry.Disarm();
+#endif
         RuntimeCrash::LogStartupStep("window and graphics setup done");
 #if defined(_WIN32)
         if (backend == "vulkan") {

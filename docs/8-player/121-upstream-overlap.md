@@ -36,9 +36,9 @@ measuring again: `AURORA_FIFO_BATCH=1` and `MKW_GX_FIFO_RING=1`.
 | Clearing uniform memory | `recording.cpp` `map`: zeroes each block, then writes it | ded04df `map_uninitialized`: writes it, clears the tail | Room checks for 12 screens (kept either way) | Theirs saves the worker 0.08 ms at 12, level at 8 (below) | **theirs, switched here** (`AURORA_UNIFORM_NOCLEAR=0`: ours) |
 | Building the pipeline key | `AURORA_PIPE_INCREMENTAL`, `AURORA_PIPE_FRONT`: only what changed | `populate_pipeline_config`, all of it | The reuse; check modes | [33](33-draw-replay.md) | keep ours: theirs is the plain path ours skips |
 | Hashing long keys | `hash.hpp`: the secret is kept per seed | rebuilt on each call | The reuse, same hashes | Within noise ([36](36-performance-attempts.md)) | keep ours: same result, less work |
-| Plain I8 textures | `texture_convert.cpp`, then a copy | ded04df: straight into upload staging | Nothing | Never; matters while loading, not in a race | not measured: no loading benchmark |
-| Which uploads an op copies | `recording.cpp`: each op lists the whole frame's | ded04df: only the new ones | Nothing | Never; matters while loading | not measured: no loading benchmark |
-| Draw constants per draw | `pipeline.cpp` `render`: all of them on a change | ded04df: only the word that moved | Nothing | Never; render worker only, which has room | not measured |
+| Plain I8 textures | `texture_convert.cpp`, then a copy | ded04df: straight into upload staging | Nothing | No gain in loading, render worker 0.56 ms slower at 12 ([123](123-upstream-dec26.md)) | keep ours (`AURORA_I8_DIRECT=1` tries theirs) |
+| Which uploads an op copies | `recording.cpp`: each op lists the whole frame's | ded04df: only the new ones | Nothing | A tie, races and loading ([123](123-upstream-dec26.md)) | **theirs, taken in U7** (`AURORA_UPLOAD_DELTAS=0`: ours) |
+| Draw constants per draw | `pipeline.cpp` `render`: all of them on a change | ded04df: only the word that moved | Nothing | A tie at 12 ([123](123-upstream-dec26.md)) | **theirs, taken in U7** (`AURORA_SHORT_IMMEDIATES=0`: ours) |
 | Staging sizes | `resources.hpp`, `frame.cpp` `grow_uniform_buffers` | fixed 24/5/2/8 MiB | 12 screens don't fit in theirs | An overrun at 8 screens ([06](06-eight-view-mode.md)) | keep ours: needed |
 
 ### Render worker, interpolation, presenting
@@ -47,7 +47,7 @@ measuring again: `AURORA_FIFO_BATCH=1` and `MKW_GX_FIFO_RING=1`.
 |---|---|---|---|---|---|
 | Render queue | `render_worker.cpp` ring | the same code (a1c5dfc) | Busy counters | [120](120-upstream-dec22.md) | **theirs, taken in U6** |
 | Command lists | `recording.cpp` pool | allocated and freed every frame | The pool: up to 11 ms saved on a first start | [B19](40-backlog-history.md), Dec 9 | keep ours: needed at 9-12 screens |
-| Ops with nothing to draw | skipped | ded04df encodes them, for its upload lists | Goes with our upload lists | With ded04df | keep ours unless the upload lists change |
+| Ops with nothing to draw | skipped | ded04df encodes them, for its upload lists | Goes with our upload lists | A tie, with the lists ([123](123-upstream-dec26.md)) | **theirs, taken in U7** with the upload lists |
 | Dawn from several threads | `gpu.cpp`, the device lock always asked for | asked for when offered (7e16cfe) | `AURORA_DEVICE_LOCK=0` | - | keep ours: same behaviour |
 | Frame interpolation | `frame_interpolation.cpp`: 30 to 60 as well, room checks | 60 to 120 and up | 30 fps races, 8-12 screens | [28](28-wild-performance-ideas.md) | keep ours: needed |
 | Hidden test window | presents to it | ded04df: skips it | Test runs measure the real work | [101](101-upstream-dec18.md) | keep ours: theirs hides work from timing |
@@ -61,7 +61,7 @@ measuring again: `AURORA_FIFO_BATCH=1` and `MKW_GX_FIFO_RING=1`.
 | Disc reads | `dvd.cpp` | the same, other names for addresses | Mod checks | - | the same code |
 | Movies | `thp_decode.cpp` | the same code | One log line | 3.15 to 1.11 ms of game thread ([120](120-upstream-dec22.md)) | **theirs, taken in U6** |
 | setting.txt | `nand_settings.h` `ReadSettled` | `Read` once | Tries again when a virus scan holds the file | - | keep ours: fixes a failure we saw |
-| Voice updates | `snd_voice_native.cpp`, native | the translated game code | Native; check mode | 0.4-1 ms at 8 (Dec 4); a tie now (below) | keep ours; could be retired |
+| Voice updates | `snd_voice_native.cpp`, native | the translated game code | Native; check mode | 0.4-1 ms at 8 (Dec 4); a tie now, same memory left behind ([123](123-upstream-dec26.md)) | **theirs, ours removed in U7** |
 | Voice blocks after the mix | `audio.cpp` `PrefetchAxParamBlocks` | nothing | The prefetch | About 0.6 ms of misses (Dec 5) | keep ours: theirs has no counterpart |
 | Int-to-float in translated code | `FlatGuestMemory.cs` split loads | one 8-byte load | Avoids a CPU stall | [98](98-upstream-dec13.md) | keep ours: theirs has no counterpart |
 | Indirect calls | `IndirectDispatchSite` | the same code | `--no-indirect-call-cache` | [98](98-upstream-dec13.md) | the same code (taken in U3) |

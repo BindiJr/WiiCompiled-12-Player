@@ -142,7 +142,6 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_RESULTS_EXPORT` | kill |  | `runtime/src/hle/results_export.cpp` (0 = no Results folder files after each race; doc 94) |
 | `MKW_PAD_WIRELESS_FRIENDLY` | opt-in |  | `runtime/src/hle/input/pad_health.cpp` |
 | `MKW_RACE_STATS` | kill |  | `runtime/src/hle/race_stats.cpp` (0 = no race stats files; on by default, written under `UserData/Stats` after each race; `probe` also logs raw hook arguments; doc 114) |
-| `MKW_SND_NATIVE_VOICE` | opt-in |  | `runtime/src/hle/audio/snd_voice_native.cpp:54` |
 | `MKW_BOOT_SECTION` | test | yes | `runtime/src/hle/boot_race.cpp:80` |
 | `MKW_EIGHT_VIEW_PADS_CPU` | test | yes | `runtime/src/hle/eight_view/pads.part.h:78` |
 | `MKW_EIGHT_VIEW_SPECTATE` | test |  | `runtime/src/hle/eight_view/screens.part.h:203` |
