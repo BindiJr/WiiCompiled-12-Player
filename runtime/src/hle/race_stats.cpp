@@ -279,8 +279,9 @@ void Sample() {
         Totals& t = g.t[r];
         const uint8_t place = ip.Position().Get();
         if (place != 0 && place != t.lastPlace) { // raw: every change is an event
-            if (t.lastPlace != 0) Add(kPlace, r, 0xFF, 0, t.lastPlace);
-            t.lastPlace = place;
+            const uint8_t old = t.lastPlace;
+            t.lastPlace = place; // first: Add reads it as the event's place (until Dec 27, 2026 "p" was the old place too)
+            if (old != 0) Add(kPlace, r, 0xFF, 0, old);
         }
         if (place != 0 && !t.finished) { // counted: only a place held for kPlaceHold steps
             if (place != t.candPlace) {
