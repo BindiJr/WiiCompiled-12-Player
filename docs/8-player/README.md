@@ -138,6 +138,7 @@ not reused or renumbered.
 | [121](121-upstream-overlap.md) | Where we and upstream overlap | Every engine part both sides solved, whose we use and why, and timing of the undecided ones (draw batching, ring FIFO, uniforms not zeroed, their array reuse, their voice path) | done on `w/upstream-overlap`, not merged: one part switched to theirs |
 | [122](122-toadette-hair-flicker.md) | Toadette's braids flickering onto other screens | Models loaded with a driver had view rings for 4 screens; now one per screen (B9's missed case). How it was found, and why U6 needs it | done on `w/flicker-12`, not merged |
 | [123](123-upstream-dec26.md) | Upstream round U7 | Faster warm starts, full-screen overlays at every window shape, the fall wipe and course camera fixes that came with it; our voice code removed; three leftover pieces of ded04df timed, two taken | done on `w/upstream-u7`, not merged |
+| [125](125-race-recorder.md) | Race recorder | Every finished race kept beside its race log so it can be run again: the file, what is in it and why, how errors are handled, checks; no viewer yet |
 
 Other files here: `aurora-buffer-sizes.patch` and `aurora-render-worker-busy.patch` (aurora patches kept for
 reference), `51-mod-support-poc/` (proof-of-concept scripts for doc 51), no `images/` folder: game screenshots are kept out of the repo since Dec 10, 2026 (docs name the picture that was there).
