@@ -59,7 +59,7 @@ int main() {
     {
         Guest guest(8);
         guest.words[kThread + task_queue::kDoneQueueOffset] = 0x80003000u;
-        Expect(!guest.Idle(), "a done queue waits for a message");
+        Expect(guest.Idle(), "a done queue is the caller's to tell, not work");
     }
     {
         Guest guest(8);

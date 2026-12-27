@@ -220,8 +220,8 @@ PPC_NATIVE_OVERRIDE_VOID(80242D7C, TaskThread_run_HLE_80242d7c, (CpuContext* ctx
 // Doing the load at the request leaves the queue empty, and the caller's wait loop ends at once.
 // From patchzyy/Wiicompiled pull requests #518 (ArchiveMgr::LoadArchiveAsync, 80540038) and #511
 // (System::LoadDvdFile's worker, 8000B53C), both by veygax: one hook for the two of them here. Ours: the switch, the
-// log, and the queue is used as before when it holds other work (the order stays the game's) or has a done queue
-// (which this path would not write to; neither loader's thread has one).
+// log, the queue is used as before when it holds other work (the order stays the game's), and the thread's done queue,
+// which the archive loader has, gets its message as from the worker.
 // MKW_SYNC_LOADS=1 turns it on. MKW_LOAD_LOG=1 logs every such request, on or off.
 namespace {
 
@@ -256,6 +256,26 @@ bool TaskThreadIdle(uint32_t taskThread)
         [](uint32_t address, uint32_t size) { return Memory::Contains(address, size); });
 }
 
+// Why a request was queued, for the log: the done queue, and the first job slot still taken.
+void LogQueued(const char* kind, uint32_t arg, uint32_t taskThread)
+{
+    const uint32_t jobs = Memory::Read32(taskThread + task_queue::kJobsOffset);
+    const uint32_t count = Memory::Read32(taskThread + task_queue::kJobCountOffset);
+    uint32_t taken = 0, first = count, callback = 0;
+    for (uint32_t i = 0; i < count && i < 64; ++i) {
+        const uint32_t cb = Memory::Read32(jobs + i * task_queue::kJobSize + task_queue::kJobCallbackOffset);
+        if (cb != 0) {
+            if (taken++ == 0) {
+                first = i;
+                callback = cb;
+            }
+        }
+    }
+    RT_LOGF(RT_TAG_HLE, "load: %s %u queued at %.2f ms (thread %08X, done queue %08X, %u of %u jobs taken, first %u: %08X)\n",
+            kind, arg, LoadNowMs(), taskThread, Memory::Read32(taskThread + task_queue::kDoneQueueOffset), taken, count,
+            first, callback);
+}
+
 } // namespace
 
 // EGG::TaskThread::Request(taskThread, callback, arg, token): 1 when the job was taken.
@@ -271,11 +291,13 @@ extern "C" void TaskThread_Request_80242c18(CpuContext* ctx)
         MKW_GUEST_NEXT(80242C18)(ctx);
         return;
     }
+    const uint32_t taskThread = ctx->gpr[3];
     const uint32_t arg = ctx->gpr[5];
+    const uint32_t token = ctx->gpr[6];
     const char* const kind = callback == s_loadArchive ? "archive" : "disc file";
     if (!SyncLoadsOn() || s_modRequest || !TaskThreadIdle(ctx->gpr[3])) {
         if (LoadLogOn()) {
-            RT_LOGF(RT_TAG_HLE, "load: %s %u queued at %.2f ms\n", kind, arg, LoadNowMs());
+            LogQueued(kind, arg, ctx->gpr[3]);
         }
         MKW_GUEST_NEXT(80242C18)(ctx);
         return;
@@ -285,6 +307,13 @@ extern "C" void TaskThread_Request_80242c18(CpuContext* ctx)
         CpuContextScope scope(ctx);
         ctx->gpr[3] = arg;
         InvokeIndirectCpu(callback, ctx); // (through the registry: a mod's version of the loader still runs)
+    }
+    if (const uint32_t doneQueue = Memory::Read32(taskThread + kTaskDoneQueueOffset); doneQueue != 0) {
+        CpuContextScope scope(ctx);
+        ctx->gpr[3] = doneQueue;
+        ctx->gpr[4] = token;
+        ctx->gpr[5] = 0; // OS_MESSAGE_NOBLOCK, as TaskThread_run
+        InvokeIndirectCpu(MKW_ADDR(kOsSendMessage), ctx);
     }
     Audio_HLE_PollDeferred();
     ctx->gpr[3] = 1u;

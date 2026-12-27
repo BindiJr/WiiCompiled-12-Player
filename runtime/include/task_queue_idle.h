@@ -12,15 +12,12 @@ constexpr uint32_t kDoneQueueOffset = 0x54u;
 constexpr uint32_t kJobCallbackOffset = 0x00u;
 constexpr uint32_t kJobSize = 0x18u;
 
-// No job waiting or running (a running job keeps its callback until ClearTaskJob), and no queue to tell when one is
-// done. False when the thread or its jobs can't be read.
+// No job waiting or running (a running job keeps its callback until ClearTaskJob). A done queue doesn't matter here:
+// the archive loader's thread has one, and the caller tells it as the worker would. False when the thread or its jobs can't be read.
 // read32(address) -> uint32_t; contains(address, size) -> bool.
 template <typename Read32, typename Contains>
 bool Idle(uint32_t taskThread, Read32&& read32, Contains&& contains) {
     if (taskThread == 0 || !contains(taskThread + kJobsOffset, 0x0Cu)) {
-        return false;
-    }
-    if (read32(taskThread + kDoneQueueOffset) != 0) {
         return false;
     }
     const uint32_t jobs = read32(taskThread + kJobsOffset);
