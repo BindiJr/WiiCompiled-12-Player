@@ -115,8 +115,13 @@ Six of the 12-player races each had one touch of the mouse or keyboard during th
 same worker difference (3.76 and 3.90, +0.14).
 
 Frame rate the same. The worker's extra time is mostly in its end-of-frame step (+0.09 at 12, +0.05 at 8), and the game
-thread waits 0.06 / 0.04 ms longer at the start of a frame. The worker's own CPU time is almost level (12 players 3.90 and
-3.91, 8 players 2.42 and 2.42), so little of it is extra work: the "busy" clock also counts time the worker is held up.
+thread waits 0.06 / 0.04 ms longer at the start of a frame. The worker's whole CPU time is almost level
+(12 players 3.90 and 3.91, 8 players 2.42 and 2.42), but that includes spinning while it waits for new work, so it does
+not tell extra work from waiting.
+
+Looked at and ruled out without a race: the surface format (BGRA8 on both), draw counts, the voice code (worker time the
+same with the switch each way), and the trained build profile (the same aurora functions keep their counts on both sides;
+only `build_shader_info`, about 20 calls a frame, loses them).
 
 Not the palette fix (`74784878`), the first suspect. One build with the fix and the palette code from before it, six
 12-player and six 8-player races each, quiet PC (Dec 27, 6:17-6:57 AM):
