@@ -88,6 +88,8 @@ player (at least 4).
 | 3 players + 9 CPUs, Luigi Circuit, on 1 screen | exact (13,303 ticks; 6.6 KB) * |
 | Coin Runners, 12 players, on 1 screen | exact (11,205 ticks; 13 KB) |
 | **Four races in a row**, 5 players + 7 CPUs, each from its own file, on 1 screen | first run: races 2-4 parted as the first player finished (the CPU holders' left-over inputs). With those in the file: all four exact, one of them 123,288 ticks (33 KB) |
+| The recorder branch built alone, a race of 12 CPU-driven karts, its file played on the build with playback | saved (2.3 KB); exact on 1 and 4 screens. Its scripted races need switches only the playback branch has |
+| Four races in a row with 12 humans | not finished: a scripted driver got stuck in race 2 and the time ran out |
 | A race with a pause in it, 6 players + 6 CPUs, on 1 screen | exact (13,355 ticks) |
 | Quit from the pause menu, 5 races in a row | each recording dropped, no file, the next race starts |
 | No memory, over the limit, disk nearly full, a failed write (all by `MKW_TEST_RACE_REPLAY_FAIL`) | no race file, the race log is there, the game goes on |
