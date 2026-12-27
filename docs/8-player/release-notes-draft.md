@@ -5,7 +5,7 @@ This is a beta. It passed the automatic checks, but it hasn't had many real game
 ## What you need
 
 - A Windows 10 or 11 PC with about 20 GB free. More players need a faster PC.
-- Your own Mario Kart Wii disc image (USA version, unmodified). There is no Nintendo code or game data in this download.
+- Your own unmodified Mario Kart Wii disc image. The USA version is the one tested; European and Japanese discs should install too. There is no Nintendo code or game data in this download.
 - A controller for each player. Xbox, DualSense and Switch Pro pads are supported.
 
 ## How to install
