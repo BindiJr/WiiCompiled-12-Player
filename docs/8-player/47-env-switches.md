@@ -164,6 +164,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_EXTRA_PADS_FROM_PORT1` | test |  | `runtime/src/hle/input/pad.cpp:739` |
 | `MKW_HUMAN_PLAYERS` | test |  | `runtime/src/hle/boot_race.cpp:120` |
 | `MKW_MENU_BOOT` | test | yes | `runtime/src/hle/boot_menu.cpp` (T5: boot the multiplayer menus and walk them to a page; implies `MKW_SOLO_TESTING=1`. Pages: `connect`, `characters`, `karts`, `rules`, `cups`, `race`, `results`, and for previews (doc 92) `vsbattle`, `mode`, `teams`, `checkteams`, `drift`, `courses` or `page:<id>`: port 1 stops there, the stand-ins' picks made) |
+| `MKW_SYNC_LOADS` | opt-in |  | `runtime/src/hle/task_thread.cpp` (1 = archives and disc files load at the request, not a frame each on the worker thread; backlog 4o11) |
 | `MKW_MENU_LAYOUT_DATA` | opt-in | no | `runtime/src/hle/eight_view/menu_layout_data.cpp` (doc 92 section 7: the menus load our own control files from the menu archives when they are there; build them with `tools/ui-assets/build_ui_assets.py` into a folder `MKW_MODS_DIR` loads. Prototype: players 5-12's team buttons from `TeamSelect_12.brctr`) |
 | `MKW_MENU_RULES` | test | yes | `runtime/src/hle/boot_menu.cpp` (the license's VS rules for `MKW_MENU_BOOT`: `cpu=none,cc=150,items=frantic,vehicles=all,courses=choose,course=0x0D`) |
 | `MKW_MINIMAP_9P` | test | no | `hle/eight_view/hud.part.h` (`1` = draw the minimap where it is off: 9 players on one TV, and races with a cup twist: doc 117) |
@@ -218,6 +219,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_PACE_TRACE` | diagnostic |  | `runtime/src/hle/vi.cpp` (N = for N frames of a 30 fps race, where the game thread slept and when it handed over; plus late presents per second) |
 | `MKW_FRAME_TRACE` | diagnostic |  | `runtime/src/perf_stats.cpp:142` |
 | `MKW_GUEST_HEAP_CHECK` | diagnostic | yes | `runtime/src/hle/eight_view/heap_check.part.h:38` |
+| `MKW_LOAD_LOG` | diagnostic |  | `runtime/src/hle/task_thread.cpp` (1 = one line per archive or disc file the game asks for, with the time) |
 | `MKW_LOD_STUDY` | diagnostic |  | `runtime/src/hle/lod_study.cpp:62` |
 | `MKW_LOD_STUDY_DIR` | diagnostic |  | `runtime/src/hle/lod_study.cpp:98` |
 | `MKW_PAD_HEALTH` | diagnostic |  | `runtime/src/hle/input/pad_health.cpp` |

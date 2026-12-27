@@ -4,6 +4,11 @@
 #include "memory.h"
 #include "runtime_log.h"
 #include "hle/mkw/guest_addresses.h"
+#include "env_switches.h"
+#include "guest_function_imports.h"
+#include "task_queue_idle.h"
+
+#include <chrono>
 
 namespace {
 
@@ -208,3 +213,84 @@ extern "C" void TaskThread_run_HLE_80242d7c(CpuContext* ctx) {
     }
 }
 PPC_NATIVE_OVERRIDE_VOID(80242D7C, TaskThread_run_HLE_80242d7c, (CpuContext* ctx), (ctx));
+
+// --- Loads without a wait of a whole frame per file (backlog 4o11) ---
+// The game queues each archive or disc file on a worker thread and draws frames until the queue is empty, so a file
+// that takes under a millisecond still costs a frame (a 12-player VS race loads about 27, one after the other).
+// Doing the load at the request leaves the queue empty, and the caller's wait loop ends at once.
+// From patchzyy/Wiicompiled pull requests #518 (ArchiveMgr::LoadArchiveAsync, 80540038) and #511
+// (System::LoadDvdFile's worker, 8000B53C), both by veygax: one hook for the two of them here. Ours: the switch, the
+// log, and the queue is used as before when it holds other work (the order stays the game's) or has a done queue
+// (which this path would not write to; neither loader's thread has one).
+// MKW_SYNC_LOADS=1 turns it on. MKW_LOAD_LOG=1 logs every such request, on or off.
+namespace {
+
+bool SyncLoadsOn()
+{
+    static const bool s_on = [] {
+        const char* v = EnvSwitches::Get("MKW_SYNC_LOADS");
+        return v != nullptr && v[0] == '1';
+    }();
+    return s_on;
+}
+
+bool LoadLogOn()
+{
+    static const bool s_on = [] {
+        const char* v = EnvSwitches::Get("MKW_LOAD_LOG");
+        return v != nullptr && v[0] == '1';
+    }();
+    return s_on;
+}
+
+double LoadNowMs()
+{
+    static const auto s_start = std::chrono::steady_clock::now();
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s_start).count();
+}
+
+bool TaskThreadIdle(uint32_t taskThread)
+{
+    return task_queue::Idle(
+        taskThread, [](uint32_t address) { return Memory::Read32(address); },
+        [](uint32_t address, uint32_t size) { return Memory::Contains(address, size); });
+}
+
+} // namespace
+
+// EGG::TaskThread::Request(taskThread, callback, arg, token): 1 when the job was taken.
+extern "C" void TaskThread_Request_80242c18(CpuContext* ctx)
+{
+    static const uint32_t s_loadArchive = MKW_GADDR(80540038); // ArchiveMgr::LoadArchiveAsync(source)
+    static const uint32_t s_loadDvdFile = MKW_GADDR(8000B53C); // System::LoadDvdFile's worker
+    // A mod with a Request of its own keeps it.
+    static const bool s_modRequest = GuestFunctions::NextTranslation(MKW_GADDR(80242C18)) !=
+                                     GuestFunctions::BaseTranslation(MKW_GADDR(80242C18));
+    const uint32_t callback = ctx->gpr[4];
+    if (callback != s_loadArchive && callback != s_loadDvdFile) {
+        MKW_GUEST_NEXT(80242C18)(ctx);
+        return;
+    }
+    const uint32_t arg = ctx->gpr[5];
+    const char* const kind = callback == s_loadArchive ? "archive" : "disc file";
+    if (!SyncLoadsOn() || s_modRequest || !TaskThreadIdle(ctx->gpr[3])) {
+        if (LoadLogOn()) {
+            RT_LOGF(RT_TAG_HLE, "load: %s %u queued at %.2f ms\n", kind, arg, LoadNowMs());
+        }
+        MKW_GUEST_NEXT(80242C18)(ctx);
+        return;
+    }
+    const double startMs = LoadLogOn() ? LoadNowMs() : 0.0;
+    {
+        CpuContextScope scope(ctx);
+        ctx->gpr[3] = arg;
+        InvokeIndirectCpu(callback, ctx); // (through the registry: a mod's version of the loader still runs)
+    }
+    Audio_HLE_PollDeferred();
+    ctx->gpr[3] = 1u;
+    if (LoadLogOn()) {
+        RT_LOGF(RT_TAG_HLE, "load: %s %u done at once at %.2f ms, took %.2f ms\n", kind, arg, startMs,
+                LoadNowMs() - startMs);
+    }
+}
+REGISTER_NATIVE_WRAPPER_AS(0x80242C18, TaskThread_Request_80242c18, "TaskThread_Request_80242c18");
