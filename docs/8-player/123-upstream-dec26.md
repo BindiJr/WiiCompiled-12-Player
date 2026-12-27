@@ -198,4 +198,12 @@ at 8 players, since 12 shows no difference, nor on a cold start.
 
 ## Checks
 
-@CHECKS@
+On the final build (Dec 27, main `f2d138be`, aurora `43c6d72`):
+
+- **Checks:** M8, M12, B8, C12, FE12, FEDEMO, FETV9, LATEJOIN12 and HOPTV8 pass, 9 of 9.
+- **Pictures against main:** 0 pixels different at 1, 4 and 12 players and 6+6. Before the two defaults were switched on, also
+  at 2, 8 and 2+2, with the three pieces off and with all three on.
+- **Tests:** `Test-Platform.ps1` passes (57 platform, 243 graphics; 3 benchmarks are always off), translator 1421 of 1421.
+
+Not tested: the two new defaults timed together (each was a tie alone), a whole race by hand, the credits, a graphics card
+that fails to start (upstream's retry), and Linux.
