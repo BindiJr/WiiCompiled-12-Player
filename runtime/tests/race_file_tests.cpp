@@ -24,6 +24,7 @@ int main() {
     Input a{}, b{};
     b[0] = 7, b[19] = 0xFF;
     s.Humans(0xFFF);
+    s.Held(4, 1, b);
     s.InputChange(3, a, b);
     s.InputChange(3, b, b); // nothing changed: nothing written
     const uint32_t size = s.Size();
@@ -51,6 +52,7 @@ int main() {
         Expect(p.inputs.size() == 2 && p.inputs[0].step == 0 && p.inputs[0].racer == 3 && p.inputs[0].input == b &&
                    p.inputs[1].step == 500 && p.inputs[1].input == a, what); // (whole again from what changed)
         Expect(p.before.size() == 1 && p.before[0].step == 500 && p.before[0].input == Input{}, what);
+        Expect(p.held.size() == 1 && p.held[0].racer == 4 && p.held[0].step == 1 && p.held[0].input == b, what);
         Expect(p.second.size() == 1 && p.second[0].first == 500 && p.second[0].second == 0xFFFFFFFF00000001ull, what);
         Expect(p.fars.size() == 1 && p.fars[0].which == 11 && p.fars[0].value == 1 && p.coins.size() == 1 && p.coins[0].which == 99, what);
         Expect(p.hashes.size() == 1 && p.hashes[0].second == 0xBEEFu && p.endStep == 69999, what);

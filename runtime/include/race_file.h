@@ -45,6 +45,8 @@ enum Kind : uint8_t {
     kFar,       // u8 racer, u8: a CPU's driver went far from every camera (1) or came near (0); one-screen races
     kCoins,     // u8 group, u8: a coin group hidden on every screen (1) or not (0); Coin Runners
     kHash,      // u16: the state hash as the step began
+    kHeld,      // u8 racer, u8 0 or 1, 20 bytes: as the race started, its CPU holder's input (0) or the one before (1). A
+                // player's kart reads it for one step as they finish, and it is left over from the race before
     kEnd,       // varint step: the race was let go on this step
 };
 
@@ -107,6 +109,13 @@ public:
     void Before(uint32_t racer, const Input& input) {
         Begin(kBefore);
         Raw(racer, 1);
+        for (const uint8_t b : input) {
+            Raw(b, 1);
+        }
+    }
+    void Held(uint32_t racer, uint32_t last, const Input& input) {
+        Begin(kHeld);
+        Raw(racer, 1), Raw(last, 1);
         for (const uint8_t b : input) {
             Raw(b, 1);
         }
@@ -179,6 +188,7 @@ struct Parsed {
     std::vector<SeedOf> seeds;
     std::vector<std::pair<uint32_t, uint32_t>> humans; // (step, mask)
     std::vector<InputAt> inputs, before;
+    std::vector<InputAt> held; // as the race started; step: 0 a CPU holder's input, 1 the one before
     std::vector<std::pair<uint32_t, uint64_t>> second; // (step, state)
     std::vector<FlagAt> fars, coins; // (not "far": windows.h defines it)
     std::vector<std::pair<uint32_t, uint32_t>> hashes; // (step, the hash's low 16 bits)
@@ -186,7 +196,7 @@ struct Parsed {
 
     bool SameRace(const Parsed& o) const {
         return race.steps == o.race.steps && race.soloTesting == o.race.soloTesting && race.soloPlayer == o.race.soloPlayer &&
-               race.scenario == o.race.scenario && seeds == o.seeds && humans == o.humans && inputs == o.inputs && before == o.before &&
+               race.scenario == o.race.scenario && seeds == o.seeds && humans == o.humans && inputs == o.inputs && before == o.before && held == o.held &&
                second == o.second && fars == o.fars && coins == o.coins && hashes == o.hashes && endStep == o.endStep;
     }
 };
@@ -270,6 +280,15 @@ inline bool ReadStream(const uint8_t* data, uint32_t size, Parsed& out) {
                 now[racer] = input;
             }
             (kind == kInput ? out.inputs : out.before).push_back({step, racer, input});
+        } else if (kind == kHeld) {
+            Parsed::InputAt h{};
+            h.racer = in.Byte();
+            h.step = in.Byte();
+            for (uint8_t& b : h.input) b = in.Byte();
+            if (h.racer >= kRacers || h.step > 1) {
+                return false;
+            }
+            out.held.push_back(h);
         } else if (kind == kSecond) {
             out.second.emplace_back(step, in.Raw(8));
         } else if (kind == kFar || kind == kCoins) {
@@ -323,6 +342,7 @@ enum Column : uint32_t {
     kColSeed,        // off from the one before (they come from a clock)
     kColHumans,
     kColBefore,
+    kColHeld,
     kColSecondStep,
     kColSecond,
     kColFarStep,
@@ -374,7 +394,7 @@ inline std::string ToColumns(const Parsed& p) {
     Columns c;
     for (const size_t n : {static_cast<size_t>(p.race.steps), static_cast<size_t>(p.race.soloTesting), static_cast<size_t>(p.race.soloPlayer),
                            static_cast<size_t>(p.endStep), p.race.scenario.size(), p.seeds.size(), p.humans.size(), p.before.size(),
-                           p.second.size(), p.fars.size(), p.coins.size(), p.hashes.size()}) {
+                           p.second.size(), p.fars.size(), p.coins.size(), p.hashes.size(), p.held.size()}) {
         c.Varint(kColRace, n);
     }
     for (const uint8_t b : p.race.scenario) c.Byte(kColScenario, b);
@@ -397,6 +417,10 @@ inline std::string ToColumns(const Parsed& p) {
     for (const Parsed::InputAt& b : p.before) {
         step(kColBefore, b.step), c.Byte(kColBefore, b.racer);
         for (const uint8_t v : WithoutCopies(b.input)) c.Byte(kColBefore, v);
+    }
+    for (const Parsed::InputAt& h : p.held) {
+        c.Byte(kColHeld, static_cast<uint8_t>(h.racer * 2 + h.step));
+        for (const uint8_t v : WithoutCopies(h.input)) c.Byte(kColHeld, v);
     }
     last = 0;
     for (const auto& s : p.second) step(kColSecondStep, s.first), c.Raw(kColSecond, s.second, 8);
@@ -447,7 +471,7 @@ inline bool FromColumns(const uint8_t* data, size_t size, Parsed& out) {
     out.race.soloTesting = static_cast<uint8_t>(race.Varint());
     out.race.soloPlayer = static_cast<uint8_t>(race.Varint());
     out.endStep = race.Varint32();
-    std::array<size_t, 8> counts{};
+    std::array<size_t, 9> counts{};
     for (size_t& n : counts) {
         n = static_cast<size_t>(race.Varint());
         if (n > size) { // (each takes a byte at least)
@@ -487,6 +511,17 @@ inline bool FromColumns(const uint8_t* data, size_t size, Parsed& out) {
             return false;
         }
         out.before.push_back(b);
+    }
+    for (size_t i = 0; i < counts[8]; ++i) {
+        Parsed::InputAt h{};
+        const uint8_t which = c[kColHeld].Byte();
+        h.racer = which / 2, h.step = which % 2;
+        for (uint8_t& v : h.input) v = c[kColHeld].Byte();
+        h.input = WithoutCopies(h.input);
+        if (h.racer >= kRacers) {
+            return false;
+        }
+        out.held.push_back(h);
     }
     last = 0;
     for (size_t i = 0; i < counts[4]; ++i) {

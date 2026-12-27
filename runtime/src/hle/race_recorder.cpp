@@ -164,6 +164,14 @@ uint64_t SecondState() {
     return raceinfo.Valid() ? RandomState(Memory::Read32(raceinfo.Address() + 8)) : 0;
 }
 
+Input ReadInput(const mkw::input::RaceInputState& state) {
+    Input out{};
+    for (uint32_t b = 0; b < kInputBytes; ++b) {
+        out[b] = Memory::Read8(state.Data() + b);
+    }
+    return out;
+}
+
 bool StartRace() {
     const mkw::Racedata racedata = mkw::Racedata::Get();
     if (!racedata.Valid()) {
@@ -326,6 +334,11 @@ void InputUpdated(uint32_t inputManager) {
         }
         if (g.phase == Phase::Loading) {
             g.phase = StartRace() ? Phase::Racing : Phase::Idle;
+            for (uint32_t i = 0; g.phase == Phase::Racing && i < kRacers; ++i) {
+                const mkw::input::ControllerHolder cpu(input.AiHolder(i));
+                Out().Held(i, 0, ReadInput(cpu.CurrentInput()));
+                Out().Held(i, 1, ReadInput(cpu.PreviousInput()));
+            }
         }
     }
     if (g.phase != Phase::Racing) {
@@ -363,9 +376,7 @@ void InputUpdated(uint32_t inputManager) {
             continue; // a CPU: it decides the same again
         }
         g.humans |= 1u << i;
-        for (uint32_t b = 0; b < kInputBytes; ++b) {
-            g.now[i][b] = Memory::Read8(state.Data() + b);
-        }
+        g.now[i] = ReadInput(state);
     }
 }
 
