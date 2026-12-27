@@ -1,0 +1,38 @@
+// Records every finished race so it can be run again later (docs/8-player/125-race-recorder.md). It only watches: nothing
+// here writes to the game. Game thread only, except WriteFile (race_stats.cpp's writer thread).
+#pragma once
+
+#include "race_file.h"
+
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <string>
+
+namespace race_recorder {
+
+// What race_determinism.cpp's hooks report.
+void RandomSeeded(uint32_t random, uint32_t caller, bool constructed); // seeded from the clock: built, or reset
+void TimerSeeded(uint32_t random);                                     // the race timer's own generator
+void InputUpdated(uint32_t inputManager);                              // every controller holder has its new input
+void StepBegins();                                                     // one race step (not while paused)
+void StepEnded();
+void DriverFar(uint32_t racer, uint8_t away); // asked every step for every driver
+bool WatchesDrivers();                        // whether DriverFar wants to know (a one-screen race)
+void CoinGroup(uint32_t group, bool hidden);  // as the coin manager's update begins
+std::string Pack(const std::string& data); // zstd, for race_file::Build and Parse
+std::string Unpack(const uint8_t* data, size_t packed, size_t size);
+bool Watching();                              // a race is being recorded
+uint32_t StateHashNow();                      // the race's state in 32 bits; the file keeps the low 16
+
+// The race that just finished, or null when it wasn't recorded (off, dropped, never seen from its start).
+struct Recording {
+    race_file::Race race;
+    race_file::Stream stream;
+};
+std::shared_ptr<Recording> Take();
+
+// `details` are the header's fields about the race, as JSON members. Any error leaves no file.
+void WriteFile(const Recording& recording, const std::filesystem::path& file, const std::string& details);
+
+} // namespace race_recorder
