@@ -491,6 +491,12 @@ void FrameRateAfterFrame() {
 // glitch_recorder.cpp: the race check the menu rule uses (the game's Raceinfo exists).
 bool FrameRateInRace() { return InRace(); }
 
+// eight_view/screens.part.h: the size hint GameScene_SetFramerate below will give a 30 fps race.
+uint32_t FrameRateStagingHint() {
+    const FrameRateMode mode = GetFrameRateMode();
+    return mode == FrameRateMode::Auto || mode == FrameRateMode::Interp60 ? 60u : 0u;
+}
+
 // vi.cpp, once per presented frame: follows race scene entry and exit (OnEnter can come after the scene's
 // SetFramerate).
 void FrameRateObserveScene() {

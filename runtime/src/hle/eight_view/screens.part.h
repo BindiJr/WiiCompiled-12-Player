@@ -1082,6 +1082,7 @@ bool g_twistRace = false; // a cup twist is on in this race: read once, as the r
 // that copy, so this is the last point before RaceScene loads anything.
 void EightViewPicksBeforeInitRace(CpuContext* ctx, uint32_t racedata); // eight_view_picks.cpp
 void EightViewCpuPicksAfterInitRace(uint32_t racedata);                 // eight_view_cpu_picks.cpp
+uint32_t FrameRateStagingHint();                                        // split_screen_experiment.cpp
 extern "C" void Racedata_InitRace_805302c4(CpuContext* ctx) {
     // Players 5-8's character, vehicle (eight_view_picks.cpp) into the menu scenario before it is copied.
     const uint32_t racedata = ctx->gpr[3];
@@ -1104,7 +1105,18 @@ extern "C" void Racedata_InitRace_805302c4(CpuContext* ctx) {
     // aurora sizes its per-frame uniform staging for this race's screens now, while the race loads, so a race
     // with frame interpolation never stalls to grow it (B15, docs/8-player/59).
     if (const uint32_t scenario = RaceScenario(); scenario != 0) {
-        aurora_set_view_count(mkw::RaceScenario(scenario).ScreenCount().Get());
+        const uint32_t screens = mkw::RaceScenario(scenario).ScreenCount().Get();
+        // MKW_STAGING_ONE_RESIZE=1: the interpolation hint comes with the screens, not about 26 frames later from
+        // GameScene::SetFramerate, so the first big race remakes the staging buffers once (12 screens: 24 -> 80 MiB,
+        // not 24 -> 48 -> 80). The game runs 3 or more screens at 30 (RaceScene, PAL 80554208).
+        static const bool s_oneResize = [] {
+            const char* v = EnvSwitches::Get("MKW_STAGING_ONE_RESIZE");
+            return v != nullptr && v[0] == '1';
+        }();
+        if (s_oneResize && screens > 2) {
+            aurora_set_interpolation_size_hint(FrameRateStagingHint());
+        }
+        aurora_set_view_count(screens);
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x805302C4, Racedata_InitRace_805302c4, "Racedata_InitRace_805302c4");
