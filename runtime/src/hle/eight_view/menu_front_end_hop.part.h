@@ -201,6 +201,7 @@ void DropTestPads(PADStatus* statuses) {
     if ((f >= 10 && f < 16) || (f >= 50 && f < 120)) statuses[lead].button |= PAD_BUTTON_B;
     if (f == 40) RT_LOGF("eight-view", "front end: test: B tapped on player %u's box: %s%c", g_dropWho + 1, in ? "they stay" : "WRONG, they left", 10);
     if (f == 90 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed("fe-take-out");
+    if (f == 125) PointerPlace(lead, front_end::kPointGo); // (where the sets test presses A next)
     if (f == 130) RT_LOGF("eight-view", "front end: test: B held on player %u's box: %s%c", g_dropWho + 1, in ? "WRONG, still in" : (g_fe.joined >> lead & 1u) == 0 ? "WRONG, the leader left" : "they are out", 10);
 }
 bool HopTest() {
