@@ -1,5 +1,5 @@
 #pragma once
-// "Cup N is over", its second half (docs/8-player/119 section 9; approved Dec 28): the cup's rows leave, the night's come in
+// "Cup N is over", its second half (docs/8-player/119 section 8; approved Dec 28): the cup's rows leave, the night's come in
 // with this cup's squares empty, and row by row from the bottom its places appear, the cup's winner last, wherever their row is.
 // Frames at 60 a second from the page's first. Pure, so tests/cup_score_tests.cpp can check it: the page draws it
 // (front_end_page.cpp), the pads and the sounds go by the same numbers (menu_front_end_cups.part.h).

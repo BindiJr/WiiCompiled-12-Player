@@ -716,7 +716,7 @@ $cases = @(
     @{ Name = 'CARDPAGES4'; CapSub = 'cardpages4'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '4'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_TWIST = '2'; MKW_TEST_FRONT_END_VS_RULES = '30'; MKW_TEST_CARD_PAGES = '1' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: test: the card pages are done'
        Expect = @('front end: standings: 4 of 4 cards with their models', 'front end: the night is over', 'the night.s cards: 4 cups as rows, every card lights', 'the night.s cards: 12 cups as squares, every card lights'); Forbid = @('lights another number', 'text past its box', 'CLICKS MISS', 'TEXT PAST') }
-    # Cup is over's second half (cup_night.h, doc 119 section 9): made-up nights, no races.
+    # Cup is over's second half (cup_night.h, doc 119 section 8): made-up nights, no races.
     @{ Name = 'CUPNIGHT4'; CapSub = 'cupnight4'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '4'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_TWIST = '2'; MKW_TEST_FRONT_END_VS_RULES = '30'; MKW_TEST_CUP_NIGHT = '1' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 300; Until = 'front end: test: the cups.? nights are done'
        Expect = @('the night.s cards: \d+ cups as (rows|squares), every card lights', 'A in the middle of it: finished, the page stays', 'the next A: on to the next cup'); Forbid = @('front end: test: .*WRONG', 'lights another number', 'text past its box', 'CLICKS MISS', 'TEXT PAST') }
