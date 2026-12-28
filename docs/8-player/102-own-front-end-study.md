@@ -511,14 +511,16 @@ menu size. Show the karts of the players picking right now, or 4 at a time in tu
   vehicle under the cursor are taken; the course is a random vote.
 - **Ours** (`pick_countdown.h`, `menu_front_end_countdown.part.h`): one per page, on Screens, Characters & Vehicles, Teams
   and Courses (the arena vote too). Never on Join, the rules, the cup pages, or with one player.
-  - The rule since Dec 27 (the first night: "comes on too quickly, stressful for no reason"): it starts once everybody but
-    the last one is done (from 8 players, the last two), never before the page has been up a while; with more still
-    choosing, after the wait. It is seen only for its last 20 s, and heard for the last 10.
+  - The rule since Dec 27 (the first night: "comes on too quickly, stressful for no reason"): it starts because most people
+    have picked, never because a page has been up long. Only the last few are still choosing: a quarter of the people,
+    rounded down, at least one (12 players: 3, 8: 2, 7 or fewer: 1), and the page has been up a while. If a pick is
+    taken back and more are choosing again, it stops, and starts over when enough have picked. It is seen only for its last
+    20 s, and heard for the last 10.
 
-    | Page | Not before | Wait | Count |
-    |---|---|---|---|
-    | Characters & Vehicles | 45 s | 90 s | 45 s |
-    | Screens, Teams, Courses | 30 s | 60 s | 30 s |
+    | Page | Not before | Count |
+    |---|---|---|
+    | Characters & Vehicles | 45 s | 45 s |
+    | Screens, Teams, Courses | 30 s | 30 s |
 
   - The times are the four `Times` lines at the top of `pick_countdown.h`, the only place.
   - At zero everyone gets what they're on, the course too. A Mii that won't load becomes a random character. A full team or

@@ -395,9 +395,9 @@ $cases = @(
     @{ Name = 'COUNTDROP'; CapSub = 'countdrop'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_FRONT_END_PLAYERS = '6'; MKW_TEST_PICK_IDLE = '4'; MKW_TEST_FE_PAD_DROP = '4000,3' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 6; Timeout = 500; Until = 'front end: start: 6 players'
        Expect = @('countdown: page 1: 45 s', 'countdown: stands still', 'countdown: goes on', 'countdown: page 1: time is up for players? 4', 'front end: start: 6 players') }
-    @{ Name = 'COUNTNOTHING'; CapSub = 'countnothing'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_FRONT_END_PLAYERS = '6'; MKW_TEST_PICK_IDLE = '4x,6m' }
-       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 6; Timeout = 500; Until = 'front end: start: 6 players'
-       Expect = @('countdown: page 1: time is up for players? 4 6', 'countdown: player 4 is on nothing: card \d+ at random', 'front end: player 6: Mii \d+ of \d+ in slot \d+: loaded', 'front end: start: 6 players') }
+    @{ Name = 'COUNTNOTHING'; CapSub = 'countnothing'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_PICK_IDLE = '4x,6m' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 500; Until = 'front end: start: 8 players'
+       Expect = @('countdown: page 1: time is up for players? 4 6', 'countdown: player 4 is on nothing: card \d+ at random', 'front end: player 6: Mii \d+ of \d+ in slot \d+: loaded', 'front end: start: 8 players') }
     @{ Name = 'COUNTNOBODY'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_FRONT_END_PLAYERS = '12'; MKW_TEST_PICK_IDLE = '0' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 400; Until = 'front end: start: 12 players'
        Expect = @('front end: start: 12 players'); Forbid = @('countdown: page', 'time is up') }
