@@ -466,6 +466,7 @@ struct Watch {
     uint64_t wholeTo = 0;    // when the whole window last came back
     std::array<GlitchScreenPlace, 12> places{};
     uint32_t screens = 0;
+    bool half = false;       // the window shows its half of a two-display race
 };
 struct Detector {
     std::array<Watch, kDisplays> watches{};
@@ -508,7 +509,11 @@ void StartSave(Recorder& r, const FrameRow& x, std::string kind, std::string wha
     save->notSaved = NotSaved(D());
     save->darkFrom = from;
     save->darkTo = to;
-    std::thread([save] { Write(*save); }).detach();
+    std::thread([save] {
+        // An event is seen as soon as it ends: a moment more for the pictures after it.
+        if (save->darkTo > save->darkFrom && save->kind != "f7") std::this_thread::sleep_for(std::chrono::milliseconds(120));
+        Write(*save);
+    }).detach();
     ++r.dumps;
     char note[96];
     std::snprintf(note, sizeof(note), "%s (save %u)", save->kind.c_str(), r.dumps);
@@ -543,19 +548,41 @@ bool BlankedBetween(uint64_t from, uint64_t to) {
     return false;
 }
 
-// Whether the game's own picture (before scaling, menus and overlay) went as dark: ours, or added on the way out?
-const char* InGamePicture(uint64_t from, uint64_t to, float lowest, float usual) {
+// Whether the game's own picture (before scaling, menus and overlay) went dark there too, or only the window. `screens`:
+// those players' screens only (0: this window's whole part).
+const char* InGamePicture(uint32_t display, uint16_t screens, uint64_t from, uint64_t to) {
+    const Watch& w = D().watches[display];
+    const auto level = [&](const AuroraPresentSample& p) {
+        static constexpr std::array<float, 8> kRowAt{0.11f, 0.21f, 0.30f, 0.42f, 0.57f, 0.70f, 0.81f, 0.91f};
+        uint32_t sum = 0, count = 0;
+        for (uint32_t k = 0; k < 96; ++k) {
+            const float px = (static_cast<float>(k % 12) + 0.5f) / 12.0f, py = kRowAt[k / 12];
+            bool in = screens == 0;
+            for (uint32_t s = 0; !in && s < w.screens; ++s) {
+                const GlitchScreenPlace& c = w.places[s];
+                const float x = c.display >= 0 ? 2.0f * px - static_cast<float>(c.display) : px; // (both halves in one picture)
+                in = (screens >> s & 1u) != 0 && x >= c.x0 && x < c.x1 && py >= c.y0 && py < c.y1;
+            }
+            if (screens == 0 && w.half && (px >= 0.5f) != (display == 1)) in = false;
+            if (in) sum += p.cells[k], ++count;
+        }
+        return count != 0 ? static_cast<float>(sum) / static_cast<float>(count) : -1.0f;
+    };
     static std::array<AuroraPresentSample, 128> s_recent; // (game thread only)
     const uint32_t n = aurora_get_present_history(s_recent.data(), static_cast<uint32_t>(s_recent.size()));
     float low = 1e9f, high = -1.0f;
     for (uint32_t i = 0; i < n; ++i) {
         const AuroraPresentSample& p = s_recent[i];
         if (p.brightness < 0.0f) continue;
-        if (p.presentedAtNanos >= from && p.presentedAtNanos < to + 1'000'000ull) low = std::min(low, p.brightness);
-        else if (p.presentedAtNanos < from) high = p.brightness;
+        // (the second display's picture is the one presented just before it)
+        if (p.presentedAtNanos + (display == 1 ? 12'000'000ull : 0ull) >= from && p.presentedAtNanos < to + 1'000'000ull) {
+            low = std::min(low, level(p));
+        } else if (p.presentedAtNanos < from) {
+            high = level(p);
+        }
     }
     if (low > 1e8f || high < 0.0f) return "game's picture not measured";
-    return low < high - 0.5f * (usual - lowest) ? "the game's own picture was dark too" : "the game's own picture was fine";
+    return low < 0.4f * high ? "the game's own picture was dark too" : "the game's own picture was fine";
 }
 
 void Finished(Recorder& r, const FrameRow& x, uint32_t display, bool whole, uint16_t screens, const Run& run, uint64_t to,
@@ -589,7 +616,7 @@ void Finished(Recorder& r, const FrameRow& x, uint32_t display, bool whole, uint
     if (!whole) where += " (window " + std::to_string(display + 1) + ")";
     char text[160];
     std::snprintf(text, sizeof(text), "%s dark for %u picture(s), %.0f ms, brightness %.0f of %.0f, %s", where.c_str(), run.count,
-                  ms, run.lowest, usual, InGamePicture(run.from, to, run.lowest, usual));
+                  ms, run.lowest, usual, InGamePicture(display, screens, run.from, to));
     AddEvent(r, text);
     d.lastDarkNanos = run.from;
     d.lastDark = text;
@@ -706,6 +733,7 @@ void CheckDarkFrames(Recorder& r, const FrameRow& x) {
             if (p.brightness < 0.0f && now < p.atNanos + 200'000'000ull) break; // still on its way
             D().watches[d].checked = p.atNanos;
             if (p.brightness < 0.0f) continue;
+            D().watches[d].half = p.half != 0;
             Look(r, x, d, p.atNanos, p.cells, 12, [](uint32_t row) { return (static_cast<float>(row) + 0.5f) / 12.0f; });
         }
     }
@@ -845,6 +873,12 @@ void GlitchRecorderFrame(float workMs, float slackMs, uint32_t retracesElapsed, 
     }
 
     CheckDarkFrames(r, x);
+    // The recorder's own cost on the game thread, once.
+    static double s_ownUs = 0.0;
+    s_ownUs += std::chrono::duration<double, std::micro>(Clock::now() - now).count();
+    if (r.frameCount == 3600) {
+        RT_LOGF("glitch", "the recorder takes %.1f us a frame on the game thread (3600 frames)%c", s_ownUs / 3600.0, 10);
+    }
 
     // F7, on its press (read here so no other file needs a key handler).
     int keys = 0;
