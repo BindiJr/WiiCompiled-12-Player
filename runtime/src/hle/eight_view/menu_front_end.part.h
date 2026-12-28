@@ -101,6 +101,7 @@ void SetCourseRows(uint32_t tv, bool rows) { g_courseRows[tv % 2] = rows; }
 bool g_votesByPort = false;
 void SetVotesByPort(bool on) { g_votesByPort = on; }
 } // namespace front_end
+extern "C" void OSRestart_HLE(uint32_t resetCode); // hle/os/os_exit.cpp
 extern "C" void RealControllerHolder_SetDriftType_80520f2c(CpuContext* ctx); // race_input.part.h's hook
 namespace {
 
@@ -1760,6 +1761,7 @@ uint32_t CupTwist() { return g_cup.twist; }
 bool LobbyLeave(uint32_t port) {
     if ((g_fe.joined >> port & 1u) == 0 || HopJoinQuiet()) return false;
     const uint32_t was = g_fe.joined;
+    if (g_tags[port].letters) LettersClose(port); // (taken out while typing a name)
     g_tags[port] = {};
     g_fe.joined &= ~(1u << port);
     HopLeft(port, was);
@@ -2780,6 +2782,10 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         DemoPads(statuses);
         LeadUpdate(false);
         const bool waiting = PadWait(statuses); // (a controller gone: the page waits, its presses already read)
+        DropTestPads(statuses);
+        // Test switch MKW_TEST_RESTART=1: ten seconds into Join the game starts itself again, as the HOME Menu's Reset does.
+        static const bool s_restart = EnvSwitches::Get("MKW_TEST_RESTART") != nullptr;
+        if (s_restart && g_fe.pageFrames == 600) OSRestart_HLE(0);
         LeaveHoldStep(statuses, waiting);
         PlayersStep(statuses, waiting);
         PointersStep(statuses, waiting);
@@ -3217,6 +3223,8 @@ uint32_t CupColumn(uint32_t cup) { return kCupColumn[cup % 8]; }
 int32_t VoteOf(uint32_t port) { return g_fe.vote[port]; }
 uint32_t PickerPort() { return Picker(); }
 float LeaveHeld() { return static_cast<float>(g_leaveHeld) / kLeaveHold; }
+uint32_t LeavingPort() { return g_leaveWho; }
+int LeadersPointerOn() { return ::LeadersPointerOn(); }
 uint32_t CarryOnPort() { return g_padWin.asks; }
 bool CoursesBackToJoin() { return !g_fe.fromPicks; }
 bool PicksKept() { return HopOn(); }

@@ -62,6 +62,7 @@ bool StartNewInstance() noexcept {
     SDL_Environment* environment = SDL_CreateEnvironment(true);
     if (environment != nullptr) {
         SDL_UnsetEnvironmentVariable(environment, "WIICOMPILED_NO_FATAL_POPUP");
+        SDL_UnsetEnvironmentVariable(environment, "MKW_TEST_RESTART"); // (once)
 #if defined(__linux__)
         if (SDL_GetEnvironmentVariable(environment, LinuxGraphicsRetry::Marker)) {
             SDL_UnsetEnvironmentVariable(environment, LinuxGraphicsRetry::Marker);

@@ -56,6 +56,22 @@ void PointerHop(uint32_t port, int target) {
     else if (target >= front_end::kPointKey) PointerTo(port, r.x + r.w / 2, r.y + r.h - 20);
     else PointerTo(port, r.x + r.w - 90, r.y + r.h - 50);
 }
+// The player whose box this is, their open name list with it; -1 none, or the keyboard lies there.
+int JoinBoxAt(float x, float y) {
+    if (KeyboardUp() && front_end::KeyboardRect().Has(x, y)) return -1;
+    for (const bool lists : {true, false}) { // (a list lies over the next boxes' edges)
+        for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
+            if ((g_fe.joined >> p & 1u) == 0 || (lists && !g_tags[p].list)) continue;
+            if ((lists ? front_end::NamePanel(p) : front_end::JoinBox(p)).Has(x, y)) return static_cast<int>(p);
+        }
+    }
+    return -1;
+}
+int LeadersPointerOn() {
+    const uint32_t port = Picker();
+    const int target = port < PAD_MAX_CONTROLLERS && g_pointers[port].placed ? g_pointers[port].target : front_end::kPointNone;
+    return target >= front_end::kPointOther && target < front_end::kPointKey ? target - front_end::kPointOther : -1;
+}
 int PointerHit(uint32_t port) {
     const Pointer& p = g_pointers[port];
     if (g_tags[port].letters) { // (the letters: their keys only)
@@ -68,6 +84,9 @@ int PointerHit(uint32_t port) {
         const front_end::PointerRect r = front_end::NamePanel(port);
         const int k = std::clamp(static_cast<int>((p.y - r.y - front_end::kListEdge) / front_end::ListRowH()), 0, kListRows - 1);
         return ListRowAt(port, k) >= 0 ? front_end::kPointRow + k : front_end::kPointNone;
+    }
+    if (port == Picker()) { // (someone else's box: they can take them out)
+        if (const int on = JoinBoxAt(p.x, p.y); on >= 0 && static_cast<uint32_t>(on) != port) return front_end::kPointOther + on;
     }
     if (front_end::JoinBox(port).Has(p.x, p.y)) return front_end::kPointBox;
     if (front_end::BackRect().Has(p.x, p.y)) return front_end::kPointBack;
@@ -149,7 +168,7 @@ void PointersStep(const PADStatus* statuses, bool waiting) {
         for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
             if (!g_pointers[p].placed) continue;
             if (g_tags[p].list) ListHop(p);
-            else PointerHop(p, g_pointers[p].target == front_end::kPointNone || g_pointers[p].target == front_end::kPointBack ? front_end::kPointBox : g_pointers[p].target);
+            else PointerHop(p, g_pointers[p].target == front_end::kPointNone || g_pointers[p].target == front_end::kPointBack || (g_pointers[p].target >= front_end::kPointOther && g_pointers[p].target < front_end::kPointKey) ? front_end::kPointBox : g_pointers[p].target);
             g_pointers[p].trail.fill({g_pointers[p].x, g_pointers[p].y});
         }
     }
@@ -204,7 +223,7 @@ void PointersStep(const PADStatus* statuses, bool waiting) {
                 Rumble(port, true);
                 if (target < front_end::kPointKey) RT_LOGF("eight-view", "front end: player %u's pointer on %s%c", port + 1,
                         target == front_end::kPointGo ? "Go" : target == front_end::kPointRules ? "Change rules" : target == front_end::kPointPlayers ? "Players"
-                        : target == front_end::kPointEnd ? "End" : target == front_end::kPointBack ? "Back" : "their box", 10);
+                        : target == front_end::kPointEnd ? "End" : target == front_end::kPointBack ? "Back" : target >= front_end::kPointOther ? "someone's box" : "their box", 10);
             }
         }
     }
@@ -250,7 +269,7 @@ void PointerPress(uint32_t port, uint16_t now) {
             return;
         }
         if ((now & PAD_BUTTON_RIGHT) != 0) {
-            if (p.target < front_end::kPointGo || p.target == front_end::kPointBack) PointerHop(port, front_end::kPointGo);
+            if (p.target < front_end::kPointGo || p.target == front_end::kPointBack || p.target >= front_end::kPointOther) PointerHop(port, front_end::kPointGo);
             return;
         }
         const int at = p.target == front_end::kPointGo ? 1 : p.target == front_end::kPointRules ? 2 : p.target == front_end::kPointPlayers ? 3 : p.target == front_end::kPointEnd ? 4 : 0;

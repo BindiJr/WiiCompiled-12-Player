@@ -173,4 +173,6 @@ what)`, which every press that moves everyone asks; a refused one makes the dull
   doesn't; the first leader back on the same controller leads again. In sudden death the leader keeps the group's buttons,
   racing or not. Everyone out with no cup under way: it starts afresh.
 - The Special Cup's crown on their Join box shows who it is; it fades while they hold B.
+- **Someone walked off with their controller on:** the leader's pointer on that player's box, B held a second: they leave, as
+  by their own B (A joins them again). The box fades; the band says so while the pointer is there. A tap does nothing.
 - The mouse counts as the leader's for the group's buttons.
