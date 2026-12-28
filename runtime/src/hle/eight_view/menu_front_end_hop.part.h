@@ -176,7 +176,7 @@ void HopVotesBack() {
 
 // Test switch MKW_TEST_LEAVE=hop,<visit>:<steps>,... (with the sets test): what happens on that visit of our page, a step every
 // half second: S the leader's B on the standings (s the last player's, which must do nothing); C and c the same on Courses; E player 1 on
-// Join's End button, N on Cup is over's End the night, 0-2 the answer (0 B; 1, 2 down that often, then A); V players 1 and 2 vote; D player 2 takes theirs back
+// Join's End button, N on Cup is over's End the night, 0-2 the answer (0 B; 1, 2 down that often, then A); V players 2 and 3 vote; D player 2 takes theirs back
 // and presses B again at once (it must not count); -N player N leaves, + someone joins, R player 2 leaves and comes back; P a
 // picture. Then Go and the votes, by the sets test.
 void AskPress(uint32_t port, uint16_t now); // menu_front_end_early.part.h
@@ -220,7 +220,7 @@ bool HopTest() {
         for (char k = '0'; k < step; ++k) AskPress(Picker(), PAD_BUTTON_DOWN);
         AskPress(Picker(), PAD_BUTTON_A);
         break;
-    case 'V': CoursesStep(0, PAD_BUTTON_A), CoursesStep(1, PAD_BUTTON_A); break;
+    case 'V': CoursesStep(1, PAD_BUTTON_A), CoursesStep(2, PAD_BUTTON_A); break; // (not the leader: their B would take the vote back)
     case 'D':
         CoursesStep(1, PAD_BUTTON_B), CoursesStep(1, PAD_BUTTON_B);
         RT_LOGF("eight-view", "front end: test: B twice at once: %s%c", g_fe.screen == kScreenCourses && g_fe.vote[1] < 0 ? "the vote is back, still on Courses" : "WRONG", 10);
