@@ -873,8 +873,9 @@ struct Squares {
 };
 constexpr Squares SquaresFor(int wide, int high, int count) {
     Squares best;
+    if (count < 1) return best;
     int most = 0;
-    for (int across = 1; across <= std::max(count, 1); ++across) {
+    for (int across = 1; across <= count; ++across) {
         const int down = (count + across - 1) / across, gap = across > 5 || down > 5 ? 4 : 6;
         const int w = (wide - (across - 1) * gap) / across, h = (high - (down - 1) * gap) / down, side = std::min(w, h);
         if (side < most) continue; // (as large: the one with more to a row)

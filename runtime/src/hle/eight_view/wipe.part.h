@@ -362,6 +362,16 @@ bool RecolourRowFrom(uint32_t row, uint32_t slot, uint32_t humanA, uint32_t huma
     return true;
 }
 
+// (For the checks: how many players' rows on the results page have had their own colours, or that one didn't.)
+void NoteOwnColours(uint32_t slot, bool own) {
+    static uint32_t s_own = 0;
+    static bool s_wrong = false;
+    if (!own && !s_wrong) RT_LOGF("eight-view", "results rows: WRONG, player %u's keeps the game's colour%c", slot + 1, 10);
+    if (own && (s_own >> slot & 1u) == 0) RT_LOGF("eight-view", "results rows: %d in their own colours%c", std::popcount(s_own | 1u << slot), 10);
+    s_wrong = s_wrong || !own;
+    if (own) s_own |= 1u << slot;
+}
+
 void RecolourResultRow(uint32_t row, uint32_t slot) {
     uint32_t humanA = 0, humanB = 0;
     for (const uint32_t h : g_humanRows) {
@@ -376,13 +386,7 @@ void RecolourResultRow(uint32_t row, uint32_t slot) {
     }
     // With no CPU in the race (every racer a player: M15, user Dec 10, 2026: the rows kept the game's four colours,
     // repeated) there is no plain row: human B stands in for it, as RecolourRowFrom allows.
-    const bool own = RecolourRowFrom(row, slot, humanA, humanB, IsGuestPointer(g_plainRow) ? g_plainRow : humanB);
-    static uint32_t s_own = 0; // (for the checks)
-    static bool s_wrong = false;
-    if (!own && !s_wrong) RT_LOGF("eight-view", "results rows: WRONG, player %u's keeps the game's colour%c", slot + 1, 10);
-    if (own && (s_own >> slot & 1u) == 0) RT_LOGF("eight-view", "results rows: %d in their own colours%c", std::popcount(s_own | 1u << slot), 10);
-    s_wrong = s_wrong || !own;
-    if (own) s_own |= 1u << slot;
+    NoteOwnColours(slot, RecolourRowFrom(row, slot, humanA, humanB, IsGuestPointer(g_plainRow) ? g_plainRow : humanB));
 }
 } // namespace
 
@@ -658,7 +662,7 @@ extern "C" void MainLayout_Draw_805e9268(CpuContext* ctx) {
             }
             for (const uint32_t other : g_humanRows) {
                 if (IsGuestPointer(other) && other != ctrl) {
-                    RecolourRowFrom(ctrl, s, ctrl, other, IsGuestPointer(g_plainRow) ? g_plainRow : other);
+                    NoteOwnColours(s, RecolourRowFrom(ctrl, s, ctrl, other, IsGuestPointer(g_plainRow) ? g_plainRow : other));
                     break;
                 }
             }
