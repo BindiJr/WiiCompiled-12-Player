@@ -2645,6 +2645,11 @@ void FitText(const std::string& id, int room, float base) {
     }
 }
 
+// A text FitText has yet to see: hidden, it isn't measured, and its first drawn frame would have the page's 56.7 dp.
+void FirstSize(const std::string& id, float base) {
+    if (Rml::Element* e = Find(id); e != nullptr && e->GetLocalProperty("font-size") == nullptr) e->SetProperty("font-size", std::to_string(base) + "dp");
+}
+
 // How wide a text is as it stands (dp).
 int TextWidth(const std::string& id) {
     Rml::Element* e = Find(id);
@@ -3182,6 +3187,8 @@ void DrawChars(uint32_t joined) {
                 const float scale = aurora::rmlui::get_ui_scale() > 0.0f ? aurora::rmlui::get_ui_scale() : 1.0f;
                 vehicleText = std::min(vehicleText, std::max(w->GetComputedValues().font_size() / scale * 0.8f, layout.style == front_end_layout::Panel::Classic ? 0.0f : 27.0f));
             }
+            FirstSize("vb" + n, vehicleText); // (these three come up later, on a page already there)
+            for (const char* id : {"dc", "dm"}) FirstSize(id + n, std::min(rowA.text, rowA.driftText));
             FitText("vn" + n, rowA.vehicleRoom, vehicleText);
             FitText("vb" + n, rowA.vehicleRoom, vehicleText);
             FitText("dc" + n, rowA.driftRoom, std::min(rowA.text, rowA.driftText));
