@@ -101,7 +101,9 @@ void EndPageOut() {
     RestItems(g_change.from);
 }
 // Before the page is drawn: a new page begins the change; the old one gone, the new one comes in.
+uint32_t g_changeAsked = 0; // (page_change::g_asked as this frame's page has it)
 void BeginPageRows() {
+    g_changeAsked = page_change::g_asked.load();
     const float now = NowFrames();
     static float s_drawn = 0;
     const float since = now - s_drawn;
@@ -144,7 +146,7 @@ void SetTextOpacity(float opacity) {
 }
 // After it is drawn: every item where it is this frame, on both TVs.
 void StepPageRows() {
-    if (g_change.phase == PageChange::kNone) return;
+    if (g_change.phase == PageChange::kNone) return page_change::g_done.store(g_changeAsked); // (pads count again)
     const float f = NowFrames() - g_change.at;
     SetChanging(true);
     if (g_change.phase == PageChange::kOut) {

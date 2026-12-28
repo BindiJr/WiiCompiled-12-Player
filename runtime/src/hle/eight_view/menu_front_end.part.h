@@ -2961,15 +2961,18 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             s_holdFrom = s_rows && g_fe.shownScreen >= 0 ? page_change::kChangeFrames : kPageChangeHold;
             g_fe.shownScreen = shown;
             g_fe.hold = s_holdFrom;
+            ++page_change::g_asked;
         } else if (g_fe.hold > 0 && !waiting) {
             --g_fe.hold;
+            // (The page is there already: fewer rows than the longest change.)
+            if (s_rows && s_holdFrom == page_change::kChangeFrames && page_change::g_done.load() == page_change::g_asked.load()) g_fe.hold = 0;
             // Test pictures of the first page change mid-slide (MKW_TEST_FRONT_END with MKW_CAPTURE_DIR): the lobby
             // going out, then the next page coming in. (The slide runs on the clock, so a slow headless frame can
             // land a few frames either side.)
             static uint32_t s_slideShots = 0;
             if (g_fe.testStart > 0 && g_fe.visits == 1 && s_slideShots < 2 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr &&
-                (g_fe.hold == s_holdFrom - 6 || g_fe.hold == 6)) {
-                FrameCaptureNamed(g_fe.hold == 6 ? "fe-slide-in" : "fe-slide-out");
+                (g_fe.hold == s_holdFrom - 6 || g_fe.hold == (s_rows ? s_holdFrom - 24 : 6))) {
+                FrameCaptureNamed(g_fe.hold != s_holdFrom - 6 ? "fe-slide-in" : "fe-slide-out");
                 ++s_slideShots;
             }
         }

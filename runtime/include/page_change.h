@@ -9,7 +9,9 @@
 // Pure, so tests/page_change_tests.cpp can check it.
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <numeric>
 #include <vector>
 
@@ -96,5 +98,9 @@ inline std::vector<int> RowsOf(const std::vector<Box>& items, int& rows) {
     for (size_t i = 0; i < items.size(); ++i) row[i] = row[root[i]];
     return row;
 }
+
+// The changes asked for (the pad read: a page chosen) and the last one the page has finished: pads count again then, or
+// after kChangeFrames where nothing is drawn.
+inline std::atomic<uint32_t> g_asked{0}, g_done{0};
 
 } // namespace page_change
