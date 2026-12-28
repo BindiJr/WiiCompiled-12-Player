@@ -4362,6 +4362,10 @@ constexpr Key kGrow[] = {{0, 0.9f, 0.033f}, {3, 1.0f, 0.033f}};
 constexpr Key kLightW[] = {{0, 1, 0}, {1, 1.849f, 0.441f}, {1, 1.849f, 0.027f}, {30, 1, -0.029f}};
 constexpr Key kLightH[] = {{0, 1, -0.397f}, {1, 0.603f, -0.397f}, {1, 0.603f, 0.027f}, {30, 1, 0}};
 constexpr Key kLightAlpha[] = {{0, 255, -10.2f}, {25, 0, 0}};
+// A driver's card (CharacterSelect4_0, common_w006_chara): its picture's shape over it, from its bottom middle. SelectIn is
+// chara_light_02, a white one hardly larger than the picture; OK is chara_light_01, pale green, stretched as the others'. The card stays.
+constexpr Key kCardSelectAlpha[] = {{0, 150, 0}, {30, 0, 0}};
+constexpr float kCardSelectSize = 50.0f / 48.0f, kCardOkSize = 1.0f / 0.9f; // (to the picture's 48 units at 0.9)
 constexpr Key kPulseW[] = {{0, 1, 0}, {5, 1.054f, 0}, {11, 1.012f, -0.002f}, {30, 1, 0}};
 constexpr Key kPulseH[] = {{0, 1, -0.148f}, {1, 0.852f, -0.397f}, {1, 0.852f, 0.014f}, {21, 0.993f, 0.001f}, {30, 1, 0}};
 // An arrow pressed (common_w134 / w135_rule_rap_yaji_l / r_chara_light_01_ok, 31 frames: the game's left / right arrow
@@ -4472,6 +4476,7 @@ struct Anim {
     float wait = 0;       // the page in: frames before it starts (the old page's way out)
     std::string outClass; // the page out: #page's class that shows it, taken off at the end
     bool wash = false; // the light is a course's .wash: it stays the tile's size
+    bool card = false; // a driver's card: the light is its picture's shape
 };
 std::vector<Anim> g_anims;
 uint32_t g_draws = 0;
@@ -4516,13 +4521,28 @@ void Animate(const std::string& id, AnimKind kind, float slide = 0, float wait =
     // (Nor for Back: its parts are placed by its id, so the copy drew its word over the arrow.)
     // (A course or an arena has its light over its whole tile instead, on OK: .wash. Nor for a vote's row or card.)
     const bool tile = id.rfind("course", 0) == 0 || id.rfind("arena", 0) == 0;
-    const bool light = !tile && id != "back" && id != "fr" && id != "prev" && id.rfind("row", 0) != 0 && id.rfind("tcard", 0) != 0 && id.rfind("vote", 0) != 0 && id.rfind("own", 0) != 0;
+    const bool light = !tile && id.rfind("card", 0) != 0 && id != "back" && id != "fr" && id != "prev" && id.rfind("row", 0) != 0 && id.rfind("tcard", 0) != 0 && id.rfind("vote", 0) != 0 && id.rfind("own", 0) != 0;
     if (tile && kind == kAnimOk) {
         Rml::ElementPtr wash = target->GetOwnerDocument()->CreateElement("div");
         wash->SetClass("wash", true);
         wash->SetProperty("opacity", "0");
         a.light = target->AppendChild(std::move(wash));
         a.wash = true;
+    }
+    if (id.rfind("card", 0) == 0) {
+        a.card = true;
+        const Rml::Element* const picture = Find("cimg" + id.substr(4));
+        const std::string src = picture != nullptr ? picture->GetAttribute<Rml::String>("src", "") : "";
+        if (src.size() > 4 && src.substr(src.size() - 4) == ".tpl") {
+            Rml::ElementPtr shape = target->GetOwnerDocument()->CreateElement("img");
+            shape->SetAttribute("src", src + "#white");
+            CopyPlace(*picture, *shape);
+            if (kind == kAnimOk) shape->SetProperty("image-color", "#f0ffd2");
+            shape->SetProperty("transform-origin", "50% 100%");
+            shape->SetProperty("pointer-events", "none");
+            shape->SetProperty("opacity", "0");
+            a.light = target->AppendChild(std::move(shape));
+        }
     }
     if (kind != kAnimPageIn && kind != kAnimPageOut && light && target->GetParentNode() != nullptr) {
         // The light: a copy of the button without its plate, over it, letting the mouse through.
@@ -4573,9 +4593,16 @@ void StepAnims() {
                 sx *= Curve(kPulseW, f);
                 sy *= Curve(kPulseH, f);
             }
+            if (a.card && a.kind == kAnimOk) sx = sy = 1;
             std::snprintf(buf, sizeof(buf), "scale(%.4f, %.4f)", sx, sy);
             a.target->SetProperty("transform", buf);
-            if (a.light != nullptr) {
+            if (a.light != nullptr && a.card) {
+                const bool ok = a.kind == kAnimOk;
+                std::snprintf(buf, sizeof(buf), "scale(%.4f, %.4f)", ok ? kCardOkSize * Curve(kLightW, f) : kCardSelectSize, ok ? kCardOkSize * Curve(kLightH, f) : kCardSelectSize);
+                a.light->SetProperty("transform", buf);
+                std::snprintf(buf, sizeof(buf), "%.3f", (ok ? Curve(kLightAlpha, f) : Curve(kCardSelectAlpha, f)) / 255.0f);
+                a.light->SetProperty("opacity", buf);
+            } else if (a.light != nullptr) {
                 std::snprintf(buf, sizeof(buf), "scale(%.4f, %.4f)", Curve(kLightW, f), Curve(kLightH, f));
                 if (!a.wash) a.light->SetProperty("transform", buf);
                 std::snprintf(buf, sizeof(buf), "%.3f", Curve(kLightAlpha, f) / 255.0f);
