@@ -1907,7 +1907,7 @@ void Draw(const char* frame, uint32_t item, const Box4& cell, uint32_t on, uint3
 void Fill(const std::string& id, int w, int h, uint32_t picked, const char* alpha, int band = 0) {
     SetProp(id, "display", picked != 0 ? "block" : "none");
     if (picked == 0) return;
-    if (band > 0) SetBox(id, -2, h - band, w + 4, band + 2); // (out to the item's edge)
+    if (band > 0) SetBox(id, 0, h - band, w, band); // (as wide as the item's frame)
     else SetBox(id, 4, 4, w - 8, h - 8);
     std::string g = "repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp), vertical-gradient(#00000000 #00000048), linear-gradient(90deg";
     const int n = std::popcount(picked);
