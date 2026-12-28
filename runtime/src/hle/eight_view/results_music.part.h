@@ -102,8 +102,10 @@ void ResultsCaptureNoteRow() {
 }
 } // namespace
 namespace {
+bool g_scoreStrip = false; // (the strip's pictures are being taken: the test doesn't press A)
 bool g_scoreCounting = false; // (a results page's rows are counting, or have: ResultsScoreBeforeDraw)
 }
+bool EightViewResultsStrip() { return g_scoreStrip; }
 void EightViewResultsCaptureTick() {
     // With a capture folder: the page as its last row has counted (the tests leave right after), a picture a race (results-score-1.bmp ...).
     if (g_scorePicture >= 0 && ++g_scorePicture == 2) {
@@ -128,6 +130,7 @@ void EightViewResultsCaptureTick() {
             FrameCaptureNamed(name);
         }
         s_taken = std::max(s_taken, at);
+        g_scoreStrip = at >= 0 && at < 30 && s_races == s_strip % 100;
     }
     ResultsCapture& rc = g_resultsCapture;
     const int wanted = ResultsPagesWanted();
@@ -209,7 +212,7 @@ constexpr std::array<const char*, 3> kScorePanes{{"get_point", "total_score", "t
 // With coins in the cup the points go left and the total right, for "[coin]+5" between them at a three-digit total.
 constexpr float kPointsX = 135.0f, kTotalX = 146.0f, kUnitX = 220.8f, kPointsLeft = 27.0f, kTotalRight = 20.0f;
 constexpr uint32_t kCoinsBeat = 15, kCoinsComeIn = 14; // frames
-constexpr float kCoinsRight = 173.0f, kCoinsScale = 1.05f; // (the coins' right edge)
+constexpr float kCoinsRight = 173.0f, kCoinsScale = 0.95f; // (the coins' right edge)
 uint32_t RowPane(uint32_t row, const char* name) { return FindPaneDeep(UIControl(row).RootPanePointer().Get(), name); }
 void MakeRoomForCoins(uint32_t row) {
     const auto move = [&](const char* name, float from, float by) {
@@ -377,7 +380,7 @@ void ResultsScoreBeforeDraw(CpuContext* ctx, uint32_t ctrl) {
     }
     if (it->coinPane != 0) { // (in with a small swell, and there to stay)
         Pane p(it->coinPane);
-        const float scale = kCoinsScale * (1.0f + 0.35f * std::sin(3.14159f * coinsIn));
+        const float scale = kCoinsScale * (1.0f + 0.15f * std::sin(3.14159f * coinsIn));
         p.ScaleX().Set(1.2f * scale);
         p.ScaleY().Set(scale);
         p.Alpha().Set(static_cast<uint8_t>(255.0f * std::min(1.0f, coinsIn * 2.0f)));

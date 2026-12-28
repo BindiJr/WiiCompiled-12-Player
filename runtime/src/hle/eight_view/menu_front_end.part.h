@@ -51,6 +51,7 @@
 #include <SDL3/SDL_keyboard.h>
 
 void EightViewFrontEndSetPlayers(uint32_t players); // main_menu.part.h
+bool EightViewResultsStrip();                       // results_music.part.h
 void FrameCaptureNamed(const char* name);           // frame_capture.cpp
 namespace front_end {
 void Start(); // below (the page's Start)
@@ -3062,7 +3063,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         FrameCaptureNamed(name);
     }
     // Test: through the results with A (the game's own way out), or Quit as the pause page's Quit.
-    if (g_fe.testBack == 1 && g_fe.endFrames > 0 && g_fe.endFrames % 90 == 0) {
+    if (g_fe.testBack == 1 && g_fe.endFrames > 0 && g_fe.endFrames % 90 == 0 && !EightViewResultsStrip()) {
         statuses[0].err = PAD_ERR_NONE;
         statuses[0].button |= PAD_BUTTON_A;
     }
