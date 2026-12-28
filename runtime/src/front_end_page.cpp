@@ -287,11 +287,10 @@ img.pflag { top: 139dp; width: 78dp; height: 78dp; }
 .pbox.pad img.pf { left: 8dp; top: -6dp; width: 180dp; height: 180dp; }
 .pbox.pad.s1 img.pf { left: 7dp; top: -5dp; width: 146dp; height: 146dp; }
 .pbox.pad.s2 img.pf { left: 5dp; top: -4dp; width: 114dp; height: 114dp; }
-/* (Who has chosen their screen reads at a glance: choosing, a dark box framed in the player's colour, the controller
-   dimmed; chosen, the box full of their colour with a white edge, below at the players' colours.) */
-.pbox.pad img.pf { image-color: #9c9c9c; }
-.pbox.pad.picked img.pf { image-color: #ffffff; }
-.pbox.pad.picked .tag { background-color: #101014e0; }
+/* (Who still has to choose reads at a glance, on Teams too: their box lit in their colour, with the A; chosen, the box
+   darker with the white edge a pick has everywhere, the controller a step back.) */
+.pbox.pad.picked img.pf { image-color: #b4b4b4; }
+.pbox.pl.picked { border: 3dp #ffffff; }
 #prand { left: 330dp; top: 720dp; width: 540dp; height: 100dp; line-height: 94dp; text-align: center; font-size: 64dp; }
 #pok { top: 720dp; width: 540dp; height: 100dp; line-height: 94dp; text-align: center; font-size: 86dp; }
 #pok.okb { line-height: 88dp; }
@@ -953,11 +952,6 @@ std::string PageRml() {
         const auto pale = [&](size_t k) { return static_cast<int>(std::lround(full(k) + (255.0 - full(k)) * 0.7)); };
         std::snprintf(buf, sizeof(buf), ".gline.p%d { decorator: image(ab-line fill), linear-gradient(90deg, #%02x%02x%02x 0%%, #%02x%02x%02x 15%%, #%02x%02x%02x 75%%, #%02x%02x%02x 100%%); }\n",
                       p + 1, pale(0), pale(1), pale(2), pale(0), pale(1), pale(2), full(0), full(1), full(2), full(0), full(1), full(2));
-        css += buf;
-        std::snprintf(buf, sizeof(buf),
-                      ".pbox.pad.p%d { border: 3dp %s; decorator: repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp), vertical-gradient(#141416dc #0c0c0edc); }\n"
-                      ".pbox.pad.picked.p%d { border: 3dp #ffffff; decorator: repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp), vertical-gradient(%s %s); }\n",
-                      p + 1, Hex(c, 0.9, "").c_str(), p + 1, Hex(c, 0.95, "ff").c_str(), Hex(c, 0.68, "ff").c_str());
         css += buf;
     }
     // Courses, each cup its own colour (MKW_CUP_COLORS): the game's checkered banner over it in place of the blue, and, dimmer
@@ -3051,14 +3045,14 @@ void DrawChars(uint32_t joined) {
         const front_end_layout::Rect panel = front_end_layout::PanelRect(layout, count, index);
         const int rowX = cards ? place[p].x : panel.x, rowY = cards ? place[p].y : panel.y;
         Box4 modelBox{};
-        if (cards && (in || far)) modelBox = PlaceCard(n, place[p], far, stage >= 3 ? 3 : 2); // (.pl's border: 3 dp lit)
+        if (cards && (in || far)) modelBox = PlaceCard(n, place[p], far, stage >= 3 ? 2 : 3); // (.pl's border: 3 dp lit)
         RowA rowA{};
         // (The arrow panels round the figure on the vehicle step and while choosing a Mii.)
         const bool miiChoosing = stage == 0 && front_end::MiiChoosing(p), arrows = (stage == 1 && !garage) || miiChoosing;
         if (garage && (shown >> p & 1u) != 0) rowA = PlaceGarage(n, rowX, rowY, panelW, panelH, stage, front_end::CardOf(p), front_end::VehicleOf(p));
         else if (!(cards && (in || far))) rowA = PlaceStack(n, rowX, rowY, panelW, panelH, stage, arrows, layout.style, front_end::CardOf(p), front_end::VehicleOf(p));
         const bool rowIn = cards ? in || far : (shown >> p & 1u) != 0;
-        SetClasses("row" + n, std::string(cards ? "player pl p" : "player own pl p") + N(p + 1) + (stage >= 3 ? " lit" : "") +
+        SetClasses("row" + n, std::string(cards ? "player pl p" : "player own pl p") + N(p + 1) + (stage >= 3 ? "" : " lit") + // (whoever still chooses is brighter)
                                   (cards ? " card" : "") + (far ? " far" : "") + (rowIn ? "" : " hide"));
         for (const char* piece : {"mdl", "ok", "pnum", "pwho"}) SetClass(piece + n, "far", far);
         SetClass("pnum" + n, "hide", !rowIn || cards);
@@ -3082,7 +3076,7 @@ void DrawChars(uint32_t joined) {
         // Its place: a row's spot (PlaceRow), a card's (PlaceCard).
         if (cards) {
             SetBox("mdl" + n, modelBox.x, modelBox.y, modelBox.w, modelBox.h);
-            const int border = stage >= 3 ? 3 : 2;
+            const int border = stage >= 3 ? 2 : 3;
             SetBox("face" + n, modelBox.x - rowX - border + modelBox.w / 2 - 32, modelBox.y - rowY - border + modelBox.h - 72);
         } else {
             SetBox("mdl" + n, rowX + rowA.modelLeft, rowY + rowA.modelTop, rowA.model, rowA.model);
@@ -3426,7 +3420,7 @@ void DrawPanels(uint32_t joined, bool tvs) {
             const std::string b = "pb" + N(p);
             SetBox(b, left + static_cast<int>(i % cols * (size + gapX)), top + static_cast<int>(i / cols * (size + gapY)));
             SetClasses(b, "pbox pl p" + N(p + 1) + (tvs ? " pad" : " team") + (size == 160 ? " s1" : size == 124 ? " s2" : "") +
-                              (front_end::Picked(p) ? " lit picked" : "") + (front_end::TagOf(p).empty() ? "" : " named"));
+                              (front_end::Picked(p) ? " picked" : " lit") + (front_end::TagOf(p).empty() ? "" : " named"));
             if (const std::string tag = front_end::TagOf(p); !tag.empty()) { // (their P tag to the corner, the name where it was)
                 SetText("pbn" + N(p), tag);
                 FitText("pbn" + N(p), static_cast<int>(size) - 24, size == 124 ? 30.0f : 38.0f);
