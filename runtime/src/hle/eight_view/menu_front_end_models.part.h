@@ -516,7 +516,7 @@ bool CardPagesTest() {
 }
 // Test switch MKW_TEST_CUP_NIGHT=1: Cup is over's second half (cup_night.h) from made-up results, no races run, in one case
 // after another, a picture at each of its steps (night-<case>-<step>), the last with player 1's A in the middle of it. 2: every
-// frame of the cases in MKW_TEST_CUP_NIGHT_CASES (bits; all by default) as a picture (night-<case>-f<frame>), for a recording.
+// frame that moves of the cases in MKW_TEST_CUP_NIGHT_CASES (bits; all by default) as a picture (night-<case>-f<frame>), for a recording.
 bool CupNightTest() {
     static const uint32_t s_on = EnvU("MKW_TEST_CUP_NIGHT", 0), s_cases = EnvU("MKW_TEST_CUP_NIGHT_CASES", ~0u);
     static uint32_t s_frame = 0, s_case = 0;
@@ -568,7 +568,7 @@ bool CupNightTest() {
     if (s_on == 2) {
         char name[16];
         std::snprintf(name, sizeof(name), "f%04u", f);
-        if (f > 0) picture(name);
+        if (at > cup_night::kStill - 60 && at < cup_night::kDone && f < 440) picture(name);
     } else {
         const std::pair<int, const char*> kSteps[] = {{100, "1-cup"}, {cup_night::kStill + 8, "2-out"}, {cup_night::kIn + 12, "3-in"}, {cup_night::kFirst - 5, "4-still"},
                                                       {cup_night::kFirst + 1, "5-first"}, {landed - 3, "6-last"}, {landed + 2, "7-lands"}, {landed + 8, "8-light"}};

@@ -195,7 +195,7 @@ void CupNightStep() {
     const int up = g_cup.night - cup_night::kFirst;
     if (g_cup.night == g_cup.nightLands) CupNightSound(kSndDecide);
     else if (up >= 0 && g_cup.night < g_cup.nightLands && up % cup_night::kStep == 0) CupNightSound(kSndHop);
-    if (g_cup.night >= g_cup.nightLands + 60) g_cup.night = cup_night::kDone; // (the light has gone by)
+    if (g_cup.night >= g_cup.nightLands + 90) g_cup.night = cup_night::kDone; // (the light has gone by)
 }
 
 void ToCupScreen(uint32_t screen) {

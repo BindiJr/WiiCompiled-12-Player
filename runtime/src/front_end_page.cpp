@@ -523,7 +523,7 @@ img.model { width: 116dp; height: 116dp; }
    picked boxes of Teams and Screens; choosing on it is the frame alone. .wash: the OK's light on a course, over the whole tile. */
 .fill { display: none; border: 2dp #ffffff; }
 .wash { left: 0dp; top: 0dp; width: 100%; height: 100%; background-color: #ffffff; pointer-events: none; }
-.cnt { left: 0dp; top: 0dp; width: 100%; height: 100%; }
+.cnt { left: 0dp; top: 0dp; width: 100%; height: 100%; font-family: "KartLight"; }
 .lclip { left: 0dp; top: 0dp; width: 100%; height: 100%; overflow: hidden; clip: always; pointer-events: none; }
 #chars .card.who { border-color: #00000000; } /* (its edge clear while the who frame is on it: one line, not two) */
 /* A course's votes: the white edge of the voters' tabs (their rows are lit too), the picture and the name clear. */
@@ -3900,9 +3900,10 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
             if (i >= c.squares) continue;
             const size_t at2 = static_cast<size_t>(i + std::max(length - c.squares, 0));
             int place = 0;
-            if (nightEnd) place = night.won[at2].Of(t.player->id).place;
+            const bool wait = waits && at2 + 1 == static_cast<size_t>(length);
+            if (nightEnd) place = wait ? 0 : night.won[at2].Of(t.player->id).place;
             else if (at2 < t.row->races.size() && t.row->races[at2].in) place = t.row->races[at2].place;
-            const bool win = nightEnd ? night.won[at2].WonBy(t.player->id) : place == 1;
+            const bool win = nightEnd ? night.won[at2].WonBy(t.player->id) && !wait : place == 1;
             litPlaces += win ? 1 : 0;
             PutSquare(id, sq, i, 8, c.rowY, place, win, t.player->port);
         }
@@ -4984,8 +4985,11 @@ void PlaceCountLight(const std::string& light, const std::string& number, const 
     // (About the middle of the two: the number ends at its box's right edge in the table, starts at its left on some cards.)
     const auto left = [](Rml::Element* e) { return e->GetOffsetLeft() / Dp(); };
     const float from = n->GetComputedValues().text_align() == Rml::Style::TextAlign::Right ? left(n) + n->GetClientWidth() / Dp() - static_cast<float>(TextWidth(number)) : left(n);
+    // (Stretched about their middle, or as near it as keeps all of it inside the row or card.)
+    const float to = left(w) + static_cast<float>(TextWidth(word)), wide = kLightW[2].value, room = Find(light)->GetClientWidth() / Dp() - 6.0f;
+    const float middle = std::min(std::max((from + to) / 2.0f, (to * wide - room) / (wide - 1.0f)), std::max((from * wide - 6.0f) / (wide - 1.0f), 0.0f));
     char buf[64];
-    std::snprintf(buf, sizeof(buf), "%.1fdp 50%%", (from + left(w) + static_cast<float>(TextWidth(word))) / 2.0f);
+    std::snprintf(buf, sizeof(buf), "%.1fdp 50%%", middle);
     SetProp(light + "s", "transform-origin", buf);
     std::snprintf(buf, sizeof(buf), "scale(%.4f, %.4f)", Curve(kLightW, f), Curve(kLightH, f));
     SetProp(light + "s", "transform", buf);
