@@ -3768,12 +3768,20 @@ void PutSquare(const std::string& id, const front_end_layout::Squares& q, int i,
     SetText(id, place <= 0 ? "" : q.number ? std::to_string(place) : Ordinal(place));
     if (q.text > 0.0f) FitText(id, q.w - (q.number ? 6 : 10), q.text);
 }
-// The roulette's gold on a box, its shine turning (doc 108 fix 4).
-std::string GoldShine() {
+// The roulette's gold on a box, its shine turning (doc 108 fix 4); and a team's, for a cup it won: its flag's colour on the
+// Teams page (measured), its frame's, its name's.
+struct Shine {
+    const char *deep, *light, *frame; // (the frame: the bright one, where the light stays)
+    const char *plain, *plainFrame;   // (the light going by)
+};
+constexpr Shine kGold = {"#8a6814f0", "#f4d468f0", "#fff0a0", "#b08a24f0", "#c89c30"};
+constexpr Shine kTeamShine[2] = {{"#903030f0", "#d23c32f0", "#ff4c4a", "#903030f0", "#d23c32"}, {"#3018ccf0", "#3c8cf0f0", "#6ac0ff", "#3018ccf0", "#3c8cf0"}};
+std::string Shining(const Shine& s) {
     char shine[160];
-    std::snprintf(shine, sizeof(shine), "linear-gradient(%.1fdeg, #8a6814f0, #f4d468f0 50%%, #8a6814f0)", std::fmod(NowFrames() * 7.2f, 360.0f));
+    std::snprintf(shine, sizeof(shine), "linear-gradient(%.1fdeg, %s, %s 50%%, %s)", std::fmod(NowFrames() * 7.2f, 360.0f), s.deep, s.light, s.deep);
     return shine;
 }
+std::string GoldShine() { return Shining(kGold); }
 // Cup is over's second half (cup_night.h), as this frame's page has it.
 struct CupHalf {
     bool on = false;    // the page has one
@@ -3781,6 +3789,12 @@ struct CupHalf {
     int frame = 0;
     float at = 0;       // (between two of the game's frames, for what moves)
     cup_night::Reveal reveal;
+    int team = -1;                 // the team that won the cup (cup_score.h: Won::team)
+    std::vector<uint32_t> red = {}; // (level teams: who was in the red one, the others in the blue)
+    const Shine& Light(uint32_t player) const {
+        if (team < 0) return kGold;
+        return kTeamShine[team != cup_score::kBothTeams ? team : std::find(red.begin(), red.end(), player) != red.end() ? 0 : 1];
+    }
 };
 CupHalf g_half;
 float PageSlide();
@@ -3794,6 +3808,13 @@ void StepCupHalf(const cup_score::Night& night, bool over) {
     g_half.frame = frame;
     g_half.at = static_cast<float>(frame) + (frame > 0 && frame < cup_night::kDone ? std::clamp(NowFrames() - s_since, 0.0f, 1.0f) : 0.0f);
     g_half.reveal = g_half.on ? cup_night::RevealOf(night) : cup_night::Reveal{};
+    g_half.team = g_half.on ? night.won.back().team : -1;
+    g_half.red.clear();
+    if (g_half.team == cup_score::kBothTeams) {
+        for (const cup_score::Row& row : night.cup.rows) {
+            if (row.team == 0) g_half.red.push_back(row.id);
+        }
+    }
 }
 // Row `row` of `rows` on its way out or in, as a page's (page_change.h), and the light on it.
 void PlaceHalfRow(const std::string& id, int row, int rows, uint32_t player) {
@@ -3813,8 +3834,9 @@ void PlaceHalfRow(const std::string& id, int row, int rows, uint32_t player) {
     const bool gold = g_half.night && player != 0 && g_half.reveal.Gold(player, g_half.frame);
     if (gold) {
         const bool won = g_half.reveal.Won(player); // (the shine and the bright frame are theirs, the light going by is plain)
-        e->SetProperty("decorator", won ? GoldShine() : "linear-gradient(90deg, #b08a24f0, #b08a24f0)");
-        e->SetProperty("border-color", won ? "#fff0a0" : "#c89c30");
+        const Shine& s = g_half.Light(player);
+        e->SetProperty("decorator", won ? Shining(s) : "linear-gradient(90deg, " + std::string(s.plain) + ", " + s.plain + ")");
+        e->SetProperty("border-color", won ? s.frame : s.plainFrame);
     } else if (e->GetLocalProperty("decorator") != nullptr) {
         e->RemoveProperty("decorator");
         for (const char* side : {"border-top-color", "border-right-color", "border-bottom-color", "border-left-color"}) e->RemoveProperty(side);

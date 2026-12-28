@@ -198,7 +198,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_TEST_RESTART` | test |  | `runtime/src/hle/eight_view/menu_front_end.part.h` (ten seconds into Join the game starts itself again, once) |
 | `MKW_TEST_RESULTS_STRIP` | test |  | `runtime/src/hle/eight_view/results_music.part.h` (N, or 100 + N for totals shown 100 higher: with a capture folder, a picture every tenth of a second of the results page's count after race N for 3 s, then one a second to 8 s; the test's A waits for them) |
 | `MKW_TEST_CARD_PAGES` | test |  | `runtime/src/hle/eight_view/menu_front_end_models.part.h` (1: the cards of 2 to 4 players in one state after another from made-up results, no races, a picture of each; 2: the last player a guest; 3: up to 12, the table; 4: players 1, 10, 11 and 12) |
-| `MKW_TEST_CUP_NIGHT` | test |  | `runtime/src/hle/eight_view/menu_front_end_models.part.h` (1: Cup is over's second half from made-up results, no races, seven cases, a picture a step; 2: every frame) |
+| `MKW_TEST_CUP_NIGHT` | test |  | `runtime/src/hle/eight_view/menu_front_end_models.part.h` (1: Cup is over's second half from made-up results, no races, eight cases, a picture a step; 2: every frame) |
 | `MKW_TEST_CUP_NIGHT_CASES` | test |  | `runtime/src/hle/eight_view/menu_front_end_models.part.h` (which of them, bits) |
 | `MKW_NIGHT_TABLE_SQUARES` | kill | on | `runtime/src/front_end_page.cpp` (the night's table for 5 or more shows its cups as squares; 0: the last race's VR and the side plate's last three cups, as before) |
 | `MKW_TEST_ROUND_FROM_CHARS` | test |  | `runtime/src/hle/eight_view_picks.cpp:316` |

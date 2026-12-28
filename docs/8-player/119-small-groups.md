@@ -199,7 +199,9 @@ what)`, which every press that moves everyone asks; a refused one makes the dull
 - This cup's square is empty and the counts are the old ones. From the bottom, 5 frames a row, the places appear, the row in
   the course draw's gold. The light only climbs (the user, Dec 28: past the winner and back down was awkward). On the cup's
   winner it leaves its gold, with the bright frame and the turning shine: the square lights, the count goes up and has OK's light
-  once, inside its row. Then it goes on up, plain, to the top row and out. A team, or level teams: the gold stays on each of them.
+  once, inside its row. Then it goes on up, plain, to the top row and out. A team, or level teams: the light stays on each of them.
+- A cup a team won has the light in that team's colour in place of the gold (the user, Dec 28), the plain one on the other
+  team's rows too; level teams: each row in its own team's.
 - 9 cups and more (the tally): the others get no square, the light still climbs. Who wasn't in the cup, or left it, is
   passed over. CPUs aren't in the night's rows.
 - The plate: Tonight, the cup's winner on their vehicle, their name, and their cups once the light lands.
@@ -208,4 +210,4 @@ what)`, which every press that moves everyone asks; a refused one makes the dull
   B still goes to Join. The question End the night asks finishes it too. The reconnect window stops its time.
 - Sounds: the draw's light moving (69) a row, its stop (70) at the winner (of several, the highest). `MKW_CUP_OVER_NIGHT_SOUND=0`: none.
   `MKW_CUP_OVER_NIGHT=0`: the page as before.
-- Checks: `CUPNIGHT4`, `CUPNIGHT12` (`MKW_TEST_CUP_NIGHT=1`: seven made-up nights, a picture a step; 2: every frame, for a recording).
+- Checks: `CUPNIGHT4`, `CUPNIGHT12` (`MKW_TEST_CUP_NIGHT=1`: eight made-up nights, a picture a step; 2: every frame, for a recording).
