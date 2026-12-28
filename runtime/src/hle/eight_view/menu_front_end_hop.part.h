@@ -185,7 +185,7 @@ struct HopScript {
     std::string steps;
     size_t at = 0;
 };
-// K: the leader's pointer on that player's box, B tapped (they stay), then held (they go; a picture two thirds in).
+// K: the leader's pointer on that player's box (a picture), then A: they go.
 uint32_t g_dropTest = 0, g_dropWho = 31; // (frames left; the player)
 constexpr uint32_t kDropTest = 150;
 void DropTestPads(PADStatus* statuses) {
@@ -198,11 +198,11 @@ void DropTestPads(PADStatus* statuses) {
         PointerTo(lead, r.x + r.w - 60, r.y + r.h / 2);
     }
     statuses[lead].err = PAD_ERR_NONE;
-    if ((f >= 10 && f < 16) || (f >= 50 && f < 120)) statuses[lead].button |= PAD_BUTTON_B;
-    if (f == 40) RT_LOGF("eight-view", "front end: test: B tapped on player %u's box: %s%c", g_dropWho + 1, in ? "they stay" : "WRONG, they left", 10);
+    if (f >= 100 && f < 106) statuses[lead].button |= PAD_BUTTON_A;
+    if (f == 90 && !in) RT_LOGF("eight-view", "front end: test: player %u: WRONG, out before the press%c", g_dropWho + 1, 10);
     if (f == 90 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed("fe-take-out");
     if (f == 125) PointerPlace(lead, front_end::kPointGo); // (where the sets test presses A next)
-    if (f == 130) RT_LOGF("eight-view", "front end: test: B held on player %u's box: %s%c", g_dropWho + 1, in ? "WRONG, still in" : (g_fe.joined >> lead & 1u) == 0 ? "WRONG, the leader left" : "they are out", 10);
+    if (f == 130) RT_LOGF("eight-view", "front end: test: A on player %u's box: %s%c", g_dropWho + 1, in ? "WRONG, still in" : (g_fe.joined >> lead & 1u) == 0 ? "WRONG, the leader left" : "they are out", 10);
 }
 bool HopTest() {
     if (g_dropTest != 0) return true;

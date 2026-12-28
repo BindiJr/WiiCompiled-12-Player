@@ -257,6 +257,13 @@ void PointerPress(uint32_t port, uint16_t now) {
         if (g_fe.pageFrames - g_fe.joinedAt >= kGoAfterJoin || (now & PAD_BUTTON_Y) != 0) ListOpen(port), ListHop(port); // (not a join's A twice)
         return;
     }
+    if (const int other = port == Picker() && (now & PAD_BUTTON_A) != 0 ? LeadersPointerOn() : -1; other >= 0) {
+        // (the user, Dec 28: A on their box, as in Smash Bros.; not on someone who joined just now)
+        if (g_fe.pageFrames - g_fe.joinedAt < kGoAfterJoin) return;
+        RT_LOGF("eight-view", "front end: player %u takes player %u out%c", port + 1, static_cast<uint32_t>(other) + 1, 10);
+        (void)LobbyLeave(static_cast<uint32_t>(other));
+        return;
+    }
     if ((now & kDirs) != 0) {
         if (port != Picker()) return;
         // Up / down: box, Go, Change rules, Players, End if it is there, round (from open page: the first of them that way).

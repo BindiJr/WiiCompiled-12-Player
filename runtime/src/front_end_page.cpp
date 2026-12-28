@@ -90,8 +90,7 @@ bool ModelShown(uint32_t port);
 bool PoseFits(uint32_t port, bool riding);
 uint32_t PickerPort(); // who leads the group (menu_front_end_lead.part.h)
 float LeaveHeld();     // their B on Join, held to leave: 0 to 1
-uint32_t LeavingPort(); // who leaves at its end: they, or whose box their pointer is on
-int LeadersPointerOn(); // that player, -1 nobody
+int LeadersPointerOn(); // the player whose box their pointer is on, not their own; -1 nobody
 uint32_t CarryOnPort();
 uint32_t JoinEnds(); // Join's fourth button: 0 none, 1 End cup, 2 End the night
 AskView AskNow();
@@ -1924,11 +1923,8 @@ void DrawJoinBoxes(uint32_t joined) {
         SetProp("jbt" + n, "color", in ? std::string("#ffffff") : std::string("#323232"));
         const bool leads = in && static_cast<uint32_t>(p) == front_end::PickerPort();
         SetClass("jbld" + n, "hide", !leads);
-        const float held = static_cast<uint32_t>(p) == front_end::LeavingPort() ? std::min(front_end::LeaveHeld(), 1.0f) : 0.0f;
-        std::snprintf(o, sizeof(o), "%.3f", in && !leads ? 1.0 - held : 1.0); // (the leader holds B on this box: it fades)
-        SetProp("jb" + n, "opacity", o);
         if (leads) { // (fading as they hold B to leave)
-            std::snprintf(o, sizeof(o), "%.3f", 1.0 - held);
+            std::snprintf(o, sizeof(o), "%.3f", 1.0 - std::min(front_end::LeaveHeld(), 1.0f));
             SetProp("jbld" + n, "opacity", o);
         }
         SetClass("jbt" + n, "hide", !in); // (the tag once the player has pressed A: the user, Dec 19)
@@ -2499,7 +2495,7 @@ void DrawLobby(uint32_t joined, uint32_t count) {
             }
         }
         if (const int on = front_end::LeadersPointerOn(); on >= 0 && !front_end::Refused() && !front_end::NamingRefused()) {
-            band = "Hold " + ButtonName(front_end::PickerPort() % 12, PAD_BUTTON_B, "B") + ": P" + N(static_cast<uint32_t>(on) + 1) + " leaves.";
+            band = ButtonName(front_end::PickerPort() % 12, PAD_BUTTON_A, "A") + ": P" + N(static_cast<uint32_t>(on) + 1) + " leaves.";
         }
         SetText("band", band);
         FitBand(front_end::g_join.reach);

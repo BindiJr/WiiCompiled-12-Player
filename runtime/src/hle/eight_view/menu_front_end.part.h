@@ -3223,7 +3223,6 @@ uint32_t CupColumn(uint32_t cup) { return kCupColumn[cup % 8]; }
 int32_t VoteOf(uint32_t port) { return g_fe.vote[port]; }
 uint32_t PickerPort() { return Picker(); }
 float LeaveHeld() { return static_cast<float>(g_leaveHeld) / kLeaveHold; }
-uint32_t LeavingPort() { return g_leaveWho; }
 int LeadersPointerOn() { return ::LeadersPointerOn(); }
 uint32_t CarryOnPort() { return g_padWin.asks; }
 bool CoursesBackToJoin() { return !g_fe.fromPicks; }
