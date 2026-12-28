@@ -4505,7 +4505,7 @@ void DrawCountdown(bool step) { // (step: once a frame, the first TV's draw)
     if (!shown) return;
     // (16:9: over the bottom band. The arena votes, 2 to 4 players' vote cards and other shapes' players or votes reach down to the band: under it.)
     const bool low = front_end::Screen() == 2 && (front_end::Mode() >= 2 || g_voteCards);
-    SetBox("clock", front_end::Screen() == 1 ? g_clockX : 783, g_shape.exact && !low ? 839 : 1000, 354, 76);
+    SetBox("clock", front_end::Screen() == 1 ? g_clockX : 783, g_shape.exact && !low ? (front_end::Screen() == 2 ? 844 : 839) : 1000, 354, 76); // (844: clear of the votes' last row)
     if (Rml::Element* e = Find("clock")) {
         char buf[48];
         std::snprintf(buf, sizeof(buf), "translateX(%.1fdp)", (s_in ? Curve(kIn, f) : Curve(kOut, f)) * 2.368f);
