@@ -9,16 +9,20 @@
 #include <cstdint>
 
 namespace pick_countdown {
-// THE TIMES, in seconds. `wait`: how long a page is up before the countdown comes, unless half have picked sooner;
-// `count`: how long it then runs.
+// THE RULE (the user, Dec 27: it came too quickly, "stressful for no reason"): the time starts once everybody but the last
+// one is done (from 8 players on, the last two), and never before a page has been up `least` seconds; with more people still
+// choosing, after `wait`. It is seen only for its last 20 seconds.
+// THE TIMES, in seconds; `count`: how long it runs.
 struct Times {
-    uint32_t wait, count;
+    uint32_t least, wait, count;
 };
-constexpr Times kCharacters{75, 45}; // (a character, a vehicle and a drift, or a Mii)
-constexpr Times kTeams{60, 30};
-constexpr Times kScreens{60, 30};
-constexpr Times kCourses{60, 30};
+constexpr Times kCharacters{45, 90, 45}; // (a character, a vehicle and a drift, or a Mii)
+constexpr Times kTeams{30, 60, 30};
+constexpr Times kScreens{30, 60, 30};
+constexpr Times kCourses{30, 60, 30};
+constexpr uint32_t kShows = 20;
 constexpr uint32_t kUrgent = 10; // the last seconds: a sound each, and the digits redden and flash (the game's Alert)
+constexpr uint32_t LastFew(uint32_t people) { return people >= 8 ? 2 : 1; }
 
 constexpr uint32_t kFps = 60;
 
@@ -46,12 +50,12 @@ struct Countdown {
             shown = false;
             return Event::None;
         }
-        shown = runs;
+        shown = runs && left <= kShows * kFps;
         if (paused || up) return Event::None;
         if (!runs) {
             ++frames;
-            if (picked * 2 < people && frames < times->wait * kFps) return Event::None;
-            runs = shown = true;
+            if (frames < (people - picked <= LastFew(people) ? times->least : times->wait) * kFps) return Event::None;
+            runs = true;
             left = times->count * kFps;
             return Event::Starts;
         }

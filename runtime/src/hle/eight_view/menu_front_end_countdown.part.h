@@ -72,7 +72,7 @@ void CountdownStep(bool waiting) {
         }
         RT_LOGF("eight-view", "front end: countdown: page %u: time is up for player%s%c", g_fe.screen, who.c_str(), 10);
     }
-    if (g_countdown.runs && (waiting != s_paused) && g_countdown.shown) {
+    if (g_countdown.runs && (waiting != s_paused) && done != g_fe.joined) {
         RT_LOGF("eight-view", "front end: countdown: %s at %u frames left%c", waiting ? "stands still (a controller is gone)" : "goes on", g_countdown.left, 10);
     }
     s_paused = waiting;
@@ -113,7 +113,7 @@ void PickIdleStep() {
     s_screen = g_fe.screen;
     if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr && g_countdown.shown && !g_countdown.up) {
         const uint32_t left = g_countdown.left / pick_countdown::kFps, bit = 1u << (g_fe.screen * 2 + (left == 7 ? 1u : 0u));
-        if ((left == 7 || left == 20) && (s_shots & bit) == 0) {
+        if ((left == 7 || left == 19) && (s_shots & bit) == 0) {
             s_shots |= bit;
             FrameCaptureNamed(("fe-countdown-" + std::to_string(g_fe.screen) + (left == 7 ? "-urgent" : "")).c_str());
         }

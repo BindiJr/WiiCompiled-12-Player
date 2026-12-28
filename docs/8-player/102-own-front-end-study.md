@@ -511,12 +511,14 @@ menu size. Show the karts of the players picking right now, or 4 at a time in tu
   vehicle under the cursor are taken; the course is a random vote.
 - **Ours** (`pick_countdown.h`, `menu_front_end_countdown.part.h`): one per page, on Screens, Characters & Vehicles, Teams
   and Courses (the arena vote too). Never on Join, the rules, the cup pages, or with one player.
-  - It comes when half have picked, or after the wait, whichever is first. Then it counts:
+  - The rule since Dec 27 (the first night: "comes on too quickly, stressful for no reason"): it starts once everybody but
+    the last one is done (from 8 players, the last two), never before the page has been up a while; with more still
+    choosing, after the wait. It is seen only for its last 20 s, and heard for the last 10.
 
-    | Page | Wait | Count |
-    |---|---|---|
-    | Characters & Vehicles | 75 s | 45 s |
-    | Screens, Teams, Courses | 60 s | 30 s |
+    | Page | Not before | Wait | Count |
+    |---|---|---|---|
+    | Characters & Vehicles | 45 s | 90 s | 45 s |
+    | Screens, Teams, Courses | 30 s | 60 s | 30 s |
 
   - The times are the four `Times` lines at the top of `pick_countdown.h`, the only place.
   - At zero everyone gets what they're on, the course too. A Mii that won't load becomes a random character. A full team or
@@ -527,7 +529,7 @@ menu size. Show the karts of the players picking right now, or 4 at a time in tu
   votes reach the band.
 - **Checks:** COUNTDOWN12 and COUNTBATTLE12 (two idle players on all four pages, races and battles; the countdown over none of the
   page's texts; run at 16:9, 4:3 and 21:9), COUNTDROP (a controller gone while it runs),
-  COUNTNOBODY (nobody's time runs out), COUNTNOTHING (one on the Mii card, one on a Mii that never comes);
+  COUNTNOBODY (it never starts), COUNTNOTHING (one on the Mii card, one on a Mii that never comes);
   `MKW_TEST_PICK_IDLE=<players>`; unit test `pick_countdown`.
   COUNTTV2 (`MKW_DUAL_DISPLAY=1` with `--headless`: the second TV's page really drawn, in a hidden window; its pictures are
   `<name>-mirror.bmp`): the same digits on both TVs, clear of the texts on each. LATEJOINTV2: a late joiner on each TV.
