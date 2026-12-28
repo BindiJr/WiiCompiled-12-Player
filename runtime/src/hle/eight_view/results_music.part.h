@@ -227,25 +227,26 @@ void ResultsScoreBeforeDraw(CpuContext* ctx, uint32_t ctrl) {
     }
     const CpuContext saved = *ctx;
     for (size_t f = 0; f < kScorePanes.size(); ++f) {
-        if (f == 2 && it->total >= 0) continue; // (the game's own "pts")
         // (One entry per field, shared by the rows: the text is copied into the pane when it is set.)
-        const uint32_t message = EightViewVrMessage(static_cast<uint32_t>(f), it->text[f].data(), 9501);
+        // The game's own "pts" (the row's own message, 1313) says "pt" or "pts" by the number it is given: ours.
+        const bool points = f == 2 && it->total >= 0;
+        const uint32_t message = points ? Memory::Read32(ctrl + 400) : EightViewVrMessage(static_cast<uint32_t>(f), it->text[f].data(), 9501);
         if (message == 0) continue;
         const uint32_t name = (ctx->gpr[1] - 0x200u) & ~0xFu; // (scratch below the stack)
         const char* pane = kScorePanes[f];
         uint32_t i = 0;
         do Memory::Write8(name + i, static_cast<uint8_t>(pane[i])); while (pane[i++] != 0);
-        ctx->gpr[1] = name - 0x100u;
+        const uint32_t info = points ? name - 0x120u : 0; // (its message info: the number first)
+        for (uint32_t k = 0; points && k < 0x100u; k += 4) Memory::Write32(info + k, k == 0 ? static_cast<uint32_t>(std::atoi(it->text[1].data())) : 0u);
+        ctx->gpr[1] = name - 0x220u;
         ctx->gpr[3] = ctrl;
         ctx->gpr[4] = name;
         ctx->gpr[5] = message;
-        ctx->gpr[6] = 0;
+        ctx->gpr[6] = info;
         MKW_GUEST_FUNC(8063DCBC)(ctx); // LayoutUIControl::SetTextBoxMessage
         *ctx = saved;
     }
 }
-namespace {
-} // namespace
 
 extern "C" void CtrlRaceResult_Fill_807f5fec(CpuContext* ctx) {
     const RaceTable& table = RaceTableForResults();

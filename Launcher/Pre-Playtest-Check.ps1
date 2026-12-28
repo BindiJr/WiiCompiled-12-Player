@@ -277,7 +277,7 @@ $cases = @(
        Expect = @('front end: cup 1, race 1 of', 'front end: the night is over'); Forbid = @('DISAGREE', 'text past its box', 'CLICKS MISS', 'TEXT PAST') }
     # The score on the game's results page, the VR on ours (doc 115 section 13): both pages the same numbers. 12 on one and two
     # TVs, 7 and 5 CPUs in teams, and 2 with a card each, all but player 11 with a name.
-    @{ Name = 'SCORE12'; CapSub = 'score12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_CUP_COINS = '1'; MKW_TEST_FRONT_END_TWIST = '2'; MKW_TEST_RESULTS_PAGES = '1'; MKW_TEST_FRONT_END_TAGS = (Join-Path $env:TEMP 'mkw-check-score12.txt'); MKW_FRONT_END_PLAYERS = '12'; MKW_TEST_FRONT_END_SETS = '201' }
+    @{ Name = 'SCORE12'; CapSub = 'score12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_CUP_COINS = '1'; MKW_TEST_FRONT_END_TWIST = '2'; MKW_TEST_RESULTS_PAGES = '1'; MKW_TEST_FRONT_END_TAGS = (Join-Path $env:TEMP 'mkw-check-score12.txt'); MKW_FRONT_END_TVS = '1'; MKW_FRONT_END_PLAYERS = '12'; MKW_TEST_FRONT_END_SETS = '201' }
        Write = @((Join-Path $env:TEMP 'mkw-check-score12.txt'), $tagsScore)
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 1100; Until = 'front end: test: all \d sets done'
        Expect = @('results row \d+: counted from', 'the results page and our standings agree .12 of 12 racers', 'the VR counted: \d+ names', 'front end: the night is over'); Forbid = @('DISAGREE', 'WRONG', 'text past its box', 'CLICKS MISS', 'TEXT PAST') }
