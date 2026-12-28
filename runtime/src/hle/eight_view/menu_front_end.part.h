@@ -1624,6 +1624,7 @@ void StartRace(CpuContext* ctx) {
     g_fe.racing = true;
     g_fe.leaving = true;
     g_fe.onPage = false;
+    g_fe.sounds.clear(); // (a sound still waiting would play on our page after the race)
     g_fe.raceFrames = 0;
     g_fe.endFrames = 0;
     g_fe.quitDone = false;
