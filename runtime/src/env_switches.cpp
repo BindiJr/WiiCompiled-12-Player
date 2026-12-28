@@ -178,6 +178,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_SOLO_TESTING", Tier::Setting},
     {"MKW_SYNC_LOADS", Tier::Kill},
     {"MKW_TEST_ALERT_MEASURE", Tier::Diagnostic},
+    {"MKW_TEST_CARD_PAGES", Tier::Test},
     {"MKW_TEST_CLOUD", Tier::Test},
     {"MKW_TEST_CPU_CLASH", Tier::Test},
     {"MKW_TEST_CUP_COINS", Tier::Test},

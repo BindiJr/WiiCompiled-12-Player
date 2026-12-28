@@ -452,6 +452,56 @@ bool CupRulesTest() {
     }
     return !s_done;
 }
+// Test switch MKW_TEST_CARD_PAGES=1 (2: a guest among them): with everyone's picks in, the cards of 2 to 4 players in one state after
+// another from made-up results, no races run, a picture of each (cards-1 ...): the standings early and late in a cup, a long
+// cup, level, Cup is over, the night's end.
+bool CardPagesTest() {
+    static const uint32_t s_on = EnvU("MKW_TEST_CARD_PAGES", 0);
+    static uint32_t s_frame = 0;
+    if (s_on == 0 || g_fe.testStart == 0 || g_fe.visits != 1 || (s_frame == 0 && g_fe.screen != kScreenCourses)) return false;
+    struct State {
+        int length, races, cups; // (cups: won before this one)
+        bool level, over, end;
+    };
+    static constexpr State kStates[] = {{4, 1, 0, false, false, false}, {4, 3, 0, false, false, false}, {8, 7, 0, false, false, false}, {2, 1, 0, true, false, false},
+                                        {4, 4, 0, false, true, false},  {8, 8, 0, false, true, false},  {4, 4, 1, false, true, true},   {2, 2, 4, false, true, true}};
+    constexpr uint32_t kStay = 220;
+    const uint32_t at = s_frame / kStay, in = s_frame % kStay;
+    if (at >= std::size(kStates)) return true;
+    ++s_frame;
+    if (in == 0) {
+        static constexpr const char* kNames[4] = {"Alex", "Morgan", "WWWWWWWWWW", "Sam"};
+        static constexpr int kPoints[4] = {15, 12, 10, 8}, kCourses[8] = {8, 0x0B, 0, 0x14, 9, 0x0D, 2, 0x19};
+        const State& s = kStates[at];
+        const uint32_t n = std::min(JoinedCount(), 4u);
+        {
+            const std::lock_guard<std::mutex> lock(g_nightMutex);
+            g_night = {};
+            std::array<uint32_t, 4> id{};
+            for (uint32_t p = 0; p < n; ++p) id[p] = g_night.Enter(0, s_on == 2 && p == n - 1 ? "" : kNames[p], p, g_fe.card[p]);
+            for (int c = 0; c <= s.cups; ++c) {
+                g_night.NextIsLast(s.end && c == s.cups);
+                g_night.Start(s.length, false, false, true);
+                for (int r = 0; r < (c == s.cups ? s.races : s.length); ++r) {
+                    std::vector<cup_score::Result> results;
+                    for (uint32_t p = 0; p < n; ++p) {
+                        const uint32_t place = r == 0 ? p : r % 3 == 2 ? (p + 1) % n : (p * 3 + static_cast<uint32_t>(c)) % n;
+                        cup_score::Result x{id[p], static_cast<int>(place) + 1, s.level ? 12 : kPoints[place], s.level ? 2 : static_cast<int>((p + static_cast<uint32_t>(r) * 2) % 6)};
+                        if (s_on != 2 || p != n - 1) x.vr = 5130 - static_cast<int>(place) * 97, x.vrChange = 130 - static_cast<int>(place) * 97, x.vrMoved = true;
+                        results.push_back(x);
+                    }
+                    g_night.Record(results, kCourses[r % 8]);
+                }
+            }
+        }
+        ToCupScreen(s.over ? kScreenCupOver : kScreenStandings);
+    } else if (in == kStay - 20) {
+        const std::string name = "cards-" + std::to_string(at + 1);
+        if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed(name.c_str());
+        if (at + 1 == std::size(kStates)) RT_LOGF("eight-view", "front end: test: the card pages are done%c", 10);
+    }
+    return true;
+}
 void FrontEndSetsTest() {
     // N sets as the rules have them, or NRR: N sets of 1 << RR races (201: two sets of 2; 103: one of 8).
     static const uint32_t s_value = EnvU("MKW_TEST_FRONT_END_SETS", 0), s_sets = s_value >= 100 ? s_value / 100 : s_value;
@@ -526,7 +576,7 @@ void FrontEndSetsTest() {
 // Each frame on our page: each joined player's model is their card's character (MenuDriverModel::SetPlayerCharacter,
 // what MenuModelMgr::RequestDriverModel ends in; players 5-12's in their bank's slots, as PutEarlierPicks does).
 void FrontEndModelsStep(CpuContext* ctx) {
-    if (!NightTestStep(ctx)) FrontEndSetsTest();
+    if (!CardPagesTest() && !NightTestStep(ctx)) FrontEndSetsTest();
     if (!FrontEndModels() || ctx == nullptr) return;
     const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
     const uint32_t drivers = IsGuestPointer(mgr) ? Memory::Read32(mgr + 20) : 0u;
