@@ -251,7 +251,8 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .phead .pcn { left: 326dp; top: 0dp; width: 110dp; height: 66dp; line-height: 64dp; font-size: 41dp; text-align: right; }
 img.pflag { top: 139dp; width: 78dp; height: 78dp; }
 .pbox { width: 196dp; height: 196dp; }
-.pcpu { text-align: center; font-size: 53dp; line-height: 192dp; }
+.pcpu div { left: 0dp; top: 0dp; width: 100%; height: 100%; text-align: center; font-size: 53dp; line-height: 192dp; }
+.pcpu img { left: 2dp; top: 2dp; width: 104dp; height: 104dp; }
 .pbox img.pf { left: 43dp; top: 27dp; width: 110dp; height: 110dp; }
 .pbox img.pa { left: 150dp; top: 8dp; width: 38dp; height: 38dp; }
 .pbox .tag { left: 59dp; top: 153dp; }
@@ -270,6 +271,18 @@ img.pflag { top: 139dp; width: 78dp; height: 78dp; }
 .pbox.s2 img.pa { left: 88dp; top: 4dp; width: 32dp; height: 32dp; }
 .pbox.s2 .tag { left: 23dp; top: 84dp; }
 .pbox.picked img.pa { display: none; }
+/* Teams: the team's flag (the game's, as its Team Settings has it on each card) behind the head, which steps aside for it;
+   with a name the P tag goes under the flag. */
+.pbox img.ptf { display: none; }
+.pbox.team img.ptf { display: block; left: 2dp; top: 2dp; width: 104dp; height: 104dp; }
+.pbox.team.s1 img.ptf { width: 84dp; height: 84dp; }
+.pbox.team.s2 img.ptf { left: 1dp; top: 1dp; width: 66dp; height: 66dp; }
+.pbox.team img.pf { left: 72dp; top: 38dp; }
+.pbox.team.s1 img.pf { left: 60dp; top: 28dp; }
+.pbox.team.s2 img.pf { left: 48dp; top: 18dp; }
+.pbox.team.named .tag { top: 120dp; }
+.pbox.team.s1.named .tag { top: 86dp; }
+.pbox.team.s2.named .tag { left: 3dp; top: 61dp; }
 /* Screens: the controller as big in its box as the Join boxes draw it (405 of 426, a little high). */
 .pbox.pad img.pf { left: 8dp; top: -6dp; width: 180dp; height: 180dp; }
 .pbox.pad.s1 img.pf { left: 7dp; top: -5dp; width: 146dp; height: 146dp; }
@@ -828,6 +841,7 @@ std::string ArenaRect(uint32_t i, uint32_t height) {
            std::to_string(front_end_movie::kArenaW) + " " + std::to_string(height);
 }
 constexpr int kTileW = 220, kTileH = 86, kColumnW = kTileW, kColumnStep = 232, kColumnsX = (1920 - (8 * kColumnStep - (kColumnStep - kColumnW))) / 2;
+std::string TeamFlag(uint32_t team) { return std::string("game://Scene/UI/MenuMulti.szs/button/timg/fm_team_color_flag_") + (team == 0 ? "red" : "blue") + "_00.tpl"; }
 int CupX(int c) { return kColumnsX + static_cast<int>(front_end::CupColumn(static_cast<uint32_t>(c))) * kColumnStep; }
 int TileX(int c) { return CupX(c); }
 int TileY(int r) { return 191 + r * 100; }
@@ -1147,13 +1161,13 @@ std::string PageRml() {
                       k, k == 0 ? 70 : 1000, k, (k == 0 ? 70 : 1000) + 195, k, k, k, (k == 0 ? 70 : 1000) + 96, k == 0 ? "red" : "blue");
         panels += buf;
     }
-    for (int e = 0; e < 12; ++e) panels += "<div class=\"pcpu glass t-dim hide\" id=\"pe" + std::to_string(e) + "\">CPU</div>"; // (2 to 4 players)
+    for (int e = 0; e < 12; ++e) panels += "<div class=\"pcpu glass t-dim hide\" id=\"pe" + std::to_string(e) + "\"><img src=\"" + TeamFlag(e < 6 ? 0u : 1u) + "\"/><div>CPU</div></div>"; // (2 to 4 players)
     for (int p = 0; p < 12; ++p) {
         std::snprintf(buf, sizeof(buf),
-                      "<div class=\"pbox pl p%d hide\" id=\"pb%d\"><img class=\"pf\" id=\"pbf%d\" src=\"\"/>"
+                      "<div class=\"pbox pl p%d hide\" id=\"pb%d\"><img class=\"ptf\" id=\"pbt%d\" src=\"\"/><img class=\"pf\" id=\"pbf%d\" src=\"\"/>"
                       "<img class=\"pa\" src=\"game://Scene/UI/Race.szs/game_image/timg/tt_remokon_new_a.tpl\"/>"
                       "<div class=\"tag p%d\">P%d</div><div class=\"pbname t-white\" id=\"pbn%d\"></div></div>\n", // (no place of its own: .pbox .tag's, by the box's size)
-                      p + 1, p, p, p + 1, p + 1, p);
+                      p + 1, p, p, p, p + 1, p + 1, p);
         panels += buf;
     }
     panels += "<img class=\"plr\" id=\"pL\" src=\"game://Scene/UI/Race.szs/game_image/timg/fm_cla_con_new_l.tpl\"/>"
@@ -3378,13 +3392,14 @@ void DrawPanels(uint32_t joined, bool tvs) {
             const uint32_t p = members[k][i];
             const std::string b = "pb" + N(p);
             SetBox(b, left + static_cast<int>(i % cols * (size + gapX)), top + static_cast<int>(i / cols * (size + gapY)));
-            SetClasses(b, "pbox pl p" + N(p + 1) + (tvs ? " pad" : "") + (size == 160 ? " s1" : size == 124 ? " s2" : "") +
+            SetClasses(b, "pbox pl p" + N(p + 1) + (tvs ? " pad" : " team") + (size == 160 ? " s1" : size == 124 ? " s2" : "") +
                               (front_end::Picked(p) ? " lit picked" : "") + (front_end::TagOf(p).empty() ? "" : " named"));
             if (const std::string tag = front_end::TagOf(p); !tag.empty()) { // (their P tag to the corner, the name where it was)
                 SetText("pbn" + N(p), tag);
                 FitText("pbn" + N(p), static_cast<int>(size) - 24, size == 124 ? 30.0f : 38.0f);
             }
             SetSrc("pbf" + N(p), tvs ? std::string(kPadArt) : FaceSrc(p));
+            if (!tvs) SetSrc("pbt" + N(p), TeamFlag(k));
         }
     }
     for (uint32_t p = 0; p < 12; ++p) {
