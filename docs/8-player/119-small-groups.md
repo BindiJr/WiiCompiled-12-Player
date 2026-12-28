@@ -101,8 +101,12 @@ for the line, `#shade` in `front_end_art.cpp`). `front_end_layout.h` `StatRowFor
   edge, the largest. They count the coins (2nd with 2 coins: +14), so the column adds up to the total under it
   (`cup_score.h` `CardLines`, drawn and tested). A narrow card has the place over the other two.
 - **The newest race is the top row** (the user, Dec 25), down to race 1; races still to come have no row.
-- **After more than five races** the newest five show (four on narrow cards) and older ones don't (as the night's cups); the total counts them all.
-- **Lists of cups are newest first** (the user, Dec 25): the night's cards (the last five cups; older ones aren't shown) and
+- **Rows, or squares** (the user, Dec 28): while all a cup's races, or the night's cups, fit as full rows (five; four on narrow cards)
+  they are rows. More than that: all of them as squares, the first to the last, in the rows' own place and as large as fill it
+  (`SquaresFor`): the place in each, a win as the Rules page's checker over the player's own colour in the bright yellow frame (one
+  style rule a player, a light colour darkened under the letters), races to come empty. Never a mix on a page, never the last few alone.
+  Past 32 the last 32.
+- **Lists of cups are newest first** (the user, Dec 25): the night's cards while they are rows, and
   "Tonight" on Cup is over (the last three). So are a cup's races.
 - **The cards fill the page** (the user, Dec 28: "this current screen space usage" sucks). `CupCardsFor` lays out one card from its
   width: wide ones (2 players) have the kart at half the card, the total beside it and a race on one line; narrower ones the name
@@ -113,11 +117,13 @@ for the line, `#shade` in `front_end_art.cpp`). `front_end_layout.h` `StatRowFor
   the coins, the cup's total (`TableColumnsFor`). Without the twist: no coins, the place's points.
 - **A race someone missed** shows nothing on their card, not a zero (`cup_score::Past::in`). The history goes with the
   player's id, so through a rename and a leave and return (`cup_score_tests.cpp`).
-- **Night is over:** a row a cup, "Won" for its winners. Courses show their names on Cup is over, from the race's own course.
+- **Night is over:** a row a cup: its place among the people and its points (`cup_score::Won::finishes`; a team cup by team), or squares.
+  Under them the night's points and VR, small. As many lit places as cups won (the check). The winner has the plate alone.
+- **A try-out, off** (`MKW_NIGHT_TABLE_SQUARES`): the same squares, small, in the night's table for 5 or more. Courses show their names on Cup is over, from the race's own course.
 - **No `machine_para.bin`:** no bars, one log line.
 - **Only the standard kart and bike allowed** (battle): the two share the vehicles' whole place.
 - **The gap on narrow cards** (Cup is over with 4) is on two lines: "15" over "behind".
-- Checks: `CARDS2`, `CARDS4` (two cups of two, to the night's end) and `CARDS3` (a cup of eight). `CARDPAGES2`, `CARDPAGES3`, `CARDPAGES4` show eight made-up states each without a race (`MKW_TEST_CARD_PAGES`).
+- Checks: `CARDS2`, `CARDS4` (two cups of two, to the night's end) and `CARDS3` (a cup of eight). `CARDPAGES2`, `CARDPAGES3`, `CARDPAGES4` show fifteen made-up states each without a race (`MKW_TEST_CARD_PAGES`).
 
 ## 5. Words on these pages
 

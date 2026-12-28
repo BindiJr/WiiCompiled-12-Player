@@ -579,7 +579,7 @@ People cared far more about their score than their VR, so the two swapped places
 - **The game's results page:** first "+15", the place's points, and the cup's total counts up by them. When every row has, the coins
   come in on all rows together ("+4" beside the game's coin) and the total counts up by those (the user, Dec 28: the "+15" first, then the coins).
   No coins: nothing there. Pressing on early changes no score. All twists pay coins only, so points are always the place's.
-  `MKW_TEST_RESULTS_STRIP=<race>`: a picture every tenth of a second of that race's count.
+  `MKW_TEST_RESULTS_STRIP=<race>`: a picture every tenth of a second of that race's count for 3 s, then one a second to 8 s (the test's A waits for them).
   In finishing order, everyone with their own, guests and CPUs too. In teams each person has their own; the team totals stay on our page.
 - **Our standings:** for a name, this race's VR change and the new VR, which counts to it. Guests and CPUs have none. A narrow page
   (4:3) leaves out the race's "+points" to make room (`TableColumnsFor`). The cards for 2 to 4 have it under the name.
