@@ -98,7 +98,7 @@ uint32_t CardPlace(uint32_t card, uint32_t columns) {
 // The course page a cup a row (4:3, doc 113) on each TV: left and right then go along the cup, up and down to the next.
 std::array<bool, 2> g_courseRows{};
 void SetCourseRows(uint32_t tv, bool rows) { g_courseRows[tv % 2] = rows; }
-// The votes in the players' order, not the order cast (32:9's panels): the way the roulette's light goes round.
+// The votes in the players' order, not the order cast (32:9's panels, the cards), for the draw's number. (The light goes round in the players' order everywhere.)
 bool g_votesByPort = false;
 void SetVotesByPort(bool on) { g_votesByPort = on; }
 } // namespace front_end
@@ -1154,7 +1154,7 @@ void PanelsTest() {
     }
 }
 
-// The votes in the draw, in the order they were cast (the way the roulette's light goes round them): everyone's own; the
+// The votes in the draw, in the order they were cast (the draw's number counts along it): everyone's own; the
 // countdown's (menu_front_end_countdown.part.h) only when it made them all.
 uint32_t VoteRows(uint32_t* rows) {
     uint32_t n = 0, clocks = 0;
@@ -1212,10 +1212,11 @@ void DrawWhenAllIn() {
     const uint32_t win = static_cast<uint32_t>(SDL_GetTicks() * 2654435761ull >> 9) % n;
     g_fe.drawn = static_cast<int32_t>(rows[win]);
     g_fe.voters = n;
+    std::sort(rows, rows + n); // (who is drawn is settled: the light goes down the rows as shown, by player number)
     std::copy(rows, rows + n, g_fe.voteRows.begin());
     g_fe.roulette = true;
     g_fe.hop = 0;
-    g_fe.hops = win;  // (the drawn row's place in the list)
+    g_fe.hops = static_cast<uint32_t>(std::find(rows, rows + n, static_cast<uint32_t>(g_fe.drawn)) - rows); // (the drawn row's place in the list)
     g_fe.rPos = 0.0f; // (the light starts on the first row)
     g_fe.rSpeed = kRouletteSpeed;
     g_fe.hopIn = 40; // (a moment on the full list first)
@@ -1287,8 +1288,8 @@ void DecideStep() {
     g_fe.decided = true;
     g_fe.decideIn = kRouletteToRace; // (the row flashes, the preview shows the course)
     Sfx(kSndDecide, static_cast<uint32_t>(g_fe.drawn));
-    RT_LOGF("eight-view", "front end: the vote draws P%u's %02X (%u votes, %u hops)%c", g_fe.drawn + 1, g_fe.course, g_fe.voters,
-            g_fe.hop, 10);
+    RT_LOGF("eight-view", "front end: the vote draws P%u's %02X (%u votes, %u hops), the light on P%u%c", g_fe.drawn + 1, g_fe.course, g_fe.voters,
+            g_fe.hop, g_fe.voteRows[g_fe.hop % g_fe.voters] + 1, 10);
 }
 
 // The course page's cup columns (doc 110, the user's pick): Nitro and Retro by turns, each Nitro cup beside the Retro

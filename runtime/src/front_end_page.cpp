@@ -4156,7 +4156,7 @@ void DrawCourses(uint32_t joined, bool two) {
     g_voteCards = cards;
     const bool own = layout.c.ownPanels || cards;
     front_end::SetCourseRows(g_tv, layout.c.rows && !bt);
-    if (g_tv == 0) front_end::SetVotesByPort(own); // (32:9 and the cards: the roulette's light goes round them, in their order)
+    if (g_tv == 0) front_end::SetVotesByPort(own); // (32:9 and the cards)
     const auto tileId = [&](uint32_t i) { return (bt ? "arena" : "course") + N(i); };
     const auto tile = [&](uint32_t i) {
         return bt ? front_end_layout::ArenaTile(layout.a, static_cast<int>(i))
@@ -4279,7 +4279,7 @@ void DrawCourses(uint32_t joined, bool two) {
     for (uint32_t k = 0; k < 12; ++k) {
         SetClass("vote" + N(k), "hide", k >= n || own);
         if (k >= n || own) continue;
-        // (Each player's row keeps its place, by player number; which element it is goes by the votes' order, as the draw.)
+        // (Each player's row keeps its place, by player number; which element it is goes by the votes' order.)
         const uint32_t p = order[k];
         const front_end_layout::Rect row = front_end_layout::VoteRect(layout.c, std::popcount(joined & ((1u << p) - 1u)));
         SetBox("vote" + N(k), row.x, row.y, row.w, row.h);
