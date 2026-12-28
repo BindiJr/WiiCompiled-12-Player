@@ -4480,6 +4480,12 @@ void EndAnim(Anim& a) {
         SetClass("page", a.outClass.c_str(), false);
     }
 }
+// Where `from` is and how its words are set, onto a copy of it.
+void CopyPlace(const Rml::Element& from, Rml::Element& to) {
+    for (const char* name : {"left", "top", "width", "height", "line-height", "font-size", "text-align"}) {
+        if (const Rml::Property* p = const_cast<Rml::Element&>(from).GetProperty(name)) to.SetProperty(name, p->ToString());
+    }
+}
 void Animate(const std::string& id, AnimKind kind, float slide = 0, float wait = 0, const std::string& outClass = {}) {
     Rml::Element* target = g_doc != nullptr ? Find(id) : nullptr;
     if (target == nullptr) {
@@ -4511,13 +4517,14 @@ void Animate(const std::string& id, AnimKind kind, float slide = 0, float wait =
         Rml::ElementPtr copy = target->Clone();
         copy->SetId("");
         copy->SetProperty("decorator", "none");
-        copy->SetProperty("border-width", "0dp");
+        CopyPlace(*target, *copy); // (its id is gone, and with it what the style sheet gives that id)
+        copy->SetProperty("border-color", "#00000000"); // (as wide as the button's: the words lie where its do)
         copy->SetProperty("background-color", "#00000000");
         copy->SetProperty("font-family", "KartWhite");
         copy->SetProperty("pointer-events", "none");
         copy->SetProperty("opacity", "0");
         for (int i = 0; i < copy->GetNumChildren(); ++i) { // (its picture and words only)
-            if (copy->GetChild(i)->IsClassSet("fill")) copy->GetChild(i)->SetProperty("display", "none");
+            if (copy->GetChild(i)->IsClassSet("fill") || copy->GetChild(i)->IsClassSet("sd")) copy->GetChild(i)->SetProperty("display", "none");
         }
         a.light = target->GetParentNode()->AppendChild(std::move(copy));
     }
