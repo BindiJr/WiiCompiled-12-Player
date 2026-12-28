@@ -95,7 +95,8 @@ for the line, `#shade` in `front_end_art.cpp`). `front_end_layout.h` `StatRowFor
 ## 4b. What the build settled
 
 - **Cards or the table:** up to 4 rows and no teams, cards. A team cup keeps the table (its team totals), and so does a cup
-  with more than 4 rows (someone left and another joined).
+  with more than 4 rows (someone left and another joined), or with CPUs in it: they count and have rows of their own
+  (Dec 28; the night's end is between people and keeps its cards).
 - **A race's numbers** (the user, Dec 24): the place, the coin with its number close beside it, then the race's points at the
   edge, the largest. They count the coins (2nd with 2 coins: +14), so the column adds up to the total under it
   (`cup_score.h` `CardLines`, drawn and tested). A narrow card has the place over the other two.
