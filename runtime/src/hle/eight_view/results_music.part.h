@@ -230,15 +230,15 @@ uint32_t MakeCoinsPane(CpuContext* ctx, uint32_t row) {
     uint32_t entry = Memory::Read32(layout + kHolderHead);
     for (int i = 0; i < 64 && IsGuestPointer(entry) && Memory::Read32(entry + 8) != source; ++i) entry = Memory::Read32(entry + 4);
     if (!IsGuestPointer(entry) || Memory::Read32(entry + 8) != source || !IsGuestPointer(parent) || !IsGuestPointer(srcBuffer) || size < 0x104 || size > 0x140 ||
-        gxSize == 0 || gxSize > 0x400 || bytes == 0) {
+        !IsGuestPointer(srcMat) || (srcGx != 0 && (gxSize == 0 || gxSize > 0x400)) || bytes == 0) { // (a text's material may have no GX block)
         RT_LOGF("eight-view", "results row: no text for the coins (pane size %u, material %u, text %u)%c", size, gxSize, bytes, 10);
         return 0;
     }
-    const uint32_t text = LytAlloc(ctx, size), mat = LytAlloc(ctx, kMaterialSize), gx = LytAlloc(ctx, gxSize), buffer = LytAlloc(ctx, bytes), draw = LytAlloc(ctx, 12);
-    if (text == 0 || mat == 0 || gx == 0 || buffer == 0 || draw == 0) return 0; // (what was made is freed with the layout's heap)
+    const uint32_t text = LytAlloc(ctx, size), mat = LytAlloc(ctx, kMaterialSize), gx = srcGx != 0 ? LytAlloc(ctx, gxSize) : 0u, buffer = LytAlloc(ctx, bytes), draw = LytAlloc(ctx, 12);
+    if (text == 0 || mat == 0 || (srcGx != 0 && gx == 0) || buffer == 0 || draw == 0) return 0; // (what was made is freed with the layout's heap)
     Copy(text, source, size & ~3u);
     Copy(mat, srcMat, kMaterialSize);
-    Copy(gx, srcGx, gxSize & ~3u);
+    if (gx != 0) Copy(gx, srcGx, gxSize & ~3u);
     for (uint32_t i = 0; i < bytes; ++i) Memory::Write8(buffer + i, 0);
     // No links, no children, no animations; its own material, text and name.
     Memory::Write32(text + 4, 0);
@@ -252,8 +252,7 @@ uint32_t MakeCoinsPane(CpuContext* ctx, uint32_t row) {
     Memory::Write32(text + kTextBoxBuffer, buffer);
     Memory::Write16(text + kTextBoxLength, 0);
     EmptyList(mat + 4);
-    Memory::Write32(mat + kMatGxMem, gx);
-    Memory::Write8(mat + kMatUserAllocated, 0);
+    if (gx != 0) Memory::Write32(mat + kMatGxMem, gx), Memory::Write8(mat + kMatUserAllocated, 0);
     for (uint32_t i = 0; i < 20; ++i) Memory::Write8(mat + 0x44 + i, i < std::strlen(kCoinsPane) ? kCoinsPane[i] : 0);
     const CpuContext saved = *ctx;
     ctx->gpr[3] = parent;
