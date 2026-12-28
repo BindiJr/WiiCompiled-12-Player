@@ -2198,10 +2198,12 @@ void TagParty(PADStatus* statuses, uint32_t at) {
         if (p == 0) for (uint32_t k = 0; k < 5; ++k) hold(300 + k * 40, kStart);
     }
 }
+#include "menu_front_end_music.part.h"
 void DemoPads(PADStatus* statuses) {
     static const bool s_on = EnvSwitches::Get("MKW_TEST_FRONT_END_DEMO") != nullptr;
     static uint32_t s_screen = 0xFFFFFFFFu, s_from = 0;
     if (PlayersTest() != nullptr) return PlayersTestPads(statuses);
+    if (MusicTest()) return MusicTestPads(statuses);
     if (!s_on || g_fe.visits != 1) {
         return;
     }
@@ -2661,13 +2663,14 @@ void Step(CpuContext* ctx, uint32_t section); // title_hand_off.cpp
 // The pad read (menu_texts.part.h EightViewRouteRead, last): our page's input, taken from the game's pages.
 void EightViewFrontEndRead(PADStatus* statuses) {
     LogSectionTimes(CurrentSection());
+    music_log::Step(CurrentSection(), MusicLogMenus());
     if (!FrontEndOn()) {
         return;
     }
     const uint32_t section = CurrentSection();
     CpuContext* ctx = TryGetCpuContext();
     title_hand_off::Step(ctx, section); // the title's A: our page, not the license select (title_hand_off.cpp)
-    if (g_fe.testStart > 0 && !PAD_HLE_TestPadsUnplug()) {
+    if ((g_fe.testStart > 0 || MusicTest()) && !PAD_HLE_TestPadsUnplug()) {
         // Test: ports 1-N (up to 4) read as connected, as the menu boot's port 1 (headless has no pads there). (Not when
         // MKW_TEST_PADS unplugs one, case FERACEDROP: its virtual pads are all there but that one.)
         for (uint32_t p = 0; p < std::min<uint32_t>(g_fe.players, kNativeLocals); ++p) {

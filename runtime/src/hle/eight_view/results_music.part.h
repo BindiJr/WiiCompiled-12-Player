@@ -706,6 +706,7 @@ extern "C" void SoundArchivePlayer_SetupSoundImpl_800a1820(CpuContext* ctx) {
     const uint32_t soundId = ctx->gpr[5];
     const uint32_t archivePlayer = ctx->gpr[3];
     UpdateKartSoundPlayer(archivePlayer);
+    music_log::SetArchivePlayer(archivePlayer);
     const uint32_t entryLr = static_cast<uint32_t>(ctx->lr);
     const uint32_t entrySp = ctx->gpr[1];
     MKW_GUEST_NEXT(800A1820)(ctx);
