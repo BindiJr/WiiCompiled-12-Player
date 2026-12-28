@@ -102,8 +102,8 @@ void ResultsCaptureNoteRow() {
 }
 } // namespace
 void EightViewResultsCaptureTick() {
-    // With a capture folder: the page once all its rows have counted, a picture a race (results-score-1.bmp ...).
-    if (g_scorePicture >= 0 && ++g_scorePicture == 60) {
+    // With a capture folder: the page as its last row has counted (the tests leave right after), a picture a race (results-score-1.bmp ...).
+    if (g_scorePicture >= 0 && ++g_scorePicture == 2) {
         g_scorePicture = -1;
         static int s_race = 0;
         if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed(("results-score-" + std::to_string(++s_race)).c_str());
