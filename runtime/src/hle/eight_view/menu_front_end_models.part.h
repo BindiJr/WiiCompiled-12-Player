@@ -528,7 +528,9 @@ void FrontEndSetsTest() {
             if (g_fe.screen == kScreenCupOver) params.BattleWins(0).Set(2), params.BattleWins(1).Set(1);
         }
     }
-    if (static bool s_done = false; !s_done && g_fe.screen == kScreenCupOver && g_night.over && g_fe.screenFrames >= 120) { // (the night's end)
+    static uint32_t s_over = 0; // (counted here: the page's own count stands still under the reconnect window)
+    s_over = g_fe.screen == kScreenCupOver && g_night.over ? s_over + 1 : 0;
+    if (static bool s_done = false; !s_done && s_over >= 120) { // (the night's end)
         s_done = true;
         if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed("fe-night-over");
         RT_LOGF("eight-view", "front end: test: all %u sets done%c", s_sets, 10);
