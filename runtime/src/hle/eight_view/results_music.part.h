@@ -170,7 +170,7 @@ bool ScoreResultsOn() {
 // points up in those two fields (CtrlRaceResult::OnUpdate), so the texts are set again just before a row draws
 // (ResultsScoreBeforeDraw, from wipe.part.h's draw hook), by the game's own SetTextBoxMessage.
 struct ScoreRow {
-    uint32_t row = 0, serial = 0, position = 0;
+    uint32_t row = 0, serial = 0, section = 0, position = 0; // (the section it is in: the memory is another's after it)
     std::array<std::array<char, 8>, 3> text{}; // get_point, total_score, total_point (the "pts" after it: the game's own stays)
     int32_t total = -1, gained = 0; // total_score counts from the total before the race to `total` (vr_count.h); -1: blank
     std::chrono::steady_clock::time_point from{}; // when it began to
@@ -184,16 +184,16 @@ void ShowRowScore(uint32_t row, uint32_t position, uint32_t racer) {
                       g_scoreRows.end());
     const uint32_t scenario = RaceScenario();
     if (!ScoreResultsOn() || scenario == 0 || racer >= kPlayerCount || position == 0 || position > kPlayerCount) return;
-    if (!RaceTableLive().active) return; // (the race's own results page only: not the standings after the scene)
     if (std::find(g_towerRows.begin(), g_towerRows.end(), row) != g_towerRows.end()) return;
     if (mkw::RaceScenario(scenario).Settings().GameMode().Get() != mkw::Settings::kGameModeVs) return;
     int gained = 0, total = 0;
-    const int score = EightViewResultsScore(racer, gained, total);
+    const int score = EightViewResultsScore(racer, gained, total); // (0 once the race is recorded: not the standings after it)
     if (score == 0) return;
     ScoreRow r;
     r.row = row;
     r.position = position;
     r.serial = cup_twist::RaceSerial();
+    r.section = mkw::SectionMgr::Get().Section().Address();
     if (score == 1) {
         r.total = total;
         r.gained = gained;
@@ -215,7 +215,7 @@ void ResultsScoreBeforeDraw(CpuContext* ctx, uint32_t ctrl) {
     if (g_scoreRows.empty()) return;
     const auto it = std::find_if(g_scoreRows.begin(), g_scoreRows.end(), [&](const ScoreRow& r) { return r.row == ctrl; });
     if (it == g_scoreRows.end()) return;
-    if (it->serial != cup_twist::RaceSerial() || !RaceTableLive().active) {
+    if (it->serial != cup_twist::RaceSerial() || it->section != mkw::SectionMgr::Get().Section().Address()) {
         g_scoreRows.erase(it);
         return;
     }
