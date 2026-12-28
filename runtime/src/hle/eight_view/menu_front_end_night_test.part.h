@@ -182,12 +182,14 @@ void NightPlan(uint32_t visit) {
     };
     const auto close = [&] { add([=] { lobby(Picker(), PAD_BUTTON_B); }); };
     const auto go = [&] { add([=] { PointerPlace(Picker(), front_end::kPointGo); lobby(Picker(), PAD_BUTTON_A); }); };
-    const auto over = [&](bool last, bool join) { // (Cup is over: Next or Last cup, by A, or B to Join)
-        if (last) add([] { CupPagePress(Picker(), PAD_BUTTON_DOWN); });
+    const auto over = [&](int down, bool join) { // (Cup is over: down to an option, 1 the final cup; then A, or B to Join)
+        for (int i = 0; i < down; ++i) add([] { CupPagePress(Picker(), PAD_BUTTON_DOWN); });
         add([=] { CupPagePress(Picker(), join ? PAD_BUTTON_B : PAD_BUTTON_A); });
         add([] {}); // (the page's OK, then the slide)
         add([] {});
+        if (join) add([=] { NightCheck(g_fe.screen == kScreenLobby && !g_night.IsNextLast(), "B with option " + std::to_string(down) + " lit made the next cup the last"); });
     };
+    NightCheck(g_night.cup.last == (visit == 11), "the cup counts " + std::string(g_night.cup.last ? "double" : "once")); // (visit 11: the one chosen by A)
     const auto change = [&](uint32_t want) { add([=] { NightCheck(RulesChange() == want, "the cup under way: " + std::to_string(RulesChange()) + ", not " + std::to_string(want)); }); };
     if (visit == 2 && NightRenames()) {
         add([] { OpenPlayers(Picker()); });
@@ -214,7 +216,7 @@ void NightPlan(uint32_t visit) {
     } else if (visit == 2) { // class and CPU changed: the cup carries on; Races changed and put back
         rules(), pick(kRowClass, 1), pick(kRowCpu, 0), change(kRulesKeepCup), pick(kRowRaces, 2), change(kRulesCupOver), pick(kRowRaces, 1), change(kRulesKeepCup), close(), go();
     } else if (visit == 3) { // Ann (player 3) leaves, two join, player 1 changes character
-        over(false, true);
+        over(0, true);
         add([=] { g_nightTest.ann = g_cup.id[2]; NightCheck(g_tags[2].name == "Ann", "player 3 isn't Ann"); lobby(2, PAD_BUTTON_B); });
         add([=] { lobby(8, PAD_BUTTON_A); });
         add([=] { lobby(9, PAD_BUTTON_A); });
@@ -225,7 +227,7 @@ void NightPlan(uint32_t visit) {
             const cup_score::Player* ann = g_night.Find(g_nightTest.ann);
             NightCheck(ann != nullptr && ann->tag == "Ann" && ann->points > 0 && NightTotal(g_night, g_nightTest.ann) == 0, "Ann's points didn't stay while away");
         });
-        over(false, true);
+        over(1, true);
         add([=] {
             const uint32_t was = g_fe.joined;
             lobby(10, PAD_BUTTON_A); // (a join takes the first free place, the controller with it)
@@ -240,20 +242,29 @@ void NightPlan(uint32_t visit) {
             for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) at = g_tags[p].name == "Ann" && (g_fe.joined >> p & 1u) != 0 ? p : at;
             NightCheck(at < PAD_MAX_CONTROLLERS && g_cup.id[at] == g_nightTest.ann, "Ann came back as someone else");
         });
-        over(false, true);
+        over(2, true);
         rules(), pick(kRowMode, 2), close(), go();
     } else if (visit == 7) { // back to VS, two races; player 5 leaves and nobody comes: the others move down at Go
-        over(false, true);
+        over(1, true);
         add([=] { lobby(4, PAD_BUTTON_B); });
         rules(), pick(kRowMode, 0), pick(kRowRaces, 1), close(), go();
     } else if (visit == 9) { // the mode changed for real in the middle of cup 5: over again, one race
         rules(), pick(kRowMode, 1), change(kRulesCupOver), pick(kRowRaces, 0), close(), go();
-    } else if (visit == 10) { // the last cup, as VS
-        over(true, true);
+    } else if (visit == 10) { // the last cup, by A; then as VS, from Join by B on Courses
+        over(1, false);
+        add([] { if (g_fe.screen == kScreenTwist) CupPagePress(Picker(), PAD_BUTTON_A); });
+        add([] {});
+        add([] {});
+        add([] {
+            NightCheck(g_fe.screen == kScreenCourses && g_night.cup.last, "A on the final cup didn't start it");
+            HopToJoin(Picker());
+        });
+        add([] {});
+        add([] {});
         rules(), pick(kRowMode, 0), close(), go();
     } else if (visit == 11) { // the night ends; a new one
         add([] { NightCheck(g_night.over && g_night.won.back().last, "the night isn't over"); });
-        over(false, false);
+        over(0, false);
         add([] {
             int left = 0;
             for (const cup_score::Player& p : g_night.players) left += p.cups + p.points;

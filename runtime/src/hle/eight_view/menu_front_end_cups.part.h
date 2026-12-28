@@ -588,7 +588,7 @@ void MarkLastRace(bool loading) {
 }
 
 void LeaveCupOver(bool toJoin) {
-    const bool last = g_cup.pick == 1 && !g_night.over, over = g_night.over;
+    const bool over = g_night.over, last = !toJoin && g_cup.pick == 1 && !over; // (chosen by its A: B on it only goes to Join)
     ChangeAfterOk([last, over, toJoin] {
         {
             const std::lock_guard<std::mutex> lock(g_nightMutex);

@@ -439,8 +439,8 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
 - **Quit from pause:** that race doesn't count. Join shows, and Go carries on with the same race of the same cup ("A: join. Go: cup 2,
   race 3 of 4."). The game's own totals on its results pages are rewritten to match, since people may sit in other slots.
 - **Join between races, End cup, End the night** (Dec 25): doc 119, section 6.
-- **Back to Join between cups:** B (or the Back button) on Cup is over. The cup pick there holds, so B on "Last cup" still makes the
-  next one the last. Everyone then goes through Characters & Vehicles again.
+- **Back to Join between cups:** B (or the Back button) on Cup is over. The next cup is then a normal one, whatever was lit: only A on
+  "Final cup" makes it the last (Dec 28). To change people or rules for a final cup: A on it, then B on Courses. Everyone then goes through Characters & Vehicles again.
 - **After a last cup** the page shows the night: cups won, points, the winner. A goes to Join and a new night starts at cup 1.
   "Cups won" on Cup is over says "Everyone 1" or "6 players: 1" when more are level than it has lines. "Most coins" names two who are level if both names are short ("Rio, Juno: 5"), else says how many ("3 players: 5").
 - **The night's page reads: who won, why, everyone else** (the user, Dec 24). Cups decide the night, so they have the big spot at the
