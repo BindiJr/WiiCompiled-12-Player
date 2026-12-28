@@ -59,6 +59,8 @@ struct RawAllowed {
 };
 const RawAllowed kRawAllowed[] = {
     {"reconnect.part.h", 0x808C5E10u, "USA vtable, compared only when GuestRegion::Current() is NtscU (D8)"},
+    {"items.part.h", 0x807913ACu, "MKW_TEST_CLOUD: USA thundercloud spawn, called only when GuestRegion::Current() is NtscU"},
+    {"items.part.h", 0x807D85A0u, "MKW_TEST_CLOUD: USA thundercloud bump, called only when GuestRegion::Current() is NtscU"},
     {"menu_front_end_podium.part.h", 0x809BF758u, "USA award manager, read only when GuestRegion::Current() is NtscU"},
     {"menu_front_end_podium.part.h", 0x809BF768u, "USA award stand, read only when GuestRegion::Current() is NtscU"},
     {"menu_front_end_podium.part.h", 0x809BF780u, "USA award stand, read only when GuestRegion::Current() is NtscU"},
