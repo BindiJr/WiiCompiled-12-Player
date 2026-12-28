@@ -144,6 +144,7 @@ void WithTvRacerScreenless(uint32_t racer, Fn&& fn) {
 }
 
 // ---- VR on the race's results page (doc 115; vr.h) ----
+#include "vr_count.h"
 #include "hle/vr.h" // (at file scope: this part is included at file scope)
 uint32_t EightViewVrMessage(uint32_t key, const char* text, uint32_t styleMessage); // cup_twist_texts.part.h
 // After a VS race the results rows show each player's VR change in `get_point` and the new VR in `total_score`, the
@@ -173,6 +174,9 @@ int32_t ResultRowPlayer(uint32_t scenario, uint32_t racer) {
 struct VrRow {
     uint32_t row = 0, serial = 0, position = 0;
     std::array<std::array<char, 8>, 3> text{}; // get_point, total_score, total_point (the "pts" after it)
+    int32_t vr = -1, change = 0; // total_score counts from the VR before the race to `vr` (vr_count.h)
+    std::chrono::steady_clock::time_point from{}; // when it began to
+    bool counts = false, counted = false;
 };
 std::vector<VrRow> g_vrRows;
 constexpr std::array<const char*, 3> kVrPanes{{"get_point", "total_score", "total_point"}};
@@ -193,8 +197,9 @@ void ShowRowVr(uint32_t row, uint32_t position, uint32_t racer) {
     r.serial = cup_twist::RaceSerial();
     if (rating >= 0) {
         const int32_t d = vr::LastChange(static_cast<uint32_t>(player));
-        if (vr::LastRaceCounted()) std::snprintf(r.text[0].data(), r.text[0].size(), "%+d", d);
-        std::snprintf(r.text[1].data(), r.text[1].size(), "%d", rating);
+        if (vr::LastRaceCounted()) std::snprintf(r.text[0].data(), r.text[0].size(), "%+d", d), r.change = d;
+        r.vr = rating;
+        std::snprintf(r.text[1].data(), r.text[1].size(), "%d", vr_count::Shown(rating, r.change, 0));
         std::snprintf(r.text[2].data(), r.text[2].size(), "VR");
     }
     g_vrRows.push_back(r);
@@ -216,6 +221,19 @@ void ResultsVrBeforeDraw(CpuContext* ctx, uint32_t ctrl) {
     if (it->serial != cup_twist::RaceSerial() || !RaceTableLive().active) {
         g_vrRows.erase(it);
         return;
+    }
+    if (it->vr >= 0 && !it->counted) {
+        // The game's rows count once their page is in place (OnUpdate: the page's state is 4).
+        const uint32_t group = Memory::Read32(ctrl + 100), page = IsGuestPointer(group) ? Memory::Read32(group + 12) : 0;
+        const auto now = std::chrono::steady_clock::now();
+        if (!it->counts && IsGuestPointer(page) && Memory::Read32(page + 8) == 4) it->counts = true, it->from = now;
+        const auto frames = static_cast<uint32_t>(it->counts ? std::chrono::duration<float>(now - it->from).count() * 60.0f : 0.0f);
+        const int32_t shown = vr_count::Shown(it->vr, it->change, frames);
+        std::snprintf(it->text[1].data(), it->text[1].size(), "%d", shown);
+        if (it->counts && shown == it->vr) {
+            it->counted = true;
+            RT_LOGF("vr", "results row %u: counted from %d to %d in %u frames%c", it->position, it->vr - it->change, it->vr, frames, 10);
+        }
     }
     const CpuContext saved = *ctx;
     for (size_t f = 0; f < kVrPanes.size(); ++f) {

@@ -131,7 +131,8 @@ $soloScript = $ev -join ','
 $playersDir = Join-Path $env:TEMP 'mkw-check-players'
 $tags12 = "tags`t1`n"
 $n12 = @('Alex', 'WWWWWWWWWW', 'Jordan', 'Riley', '', 'DJ Max', 'Mmmmmmmmmm', 'Sam', 'xXSpeedXx', 'Casey', 'Quinn', 'Toni')
-foreach ($k in 0..11) { if ($n12[$k]) { $tags12 += "tag`t$($n12[$k])`t-1`t0`t1`t-1`npad`tplayer $($k + 1)`t$($n12[$k])`n" } }
+# (Player 12 last raced as a normal character, and has a Mii from before: their name keeps it.)
+foreach ($k in 0..11) { if ($n12[$k]) { $tags12 += "tag`t$($n12[$k])`t$(if ($k -eq 11) { "3`t0`t1`t4" } else { "-1`t0`t1`t-1" })`npad`tplayer $($k + 1)`t$($n12[$k])`n" } }
 $cases = @(
     @{ Name = 'M8';   Env = $race + $pads + @{ MKW_BOOT_SECTION = '23' }; Args = $raceArgs; Screens = 8 }
     # No CPU with a player's character (eight_view_cpu_picks.cpp): M8 with a clash planted at race setup (the first CPU
@@ -471,7 +472,7 @@ $cases = @(
     @{ Name = 'FETAG12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_FRONT_END_TAGS = (Join-Path $env:TEMP 'mkw-check-name-tags-12.txt'); MKW_TEST_RESULTS_PAGES = '2' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 240; Until = 'results: pages captured'
        Write = @((Join-Path $env:TEMP 'mkw-check-name-tags-12.txt'), $tags12)
-       Expect = @('front end: name tags: 11 loaded') + @(1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12 | ForEach-Object { "name tag: player $_ on chara_name"; "name tag: player $_ on player_name" }); Forbid = @('name tag: player 5 on', 'NOT saved') }
+       Expect = @('front end: name tags: 11 loaded', 'results row \d+: counted from 5000 to \d+ in \d+ frames') + @(1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12 | ForEach-Object { "name tag: player $_ on chara_name"; "name tag: player $_ on player_name" }); Forbid = @('name tag: player 5 on', 'NOT saved') }
     # The Players screen (doc 115 section 7.3): 12 cursors, 40 made-up names in files of the check's own
     # (New-PlayersFixture.ps1): pages, a rename, a delete, a name brought back, every refusal, and everyone's B at once.
     # PLAYERS2: the same on two TVs. PLAYERSDROP: a controller gone in the middle of a rename. PLAYERSIDLE: a rename and the
