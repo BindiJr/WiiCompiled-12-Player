@@ -4610,7 +4610,7 @@ void StepAnims() {
                 a.light->SetProperty("opacity", buf);
             } else if (a.light != nullptr) {
                 const bool select = a.kind == kAnimFocus;
-                std::snprintf(buf, sizeof(buf), "scale(%.4f, %.4f)", select ? Curve(kSelectSize, f) : Curve(kLightW, f), select ? Curve(kSelectSize, f) : Curve(kLightH, f));
+                std::snprintf(buf, sizeof(buf), "scale(%.4f, %.4f)", select ? sx * Curve(kSelectSize, f) : Curve(kLightW, f), select ? sy * Curve(kSelectSize, f) : Curve(kLightH, f));
                 if (!a.wash) a.light->SetProperty("transform", buf);
                 std::snprintf(buf, sizeof(buf), "%.3f", (select ? Curve(kSelectAlpha, f) : Curve(kLightAlpha, f)) / 255.0f);
                 a.light->SetProperty("opacity", buf);
@@ -4736,8 +4736,20 @@ void Watch(uint32_t joined) {
         s_pressed = pressed;
         if (!g_seen.focusId.empty() && !(PageRows() && g_change.phase != PageChange::kNone)) Animate(g_seen.focusId, kAnimPress);
     }
+    static uint32_t s_started = 0;
+    if (const uint32_t started = page_change::g_started.load(); started != s_started) {
+        s_started = started;
+        Animate(front_end::RulesOpen() ? "start" : "go", kAnimPress);
+    }
     if (focusId != g_seen.focusId) {
         if (!focusId.empty() && !g_seen.focusId.empty()) {
+            for (Anim& a : g_anims) { // (left before its light was over: the box is small again, the light isn't)
+                if (a.kind == kAnimFocus) {
+                    EndAnim(a);
+                    a.target = nullptr;
+                }
+            }
+            std::erase_if(g_anims, [](const Anim& a) { return a.target == nullptr; });
             Animate(focusId, kAnimFocus);
             if (screen == 0) Animate("fr", kAnimSelect);
         }

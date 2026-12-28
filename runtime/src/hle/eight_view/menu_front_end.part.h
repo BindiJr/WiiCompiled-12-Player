@@ -1738,7 +1738,7 @@ bool TryStart(uint32_t port) {
         return false;
     }
     Sfx(kSndOk, port);
-    ++page_change::g_pressed;
+    ++page_change::g_started;
     SaveRules();
     // (The page changes once Go's OK animation has played, as the game's buttons: ChangeAfterOk.)
     ChangeAfterOk([] {
