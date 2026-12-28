@@ -2793,12 +2793,20 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         PlayersStep(statuses, waiting);
         PointersStep(statuses, waiting);
         const bool typing = !waiting && KeyboardTyping();
+        // (A press that changes the page is the last to count in its poll: another player's B with it was for the old page, and on
+        // Join it would take them out.)
+        const auto view = [] { return std::pair(g_fe.screen, g_fe.rulesOpen); };
+        const auto before = view();
         for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS && !waiting; ++p) {
             const uint16_t now = PadPresses(p, statuses[p], !PointerUp(p));
             if (now == 0 || g_fe.pageFrames <= 30 || typing) {
                 continue;
             }
             if (CountdownUp()) continue; // (time is up: the picks are being taken)
+            if (view() != before) {
+                RT_LOGF("eight-view", "front end: player %u's press dropped: the page has just changed%c", p + 1, 10);
+                continue;
+            }
             if (PageChanging()) { // (the page is changing: dropped, as the game's pages drop them)
                 if ((now & PAD_BUTTON_A) != 0 && (g_fe.joined >> p & 1u) != 0) {
                     RT_LOGF("eight-view", "front end: player %u's A dropped: the page is changing (%u frames to the change, %u held)%c",
@@ -2824,7 +2832,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 }
             }
         }
-        TakeClicks(waiting || PageChanging() || CountdownUp());
+        TakeClicks(waiting || PageChanging() || CountdownUp() || view() != before);
         // The page change chosen with A, once its OK animation has played; then presses wait while the pages trade
         // places (doc 108 fix 1).
         if (g_fe.nextIn > 0 && !waiting && --g_fe.nextIn == 0) {

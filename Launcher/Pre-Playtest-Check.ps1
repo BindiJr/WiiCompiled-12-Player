@@ -481,8 +481,9 @@ $cases = @(
     @{ Name = 'FEMUSIC'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '4'; MKW_TEST_FRONT_END_DEMO = 'music'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_SOUNDLOG = '1' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 300; Until = 'front end: music test: back from the race, done'
        Expect = @('front end: music test: B on Characters & Vehicles again', 'page rules .* 2 TVs, VS', 'page rules .* 1 TV, Team VS', 'front end: start: 4 players, 1 TV, teams',
-                  'front end: music test: back from the race, done: [1-9]\d* frames right, 0 wrong')
-       Forbid = @('music test: FAIL', 'front end: sound 86 for player', 'test: sound start 86 ') }
+                  'front end: music test: back from the race, done: [1-9]\d* frames right, 0 wrong',
+                  'B twice test: right: Characters, player 1', 'B twice test: right: Characters, player 2', 'B twice test: right: Screens, player 1', 'B twice test: right: Screens, player 2')
+       Forbid = @('music test: FAIL', 'B twice test: FAIL', 'front end: sound 86 for player', 'test: sound start 86 ') }
     # Name tags (doc 112): FETAGMAKE makes one on Join (and the same name twice: refused; Go waits for whoever is still
     # naming), races, and leaves the file; FETAGFIND, another run of the game on that file, gets the tag and its picks back.
     # FETAGFIND needs a FETAGMAKE before it: run -Only FETAGMAKE, then -Only FETAGFIND. (FETAGMAKE starts from no file.)
