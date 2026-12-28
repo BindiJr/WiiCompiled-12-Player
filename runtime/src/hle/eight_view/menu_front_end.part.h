@@ -61,7 +61,7 @@ enum : int {
     kClickVehicleRight, kClickVehicle, kClickDriftLeft, kClickDriftRight, kClickDrift, kClickBack, kClickCup, kClickCourse,
     kClickRules, kClickCupOver, kClickPlayers, kClickPlayerCard, kClickPlayerFlip, kClickPlayerButton,
     kClickVehicleSlot, // (port * 16 + slot)
-    kClickEnd, kClickAsk
+    kClickEnd, kClickAsk, kClickRandomTeams
 };
 void Clicked(int kind, uint32_t index);
 uint32_t Tv(uint32_t port); // below
@@ -1927,6 +1927,9 @@ void TakeClicks(bool waiting) {
         case front_end::kClickPlayerFlip:
         case front_end::kClickPlayerButton: PlayersClick(c.kind, c.index); break;
         case front_end::kClickCupOver: CupClick(c.index == 2 ? 3 : c.index); break;
+        case front_end::kClickRandomTeams:
+            if (g_fe.screen == kScreenTeams && Picker() < PAD_MAX_CONTROLLERS) RandomTeams(Picker());
+            break;
         case front_end::kClickEnd: // Join's End cup, or End the night
             if (g_fe.screen == 0 && !g_fe.rulesOpen && !PlayersOpen() && Picker() < PAD_MAX_CONTROLLERS) OpenAsk(Picker());
             break;
