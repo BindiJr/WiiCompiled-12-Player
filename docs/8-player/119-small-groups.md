@@ -125,7 +125,7 @@ and Courses say it leads to joining and leaving (section 6).
 
 ## 6. Hop in, hop out, and ending early (Dec 25, every player count)
 
-**Hop in, hop out** (`menu_front_end_hop.part.h`). Between two races of a cup, B from any player goes to Join:
+**Hop in, hop out** (`menu_front_end_hop.part.h`). Between two races of a cup, the leader's B (section 7) goes to Join:
 
 - On the standings, whatever the Courses rule (with Random or In order there is no Courses page to press it on), and on Courses
   after a race. A vote already in: the first B takes it back, and for half a second after that B does nothing more. Not once the
@@ -135,12 +135,12 @@ and Courses say it leads to joining and leaving (section 6).
   controller presses A within ten seconds.
 - Go asks only what the new group needs (`HopNext`): Screens, Characters & Vehicles and Teams come up only for new people,
   everyone else shown as done. Nobody new: Characters & Vehicles all the same (as the game's own
-  menus always pass it), everyone done, for six seconds: anyone's B changes their pick; if nobody does, it goes on by itself.
-  Player 1's A goes on at once. A new person starts on the TV and the team with fewer people.
+  menus always pass it), everyone done, for six seconds: anyone's B changes their own pick; if nobody does, it goes on by itself.
+  The leader's A goes on at once. A new person starts on the TV and the team with fewer people.
   Teams or a second TV switched on there: everyone picks. A TV left with nobody: everyone picks theirs.
 - Join after a Quit, or by B from Cup is over, asks everyone again, as before.
 
-**Ending early** (`menu_front_end_early.part.h`, `cup_score.h` `EndCupNow`, `EndNightNow`). Player 1's, asked once with "Go on"
+**Ending early** (`menu_front_end_early.part.h`, `cup_score.h` `EndCupNow`, `EndNightNow`). The leader's, asked once with "Go on"
 selected first:
 
 - Join, a cup under way: **End cup**. It counts as it stands, its leader wins it (also one who has left), a final cup counts
@@ -152,3 +152,25 @@ selected first:
   one who won has left, and not after End the night (its cups have had theirs).
 
 Test: `MKW_TEST_LEAVE=hop,<visit>:<steps>` (`HopTest`). Cases HOP4, HOP8, HOP10, EARLY4, EARLYTIE4, EARLYTEAM10.
+
+## 7. One player guides the group (Dec 27, after the first real night)
+
+The user: "only 1st place should be able to change the rules", "having one person guiding". The rule is in one place:
+`group_lead.h` (who leads, with its unit test) and `menu_front_end_lead.part.h` (`Picker()`, `Leads(port)`, and `GroupPress(port,
+what)`, which every press that moves everyone asks; a refused one makes the dull sound).
+
+| Page | The leader's | Everyone's own |
+|---|---|---|
+| Join | Go, the rules (open, change, close), Players, End; B held a second to leave | name; B leaves at once |
+| Players | closing the page | their name; B lifts their own cursor off |
+| Screens, Teams | B with no pick in: a page back; random teams | the TV or team, and taking it back |
+| Characters & Vehicles | B on the first step: a page back; A goes on early between races | every step, and back a step |
+| Courses | B with no vote in: a page back, after a race Join | the vote, and taking it back |
+| Standings, Cup is over, Sudden death, End questions | everything | nothing |
+| A controller gone | holding Y to carry on (the leader's own gone: the next one's) | |
+
+- **Who:** the lowest number leads. If they leave, the lowest number still in does. Someone new who takes the free first seat
+  doesn't; the first leader back on the same controller leads again. In sudden death the leader keeps the group's buttons,
+  racing or not. Everyone out with no cup under way: it starts afresh.
+- The Special Cup's crown on their Join box shows who it is; it fades while they hold B.
+- The mouse counts as the leader's for the group's buttons.

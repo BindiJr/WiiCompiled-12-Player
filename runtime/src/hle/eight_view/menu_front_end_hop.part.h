@@ -1,5 +1,5 @@
 // Part of our front end (menu_front_end.part.h includes it): hop in, hop out (doc 119, the user, Dec 25, 2026). Between two
-// races of a cup, B from any player on the standings, or on Courses after a race, goes to Join with everyone still in: people
+// races of a cup, the leader's B (menu_front_end_lead.part.h) on the standings, or on Courses after a race, goes to Join with everyone still in: people
 // leave and join there, and Go asks only what the new group needs. The new people pick a character and vehicle, a TV and a
 // team; whoever stayed is shown as done (their own B still changes a pick). Nobody new: Characters & Vehicles all the same, as
 // the game's own menus always pass it, everyone done, for a few seconds: B changes a pick, and if nobody does it moves on.
@@ -175,7 +175,7 @@ void HopVotesBack() {
 }
 
 // Test switch MKW_TEST_LEAVE=hop,<visit>:<steps>,... (with the sets test): what happens on that visit of our page, a step every
-// half second: S the last player's B on the standings; C theirs on Courses; E player 1 on
+// half second: S the leader's B on the standings (s the last player's, which must do nothing); C and c the same on Courses; E player 1 on
 // Join's End button, N on Cup is over's End the night, 0-2 the answer (0 B; 1, 2 down that often, then A); V players 1 and 2 vote; D player 2 takes theirs back
 // and presses B again at once (it must not count); -N player N leaves, + someone joins, R player 2 leaves and comes back; P a
 // picture. Then Go and the votes, by the sets test.
@@ -201,13 +201,18 @@ bool HopTest() {
     if (script == s_scripts.end()) return false;
     const char step = script->steps[script->at];
     const uint32_t last = 31u - static_cast<uint32_t>(std::countl_zero(g_fe.joined | 1u));
-    if (step == 'S' && g_fe.screen != kScreenStandings) return true;
+    if ((step == 'S' || step == 's') && g_fe.screen != kScreenStandings) return true;
     if (step == 'N' && g_fe.screen != kScreenCupOver) return true;
-    if ((step == 'C' || step == 'V' || step == 'D') && g_fe.screen != kScreenCourses) return true;
+    if ((step == 'C' || step == 'c' || step == 'V' || step == 'D') && g_fe.screen != kScreenCourses) return true;
     ++script->at;
     switch (step) {
-    case 'S': CupPagePress(last, PAD_BUTTON_B); break;
-    case 'C': CoursesStep(last, PAD_BUTTON_B); break;
+    case 'S': CupPagePress(Picker(), PAD_BUTTON_B); break;
+    case 'C': CoursesStep(Picker(), PAD_BUTTON_B); break;
+    case 's': case 'c':
+        if (step == 's') CupPagePress(last, PAD_BUTTON_B);
+        else CoursesStep(last, PAD_BUTTON_B);
+        RT_LOGF("eight-view", "front end: test: player %u's B: %s%c", last + 1, g_fe.screen == kScreenLobby ? "WRONG, on Join" : "the group stays", 10);
+        break;
     case 'E': PointerPlace(Picker(), front_end::kPointEnd), (void)LobbyPress(Picker(), PAD_BUTTON_A); break;
     case 'N': CupPagePress(Picker(), PAD_BUTTON_UP), CupPagePress(Picker(), PAD_BUTTON_A); break;
     case '0': AskPress(Picker(), PAD_BUTTON_B); break;
@@ -224,14 +229,14 @@ bool HopTest() {
         const uint32_t player = static_cast<uint32_t>(std::strtoul(script->steps.c_str() + script->at, nullptr, 10));
         while (script->at < script->steps.size() && std::isdigit(static_cast<unsigned char>(script->steps[script->at])) != 0) ++script->at;
         if (HopJoinQuiet()) script->at = script->steps.rfind('-', script->at - 1); // (B doesn't leave yet: again)
-        else if (player >= 1 && player <= PAD_MAX_CONTROLLERS) (void)LobbyPress(player - 1, PAD_BUTTON_B);
+        else if (player >= 1 && player <= PAD_MAX_CONTROLLERS) (void)LobbyLeave(player - 1);
         break;
     }
     case '+': (void)LobbyPress(static_cast<uint32_t>(std::countr_one(g_fe.joined)), PAD_BUTTON_A); break;
     case 'R': {
         const uint32_t id = g_cup.id[1];
         if (HopJoinQuiet()) { --script->at; break; }
-        (void)LobbyPress(1, PAD_BUTTON_B), (void)LobbyPress(1, PAD_BUTTON_A);
+        (void)LobbyLeave(1), (void)LobbyPress(1, PAD_BUTTON_A);
         RT_LOGF("eight-view", "front end: test: player 2 left and came back: %s%c", g_cup.id[1] == id && id != 0 ? "the same guest" : "WRONG, someone new", 10);
         break;
     }

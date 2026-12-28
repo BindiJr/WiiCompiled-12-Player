@@ -274,6 +274,6 @@ void PointerPress(uint32_t port, uint16_t now) {
     } else if ((now & PAD_BUTTON_A) != 0 && p.target == front_end::kPointEnd && port == Picker()) {
         OpenAsk(port);
     } else if ((now & PAD_BUTTON_A) != 0 && p.target == front_end::kPointBack) {
-        (void)LobbyPress(port, PAD_BUTTON_B);
+        (void)LobbyLeave(port);
     }
 }

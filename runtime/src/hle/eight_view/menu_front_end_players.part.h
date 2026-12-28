@@ -53,6 +53,7 @@ void OpenPlayers(uint32_t port) {
             seats[p] = (g_fe.joined >> p & 1u) != 0 ? g_tags[p].name : std::string();
             tv[p] = front_end::Tv(p);
         }
+        g_players.lead = static_cast<int>(Picker());
         g_players.Open(all, DeletedNames(), seats, g_fe.joined, tv, g_fe.tvs >= 2 && DisplayCount() >= 2, static_cast<int>(g_playersColumns));
         g_playersOpen = true;
     }
@@ -263,6 +264,7 @@ void PlayersStep(const PADStatus* statuses, bool waiting) {
     std::vector<std::pair<uint32_t, players_page::Do>> done;
     {
         const std::lock_guard<std::mutex> lock(g_playersLock);
+        g_players.lead = static_cast<int>(Picker());
         g_players.SetColumns(static_cast<int>(g_playersColumns));
         done = g_players.Step(g_playersA);
     }

@@ -87,7 +87,9 @@ bool ModelsOn();
 uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height);
 bool ModelShown(uint32_t port);
 bool PoseFits(uint32_t port, bool riding);
-uint32_t PickerPort();
+uint32_t PickerPort(); // who leads the group (menu_front_end_lead.part.h)
+float LeaveHeld();     // their B on Join, held to leave: 0 to 1
+uint32_t CarryOnPort();
 uint32_t JoinEnds(); // Join's fourth button: 0 none, 1 End cup, 2 End the night
 AskView AskNow();
 bool PicksKept();         // (from Join between races: whoever stayed is done, their B changes it)
@@ -320,6 +322,7 @@ img.plr { top: 147dp; width: 64dp; height: 64dp; }
 .jb .jb-light { opacity: 0.5; }
 .jb .jb-flash { left: -8.8dp; top: -43.5dp; width: 443.7dp; height: 443.7dp; opacity: 0; }
 .jb .jb-wflash { opacity: 0; }
+.jb .jb-lead { left: 164dp; top: 18dp; width: 112dp; height: 112dp; } /* who leads the group: the Special Cup's crown */
 .jb .tag { left: 42dp; top: 42dp; width: 116dp; height: 56dp; border-radius: 10dp; border: 4dp #141414; font-size: 56dp; line-height: 48dp; }
 /* The name plate on a joined player's box, and the name panel over it, the tag list (doc 112). */
 .nplate { width: 180dp; height: 50dp; border: 3dp #808088; background-color: #101014; text-align: center; font-size: 42dp; line-height: 44dp; }
@@ -929,11 +932,11 @@ std::string PageRml() {
                       "<img class=\"jb-waku\" id=\"jbw%d\" src=\"%stt_gccon_waku.tpl\"/><img class=\"jb-wflash\" id=\"jbwf%d\" src=\"%stt_gccon_waku.tpl#white\"/>"
                       "<img class=\"jb-light\" id=\"jbl%d\" src=\"%stt_gccon_light.tpl\"/><img class=\"jb-con\" id=\"art%d\" src=\"%stt_gccon_body.tpl\"/>"
                       "<img class=\"jb-flash\" id=\"jbf%d\" src=\"%stt_gccon_body.tpl#white\"/>"
-                      ""
+                      "<img class=\"jb-lead hide\" id=\"jbld%d\" src=\"game://Scene/UI/MenuMulti.szs/button/timg/tt_cup_icon_oukan_00.tpl\"/>"
                       "<div class=\"tag\" id=\"jbt%d\">P%d</div></div>\n"
                       "<div class=\"nplate hide\" id=\"np%d\" style=\"left: %ddp; top: %ddp;\"><div id=\"npt%d\" style=\"width: 174dp;\"></div>"
                       "<div class=\"caret hide\" id=\"npc%d\"></div></div>\n",
-                      p, static_cast<int>(front_end::JoinBox(p).x), static_cast<int>(front_end::JoinBox(p).y), p, p, kPr, p, kPr, p, kPr, p, kPr, p, kPr, p, p + 1, p, static_cast<int>(front_end::JoinBox(p).x) + 20, static_cast<int>(front_end::JoinBox(p).y) + 146, p, p);
+                      p, static_cast<int>(front_end::JoinBox(p).x), static_cast<int>(front_end::JoinBox(p).y), p, p, kPr, p, kPr, p, kPr, p, kPr, p, kPr, p, p, p + 1, p, static_cast<int>(front_end::JoinBox(p).x) + 20, static_cast<int>(front_end::JoinBox(p).y) + 146, p, p);
         lobby += buf;
     }
     lobby += "<div class=\"stack\" id=\"lstack\">";
@@ -1672,7 +1675,7 @@ void DrawPadWindow(bool step) { // (step: once a frame, the first TV's draw)
     if (s_closing == 0) { // (closing: as it was)
         const bool can = front_end::CanCarryOn();
         SetClass("pw-go", "hide", !can);
-        if (can) SetText("pw-say", "Hold Y: carry on without P" + std::to_string(p + 1));
+        if (can) SetText("pw-say", "P" + std::to_string(front_end::OwnNumber(front_end::CarryOnPort()) + 1) + ", hold Y: carry on without P" + std::to_string(p + 1));
         prop("pw-held", "width", std::to_string(static_cast<int>(994.0f * std::min(front_end::CarryOnHeld(), 1.0f))) + "dp");
     }
     prop("pw-con", "image-color", back ? std::string("#ffffff") : std::string("#323232"));
@@ -1884,6 +1887,12 @@ void DrawJoinBoxes(uint32_t joined) {
         const double k = in ? 1.0 : 50.0 / 255.0;
         SetProp("jbt" + n, "background-color", HexRgb(static_cast<int>(c[0] * k), static_cast<int>(c[1] * k), static_cast<int>(c[2] * k)));
         SetProp("jbt" + n, "color", in ? std::string("#ffffff") : std::string("#323232"));
+        const bool leads = in && static_cast<uint32_t>(p) == front_end::PickerPort();
+        SetClass("jbld" + n, "hide", !leads);
+        if (leads) { // (fading as they hold B to leave)
+            std::snprintf(o, sizeof(o), "%.3f", 1.0 - std::min(front_end::LeaveHeld(), 1.0f));
+            SetProp("jbld" + n, "opacity", o);
+        }
         SetClass("jbt" + n, "hide", !in); // (the tag once the player has pressed A: the user, Dec 19)
     }
     s_was = joined;
@@ -3865,7 +3874,7 @@ void DrawTable(bool over) {
             if (canWin == 1) band += ": " + NightName(*night.Find(cup.rows[0].id), cup.rows[0].here) + " can't be caught.";
             else band += ": the top " + std::to_string(canWin) + " can still win the cup.";
         }
-        SetText("band", band + (band.empty() ? "" : band.back() == '.' ? "  " : ".  ") + "B: join or leave.");
+        SetText("band", band + (band.empty() ? "" : band.back() == '.' ? "  " : ".  ") + "P" + N(front_end::PickerPort() + 1) + "'s B: join or leave.");
         FitBand(at.w + 60);
         return;
     }
@@ -4234,7 +4243,7 @@ void DrawCourses(uint32_t joined, bool two) {
     char text[96];
     SetText("band", decided ? std::string(name(sh)) + "!"
                     : in    ? std::string()
-                            : std::string(front_end::CoursesBackToJoin() ? "Y: random.  B: take it back.  B again: join or leave." : "B: take it back.  Y: random."));
+                            : std::string(front_end::CoursesBackToJoin() ? "Y: random.  B: take it back.  P" + N(front_end::PickerPort() + 1) + "'s B again: join or leave." : "B: take it back.  Y: random."));
     const std::array<uint32_t, 5> rules = front_end::Rules();
     const uint32_t mode = front_end::Mode() % 4;
     if (bt) std::snprintf(text, sizeof(text), "Battle %u of %u   %s%s", front_end::SeriesRace(), front_end::SeriesRaces(), kRowOptions[0][mode], two ? "   Two TVs" : "");

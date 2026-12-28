@@ -365,7 +365,6 @@ bool TagBack(uint32_t port) {
         Sfx(kSndBack, port);
         return true;
     }
-    t = {};
     return false;
 }
 void SwapTags(uint32_t a, uint32_t b) { std::swap(g_tags[a], g_tags[b]); }

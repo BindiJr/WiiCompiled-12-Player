@@ -67,6 +67,7 @@ struct Sudden {
 Sudden g_sudden;
 constexpr uint32_t kRacerPlaces = 0xE0; // (+0xE0 the place before the race, +0xE1 after it)
 bool SuddenOn() { return g_sudden.on; }
+bool CupUnderWay() { return g_night.UnderWay(); }
 // The cup the race on now belongs to.
 const cup_score::Cup& RaceCup() { return g_sudden.on ? g_sudden.cup : g_night.cup; }
 uint32_t SuddenSeatOf(uint32_t port) { // (where the player of a number on the pages sits now)
@@ -491,8 +492,8 @@ void CupPageDone() { // the twist, the standings or Sudden death, timed out or s
     else NextRace();
 }
 void CupPagePress(uint32_t port, uint16_t now) {
-    if (g_fe.screen == kScreenStandings && (now & PAD_BUTTON_B) != 0) return HopToJoin(port); // (anyone's)
-    if (port != Picker()) return;
+    if (!Leads(port)) return; // (the others have nothing of their own here: quiet)
+    if (g_fe.screen == kScreenStandings && (now & PAD_BUTTON_B) != 0) return HopToJoin(port);
     const bool a = (now & (PAD_BUTTON_A | PAD_BUTTON_START)) != 0;
     if (g_fe.screen != kScreenCupOver) {
         if (a) {
@@ -593,6 +594,7 @@ void CarryOnWithout(uint32_t seat) {
     g_mii[seat].choosing = false;
     if (SuddenOn()) return SuddenLeave(seat);
     g_fe.joined &= ~bit;
+    LeadUpdate();
     g_fe.ready &= ~bit;
     g_fe.allDone = 0;
     g_cup.resumed = true; // (the racers after them move up a slot: the game's totals are written again)
