@@ -519,6 +519,7 @@ img.model { width: 116dp; height: 116dp; }
    picked boxes of Teams and Screens; choosing on it is the frame alone. .wash: the OK's light on a course, over the whole tile. */
 .fill { display: none; border: 2dp #ffffff; }
 .wash { left: 0dp; top: 0dp; width: 100%; height: 100%; background-color: #ffffff; pointer-events: none; }
+.lclip { left: 0dp; top: 0dp; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
 #chars .card.who { border-color: #00000000; } /* (its edge clear while the who frame is on it: one line, not two) */
 /* A course's votes: the white edge of the voters' tabs (their rows are lit too), the picture and the name clear. */
 #courses .tag.tab.locked { width: 30dp; height: 28dp; margin: -1dp 0dp 0dp -1dp; border: 3dp #ffffff; }
@@ -4707,7 +4708,9 @@ float NowFrames() { // (every frame saved as a picture, MKW_CAPTURE_FRAMES: by d
 
 void EndAnim(Anim& a) {
     if (a.light != nullptr && a.light->GetParentNode() != nullptr) {
-        a.light->GetParentNode()->RemoveChild(a.light);
+        Rml::Element* const parent = a.light->GetParentNode();
+        if (parent->IsClassSet("lclip") && parent->GetParentNode() != nullptr) parent->GetParentNode()->RemoveChild(parent);
+        else parent->RemoveChild(a.light);
     }
     a.light = nullptr;
     if (a.target != nullptr) {
@@ -4761,7 +4764,13 @@ void Animate(const std::string& id, AnimKind kind, float slide = 0, float wait =
             shape->SetProperty("transform-origin", "50% 100%");
             shape->SetProperty("pointer-events", "none");
             shape->SetProperty("opacity", "0");
-            a.light = target->AppendChild(std::move(shape));
+            Rml::Element* over = target;
+            if (target->IsClassSet("wide")) { // (a Mii's outfit: its picture is by the button's left edge, the light stays inside)
+                Rml::ElementPtr clip = target->GetOwnerDocument()->CreateElement("div");
+                clip->SetClass("lclip", true);
+                over = target->AppendChild(std::move(clip));
+            }
+            a.light = over->AppendChild(std::move(shape));
         }
     }
     if (kind != kAnimPageIn && kind != kAnimPageOut && light && target->GetParentNode() != nullptr) {
