@@ -49,6 +49,49 @@ int main() {
         Expect(n.over && n.Standing()[0].id == a && n.Standing()[0].cups == 2 && n.Standing()[1].cups == 1, "the last cup counts twice");
         Expect(n.Start(1, false, false, false) && n.cup.number == 1 && !n.over && n.Find(a)->cups == 0 && n.won.empty(), "a new night");
     }
+    { // CPUs in a plain VS cup: in the table; the best person gets the cup for the night.
+        Night n;
+        const uint32_t a = n.Enter(0, "Alex", 0, 8), b = n.Enter(0, "", 1, 9);
+        const auto cpu = [](uint32_t r, int place, int points, int who, int team = 0) { return Result{CpuId(r), place, points, 3, team, who}; };
+        n.Start(2, false, false, true);
+        n.Record(Results{{a, 2, 12, 0}, {b, 4, 8, 1}, cpu(2, 1, 15, 22), cpu(3, 3, 10, 5)});
+        const std::vector<const Row*> t = n.cup.Table();
+        Expect(t.size() == 4 && t[0]->cpu == 22 && t[1]->id == a && t[2]->cpu == 5 && t[3]->id == b && t[0]->Total() == 15, "everyone by points, a CPU's coins not counted");
+        Expect(!n.AsCards() && n.CanWinCount() == 4 && n.players.size() == 2, "a table, and CPUs are nobody of the night");
+        n.Record(Results{{a, 2, 12, 0}, {b, 3, 10, 0}, cpu(2, 1, 15, 22)});
+        Expect(n.cup.Table()[0]->cpu == 22 && n.cup.Table()[0]->Total() == 30 && !n.cup.cpus[1].here, "a CPU tops the cup, one is gone");
+        Expect(n.won[0].winners == std::vector<uint32_t>{a} && n.Find(a)->cups == 1 && n.Standing().size() == 2, "the cup for the night is the best person's");
+    }
+    { // CPUs in a team cup: 7 people, 5 CPUs, the team's total everyone's.
+        Night n;
+        std::vector<uint32_t> id;
+        for (uint32_t p = 0; p < 7; ++p) id.push_back(n.Enter(0, "", p, p));
+        n.Start(4, true, false, false);
+        constexpr int kPoints[12] = {15, 12, 10, 8, 7, 6, 5, 4, 3, 2, 1, 0};
+        bool sums = true;
+        for (int race = 0; race < 4; ++race) {
+            Results all;
+            for (uint32_t r = 0; r < 12; ++r) {
+                const int place = static_cast<int>((r * 5 + static_cast<uint32_t>(race) * 7) % 12);
+                all.push_back({r < 7 ? id[r] : CpuId(r), place + 1, kPoints[place], 0, static_cast<int>(r % 2), r < 7 ? -1 : static_cast<int>(r)});
+            }
+            n.Record(all);
+            int sum[2] = {};
+            for (const Row* x : n.cup.Table()) sum[x->team] += x->Total();
+            sums = sums && sum[0] == n.cup.TeamTotal(0) && sum[1] == n.cup.TeamTotal(1) && sum[0] + sum[1] == 73 * (race + 1);
+        }
+        Expect(sums && n.cup.Table().size() == 12, "a team's total is all its racers'");
+        bool people = true;
+        for (const uint32_t w : n.won[0].winners) people = people && n.Find(w) != nullptr;
+        Expect(people && !n.won[0].winners.empty(), "its people get the cup");
+    }
+    { // Everyone against a team of CPUs, who win: the cup is the people's for the night, not nobody's.
+        Night n;
+        const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 1);
+        n.Start(1, true, false, false);
+        n.Record(Results{{a, 3, 10, 0, 0}, {b, 4, 8, 0, 0}, {CpuId(2), 1, 15, 0, 1, 3}, {CpuId(3), 2, 12, 0, 1, 4}});
+        Expect(n.cup.leadTeam == 1 && n.won[0].team == 0 && n.won[0].winners == std::vector<uint32_t>{a, b} && n.Find(b)->cups == 1, "a CPU team ahead");
+    }
     { // The night level on cups: points.
         Night n;
         const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 0);

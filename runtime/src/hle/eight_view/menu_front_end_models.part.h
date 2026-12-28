@@ -493,7 +493,7 @@ void FrontEndSetsTest() {
         static uint32_t s_leave = EnvU("MKW_TEST_LEAVE", 0);
         if (const uint32_t port = s_leave % 100; port > 1 && port <= PAD_MAX_CONTROLLERS) {
             s_leave /= 100;
-            return (void)LobbyPress(port - 1, PAD_BUTTON_B);
+            return (void)LobbyLeave(port - 1);
         } else if (port > 20 && port <= 20 + PAD_MAX_CONTROLLERS) {
             if (JoinedCount() < port - 20) {
                 const uint32_t seat = static_cast<uint32_t>(std::countr_one(g_fe.joined));

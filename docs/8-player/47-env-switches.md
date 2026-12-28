@@ -118,8 +118,8 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_EIGHT_VIEW_TV_DIRECTOR` | kill |  | `runtime/src/hle/eight_view/tv_director.part.h:23` |
 | `MKW_FRAME_INTERPOLATION` | setting |  | `runtime/src/settings_overlay.cpp:117` |
 | `MKW_FRAMERATE_SWITCH_AT_FRAME_END` | kill |  | `runtime/src/hle/split_screen_experiment.cpp` (0 = a 60 <-> 30 switch is made right after the race step again, B36) |
-| `MKW_GLITCH_DARK_FRAMES` | kill |  | `runtime/src/glitch_recorder.cpp` (0 = no dark-frame detection: a short black flash is logged as "[glitch] dark frame" and the recorder dumps itself) |
-| `MKW_GLITCH_RECORDER` | kill |  | `runtime/src/glitch_recorder.cpp:86` (0 = no flight recorder; F7 dumps the last 1800 frames to `UserData\Logs\glitch-<date>-<time>.csv`) |
+| `MKW_GLITCH_DARK_FRAMES` | kill |  | `runtime/src/glitch_recorder.cpp` (0 = no dark-frame detection. On: a player's screen or a whole window going black for a few pictures saves `UserData\Logs\flicker-<date>-<time>-<window1, window2 or screen>.csv` and `.png`, the PNG with small pictures from before, during and after. Start-up, fades, blanked moments and the fall wipe are only counted. 3 saves of a kind, then one after 5, 10, 20 and every 40 minutes; 200 MB in all. aurora: `AURORA_WINDOW_PROBE=0` = the windows' final pictures aren't measured; `AURORA_TEST_BLACK=<picture, x0,y0,x1,y1, window or second>@<ms>[;...]` = one black present, for tests) |
+| `MKW_GLITCH_RECORDER` | kill |  | `runtime/src/glitch_recorder.cpp:86` (0 = no flight recorder; F7 dumps the last 1800 frames to `UserData\Logs\glitch-<date>-<time>.csv` and `.png`, and logs that the player saw something now) |
 | `MKW_GLOW` | test |  | `runtime/include/runtime_config.h` (off, original, soft, clean, or game = original without the racer mask: the F10 Glow choice for the run, not saved; doc 77) |
 | `MKW_GX_FIFO_FAST` | kill |  | `runtime/src/hle/gx/gx_stubs.cpp:34` |
 | `MKW_GX_LAYOUT_HASH` | kill |  | `runtime/src/hle/gx/gx_dl.cpp:554` |
@@ -191,6 +191,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_TEST_PAD_DROP` | test |  | `runtime/src/hle/eight_view/race_input.part.h:272` |
 | `MKW_TEST_PAD_START` | test |  | `runtime/src/hle/eight_view/race_input.part.h:280` |
 | `MKW_TEST_RACE_REPLAY_FAIL` | test |  | `runtime/src/hle/race_recorder.cpp` (`memory`, `size`, `space` or `write` goes wrong: the recording must be dropped and the race and its log must not notice; doc 125) |
+| `MKW_TEST_RESTART` | test |  | `runtime/src/hle/eight_view/menu_front_end.part.h` (ten seconds into Join the game starts itself again, once) |
 | `MKW_TEST_ROUND_FROM_CHARS` | test |  | `runtime/src/hle/eight_view_picks.cpp:316` |
 | `MKW_TEST_SKIP_INTRO` | test | yes | `runtime/src/hle/boot_race.cpp:493` (1 = with --race=, the opening pan / menu flyover skipped the game's own way; Pre-Playtest-Check race cases) |
 | `MKW_TEST_SOUNDLOG` | diagnostic |  | `runtime/src/hle/eight_view/menu_team_select.part.h:591` |
@@ -208,6 +209,8 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_TEST_SCREEN_CHOICE` | test | no | `runtime/src/hle/eight_view/menu_screen_settings.part.h` (doc 92 L6: `1,1,2,2,...` gives each player a display, 1 left or 2 right, as if chosen on Screen Settings; with `MKW_DUAL_DISPLAY=1` the race split follows it; a `b` in it: player 1 backs out of Screen Settings once, 2 s after it shows) |
 | `MKW_TEST_SHARED_PLAYER` | test |  | `runtime/src/hle/boot_menu.cpp` (2-12: on the shared menu pages the menu boot's presses come from that player's controller instead of port 1; L7) |
 | `MKW_TEST_DISPLAYS` | test | no | `runtime/src/hle/eight_view/menu_screen_settings.part.h` (doc 92 L6: the number of displays Screen Settings sees, instead of aurora's `AuroraDisplayCount`; `2` fakes a second display for headless tests) |
+| `MKW_TEST_CLOUD` | test | no | `runtime/src/hle/eight_view/items.part.h` (racer 1 gets a thundercloud; `1` logs who has it, `2` also has the others bump its holder in turn; checks `CLOUD12`, `CLOUDTEAM12`) |
+| `MKW_TEST_VS_TEAM` | test | no | `runtime/src/hle/boot_race.cpp` (`0`: everyone on team 0 in a race without teams, as until Dec 27) |
 | `MKW_TEST_PICK_IDLE` | test | no | `runtime/src/hle/eight_view/menu_front_end_countdown.part.h` (doc 102 8.8: `3,8` = the players who never pick, so the pick countdown runs to zero; `0` nobody; `4x` on a Mii that never loads; `6m` on the Mii card) |
 | `MKW_DUMP_FST` | diagnostic |  | `runtime/src/hle/storage/dvd.cpp:743` |
 | `MKW_EIGHT_VIEW_ALERTLOG` | diagnostic |  | `runtime/src/hle/eight_view/divider.part.h:203` |

@@ -18,7 +18,7 @@ struct Picks {
     uint32_t card = 0;    // the character card (menu_front_end.part.h kCards)
     uint32_t slot = 0;    // the vehicle's slot (0-11)
     uint32_t drift = 1;   // 0 Modern, 1 Classic
-    int32_t mii = -1;     // on a Mii card: the Mii's place in the list
+    int32_t mii = -1;     // their last Mii's place in the list, whatever the card; -1 none yet
 };
 struct Tag {
     std::string name;

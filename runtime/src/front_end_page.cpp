@@ -11,6 +11,7 @@
 #endif
 
 #include <aurora/aurora.h>
+#include <aurora/pad_cache.h>
 #include <dolphin/pad.h>
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_mouse.h>
@@ -87,7 +88,10 @@ bool ModelsOn();
 uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height);
 bool ModelShown(uint32_t port);
 bool PoseFits(uint32_t port, bool riding);
-uint32_t PickerPort();
+uint32_t PickerPort(); // who leads the group (menu_front_end_lead.part.h)
+float LeaveHeld();     // their B on Join, held to leave: 0 to 1
+int LeadersPointerOn(); // the player whose box their pointer is on, not their own; -1 nobody
+uint32_t CarryOnPort();
 uint32_t JoinEnds(); // Join's fourth button: 0 none, 1 End cup, 2 End the night
 AskView AskNow();
 bool PicksKept();         // (from Join between races: whoever stayed is done, their B changes it)
@@ -113,6 +117,7 @@ uint32_t TeamOf(uint32_t port);
 uint32_t TvOf(uint32_t port);
 bool Picked(uint32_t port);
 uint32_t PanelCap();
+uint32_t CardOfCharacter(uint32_t character); // (a CPU's)
 bool CpuPlaces();         // CPUs take the free places
 bool OneTeamOnly();      // Teams with no CPUs and everyone on one side: the last pick waits
 // Cups (doc 115, menu_front_end_cups.part.h).
@@ -132,7 +137,7 @@ enum : int {
     kClickVehicleRight, kClickVehicle, kClickDriftLeft, kClickDriftRight, kClickDrift, kClickBack, kClickCup, kClickCourse,
     kClickRules, kClickCupOver, kClickPlayers, kClickPlayerCard, kClickPlayerFlip, kClickPlayerButton,
     kClickVehicleSlot, // (port * 16 + slot)
-    kClickEnd, kClickAsk
+    kClickEnd, kClickAsk, kClickRandomTeams
 };
 void Clicked(int kind, uint32_t index);
 } // namespace front_end
@@ -320,6 +325,7 @@ img.plr { top: 147dp; width: 64dp; height: 64dp; }
 .jb .jb-light { opacity: 0.5; }
 .jb .jb-flash { left: -8.8dp; top: -43.5dp; width: 443.7dp; height: 443.7dp; opacity: 0; }
 .jb .jb-wflash { opacity: 0; }
+.jb .jb-lead { left: 164dp; top: 18dp; width: 112dp; height: 112dp; } /* who leads the group: the Special Cup's crown */
 .jb .tag { left: 42dp; top: 42dp; width: 116dp; height: 56dp; border-radius: 10dp; border: 4dp #141414; font-size: 56dp; line-height: 48dp; }
 /* The name plate on a joined player's box, and the name panel over it, the tag list (doc 112). */
 .nplate { width: 180dp; height: 50dp; border: 3dp #808088; background-color: #101014; text-align: center; font-size: 42dp; line-height: 44dp; }
@@ -929,11 +935,11 @@ std::string PageRml() {
                       "<img class=\"jb-waku\" id=\"jbw%d\" src=\"%stt_gccon_waku.tpl\"/><img class=\"jb-wflash\" id=\"jbwf%d\" src=\"%stt_gccon_waku.tpl#white\"/>"
                       "<img class=\"jb-light\" id=\"jbl%d\" src=\"%stt_gccon_light.tpl\"/><img class=\"jb-con\" id=\"art%d\" src=\"%stt_gccon_body.tpl\"/>"
                       "<img class=\"jb-flash\" id=\"jbf%d\" src=\"%stt_gccon_body.tpl#white\"/>"
-                      ""
+                      "<img class=\"jb-lead hide\" id=\"jbld%d\" src=\"game://Scene/UI/MenuMulti.szs/button/timg/tt_cup_icon_oukan_00.tpl\"/>"
                       "<div class=\"tag\" id=\"jbt%d\">P%d</div></div>\n"
                       "<div class=\"nplate hide\" id=\"np%d\" style=\"left: %ddp; top: %ddp;\"><div id=\"npt%d\" style=\"width: 174dp;\"></div>"
                       "<div class=\"caret hide\" id=\"npc%d\"></div></div>\n",
-                      p, static_cast<int>(front_end::JoinBox(p).x), static_cast<int>(front_end::JoinBox(p).y), p, p, kPr, p, kPr, p, kPr, p, kPr, p, kPr, p, p + 1, p, static_cast<int>(front_end::JoinBox(p).x) + 20, static_cast<int>(front_end::JoinBox(p).y) + 146, p, p);
+                      p, static_cast<int>(front_end::JoinBox(p).x), static_cast<int>(front_end::JoinBox(p).y), p, p, kPr, p, kPr, p, kPr, p, kPr, p, kPr, p, p, p + 1, p, static_cast<int>(front_end::JoinBox(p).x) + 20, static_cast<int>(front_end::JoinBox(p).y) + 146, p, p);
         lobby += buf;
     }
     lobby += "<div class=\"stack\" id=\"lstack\">";
@@ -1001,7 +1007,7 @@ std::string PageRml() {
         lobby += buf;
     }
     lobby += "<div class=\"hide\" id=\"kbname\"><div class=\"tag\" id=\"kbtag\"></div><div id=\"kbtyped\"></div><div id=\"kbcaret\"></div></div>";
-    lobby += "<div class=\"kbhint t-white\">A: press   B: delete   Y: Shift for everyone   Start: OK</div></div>";
+    lobby += "<div class=\"kbhint t-white\" id=\"kbhint\">A: press   B: delete   Y: Shift for everyone   Start: OK</div></div>";
     // Characters & Vehicles (mockup 2): the cards in the middle (5 x 5, pictures only), the players in rows down both
     // sides (odd left, even right): tag, character and name; the vehicle, then the drift, each a step with arrows.
     std::string chars;
@@ -1138,7 +1144,7 @@ std::string PageRml() {
     }
     panels += "<img class=\"plr\" id=\"pL\" src=\"game://Scene/UI/Race.szs/game_image/timg/fm_cla_con_new_l.tpl\"/>"
               "<img class=\"plr\" id=\"pR\" src=\"game://Scene/UI/Race.szs/game_image/timg/fm_cla_con_new_r.tpl\"/>";
-    panels += "<div class=\"rvb t-revise\" id=\"prand\">Random Teams<div class=\"sd l\"></div><div class=\"sd r\"></div></div>"
+    panels += "<div class=\"rvb t-revise\" id=\"prand\"><span id=\"prandt\">Random Teams</span><div class=\"sd l\"></div><div class=\"sd r\"></div></div>"
               "<div class=\"okb t-ok off\" id=\"pok\">OK<div class=\"sd l\"></div><div class=\"sd r\"></div></div>";
     // The cup's pages (doc 115).
     std::string twist;
@@ -1264,6 +1270,7 @@ public:
             if (IdNumber(id, "yc", n)) return front_end::Clicked(front_end::kClickPlayerCard, n);
             if (IdNumber(id, "pal", n)) return front_end::Clicked(front_end::kClickPlayerFlip, n);
             if (IdNumber(id, "yb", n)) return front_end::Clicked(front_end::kClickPlayerButton, n);
+            if (id == "prand" || id == "prandt") return front_end::Clicked(front_end::kClickRandomTeams, 0);
             if (id == "back") return front_end::Clicked(front_end::kClickBack, 0);
             if (IdNumber(id, "cubtn", n)) return front_end::Clicked(front_end::kClickCupOver, n);
             if (IdNumber(id, "o", n)) return front_end::Clicked(front_end::kClickOption, n);
@@ -1425,13 +1432,44 @@ std::string WhoText(uint32_t p) {
 }
 
 
-// The pad picture for a port: the GameCube pad for GameCube pads, the keyboard and the bridge pads with none;
-// the Classic Controller for any other gamepad.
-const char* PadArt(uint32_t port) {
+// The pad picture on Join and Screens: the GameCube pad for everyone, whatever they hold (the user, Dec 27): it is what the
+// game takes them all for. (A Wii Remote joins on the game's own connect page, with its own pictures, not here.)
+// What a pad's own button for the GameCube's `button` is called: its printed letter or shape, from the player's mapping. A
+// keyboard, or a button without a name: the GameCube's.
+std::string ButtonName(uint32_t port, PADButton button, const char* gameCube) {
     const s32 index = PADGetIndexForPort(port);
-    SDL_Gamepad* gamepad = index >= 0 ? PADGetSDLGamepadForIndex(static_cast<u32>(index)) : nullptr;
-    return gamepad == nullptr || PAD_HLE_IsGameCubePad(gamepad) ? "tt_gccon_body" : "tt_clacon_body";
+    SDL_Gamepad* pad = index >= 0 ? PADGetSDLGamepadForIndex(static_cast<u32>(index)) : nullptr;
+    u32 count = 0;
+    const PADButtonMapping* mappings = pad != nullptr && !PAD_HLE_IsGameCubePad(pad) ? PADGetButtonMappings(port, &count) : nullptr;
+    for (u32 i = 0; mappings != nullptr && i < count; ++i) {
+        if (mappings[i].padButton != button || mappings[i].nativeButton >= SDL_GAMEPAD_BUTTON_COUNT) continue;
+        switch (aurora_GetGamepadButtonLabel(pad, static_cast<SDL_GamepadButton>(mappings[i].nativeButton))) {
+        case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
+        case SDL_GAMEPAD_BUTTON_LABEL_B: return "B";
+        case SDL_GAMEPAD_BUTTON_LABEL_X: return "X";
+        case SDL_GAMEPAD_BUTTON_LABEL_Y: return "Y";
+        case SDL_GAMEPAD_BUTTON_LABEL_CROSS: return "Cross";
+        case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: return "Circle";
+        case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: return "Square";
+        case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: return "Triangle";
+        default: return gameCube;
+        }
+    }
+    return gameCube;
 }
+// The same for several players: every name there is, "Y / Triangle".
+std::string ButtonNames(uint32_t ports, PADButton button, const char* gameCube) {
+    std::vector<std::string> names;
+    for (uint32_t p = 0; p < 12; ++p) {
+        if ((ports >> p & 1u) == 0) continue;
+        std::string name = ButtonName(p, button, gameCube);
+        if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(std::move(name));
+    }
+    std::string all;
+    for (const std::string& name : names) all += (all.empty() ? "" : " / ") + name;
+    return all.empty() ? gameCube : all;
+}
+constexpr const char* kPadArt = "game://Scene/UI/MenuMulti.szs/pad_recognize/timg/tt_gccon_body.tpl";
 
 // Every shown button, card and tile takes the mouse at its middle: nothing lies over it, wherever this window's shape
 // has it. Logged once a page.
@@ -1672,7 +1710,7 @@ void DrawPadWindow(bool step) { // (step: once a frame, the first TV's draw)
     if (s_closing == 0) { // (closing: as it was)
         const bool can = front_end::CanCarryOn();
         SetClass("pw-go", "hide", !can);
-        if (can) SetText("pw-say", "Hold Y: carry on without P" + std::to_string(p + 1));
+        if (can) SetText("pw-say", "P" + std::to_string(front_end::OwnNumber(front_end::CarryOnPort()) + 1) + ", hold " + ButtonName(front_end::CarryOnPort(), PAD_BUTTON_Y, "Y") + ": carry on without P" + std::to_string(p + 1));
         prop("pw-held", "width", std::to_string(static_cast<int>(994.0f * std::min(front_end::CarryOnHeld(), 1.0f))) + "dp");
     }
     prop("pw-con", "image-color", back ? std::string("#ffffff") : std::string("#323232"));
@@ -1871,7 +1909,6 @@ void DrawJoinBoxes(uint32_t joined) {
         SetProp("jbw" + n, "image-color", HexRgb(set[0][0], set[0][1], set[0][2]));
         SetProp("jbl" + n, "image-color", HexRgb(set[2][0], set[2][1], set[2][2]));
         SetProp("jbin" + n, "decorator", StripesFor(set[1], in ? shift : 0.0));
-        SetSrc("art" + n, std::string("game://Scene/UI/MenuMulti.szs/pad_recognize/timg/") + (in ? PadArt(static_cast<uint32_t>(p)) : "tt_gccon_body") + ".tpl");
         SetProp("art" + n, "image-color", in ? std::string("#ffffff") : std::string("#323232"));
         const uint32_t since = s_frame - s_joinedAt[p];
         const double flash = in && since < 8 ? 1.0 - since / 8.0 : 0.0;
@@ -1884,6 +1921,12 @@ void DrawJoinBoxes(uint32_t joined) {
         const double k = in ? 1.0 : 50.0 / 255.0;
         SetProp("jbt" + n, "background-color", HexRgb(static_cast<int>(c[0] * k), static_cast<int>(c[1] * k), static_cast<int>(c[2] * k)));
         SetProp("jbt" + n, "color", in ? std::string("#ffffff") : std::string("#323232"));
+        const bool leads = in && static_cast<uint32_t>(p) == front_end::PickerPort();
+        SetClass("jbld" + n, "hide", !leads);
+        if (leads) { // (fading as they hold B to leave)
+            std::snprintf(o, sizeof(o), "%.3f", 1.0 - std::min(front_end::LeaveHeld(), 1.0f));
+            SetProp("jbld" + n, "opacity", o);
+        }
         SetClass("jbt" + n, "hide", !in); // (the tag once the player has pressed A: the user, Dec 19)
     }
     s_was = joined;
@@ -1902,14 +1945,20 @@ void DrawKeyboard(uint32_t joined) {
     std::array<int, front_end::kKeys> who;
     who.fill(-1);
     bool open = false;
+    uint32_t typing = 0;
     for (uint32_t p = 0; p < 12; ++p) {
         if ((joined >> p & 1u) == 0 || !front_end::KeyboardOf(p).open) continue;
         open = true;
+        typing |= 1u << p;
         const int k = front_end::PointerTarget(p) - front_end::kPointKey;
         if (k >= 0 && k < front_end::kKeys) who[static_cast<size_t>(k)] = static_cast<int>(p);
     }
     SetClass("kb", "hide", !open);
     SetClass("page", "typing", open);
+    if (open) {
+        SetText("kbhint", "A: press   B: delete   " + ButtonNames(typing, PAD_BUTTON_Y, "Y") + ": Shift for everyone   Start: OK");
+        FitText("kbhint", 770, 34.0f);
+    }
     for (int k = 0; k < front_end::kKeys; ++k) {
         const size_t i = static_cast<size_t>(k);
         const uint32_t presses = front_end::KeyPresses(k);
@@ -2307,7 +2356,7 @@ void Draw(uint32_t joined) {
         SetClass("kbcaret", "hide", std::fmod(NowFrames(), 60.0f) >= 35.0f);
     }
     std::string band = v.news;
-    if (band.empty()) band = v.twoTvs ? "B: cursor off.  Y: other TV." : "B: cursor off.";
+    if (band.empty()) band = v.twoTvs ? "B: cursor off.  " + ButtonNames(front_end::Joined(), PAD_BUTTON_Y, "Y") + ": other TV." : "B: cursor off.";
     SetText("band", band);
     FitBand(at.reach);
 }
@@ -2444,6 +2493,9 @@ void DrawLobby(uint32_t joined, uint32_t count) {
                 }
                 if (shown > 5) band += " and more";
             }
+        }
+        if (const int on = front_end::LeadersPointerOn(); on >= 0 && !front_end::Refused() && !front_end::NamingRefused()) {
+            band = ButtonName(front_end::PickerPort() % 12, PAD_BUTTON_A, "A") + ": P" + N(static_cast<uint32_t>(on) + 1) + " leaves.";
         }
         SetText("band", band);
         FitBand(front_end::g_join.reach);
@@ -3318,13 +3370,17 @@ void DrawPanels(uint32_t joined, bool tvs) {
                 SetText("pbn" + N(p), tag);
                 FitText("pbn" + N(p), static_cast<int>(size) - 24, size == 124 ? 30.0f : 38.0f);
             }
-            SetSrc("pbf" + N(p), tvs ? std::string("game://Scene/UI/MenuMulti.szs/pad_recognize/timg/") + PadArt(p) + ".tpl" : FaceSrc(p));
+            SetSrc("pbf" + N(p), tvs ? std::string(kPadArt) : FaceSrc(p));
         }
     }
     for (uint32_t p = 0; p < 12; ++p) {
         if ((joined >> p & 1u) == 0) SetClass("pb" + N(p), "hide", true);
     }
     SetClass("prand", "hide", tvs);
+    if (!tvs) { // (the leader's button; the mouse clicks it)
+        SetText("prandt", ButtonName(front_end::PickerPort() % 12, PAD_BUTTON_Y, "Y") + ": Random Teams");
+        FitText("prandt", 490, 64.0f);
+    }
     const bool all = picked == static_cast<uint32_t>(std::popcount(joined)) && picked > 0;
     SetClasses("pok", std::string("okb t-ok") + (all ? "" : " off"));
     SetBox("pok", tvs ? 690 : at.ok, 720);
@@ -3332,7 +3388,7 @@ void DrawPanels(uint32_t joined, bool tvs) {
     // L beside the left panel's head (left of its flag), R past the right one's.
     SetBox("pL", at.left + (tvs ? at.leftKeyAlone : at.leftKey), 147);
     SetBox("pR", at.right + at.rightKey, 147);
-    std::string band = tvs ? "L / R: change screen." : "L / R: change team.  Y: random.";
+    std::string band = tvs ? "L / R: change screen." : "L / R: change team.";
     for (uint32_t k = 0; k < 2; ++k) {
         if (count[k] <= cap) continue;
         char text[96];
@@ -3535,6 +3591,13 @@ void DrawSudden() {
     FitBand(at.w + 60);
 }
 
+std::string RowFace(const cup_score::Row* row, const cup_score::Player* player, bool here) {
+    if (row == nullptr || row->cpu < 0) return NightFace(*player, here);
+    return std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOfCharacter(static_cast<uint32_t>(row->cpu))].code + "_64x64.tpl";
+}
+std::string RowName(const cup_score::Row* row, const cup_score::Player* player, bool here) {
+    return row == nullptr || row->cpu < 0 ? NightName(*player, here) : std::string(kCardArt[front_end::CardOfCharacter(static_cast<uint32_t>(row->cpu))].name);
+}
 struct TableRow {
     int team = -1;                            // a team's own row
     const cup_score::Row* row = nullptr;      // a player's
@@ -3543,6 +3606,7 @@ struct TableRow {
     int gained = 0, coins = 0, total = 0, gap = 0;
     bool live = false, lit = false, here = true;
     const char* words = nullptr; // (the night: what ordered them among those level on cups, when it wasn't points)
+    bool Cpu() const { return row != nullptr && row->cpu >= 0; } // (no player: its character's name and icon, no P-tag)
     bool playing = true; // (false: left. No P-tag and no player colour: the number may be another's now)
 };
 // 2 to 4 players: a card each in place of the table (doc 119). Between races and at the cup's end the cup's races, at the
@@ -3690,6 +3754,7 @@ void DrawTable(bool over) {
     const cup_score::Cup& cup = night.cup;
     PlaceFrame(at.w + 60);
     std::vector<TableRow> rows;
+    const std::vector<const cup_score::Row*> table = cup.Table(); // (the CPUs too)
     const std::vector<cup_score::Player> standing = night.Standing();
     const int canWin = night.CanWinCount();
     const int nightLeaders = night.over ? night.NightLeaders() : 0; // (more than one: the night is a tie)
@@ -3730,7 +3795,7 @@ void DrawTable(bool over) {
             t.here = x.here;
             t.live = live;
             t.lit = rank == 1;
-            if (t.player != nullptr) rows.push_back(t);
+            if (t.player != nullptr || t.Cpu()) rows.push_back(t);
         };
         if (cup.teams) { // each team, the leading one first, then its players
             for (int k = 0; k < 2; ++k) {
@@ -3745,12 +3810,12 @@ void DrawTable(bool over) {
                 t.gap = cup.TeamTotal(cup.leadTeam) - t.total;
                 t.live = t.lit = t.rank == 1;
                 rows.push_back(t);
-                for (const cup_score::Row& x : cup.rows) {
-                    if (x.team == team) add(x, 0, 0, false);
+                for (const cup_score::Row* x : table) {
+                    if (x->team == team) add(*x, 0, 0, false);
                 }
             }
         } else {
-            for (size_t i = 0; i < cup.rows.size(); ++i) add(cup.rows[i], static_cast<int>(i) + 1, cup.rows[0].Total(), over ? i == 0 : night.CanWin(i));
+            for (size_t i = 0; i < table.size(); ++i) add(*table[i], static_cast<int>(i) + 1, table[0]->Total(), over ? i == 0 : night.CanWin(i));
         }
     }
     // More rows than fit: whoever left goes first, from the bottom, never someone playing (or a team's row).
@@ -3759,7 +3824,7 @@ void DrawTable(bool over) {
     if (cards) DrawCupCards(over, night, rows, at);
     for (int k = 0; k < 4 && !cards; ++k) SetClass("cdR" + std::to_string(k), "hide", true);
     const int count = std::min(static_cast<int>(rows.size()), kCupRowsMost);
-    const bool levelTop = cup.teams ? cup.TeamTotal(0) == cup.TeamTotal(1) : cup.rows.size() > 1 && cup.rows[0].Total() == cup.rows[1].Total();
+    const bool levelTop = cup.teams ? cup.TeamTotal(0) == cup.TeamTotal(1) : table.size() > 1 && table[0]->Total() == table[1]->Total();
     // The night: a small gap between those who won a cup and those who didn't.
     const bool nightEnd = over && night.over;
     const int withCups = nightEnd ? static_cast<int>(std::count_if(rows.begin(), rows.begin() + count, [](const TableRow& t) { return t.coins > 0; })) : 0;
@@ -3787,7 +3852,7 @@ void DrawTable(bool over) {
         if (gapped && i == withCups) top += kNightGap;
         SetBox("cuR" + n, at.x - out, top, w + 2 * out, h);
         top += h + 6;
-        SetClasses("cuR" + n, t.team >= 0 ? std::string(t.team == 0 ? "crow glass tred" : "crow glass tblue") : (t.playing ? "crow pl p" + std::to_string(t.player->port + 1) + (t.lit ? " lit" : "") : std::string("crow glass")) + (t.here ? "" : " left"));
+        SetClasses("cuR" + n, t.team >= 0 ? std::string(t.team == 0 ? "crow glass tred" : "crow glass tblue") : (t.playing && !t.Cpu() ? "crow pl p" + std::to_string(t.player->port + 1) + (t.lit ? " lit" : "") : std::string("crow glass")) + (t.here ? "" : " left"));
         const char* const st = t.live ? "t-lit" : "t-white";
         const std::string right = "cr ", leftText = "cl ";
         // (Across: the places of the mockup, squeezed or spread with the page past the names.)
@@ -3795,19 +3860,20 @@ void DrawTable(bool over) {
         const int name = (t.team >= 0 ? 124 : 272) + out, first = nightEnd ? (t.words != nullptr ? nc.words : nc.points - NightColumns::kPointsW) - 8 + out : over ? (showCoins ? x(780) : x(960)) : x(800);
         PlaceText("cuP" + n, 0, 104 + out - more * 4 / 25, h, 52 * k, (right + st).c_str(), t.rank > 0 ? Ordinal(t.rank) : "");
         SetClass("cuF" + n, "hide", t.team >= 0);
-        SetClass("cuT" + n, "hide", t.team >= 0 || !t.playing);
+        SetClass("cuT" + n, "hide", t.team >= 0 || !t.playing || t.Cpu());
         if (t.team < 0) {
             const int face = std::min(h * 52 / 56, 60), th = std::min(34 + more * 6 / 25, h - 8), tw = 78 + more * 12 / 25;
             SetBox("cuF" + n, 146 + out - face / 2 - more * 2 / 25, (h - face) / 2 - 2, face, face);
-            SetSrc("cuF" + n, NightFace(*t.player, t.playing));
-            SetClasses("cuT" + n, "tag p" + std::to_string(t.player->port + 1) + (t.playing ? "" : " hide"));
+            SetSrc("cuF" + n, RowFace(t.row, t.player, t.playing));
+            const uint32_t port = t.Cpu() ? 0u : t.player->port;
+            SetClasses("cuT" + n, "tag p" + std::to_string(port + 1) + (t.playing && !t.Cpu() ? "" : " hide"));
             SetBox("cuT" + n, 180 + out - more * 6 / 25, (h - th) / 2 - 2, tw, th);
             SetProp("cuT" + n, "font-size", std::to_string(36 + more * 6 / 25) + "dp");
             SetProp("cuT" + n, "line-height", std::to_string(th - 4) + "dp");
-            SetText("cuT" + n, "P" + std::to_string(t.player->port + 1));
+            SetText("cuT" + n, "P" + std::to_string(port + 1));
         }
         PlaceText("cuN" + n, name, first - name, h, 56 * k, (leftText + (t.team == 0 ? "t-red" : t.team == 1 ? "t-blue" : st)).c_str(),
-                  t.team >= 0 ? (t.team == 0 ? "Red Team" : "Blue Team") : NightName(*t.player, t.playing));
+                  t.team >= 0 ? (t.team == 0 ? "Red Team" : "Blue Team") : RowName(t.row, t.player, t.playing));
         if (nightEnd) { // (cups decide the night: big, at the right. What ordered those level on them: small, before it)
             SetClass("cuA" + n, "hide", t.words != nullptr);
             if (t.words == nullptr) PlaceText("cuA" + n, nc.points - NightColumns::kPointsW + out, NightColumns::kPointsW, h, 46 * small, "cr sub t-white", std::to_string(t.total));
@@ -3827,7 +3893,7 @@ void DrawTable(bool over) {
         SetClass("cuA" + n, "hide", over);
         const TableColumns tc = TableColumnsFor(at, h);
         if (!over) PlaceText("cuA" + n, tc.points - tc.pointsW, tc.pointsW, h, 55 * k, "cr t-white", t.here ? "+" + std::to_string(t.gained) : "");
-        const bool coins = showCoins && (over || t.here);
+        const bool coins = showCoins && (over || t.here) && !t.Cpu(); // (CPUs' coins don't count)
         SetClass("cuC" + n, "hide", !coins);
         SetClass("cuI" + n, "hide", !coins);
         if (coins && !over) {
@@ -3862,10 +3928,10 @@ void DrawTable(bool over) {
         if (line) {
             if (!band.empty()) band += ".  ";
             band += (left == 1 ? std::string("One") : std::to_string(left)) + " " + race + (left == 1 ? "" : "s") + " left";
-            if (canWin == 1) band += ": " + NightName(*night.Find(cup.rows[0].id), cup.rows[0].here) + " can't be caught.";
+            if (canWin == 1) band += ": " + RowName(table[0], night.Find(table[0]->id), table[0]->here) + " can't be caught.";
             else band += ": the top " + std::to_string(canWin) + " can still win the cup.";
         }
-        SetText("band", band + (band.empty() ? "" : band.back() == '.' ? "  " : ".  ") + "B: join or leave.");
+        SetText("band", band + (band.empty() ? "" : band.back() == '.' ? "  " : ".  ") + "P" + N(front_end::PickerPort() + 1) + "'s B: join or leave.");
         FitBand(at.w + 60);
         return;
     }
@@ -4232,9 +4298,10 @@ void DrawCourses(uint32_t joined, bool two) {
         ++p;
     }
     char text[96];
+    const std::string random = ButtonNames(front_end::Joined(), PAD_BUTTON_Y, "Y");
     SetText("band", decided ? std::string(name(sh)) + "!"
                     : in    ? std::string()
-                            : std::string(front_end::CoursesBackToJoin() ? "Y: random.  B: take it back.  B again: join or leave." : "B: take it back.  Y: random."));
+                            : std::string(front_end::CoursesBackToJoin() ? random + ": random.  B: take it back.  P" + N(front_end::PickerPort() + 1) + "'s B again: join or leave." : "B: take it back.  " + random + ": random."));
     const std::array<uint32_t, 5> rules = front_end::Rules();
     const uint32_t mode = front_end::Mode() % 4;
     if (bt) std::snprintf(text, sizeof(text), "Battle %u of %u   %s%s", front_end::SeriesRace(), front_end::SeriesRaces(), kRowOptions[0][mode], two ? "   Two TVs" : "");

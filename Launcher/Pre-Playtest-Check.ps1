@@ -131,7 +131,8 @@ $soloScript = $ev -join ','
 $playersDir = Join-Path $env:TEMP 'mkw-check-players'
 $tags12 = "tags`t1`n"
 $n12 = @('Alex', 'WWWWWWWWWW', 'Jordan', 'Riley', '', 'DJ Max', 'Mmmmmmmmmm', 'Sam', 'xXSpeedXx', 'Casey', 'Quinn', 'Toni')
-foreach ($k in 0..11) { if ($n12[$k]) { $tags12 += "tag`t$($n12[$k])`t-1`t0`t1`t-1`npad`tplayer $($k + 1)`t$($n12[$k])`n" } }
+# (Player 12 last raced as a normal character, and has a Mii from before: their name keeps it.)
+foreach ($k in 0..11) { if ($n12[$k]) { $tags12 += "tag`t$($n12[$k])`t$(if ($k -eq 11) { "3`t0`t1`t4" } else { "-1`t0`t1`t-1" })`npad`tplayer $($k + 1)`t$($n12[$k])`n" } }
 $cases = @(
     @{ Name = 'M8';   Env = $race + $pads + @{ MKW_BOOT_SECTION = '23' }; Args = $raceArgs; Screens = 8 }
     # No CPU with a player's character (eight_view_cpu_picks.cpp): M8 with a clash planted at race setup (the first CPU
@@ -152,6 +153,11 @@ $cases = @(
     @{ Name = 'M12';  Env = $short + $pads + @{ MKW_BOOT_SECTION = '23'; MKW_TWELVE_VIEW = '1' }; Args = $raceArgs; Screens = 12
        Expect = @('twelve-screen: cameras 9-12 built for racers', 'culling screens 5-12 from cameras 5-12',
                   'pads: racer 12 \(screen 12\) driven by extra pad 8') }
+    # Thunderclouds (the user, Dec 27): in VS whoever is bumped takes it; in Team VS a rival, never a teammate.
+    @{ Name = 'CLOUD12'; Env = $short + @{ MKW_BOOT_SECTION = '23'; MKW_TWELVE_VIEW = '1'; MKW_TEST_CLOUD = '2' }; Args = $raceArgs; Screens = 12; Timeout = 300; Until = 'cloud test: done'
+       Expect = @('cloud \d+: racer \d+ .team 2. has it', 'passed from racer \d+ .team 2. to racer \d+ .team 2., bumped'); Forbid = @('keeps it') }
+    @{ Name = 'CLOUDTEAM12'; Env = $short + @{ MKW_BOOT_SECTION = '27'; MKW_TWELVE_VIEW = '1'; MKW_TEST_CLOUD = '2' }; Args = $raceArgs; Screens = 12; Timeout = 300; Until = 'cloud test: done'
+       Expect = @('passed from racer \d+ .team 0. to racer \d+ .team 1.|passed from racer \d+ .team 1. to racer \d+ .team 0.', 'team 0. keeps it, bumped by racer \d+ .team 0.|team 1. keeps it, bumped by racer \d+ .team 1.'); Forbid = @('team 0. to racer \d+ .team 0.', 'team 1. to racer \d+ .team 1.') }
     # The in-race reconnect window for players 5-12 (Dec 11, 2026): a 12-player race whose players 5-12 are on pads, not
     # CPU-driven (MKW_EIGHT_VIEW_PADS_CPU makes the race leave their pads alone, so a drop can't show there). The dropped
     # pad (MKW_TEST_PAD_DROP=3,P; P = 5-12, default 9 here) reads as there until 3 s after GO, then gone for 8 s; the
@@ -265,6 +271,17 @@ $cases = @(
     @{ Name = 'CUP8'; CapSub = 'cup8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_CUP_COINS = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END_SETS = '202' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 1100; Until = 'front end: test: all \d sets done'
        Expect = @('front end: cup 1, race 1 of', 'front end: the night is over'); Forbid = @('text past its box', 'CLICKS MISS', 'TEXT PAST') }
+    # CPUs in a cup (doc 115 section 12): in the table, in their team's total and on the podium; the cups of the night are the
+    # people's. CPUTEAM7: 7 people and 5 CPUs in two teams, on one TV and (CPUTEAM7TV2) two; CPUVS5: 5 people and 7 CPUs.
+    @{ Name = 'CPUTEAM7'; CapSub = 'cputeam7'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_FRONT_END_PLAYERS = '7'; MKW_TEST_FRONT_END_MODE = '1'; MKW_TEST_FRONT_END_SETS = '201' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 7; Timeout = 1100; Until = 'front end: test: all \d sets done'
+       Expect = @('cup 1, race 1 of 2 .*CPU8:.*CPU12:', 'the teams. totals are their racers', 'podium: .*:CPU \d+/', 'front end: the night is over'); Forbid = @('WRONG', 'text past its box', 'CLICKS MISS', 'TEXT PAST') }
+    @{ Name = 'CPUTEAM7TV2'; CapSub = 'cputeam7tv2'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_FRONT_END_PLAYERS = '7'; MKW_TEST_FRONT_END_MODE = '1'; MKW_TEST_FRONT_END_SETS = '201'; MKW_TEST_DISPLAYS = '2'; MKW_FRONT_END_TVS = '2' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 7; Timeout = 1100; Until = 'front end: test: all \d sets done'
+       Expect = @('cup 1, race 1 of 2 .*CPU8:.*CPU12:', 'the teams. totals are their racers', 'podium: .*:CPU \d+/', 'front end: the night is over'); Forbid = @('WRONG', 'text past its box', 'CLICKS MISS', 'TEXT PAST') }
+    @{ Name = 'CPUVS5'; CapSub = 'cpuvs5'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_FRONT_END_PLAYERS = '5'; MKW_TEST_FRONT_END_MODE = '0'; MKW_TEST_FRONT_END_SETS = '201' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 5; Timeout = 1100; Until = 'front end: test: all \d sets done'
+       Expect = @('cup 1, race 1 of 2 .*CPU6:.*CPU12:', 'podium: .*:CPU \d+/', 'front end: the night is over'); Forbid = @('WRONG', 'text past its box', 'CLICKS MISS', 'TEXT PAST') }
     @{ Name = 'CUPOFF8'; CapSub = 'cupoff8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_CUP_COINS = '1'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_FRONT_END_SETS = '201'; MKW_TEST_FRONT_END_TWIST = '0' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 1100; Until = 'front end: test: all \d sets done'
        Expect = @('front end: cup 1, race 1 of', 'front end: the last cup counts double .cup 2', 'front end: the night is over'); Forbid = @('text past its box', 'CLICKS MISS', 'TEXT PAST') }
@@ -326,10 +343,10 @@ $cases = @(
     # leaves by mistake. HOP8: 8 to 9 and back, Team VS on two TVs.
     @{ Name = 'HOP10'; CapSub = 'hop10'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_SETS = '102'; MKW_FRONT_END_PLAYERS = '10'; MKW_TEST_LEAVE = 'hop,2:S-5P,3:VDCP+P' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 10; Timeout = 900; Until = 'front end: test: return 4: '
-       Expect = @('player 10.s B on page 6: Join between races .cup 1, 1 of 4 done, 10 in', 'front end: port 5 left', 'nobody new: 9 keep their picks', 'the cup goes on with 9 .0 new', 'player 10 is now player 9', 'front end: start: 9 players', 'B twice at once: the vote is back', 'player 9.s B on page 2: Join between races .cup 1, 2 of 4 done, 9 in', '1 new to pick, 9 are done', 'page 1: 10 models up', 'votes kept: P1\s*\n', 'front end: start: 10 players', 'test: return 4: set 1, 3 of 4 races, page 6, 10 joined'); Forbid = @('WRONG', 'NOT the picks', 'starts over', 'no heaps for own driver models', 'no textures for players', 'text past its box', 'TEXT PAST', 'CLICKS MISS') }
-    @{ Name = 'HOP4'; CapSub = 'hop4'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_SETS = '102'; MKW_FRONT_END_PLAYERS = '4'; MKW_TEST_LEAVE = 'hop,2:VC+P,3:C-5P,4:CRP' }
+       Expect = @('player 1.s B on page 6: Join between races .cup 1, 1 of 4 done, 10 in', 'front end: port 5 left', 'nobody new: 9 keep their picks', 'the cup goes on with 9 .0 new', 'player 10 is now player 9', 'front end: start: 9 players', 'B twice at once: the vote is back', 'player 1.s B on page 2: Join between races .cup 1, 2 of 4 done, 9 in', '1 new to pick, 9 are done', 'page 1: 10 models up', 'votes kept: P3\s*\n', 'front end: start: 10 players', 'test: return 4: set 1, 3 of 4 races, page 6, 10 joined'); Forbid = @('WRONG', 'NOT the picks', 'starts over', 'no heaps for own driver models', 'no textures for players', 'text past its box', 'TEXT PAST', 'CLICKS MISS') }
+    @{ Name = 'HOP4'; CapSub = 'hop4'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_SETS = '102'; MKW_FRONT_END_PLAYERS = '4'; MKW_TEST_LEAVE = 'hop,2:VC+P,3:C-5P,4:CRPK3+P' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 900; Until = 'front end: test: return 5: '
-       Expect = @('Join between races .cup 1, 1 of 4 done, 4 in', '1 new to pick, 4 are done', 'page 1: 5 models up', 'votes kept: P1 P2\s*\n', 'front end: start: 5 players', 'port 5 left', 'nobody new: 4 keep their picks', 'the cup goes on with 4 .0 new', 'front end: start: 4 players', 'left and came back: the same guest', 'test: return 5: set 1, 0 of 4 races, page 7, 4 joined'); Forbid = @('WRONG', 'NOT the picks', 'starts over', 'no heaps for own driver models', 'no textures for players', 'text past its box', 'TEXT PAST', 'CLICKS MISS') }
+       Expect = @('Join between races .cup 1, 1 of 4 done, 4 in', '1 new to pick, 4 are done', 'page 1: 5 models up', 'votes kept: P2 P3\s*\n', 'front end: start: 5 players', 'port 5 left', 'nobody new: 4 keep their picks', 'the cup goes on with 4 .0 new', 'front end: start: 4 players', 'left and came back: the same guest', 'player 1 takes player 3 out', 'A on player 3.s box: they are out', 'player 3 is the guest who just left', 'test: return 5: set 1, 0 of 4 races, page 7, 4 joined'); Forbid = @('WRONG', 'NOT the picks', 'starts over', 'no heaps for own driver models', 'no textures for players', 'text past its box', 'TEXT PAST', 'CLICKS MISS') }
     @{ Name = 'HOP8'; CapSub = 'hop8'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_SETS = '102'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_LEAVE = 'hop,2:VC+P,3:C-2P'; MKW_TEST_FRONT_END_MODE = '1'; MKW_TEST_DISPLAYS = '2'; MKW_FRONT_END_TVS = '2' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 900; Until = 'front end: test: return 4: '
        Expect = @('page 1: 9 models up', 'Join between races .cup 1, 1 of 4 done, 8 in', 'front end: screens .9 players, ', '1 new to pick, 8 are done', 'front end: teams .9 players, ', 'the cup goes on with 9 .1 new', 'front end: start: 9 players, 2 TVs, teams', 'port 2 left', 'the cup goes on with 8 .0 new', 'front end: start: 8 players, 2 TVs, teams', 'test: return 4: set 1, 3 of 4 races'); Forbid = @('WRONG', 'NOT the picks', 'starts over', 'no heaps for own driver models', 'no textures for players', 'text past its box', 'TEXT PAST', 'CLICKS MISS') }
@@ -350,9 +367,9 @@ $cases = @(
        Expect = @('port 5 left', 'cup 1 ends early, after 1 of 4', 'podium: section 0x37 from Join', 'podium: driving .*; 4 local players in the rows', 'cup is over .cup 1'); Forbid = @('WRONG', 'NOT in their own seat', 'text past its box', 'TEXT PAST', 'CLICKS MISS') }
     # HOPTV8: 8 on two TVs, player 2 alone on TV 1 leaves on Join: nobody is left there, so Go asks everyone for a TV again and
     # the race is split by that. HOPBATTLE6: a battle cup of 6, one joins after the first battle, one leaves after the second.
-    @{ Name = 'HOPTV8'; CapSub = 'hoptv8'; Env = $real + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_SETS = '102'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_LEAVE = 'hop,2:C-2P'; MKW_TEST_DISPLAYS = '2'; MKW_FRONT_END_TVS = '2' }
+    @{ Name = 'HOPTV8'; CapSub = 'hoptv8'; Env = $real + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_SETS = '102'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_LEAVE = 'hop,2:cC-2P'; MKW_TEST_DISPLAYS = '2'; MKW_FRONT_END_TVS = '2' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 700; Until = 'front end: test: return 3: '
-       Expect = @('front end: screens: players 1-8 on TVs 2 1 2 2 2 2 2 2', 'port 2 left', 'front end: screens .7 players, 4 / 3', 'the cup goes on with 7 .0 new', 'front end: start: 7 players, 2 TVs', 'test: return 3: set 1, 2 of 4 races'); Forbid = @('WRONG', 'NOT the picks', 'starts over', 'no heaps for own driver models', 'no textures for players', 'text past its box', 'TEXT PAST', 'CLICKS MISS') }
+       Expect = @('front end: screens: players 1-8 on TVs 2 1 2 2 2 2 2 2', 'test: player 8.s B: the group stays', 'port 2 left', 'front end: screens .7 players, 4 / 3', 'the cup goes on with 7 .0 new', 'front end: start: 7 players, 2 TVs', 'test: return 3: set 1, 2 of 4 races'); Forbid = @('WRONG', 'NOT the picks', 'starts over', 'no heaps for own driver models', 'no textures for players', 'text past its box', 'TEXT PAST', 'CLICKS MISS') }
     @{ Name = 'HOPBATTLE6'; CapSub = 'hopbattle6'; Env = $real + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_SETS = '102'; MKW_FRONT_END_PLAYERS = '6'; MKW_TEST_LEAVE = 'hop,2:VC+P,3:C-3P'; MKW_TEST_FRONT_END_MODE = '2' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 6; Timeout = 900; Until = 'front end: test: return 5: '
        Expect = @('front end: start: 6 players, 1 TV, teams', 'Join between races .cup 1, 1 of 4 done, 6 in', '1 new to pick, 6 are done', 'front end: start: 7 players, 1 TV, teams', 'port 3 left', 'the cup goes on with 6 .0 new', 'podium: section 0x38', '6 local players in the rows', 'cup is over .cup 1', 'battle vehicles: every player on a standard kart or bike'); Forbid = @('WRONG', 'NOT the picks', 'starts over', 'no heaps for own driver models', 'no textures for players', 'text past its box', 'TEXT PAST', 'CLICKS MISS', 'not a standard kart or bike') }
@@ -369,7 +386,7 @@ $cases = @(
     # The countdown for people who haven't picked (doc 102 section 8.8): someone idle on Screens, Characters & Vehicles, Teams
     # and Courses, taken care of at zero on each; someone on the Mii card, and on a Mii that never comes (a random
     # character: COUNTNOTHING); a controller gone while it runs (it stands still);
-    # and nobody idle: it may show, but nobody's time runs out.
+    # and nobody idle: it never starts.
     @{ Name = 'COUNTDOWN12'; CapSub = 'countdown12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_FRONT_END_PLAYERS = '12'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_FRONT_END_MODE = '1'; MKW_TEST_PICK_IDLE = '3,8' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 700; Until = 'front end: start: 12 players'
        Expect = @('countdown .TV 1, \d+ dp wide.: clear of the texts', 'countdown: page 4: 30 s', 'countdown: page 4: time is up for players? 3 8', 'countdown: page 1: 45 s', 'countdown: page 1: time is up for players? 3 8', 'countdown: page 3: time is up for players? 3 8', 'countdown: page 2: time is up for players? 3 8', 'front end: vote: P3', 'front end: vote: P8', 'front end: start: 12 players'); Forbid = @('on nothing', 'text past its box', 'TEXT PAST', 'OVER THE TEXTS') }
@@ -380,15 +397,15 @@ $cases = @(
     @{ Name = 'COUNTBATTLE12'; CapSub = 'countbattle12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_FRONT_END_PLAYERS = '12'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_FRONT_END_MODE = '2'; MKW_TEST_PICK_IDLE = '3,8' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 700; Until = 'front end: start: 12 players'
        Expect = @('countdown .TV 1, \d+ dp wide.: clear of the texts', 'countdown: page 4: 30 s', 'countdown: page 4: time is up for players? 3 8', 'countdown: page 1: 45 s', 'countdown: page 1: time is up for players? 3 8', 'countdown: page 3: time is up for players? 3 8', 'countdown: page 2: time is up for players? 3 8', 'front end: vote: P3', 'front end: vote: P8', 'front end: start: 12 players'); Forbid = @('on nothing', 'text past its box', 'TEXT PAST', 'OVER THE TEXTS') }
-    @{ Name = 'COUNTDROP'; CapSub = 'countdrop'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_FRONT_END_PLAYERS = '6'; MKW_TEST_PICK_IDLE = '4'; MKW_TEST_FE_PAD_DROP = '1500,3' }
+    @{ Name = 'COUNTDROP'; CapSub = 'countdrop'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_FRONT_END_PLAYERS = '6'; MKW_TEST_PICK_IDLE = '4'; MKW_TEST_FE_PAD_DROP = '4000,3' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 6; Timeout = 500; Until = 'front end: start: 6 players'
        Expect = @('countdown: page 1: 45 s', 'countdown: stands still', 'countdown: goes on', 'countdown: page 1: time is up for players? 4', 'front end: start: 6 players') }
-    @{ Name = 'COUNTNOTHING'; CapSub = 'countnothing'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_FRONT_END_PLAYERS = '6'; MKW_TEST_PICK_IDLE = '4x,6m' }
-       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 6; Timeout = 500; Until = 'front end: start: 6 players'
-       Expect = @('countdown: page 1: time is up for players? 4 6', 'countdown: player 4 is on nothing: card \d+ at random', 'front end: player 6: Mii \d+ of \d+ in slot \d+: loaded', 'front end: start: 6 players') }
+    @{ Name = 'COUNTNOTHING'; CapSub = 'countnothing'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_FRONT_END_PLAYERS = '8'; MKW_TEST_PICK_IDLE = '4x,6m' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 8; Timeout = 500; Until = 'front end: start: 8 players'
+       Expect = @('countdown: page 1: time is up for players? 4 6', 'countdown: player 4 is on nothing: card \d+ at random', 'front end: player 6: Mii \d+ of \d+ in slot \d+: loaded', 'front end: start: 8 players') }
     @{ Name = 'COUNTNOBODY'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_FRONT_END_PLAYERS = '12'; MKW_TEST_PICK_IDLE = '0' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 400; Until = 'front end: start: 12 players'
-       Expect = @('countdown: page 1: 45 s', 'front end: start: 12 players'); Forbid = @('time is up') }
+       Expect = @('front end: start: 12 players'); Forbid = @('countdown: page', 'time is up') }
     # Miis on our page (doc 104): players 1, 3 and 6 on the Mii card with guest Miis (player 3 through the chooser: a step,
     # the outfit, A), each loaded into their racer's slot, copied into the race; racers 1, 3, 6 race as Miis, no stand-ins.
     @{ Name = 'FEMII'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_FRONT_END_MII = '1,3,6' }
@@ -457,7 +474,15 @@ $cases = @(
                   'front end: sound 68 for player', 'front end: sound 6 for player 1', 'front end: characters and vehicles \(6 players\)',
                   'front end: vote: P5 ', 'front end: sound 69 for player', 'front end: sound 70 for player', 'front end: the vote draws P\d+''s [0-9A-F]{2} \(6 votes, \d+ hops\)',
                   'front end: player 1''s A dropped: the page is changing \([1-9]\d* frames to the change', 'front end: player 1''s A dropped: the page is changing \(0 frames to the change, \d+ held\)',
-                  'front end: sound 86 for player 1', 'test: sound start 86 \(started\)') }
+                  '\[music\] .* page characters ', '\[music\] .* music 85 \(menus\) playing')
+       Forbid = @('front end: sound 86 for player', 'test: sound start 86 ') } # (86 is a Grand Prix's opening fanfare: our pages never play it)
+    # The music through our pages (MKW_TEST_FRONT_END_DEMO=music): Characters & Vehicles, B, in again, two TVs to one,
+    # Team VS, the race, back. The menus' music (85) plays alone on every page; the music log says what plays when.
+    @{ Name = 'FEMUSIC'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '4'; MKW_TEST_FRONT_END_DEMO = 'music'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_SOUNDLOG = '1' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 300; Until = 'front end: music test: back from the race, done'
+       Expect = @('front end: music test: B on Characters & Vehicles again', 'page rules .* 2 TVs, VS', 'page rules .* 1 TV, Team VS', 'front end: start: 4 players, 1 TV, teams',
+                  'front end: music test: back from the race, done: [1-9]\d* frames right, 0 wrong')
+       Forbid = @('music test: FAIL', 'front end: sound 86 for player', 'test: sound start 86 ') }
     # Name tags (doc 112): FETAGMAKE makes one on Join (and the same name twice: refused; Go waits for whoever is still
     # naming), races, and leaves the file; FETAGFIND, another run of the game on that file, gets the tag and its picks back.
     # FETAGFIND needs a FETAGMAKE before it: run -Only FETAGMAKE, then -Only FETAGFIND. (FETAGMAKE starts from no file.)
@@ -471,7 +496,7 @@ $cases = @(
     @{ Name = 'FETAG12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_FRONT_END_TAGS = (Join-Path $env:TEMP 'mkw-check-name-tags-12.txt'); MKW_TEST_RESULTS_PAGES = '2' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 240; Until = 'results: pages captured'
        Write = @((Join-Path $env:TEMP 'mkw-check-name-tags-12.txt'), $tags12)
-       Expect = @('front end: name tags: 11 loaded') + @(1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12 | ForEach-Object { "name tag: player $_ on chara_name"; "name tag: player $_ on player_name" }); Forbid = @('name tag: player 5 on', 'NOT saved') }
+       Expect = @('front end: name tags: 11 loaded', 'results row \d+: counted from 5000 to \d+ in \d+ frames') + @(1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12 | ForEach-Object { "name tag: player $_ on chara_name"; "name tag: player $_ on player_name" }); Forbid = @('name tag: player 5 on', 'NOT saved') }
     # The Players screen (doc 115 section 7.3): 12 cursors, 40 made-up names in files of the check's own
     # (New-PlayersFixture.ps1): pages, a rename, a delete, a name brought back, every refusal, and everyone's B at once.
     # PLAYERS2: the same on two TVs. PLAYERSDROP: a controller gone in the middle of a rename. PLAYERSIDLE: a rename and the

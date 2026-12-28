@@ -281,7 +281,9 @@ symbol table), matched to what the game's own pages play (`menu_*_select.part.h`
 - **Music:** section 0x54 starts the game's menu music itself (85, `SEQ_O_SELECT`, logged when the section comes up,
   with ours as with the game's). It keeps playing across our three pages, as nothing changes section. The start-up
   mute (`AudioBackend::SetStartupHold`) lifts when the start-up cover goes, whatever the section, so it doesn't swallow
-  it. The game also starts 86 (`STRM_O_CRS_IN_FAN`) on its way to the character page; ours never passes there.
+  it. The game's character page also prepares 86 (`STRM_O_CRS_IN_FAN`, the
+  opening fanfare of a Grand Prix or time trial, 14 s) without a sound, so that race can start it at once (`Pages::CharacterSelect::OnActivate`,
+  `SinglePlayer::PrepareSound`). Our pages don't play it (they did from Dec 22 to Dec 27, 2026, by mistake: doc 108 fix 3).
 - `MKW_TEST_SOUNDLOG=1` logs every sound start ("test: sound start N") and ours ("front end: sound N for player P").
 
 ### Animations
@@ -511,12 +513,16 @@ menu size. Show the karts of the players picking right now, or 4 at a time in tu
   vehicle under the cursor are taken; the course is a random vote.
 - **Ours** (`pick_countdown.h`, `menu_front_end_countdown.part.h`): one per page, on Screens, Characters & Vehicles, Teams
   and Courses (the arena vote too). Never on Join, the rules, the cup pages, or with one player.
-  - It comes when half have picked, or after the wait, whichever is first. Then it counts:
+  - The rule since Dec 27 (the first night: "comes on too quickly, stressful for no reason"): it starts because most people
+    have picked, never because a page has been up long. Only the last few are still choosing: a quarter of the people,
+    rounded down, at least one (12 players: 3, 8: 2, 7 or fewer: 1), and the page has been up a while. If a pick is
+    taken back and more are choosing again, it stops, and starts over when enough have picked. It is seen only for its last
+    20 s, and heard for the last 10.
 
-    | Page | Wait | Count |
+    | Page | Not before | Count |
     |---|---|---|
-    | Characters & Vehicles | 75 s | 45 s |
-    | Screens, Teams, Courses | 60 s | 30 s |
+    | Characters & Vehicles | 45 s | 45 s |
+    | Screens, Teams, Courses | 30 s | 30 s |
 
   - The times are the four `Times` lines at the top of `pick_countdown.h`, the only place.
   - At zero everyone gets what they're on, the course too. A Mii that won't load becomes a random character. A full team or
@@ -527,7 +533,7 @@ menu size. Show the karts of the players picking right now, or 4 at a time in tu
   votes reach the band.
 - **Checks:** COUNTDOWN12 and COUNTBATTLE12 (two idle players on all four pages, races and battles; the countdown over none of the
   page's texts; run at 16:9, 4:3 and 21:9), COUNTDROP (a controller gone while it runs),
-  COUNTNOBODY (nobody's time runs out), COUNTNOTHING (one on the Mii card, one on a Mii that never comes);
+  COUNTNOBODY (it never starts), COUNTNOTHING (one on the Mii card, one on a Mii that never comes);
   `MKW_TEST_PICK_IDLE=<players>`; unit test `pick_countdown`.
   COUNTTV2 (`MKW_DUAL_DISPLAY=1` with `--headless`: the second TV's page really drawn, in a hidden window; its pictures are
   `<name>-mirror.bmp`): the same digits on both TVs, clear of the texts on each. LATEJOINTV2: a late joiner on each TV.

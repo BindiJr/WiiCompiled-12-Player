@@ -9,16 +9,20 @@
 #include <cstdint>
 
 namespace pick_countdown {
-// THE TIMES, in seconds. `wait`: how long a page is up before the countdown comes, unless half have picked sooner;
-// `count`: how long it then runs.
+// THE RULE (the user, Dec 27): it starts because most people have picked, never because a page has been up long. Only the last
+// few are still choosing (a quarter of the people, at least one), and the page has been up `least` seconds. If a pick is taken
+// back and more are choosing again, it stops, and starts over when enough have picked. It is seen for its last 20 seconds.
+// THE TIMES, in seconds; `count`: how long it runs.
 struct Times {
-    uint32_t wait, count;
+    uint32_t least, count;
 };
-constexpr Times kCharacters{75, 45}; // (a character, a vehicle and a drift, or a Mii)
-constexpr Times kTeams{60, 30};
-constexpr Times kScreens{60, 30};
-constexpr Times kCourses{60, 30};
+constexpr Times kCharacters{45, 45}; // (a character, a vehicle and a drift, or a Mii)
+constexpr Times kTeams{30, 30};
+constexpr Times kScreens{30, 30};
+constexpr Times kCourses{30, 30};
+constexpr uint32_t kShows = 20;
 constexpr uint32_t kUrgent = 10; // the last seconds: a sound each, and the digits redden and flash (the game's Alert)
+constexpr uint32_t LastFew(uint32_t people) { return people < 8 ? 1 : people / 4; }
 
 constexpr uint32_t kFps = 60;
 
@@ -26,7 +30,7 @@ enum class Event : uint8_t { None, Starts, Tick, LastTicks, Zero };
 
 struct Countdown {
     uint32_t page = ~0u, joined = 0;
-    uint32_t frames = 0; // the page's, before it starts
+    uint32_t frames = 0; // the page's, up to `least`
     uint32_t left = 0;   // frames left
     bool runs = false;   // it has started on this page
     bool up = false;     // it reached zero: the picks are being taken
@@ -46,12 +50,14 @@ struct Countdown {
             shown = false;
             return Event::None;
         }
-        shown = runs;
+        const bool few = people - picked <= LastFew(people);
+        if (!few && !up) runs = false;
+        shown = runs && left <= kShows * kFps;
         if (paused || up) return Event::None;
         if (!runs) {
-            ++frames;
-            if (picked * 2 < people && frames < times->wait * kFps) return Event::None;
-            runs = shown = true;
+            if (frames < times->least * kFps) ++frames;
+            if (!few || frames < times->least * kFps) return Event::None;
+            runs = true;
             left = times->count * kFps;
             return Event::Starts;
         }

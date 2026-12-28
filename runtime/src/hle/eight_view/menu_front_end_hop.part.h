@@ -1,5 +1,5 @@
 // Part of our front end (menu_front_end.part.h includes it): hop in, hop out (doc 119, the user, Dec 25, 2026). Between two
-// races of a cup, B from any player on the standings, or on Courses after a race, goes to Join with everyone still in: people
+// races of a cup, the leader's B (menu_front_end_lead.part.h) on the standings, or on Courses after a race, goes to Join with everyone still in: people
 // leave and join there, and Go asks only what the new group needs. The new people pick a character and vehicle, a TV and a
 // team; whoever stayed is shown as done (their own B still changes a pick). Nobody new: Characters & Vehicles all the same, as
 // the game's own menus always pass it, everyone done, for a few seconds: B changes a pick, and if nobody does it moves on.
@@ -175,9 +175,9 @@ void HopVotesBack() {
 }
 
 // Test switch MKW_TEST_LEAVE=hop,<visit>:<steps>,... (with the sets test): what happens on that visit of our page, a step every
-// half second: S the last player's B on the standings; C theirs on Courses; E player 1 on
-// Join's End button, N on Cup is over's End the night, 0-2 the answer (0 B; 1, 2 down that often, then A); V players 1 and 2 vote; D player 2 takes theirs back
-// and presses B again at once (it must not count); -N player N leaves, + someone joins, R player 2 leaves and comes back; P a
+// half second: S the leader's B on the standings (s the last player's, which must do nothing); C and c the same on Courses; E player 1 on
+// Join's End button, N on Cup is over's End the night, 0-2 the answer (0 B; 1, 2 down that often, then A); V players 2 and 3 vote; D player 2 takes theirs back
+// and presses B again at once (it must not count); -N player N leaves, + someone joins, Kn the leader takes player n out (DropTestPads), R player 2 leaves and comes back; P a
 // picture. Then Go and the votes, by the sets test.
 void AskPress(uint32_t port, uint16_t now); // menu_front_end_early.part.h
 struct HopScript {
@@ -185,7 +185,27 @@ struct HopScript {
     std::string steps;
     size_t at = 0;
 };
+// K: the leader's pointer on that player's box (a picture), then A: they go.
+uint32_t g_dropTest = 0, g_dropWho = 31; // (frames left; the player)
+constexpr uint32_t kDropTest = 150;
+void DropTestPads(PADStatus* statuses) {
+    if (g_dropTest == 0) return;
+    const uint32_t f = kDropTest - g_dropTest--, lead = Picker();
+    if (lead >= PAD_MAX_CONTROLLERS) return;
+    const bool in = (g_fe.joined >> g_dropWho & 1u) != 0;
+    if (f == 0) {
+        const front_end::PointerRect r = front_end::JoinBox(g_dropWho);
+        PointerTo(lead, r.x + r.w - 60, r.y + r.h / 2);
+    }
+    statuses[lead].err = PAD_ERR_NONE;
+    if (f >= 100 && f < 106) statuses[lead].button |= PAD_BUTTON_A;
+    if (f == 90 && !in) RT_LOGF("eight-view", "front end: test: player %u: WRONG, out before the press%c", g_dropWho + 1, 10);
+    if (f == 90 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed("fe-take-out");
+    if (f == 125) PointerPlace(lead, front_end::kPointGo); // (where the sets test presses A next)
+    if (f == 130) RT_LOGF("eight-view", "front end: test: A on player %u's box: %s%c", g_dropWho + 1, in ? "WRONG, still in" : (g_fe.joined >> lead & 1u) == 0 ? "WRONG, the leader left" : "they are out", 10);
+}
 bool HopTest() {
+    if (g_dropTest != 0) return true;
     static std::vector<HopScript> s_scripts = [] {
         std::vector<HopScript> out;
         const char* v = EnvSwitches::Get("MKW_TEST_LEAVE");
@@ -201,13 +221,18 @@ bool HopTest() {
     if (script == s_scripts.end()) return false;
     const char step = script->steps[script->at];
     const uint32_t last = 31u - static_cast<uint32_t>(std::countl_zero(g_fe.joined | 1u));
-    if (step == 'S' && g_fe.screen != kScreenStandings) return true;
+    if ((step == 'S' || step == 's') && g_fe.screen != kScreenStandings) return true;
     if (step == 'N' && g_fe.screen != kScreenCupOver) return true;
-    if ((step == 'C' || step == 'V' || step == 'D') && g_fe.screen != kScreenCourses) return true;
+    if ((step == 'C' || step == 'c' || step == 'V' || step == 'D') && g_fe.screen != kScreenCourses) return true;
     ++script->at;
     switch (step) {
-    case 'S': CupPagePress(last, PAD_BUTTON_B); break;
-    case 'C': CoursesStep(last, PAD_BUTTON_B); break;
+    case 'S': CupPagePress(Picker(), PAD_BUTTON_B); break;
+    case 'C': CoursesStep(Picker(), PAD_BUTTON_B); break;
+    case 's': case 'c':
+        if (step == 's') CupPagePress(last, PAD_BUTTON_B);
+        else CoursesStep(last, PAD_BUTTON_B);
+        RT_LOGF("eight-view", "front end: test: player %u's B: %s%c", last + 1, g_fe.screen == kScreenLobby ? "WRONG, on Join" : "the group stays", 10);
+        break;
     case 'E': PointerPlace(Picker(), front_end::kPointEnd), (void)LobbyPress(Picker(), PAD_BUTTON_A); break;
     case 'N': CupPagePress(Picker(), PAD_BUTTON_UP), CupPagePress(Picker(), PAD_BUTTON_A); break;
     case '0': AskPress(Picker(), PAD_BUTTON_B); break;
@@ -215,7 +240,7 @@ bool HopTest() {
         for (char k = '0'; k < step; ++k) AskPress(Picker(), PAD_BUTTON_DOWN);
         AskPress(Picker(), PAD_BUTTON_A);
         break;
-    case 'V': CoursesStep(0, PAD_BUTTON_A), CoursesStep(1, PAD_BUTTON_A); break;
+    case 'V': CoursesStep(1, PAD_BUTTON_A), CoursesStep(2, PAD_BUTTON_A); break; // (not the leader: their B would take the vote back)
     case 'D':
         CoursesStep(1, PAD_BUTTON_B), CoursesStep(1, PAD_BUTTON_B);
         RT_LOGF("eight-view", "front end: test: B twice at once: %s%c", g_fe.screen == kScreenCourses && g_fe.vote[1] < 0 ? "the vote is back, still on Courses" : "WRONG", 10);
@@ -224,14 +249,20 @@ bool HopTest() {
         const uint32_t player = static_cast<uint32_t>(std::strtoul(script->steps.c_str() + script->at, nullptr, 10));
         while (script->at < script->steps.size() && std::isdigit(static_cast<unsigned char>(script->steps[script->at])) != 0) ++script->at;
         if (HopJoinQuiet()) script->at = script->steps.rfind('-', script->at - 1); // (B doesn't leave yet: again)
-        else if (player >= 1 && player <= PAD_MAX_CONTROLLERS) (void)LobbyPress(player - 1, PAD_BUTTON_B);
+        else if (player >= 1 && player <= PAD_MAX_CONTROLLERS) (void)LobbyLeave(player - 1);
         break;
     }
+    case 'K':
+        if (HopJoinQuiet()) { --script->at; break; }
+        g_dropWho = static_cast<uint32_t>(std::strtoul(script->steps.c_str() + script->at, nullptr, 10)) - 1;
+        while (script->at < script->steps.size() && std::isdigit(static_cast<unsigned char>(script->steps[script->at])) != 0) ++script->at;
+        if (g_dropWho < PAD_MAX_CONTROLLERS) g_dropTest = kDropTest;
+        break;
     case '+': (void)LobbyPress(static_cast<uint32_t>(std::countr_one(g_fe.joined)), PAD_BUTTON_A); break;
     case 'R': {
         const uint32_t id = g_cup.id[1];
         if (HopJoinQuiet()) { --script->at; break; }
-        (void)LobbyPress(1, PAD_BUTTON_B), (void)LobbyPress(1, PAD_BUTTON_A);
+        (void)LobbyLeave(1), (void)LobbyPress(1, PAD_BUTTON_A);
         RT_LOGF("eight-view", "front end: test: player 2 left and came back: %s%c", g_cup.id[1] == id && id != 0 ? "the same guest" : "WRONG, someone new", 10);
         break;
     }

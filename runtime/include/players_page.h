@@ -67,6 +67,7 @@ public:
     std::array<Cursor, kPlayers> cursors{};
     std::array<Tv, 2> tvs{};
     uint32_t joined = 0, now = 10000;
+    int lead = -1;
     int columns = 3;
     bool twoTvs = false;
 
@@ -100,7 +101,8 @@ public:
     }
 
     bool In(uint32_t p) const { return p < kPlayers && (joined >> p & 1u) != 0; }
-    int Host() const { // player 1 (the first here)
+    int Host() const { // who leads the group (group_lead.h), else the first here
+        if (lead >= 0 && In(static_cast<uint32_t>(lead))) return lead;
         for (uint32_t p = 0; p < kPlayers; ++p) if (In(p)) return static_cast<int>(p);
         return -1;
     }
@@ -210,8 +212,8 @@ public:
         switch (c.zone) {
         case Zone::Names:
             if (static_cast<int>(p) == Host()) return OthersChange(p) ? Refuse(p, ChangeLine()) : Do::Close;
-            c.zone = Zone::Off;
-            return AnyOn() ? Do::Back : Do::Close;
+            c.zone = Zone::Off; // (only the leader closes the page)
+            return Do::Back;
         case Zone::Buttons:
         case Zone::Deleted: ToNames(p); return Do::Back;
         case Zone::Confirm:

@@ -70,7 +70,7 @@ struct PointerView {
     std::array<std::array<float, 2>, kPointerTrail> trail{};
 };
 // What a player's pointer is on.
-enum : int { kPointNone = -1, kPointBox, kPointGo, kPointRules, kPointBack, kPointPlayers, kPointEnd, kPointKey = 100, kPointRow = 200 };
+enum : int { kPointNone = -1, kPointBox, kPointGo, kPointRules, kPointBack, kPointPlayers, kPointEnd, kPointOther = 20 /* + the player whose box it is: the leader's only */, kPointKey = 100, kPointRow = 200 };
 PointerView PointerOf(uint32_t port);
 int PointerTarget(uint32_t port);
 

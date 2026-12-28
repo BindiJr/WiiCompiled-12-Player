@@ -107,7 +107,7 @@ each player at their own pace.
 | Sound: vehicle picked | 8 and the vehicle voice | 8 and `kVoice \| 1` | **Same** |
 | Sound: drift move / pick | 7 / 8 (`menu_drift_select.part.h:415`, :425) | 7 / 8 | **Same** |
 | Sound: B | 6 | 6 | **Same** |
-| **Crowd stream on arriving** | **86 `STRM_O_CRS_IN_FAN` starts as the character page opens** (SNDREF: right after the 114 to 107 page change) | Never played | **Missing** |
+| Sound 86 on arriving | Prepared, silent, as the character page opens (`SinglePlayer::PrepareSound`): the opening fanfare of a Grand Prix or time trial, ready for it (split-screen VS and Team VS open with 89). SNDREF logs a prepared sound as a start, so this was first read as a crowd playing | Never played | **Same** to the ear (corrected Dec 27) |
 | 12 players at once | 4 at most | One play of a sound per 3 frames, one voice per 8 (`kSoundGap`, `kVoiceGap`) | **By design** |
 | Grid wrap | Both ways (`Neighbour`, `menu_character_select.part.h`) | Both ways | **Same** |
 | One page for all three steps | Three pages | One | **By design** (doc 102, 106) |
@@ -195,7 +195,7 @@ First the ones the user would notice most at an event. Sizes: small (under a day
 |---|---|---|---|---|
 | 1 | **Drop presses while a page comes in**, and **change pages after the OK's delay**, not on the same frame | Twelve people mash A. Today a double A at Go picks a character, and A mashed after the last drift votes a course nobody chose | Small | The OK animation's length (`text_light_01_ok`, 31 frames) as the delay, as `LoadNextPageWithDelayById` gets it; drop presses for the page-in's length |
 | 2 | **Page hand-off: the old page slides out while the new one slides in**, no opacity fade | Every page change looks like a cut, the clearest "not the game" moment | Medium | `fade_out` / `fade_in` (11 frames each) and the slide's distance and timing from `UIControl::SetPositionAnim` (the numbers want one look in the game's code, or a 60 fps capture of the game's pages) |
-| 3 | **The crowd stream 86 (`STRM_O_CRS_IN_FAN`) when Characters & Vehicles opens** | The game's character page sounds alive (a cheering crowd under the music); ours has the music only | Small | Sound 86, started where the game starts it (SNDREF: on the change to the character page). Check how the game stops it (probably the section's next sound change) |
+| 3 | ~~The crowd stream 86 when Characters & Vehicles opens~~ **Wrong, taken out Dec 27** | 86 is the opening fanfare of a Grand Prix or time trial (our races open with 89). The game only prepares it there; ours played it over the menus' music at every opening, nothing stopped it, and a second opening pushed the menus' music off for good (the player holds two): playtest notes 7, 10, 19 | | The music log (`music_log.cpp`) tells prepared from playing; FEDEMO and FEMUSIC fail if our pages play 86 |
 | 4 | **The roulette's turning gold** (`gold_loop`, a turn every 49 frames) and the game's slowing (`stop_position`) | The vote's big moment; ours is a still border | Small | `common_w058_vote_gold_loop`, `stop_position`, `select_gold_parts` |
 | 5 | **The vehicle arrows light on a press** | Every vehicle change, every player | Small | `yaji` arrows' `chara_light_01` / `02` (the game's arrow buttons) |
 | 6 | **One stray B shouldn't send 12 players back**: on the character step, B by one player could need a second B, or only the picker | A stray B undoes everyone's place on the page | Small | (behaviour, ours) |

@@ -49,7 +49,8 @@ the stand, the drivers and the rows all read the same numbers, and it happens af
 - `PodiumResultRow` puts a team's seventh and later players at the foot of the other column.
 - `PodiumStep` keeps the controllers where the game looks for them.
 
-**Players only**, as on Cup is over: no CPUs on the stand or in the rows. With two players the third step is empty.
+**Everyone in the cup**, as on Cup is over: since Dec 27 a CPU that earned a place stands there too, as its character with its
+vehicle, and is in the rows (doc 115, section 12). With two players and CPUs off the third step is empty.
 **The line over the rows** (user, Dec 23: "Winner's name"): in VS "Mason wins!", the winner named as on Cup is over (tag,
 Mii's name or character), for the game's "You got 1st place!". Teams keep the game's "The blue team wins!".
 `PodiumWinnerLine`, from the rows' hook: the page sets its line just before the rows.
@@ -84,8 +85,7 @@ own animation), are the game's.
 
 A second row behind was tried first and dropped (user, Dec 23: no room, looks bad); so was the game's own tie scene.
 
-Always the winners' version: a cup is between the players and Cup is over names one of them (or a team) as its winner,
-also with CPUs ahead. The losers' version was run too (12 players on their karts on a hill): places being the players',
+Always the winners' version, also with a CPU on top. The losers' version was run too (12 players on their karts on a hill): places being the players',
 it said "You got 1st place!" over the sad scene.
 
 **Two TVs:** the double-wide picture is off in the ceremony, so it is one picture, mirrored on the second TV like the
@@ -109,7 +109,7 @@ Headless, two one-race cups each (`MKW_TEST_FRONT_END_SETS=200`). Pictures: `not
 | Level battle, a picture every 12 frames of the shot, looked at at its start, middle and end: 12, 12 big ones (4:3 too), 8, 5 (3 and 2) | one row, in the picture, every face clear, nobody through another, "Tie" |
 | The same, six heavies a side (4:3 too) | one row, in the picture; everyone seen, but a face is partly covered at moments: the stand is too short for them |
 | Team VS, the team of eight wins | all eight on the stand |
-| Coin Runners, 8 players and CPUs | only the players in it |
+| Coin Runners, 8 players and CPUs | only the players in it (before Dec 27) |
 | A from frame 100 | the ceremony is skipped |
 | No A for 40 seconds | the results stay up |
 | `MKW_FRONT_END_PODIUM=0` | straight to Cup is over; the second cup's starting order is the same as with it |

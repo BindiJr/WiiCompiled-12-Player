@@ -208,7 +208,7 @@ normal mode; the rest are recorded in probe mode only.
 | miniTurbos, falls | Kart::Movement::ReleaseMT, Kart::Collision::ActivateOOB | exact |
 | itemsGot, itemsUsed, itemsLost, used {by item}, blueShellsSent | the held item's id and count each step; a drop within a step of LoseItemFromDmg is lost, not used | confirmed: item ids follow the game's list (0 green ... 7 blue ... 18 triple banana), matched in every probe |
 | hitsTaken | Kart::Damage::SetDamage, **one per run**: SetDamage repeats every step while the cause lasts (a star or mega kart overlapping) | confirmed |
-| hitBy {what} | adds up to hitsTaken: the item (as below), `kart` (damage type 3, a star, mega or bullet kart's contact; who isn't recorded), or `other` with `otherHitTypes` {damage type: count} (types 1, 6, 13, 17 seen; not named yet) | exact count; `other` not named |
+| hitBy {what} | adds up to hitsTaken: the item (as below), `kart` (damage type 3, a star, mega or bullet kart's contact; who isn't recorded), `cloud` (type 17, the thundercloud's strike), or `other` with `otherHitTypes` {damage type: count} (types 1, 6, 13 seen; not named yet) | exact count; `other` not named |
 | hitsDealt, selfHits, hitBy {item}, hitWith {item}, nemesis | Item::Obj::OnPlayerCollision in the same or last step: the object's kind (obj +4) and owner (**obj +0xC, u8, 0-based racer**) | confirmed: every item hit's owner used that item (VS and battle, 50+ hits) |
 | lightning and POW hits | no item touch: SetDamage type 10 (lightning) and 11 (POW); the writer gives them to the racer who used lightning within 3 steps, or the last POW in the 4 s before | matched by timing, marked `"from":"timing"` |
 | balloonsPopped / balloonsLost, coinHitsDealt / coinHitsTaken | GMDataBalloonBattle / GMDataCoinBattle::OnItemCollision: r4 attacker, r5 victim (0-based) | confirmed: 21 of 21 balloon and 11 of 11 coin calls matched an item hit |
@@ -220,7 +220,7 @@ Not written in normal mode (probe only):
 - Kart bumps in VS, the start boost, boost-pad vs mushroom split, course hazards by kind (in `other`): not built yet.
 
 Damage types seen (SetDamage r4, the `n` of a hit event): 0 banana spin, 2 shell hit, 3 kart contact (star, mega), 6, 7
-blue shell blast, 10 lightning, 11 POW, 13, 17. Recorded raw.
+blue shell blast, 10 lightning, 11 POW, 13, 17 thundercloud. Recorded raw.
 
 ## 6. Cost and checks
 
@@ -325,7 +325,7 @@ What the gaps need:
   the state bits for those three are not probed yet). Option 2: a hook on the kart-against-kart collision, which gets
   both karts; it runs per colliding pair, not per step for every kart. Option 1 needs a short probe (one race with stars
   and megas); option 2 needs the function found. **[code]**
-- **Unnamed hits** (`other`: types 1, 6, 13, 17): course hazards. For Bounty, Giant killer and Revenge they never pay
+- **Unnamed hits** (`other`: types 1, 6, 13): course hazards. (17 is the thundercloud's strike, `cloud` since Dec 27.) For Bounty, Giant killer and Revenge they never pay
   (no attacker). For Untouchable it's a rule to pick.
 
 

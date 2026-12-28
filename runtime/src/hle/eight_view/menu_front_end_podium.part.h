@@ -11,8 +11,8 @@
 // Miis and places about in it, and the next race's starting order comes from the places (UpdateFromPrevRace, USA
 // 0x8052A698), so the next cup is as it would be without a ceremony.
 //
-// In the ceremony, as on Cup is over: only players, in the cup's order (level: the last race's), the winning team the
-// cup's. A racer who isn't a player is taken out (type none).
+// In the ceremony, as on Cup is over: everyone in the cup, the CPUs too (the user, Dec 27), in the cup's order (level: the
+// last race's), the winning team the cup's. A racer who isn't in it is taken out (type none).
 //
 // MKW_FRONT_END_PODIUM=0: no ceremony, straight to Cup is over. Test switch MKW_TEST_PODIUM=<frames>: with
 // MKW_TEST_FRONT_END, player 1's A every 90 frames once the ceremony has run that long (default 900), and pictures.
@@ -83,22 +83,24 @@ bool PreparePodium() {
         id[r] = g_cup.id[port[r]];
         ports &= ports - 1;
     }
+    for (uint32_t r = g_fe.players; r < mkw::kRacerCount; ++r) id[r] = cup_score::CpuId(r); // (the CPUs, where the cup has them)
     int place = 0;
     std::string log;
-    for (const cup_score::Row& row : cup.rows) {
+    for (const cup_score::Row* const x : cup.Table()) {
+        const cup_score::Row& row = *x;
         for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
             if (id[r] == 0 || id[r] != row.id || g_podium.place[r] != 0) continue;
             g_podium.place[r] = ++place;
             g_podium.points[r] = row.Total();
-            if (place == 1 && !cup.teams && !cup.battle) g_podium.line = WinnerName(port[r], menu.Player(r).CharacterId().Get()) + " wins!";
-            log += " " + std::to_string(place) + ":racer " + std::to_string(r + 1) + "/" + std::to_string(row.Total());
+            const uint32_t character = menu.Player(r).CharacterId().Get();
+            if (place == 1 && !cup.teams && !cup.battle) g_podium.line = (row.cpu >= 0 ? ResultsExportCharacterName(character) : WinnerName(port[r], character)) + " wins!";
+            log += " " + std::to_string(place) + (row.cpu >= 0 ? ":CPU " : ":racer ") + std::to_string(r + 1) + "/" + std::to_string(row.Total());
             break;
         }
     }
     if (place == 0) return false; // (nothing written yet)
     g_podium.team = cup.teamsLevel ? kNeitherTeam : cup.leadTeam;
-    // Always the winners' ceremony: a cup is between the players, and one of them (or a team of them) has won it, also
-    // with CPUs ahead. The losers' one would say "You got 1st place!" over a sad scene. (Test: MKW_TEST_PODIUM_LOSE=1.)
+    // Always the winners' ceremony, whoever stands on it (a CPU too, since Dec 27). The losers' one would say "You got 1st place!" over a sad scene. (Test: MKW_TEST_PODIUM_LOSE=1.)
     // Level teams both win the cup (user, Dec 23): the winners' ceremony with both on the stand (PodiumStand), under the
     // game's own "Tie".
     const bool won = EnvU("MKW_TEST_PODIUM_LOSE", 0) == 0;
@@ -164,7 +166,7 @@ bool PodiumFromPage(CpuContext* ctx) {
     const mkw::Racedata racedata = mkw::Racedata::Get();
     const mkw::SectionParams params = mkw::SectionParams::Get();
     const cup_score::Cup& cup = RaceCup();
-    if (!PodiumOn() || !racedata.Valid() || !params.Valid() || cup.rows.empty() || (!cup.teams && !cup.battle && !cup.rows[0].here)) return false;
+    if (!PodiumOn() || !racedata.Valid() || !params.Valid() || cup.rows.empty() || (!cup.teams && !cup.battle && !cup.Table()[0]->here)) return false;
     std::vector<uint32_t> menu;
     for (uint32_t a = 0; a < kScenarioSize; a += 4) menu.push_back(Memory::Read32(racedata.Menu().Address() + a));
     // The seats close up, as for a race: who stayed (HopNext) by who they are.
@@ -190,6 +192,12 @@ bool PodiumFromPage(CpuContext* ctx) {
         const uint32_t id = g_cup.id[std::countr_zero(ports)];
         const auto row = std::find_if(cup.rows.begin(), cup.rows.end(), [&](const cup_score::Row& x) { return x.id == id; });
         if (g_fe.teams && row != cup.rows.end()) racedata.Menu().Player(r).Team().Set(static_cast<uint32_t>(row->team));
+    }
+    for (const cup_score::Row& row : cup.cpus) { // (the CPUs as they last raced, also with CPUs since turned off)
+        const uint32_t r = row.id & 0xFFu;
+        if (r < g_fe.players || r >= mkw::kRacerCount) continue;
+        racedata.Menu().Player(r).PlayerType().Set(mkw::ScenarioPlayer::kTypeCpu);
+        if (g_fe.teams) racedata.Menu().Player(r).Team().Set(static_cast<uint32_t>(row.team));
     }
     SetMenuState();
     SetPadSlots(ctx);
@@ -400,7 +408,7 @@ void PodiumInitAwards(bool before) {
     std::string log;
     for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
         SetPoints(rows.Player(r).Address(), g_podium.points[r]);
-        if (g_podium.place[r] != 0) rows.Player(r).PlayerType().Set(mkw::ScenarioPlayer::kTypeLocal);
+        if (g_podium.place[r] != 0) rows.Player(r).PlayerType().Set(r < g_fe.players ? mkw::ScenarioPlayer::kTypeLocal : mkw::ScenarioPlayer::kTypeCpu); // (a CPU's row plain)
         const mkw::ScenarioPlayer racer = racedata.Race().Player(r);
         if (racer.PlayerType().Get() != mkw::ScenarioPlayer::kTypeNone) {
             log += " " + std::to_string(racer.CharacterId().Get()) + "/" + std::to_string(racer.KartId().Get());

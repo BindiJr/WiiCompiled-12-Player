@@ -523,3 +523,21 @@ Second look, Dec 13, 2026 (two 90 s runs on Mark, case `C12LONG`, a frame every 
 
 To settle it in play: F12 when the ball shows, and whether a Bob-omb went off there (a blast grows and fades in about
 a second; a stuck marker would stay).
+
+## Racers' teams in a race without teams (Dec 27, 2026)
+
+The game's value for "no team" is 2 (its main menu and the scenario's reset write it), and its items ask "the same team, and not
+2?". Our menu and the race boot wrote 0 for everyone, so in plain VS nobody could pass a thundercloud on. Both write 2 now
+(`mkw::NoTeamInVs`; `MKW_TEST_VS_TEAM=0` puts the 0 back).
+
+The game's other comparisons of two racers' teams (USA addresses, read in the translated code):
+
+| Where | With everyone on 0 |
+|---|---|
+| Thundercloud, `0x807D85A0` | doesn't ask whether teams are on: **nobody could take it** |
+| Item roll, `0x807AE914` (how far the best rival's score is ahead) | doesn't ask either; the scores are a battle's, all 0 in VS: no difference |
+| Lightning `0x807A91C0`, POW `0x807D9808`, item hits `0x80798390`, `0x8079A3D4`, `0x807D64EC` | ask the items' own teams flag first: no difference |
+| Kart bumps `0x8056A9A0`, `0x8056D72C`, `0x8056E40C` | ask the race's teams flag first: no difference |
+| The CPUs' groups `0x80732330`, `0x80732400`, `0x807324CC` | take "any team" (-1) in a race: no difference |
+
+Checks: `CLOUD12` (VS: everyone who bumps the holder gets it), `CLOUDTEAM12` (Team VS: a rival does, a teammate doesn't).

@@ -106,6 +106,69 @@ extern "C" void WipeControl_OnUpdate_80651d8c(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80651D8C, WipeControl_OnUpdate_80651d8c, "WipeControl_OnUpdate_80651d8c");
 
+// ---- For the glitch recorder (glitch_recorder_game.h) ----
+namespace {
+// A racer's Kart::Link, or 0.
+uint32_t WipeLinkOfRacer(int32_t racer) {
+    const uint32_t mgr = Memory::Read32(kKartObjectManager);
+    const uint32_t list = racer >= 0 && IsGuestPointer(mgr) ? Memory::Read32(mgr + 0x20) : 0;
+    const uint32_t obj = IsGuestPointer(list) ? Memory::Read32(list + static_cast<uint32_t>(racer) * 4) : 0;
+    const uint32_t a = IsGuestPointer(obj) ? Memory::Read32(obj) : 0;
+    const uint32_t link = IsGuestPointer(a) ? Memory::Read32(a + 4) : 0;
+    return IsGuestPointer(link) ? link : 0;
+}
+} // namespace
+
+GlitchGameNow GlitchGameState() {
+    GlitchGameNow now;
+    const mkw::SectionMgr mgr = mkw::SectionMgr::Get();
+    const uint32_t section = mgr.Valid() ? mgr.Section().Address() : 0u;
+    now.section = IsGuestPointer(section) ? Memory::Read32(section) : 0xFFFFFFFFu;
+    const mkw::Raceinfo info = mkw::Raceinfo::Get();
+    const mkw::RaceScenario race = Scenario();
+    if (!g_inRaceScene || !info.Valid() || !race.Valid()) {
+        return now;
+    }
+    now.screens = static_cast<uint8_t>(std::min<uint32_t>(
+        g_state.active ? g_state.screens : std::max<uint32_t>(race.ScreenCount().Get(), 1u), kMaxScreens));
+    now.stage = static_cast<uint8_t>(info.RaceStage().Get());
+    now.stageFrames = info.FrameCounter().Get();
+    now.course = race.Settings().CourseId().Get();
+    for (uint32_t s = 0; s < now.screens; ++s) {
+        const uint32_t link = WipeLinkOfRacer(ScreenRacerAt(s));
+        if (link != 0 && Memory::Read32(link + 0x90) == 0) {
+            now.wiping |= static_cast<uint16_t>(1u << s);
+        }
+    }
+    return now;
+}
+
+GlitchScreenPlace GlitchPlaceOfScreen(uint32_t screen, uint32_t screens) {
+    GlitchScreenPlace p;
+    if (!g_state.active) { // the game's own 1-4 player layouts
+        if (screens == 2) {
+            const float at = 0.5f * static_cast<float>(screen & 1u);
+            if (TwoPlayerVertical()) {
+                p.x0 = at, p.x1 = at + 0.5f;
+            } else {
+                p.y0 = at, p.y1 = at + 0.5f;
+            }
+        } else if (screens > 2) {
+            p.x0 = 0.5f * static_cast<float>(screen & 1u), p.x1 = p.x0 + 0.5f;
+            p.y0 = 0.5f * static_cast<float>(screen >> 1 & 1u), p.y1 = p.y0 + 0.5f;
+        }
+        return p;
+    }
+    const Rect r = CellInLayer(screen, 0.5f, 0.5f); // x -0.5 to 0.5, y up
+    p.x0 = r.x + 0.5f, p.x1 = p.x0 + r.w;
+    p.y0 = 0.5f - r.top, p.y1 = p.y0 + r.h;
+    p.display = static_cast<int8_t>(DisplayOfScreen(screen));
+    if (p.display >= 0) {
+        p.x0 = 2.0f * p.x0 - static_cast<float>(p.display), p.x1 = 2.0f * p.x1 - static_cast<float>(p.display);
+    }
+    return p;
+}
+
 // Results rows of players 5-8: their row runs player 1's highlight animation (CtrlRaceResult_Fill),
 // and just before it is drawn every material colour that differs from a plain CPU row's (the
 // highlight's colours) is given the hue and saturation of the player's HUD colour, keeping its

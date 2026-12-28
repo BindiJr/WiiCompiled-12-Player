@@ -13,7 +13,7 @@ void Expect(bool ok, const char* what) {
         std::printf("FAIL %s\n", what);
     }
 }
-constexpr Times kT{60, 30};
+constexpr Times kT{20, 30};
 // Frames until `want` comes (0: not within `most`).
 uint32_t Until(Countdown& c, Event want, uint32_t in, uint32_t done, uint32_t most, uint32_t page = 1) {
     for (uint32_t f = 1; f <= most; ++f) {
@@ -26,21 +26,37 @@ uint32_t Until(Countdown& c, Event want, uint32_t in, uint32_t done, uint32_t mo
 int main() {
     {
         Countdown c;
-        Expect(Until(c, Event::Starts, 0xF, 0x1, 10000) == 60 * kFps, "under half picked: after the wait");
-        Expect(c.shown && c.left == 30 * kFps, "then its whole time");
-        uint32_t ticks = 0, last = 0, f = 0;
+        Expect(Until(c, Event::Starts, 0xF, 0x1, 1000000) == 0 && !c.runs && !c.shown, "several still choosing: never, however long");
+        Expect(Until(c, Event::Starts, 0xF, 0x7, 10) == 1, "then only one is: at once");
+        Expect(!c.shown && c.left == 30 * kFps, "then its whole time, not seen yet");
+        uint32_t ticks = 0, last = 0, f = 0, seen = 0;
         for (Event e = Event::None; e != Event::Zero && f < 10000; ++f) {
-            e = c.Step(1, &kT, 0xF, 0x1, false);
+            e = c.Step(1, &kT, 0xF, 0x7, false);
+            seen += c.shown;
             ticks += e == Event::Tick, last += e == Event::LastTicks;
         }
         Expect(f == 30 * kFps && ticks == 7 && last == 3 && c.up, "9 to 3 tick, 2 to 0 the other sound, then zero");
-        Expect(c.Step(1, &kT, 0xF, 0x1, false) == Event::None && c.up, "zero once");
+        Expect(seen == kShows * kFps, "seen for its last 20 seconds");
+        Expect(c.Step(1, &kT, 0xF, 0x7, false) == Event::None && c.up, "zero once");
+        c.Step(1, &kT, 0xF, 0x3, false);
+        Expect(c.up, "nor again with a pick taken back at zero");
     }
     {
         Countdown c;
-        Expect(Until(c, Event::Starts, 0xF, 0x3, 100) == 1, "half picked: at once");
-        Countdown d;
-        Expect(Until(d, Event::Starts, 0x7, 0x1, 100) == 0 && Until(d, Event::Starts, 0x7, 0x3, 100) == 1, "half of three is two");
+        Expect(Until(c, Event::Starts, 0xF, 0x7, 10000) == 20 * kFps, "one left: not before the page has been up a while");
+        Countdown d, e;
+        Expect(Until(d, Event::Starts, 0xFF, 0x3F, 10000) == 20 * kFps && Until(e, Event::Starts, 0xFF, 0x1F, 100000) == 0, "eight: two left, not three");
+        Expect(LastFew(12) == 3 && LastFew(11) == 2 && LastFew(8) == 2 && LastFew(7) == 1 && LastFew(4) == 1 && LastFew(2) == 1, "a quarter, at least one");
+    }
+    { // More are choosing again: it stops and hides, and starts over, its whole time.
+        Countdown c;
+        Until(c, Event::Starts, 0xF, 0x7, 10000);
+        for (int i = 0; i < 700; ++i) c.Step(1, &kT, 0xF, 0x7, false);
+        const bool seen = c.shown;
+        c.Step(1, &kT, 0xF, 0x3, false);
+        Expect(seen && !c.shown && !c.runs, "a pick taken back: it stops");
+        Expect(Until(c, Event::Starts, 0xF, 0x3, 100000) == 0, "and stays off");
+        Expect(Until(c, Event::Starts, 0xF, 0x7, 10) == 1 && c.left == 30 * kFps && !c.shown, "picked again: from the start");
     }
     {
         Countdown c;
@@ -49,10 +65,10 @@ int main() {
     }
     {
         Countdown c;
-        Until(c, Event::Starts, 0xF, 0x3, 10);
-        for (int i = 0; i < 100; ++i) c.Step(1, &kT, 0xF, 0x3, false);
+        Until(c, Event::Starts, 0xF, 0x7, 10000);
+        for (int i = 0; i < 700; ++i) c.Step(1, &kT, 0xF, 0x7, false);
         const uint32_t left = c.left;
-        for (int i = 0; i < 5000; ++i) c.Step(1, &kT, 0xF, 0x3, true);
+        for (int i = 0; i < 5000; ++i) c.Step(1, &kT, 0xF, 0x7, true);
         Expect(c.left == left && c.shown, "paused: it stands still");
         c.Step(1, &kT, 0x7, 0x3, false);
         Expect(c.runs && c.left == left - 1, "someone carried on without: it goes on");
@@ -67,11 +83,12 @@ int main() {
     }
     {
         Countdown c;
-        Until(c, Event::Starts, 0x3, 0x1, 10);
+        Until(c, Event::Starts, 0x3, 0x1, 10000);
+        for (int i = 0; i < 700; ++i) c.Step(1, &kT, 0x3, 0x1, false);
         c.Step(1, &kT, 0x3, 0x3, false);
         const bool hidden = !c.shown;
         c.Step(1, &kT, 0x3, 0x1, false);
-        Expect(hidden && c.shown && c.runs, "a pick taken back: it goes on from where it was");
+        Expect(hidden && c.shown && c.runs, "everyone had picked for a moment: it goes on from where it was");
     }
     if (failures == 0) std::printf("pick countdown: all pass\n");
     return failures == 0 ? 0 : 1;

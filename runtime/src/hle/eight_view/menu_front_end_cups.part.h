@@ -37,6 +37,9 @@ struct CupFlow {
     bool secondPageDone = false;                    // the game's second results page has done its part (SkipSecondResults)
     uint32_t winsBefore = 0;                        // battle: both teams' wins before this battle's
     std::array<int, mkw::kRacerCount> points{};     // this race's, by racer, once the game has given them (WatchPoints)
+    // The cup's CPUs, by racer: who they were in its last race, for the next one (WriteScenario); -1 none.
+    std::array<int, mkw::kRacerCount> cpuCharacter = [] { std::array<int, mkw::kRacerCount> a{}; a.fill(-1); return a; }();
+    std::array<uint32_t, mkw::kRacerCount> cpuKart{};
     uint32_t pick = 0;                              // Cup is over: 0 Next cup, 1 Last cup, 2 End the night
 };
 CupFlow g_cup;
@@ -67,6 +70,7 @@ struct Sudden {
 Sudden g_sudden;
 constexpr uint32_t kRacerPlaces = 0xE0; // (+0xE0 the place before the race, +0xE1 after it)
 bool SuddenOn() { return g_sudden.on; }
+bool CupUnderWay() { return g_night.UnderWay(); }
 // The cup the race on now belongs to.
 const cup_score::Cup& RaceCup() { return g_sudden.on ? g_sudden.cup : g_night.cup; }
 uint32_t SuddenSeatOf(uint32_t port) { // (where the player of a number on the pages sits now)
@@ -322,6 +326,23 @@ void RecordRace() {
         log += " P" + std::to_string(port + 1) + ":" + std::to_string(x.place) + "/" + std::to_string(x.points) + "+" + std::to_string(x.coins);
         results.push_back(x);
     }
+    // The CPUs after them (doc 115 section 12): places and points as the game gave them, for the table and their team.
+    g_cup.cpuCharacter.fill(-1);
+    for (uint32_t r = g_fe.players; r < mkw::kRacerCount && !SuddenOn() && !CpusOff(); ++r) {
+        const mkw::ScenarioPlayer racer = racedata.Race().Player(r);
+        const mkw::RaceinfoPlayer in = info.Valid() ? info.Player(r) : mkw::RaceinfoPlayer();
+        if (!racer.IsCpu()) continue;
+        cup_score::Result x;
+        x.id = cup_score::CpuId(r);
+        x.cpu = static_cast<int>(racer.CharacterId().Get());
+        x.place = in.Valid() ? static_cast<int>(in.Position().Get()) : 0;
+        x.points = s_testCoins > 1 && g_fe.teams ? 0 : g_cup.points[r];
+        x.team = g_fe.teams ? static_cast<int>(racer.Team().Get() & 1u) : 0;
+        g_cup.cpuCharacter[r] = x.cpu;
+        g_cup.cpuKart[r] = racer.KartId().Get();
+        log += " CPU" + std::to_string(r + 1) + ":" + std::to_string(x.place) + "/" + std::to_string(x.points);
+        results.push_back(x);
+    }
     if (SuddenOn()) {
         const std::lock_guard<std::mutex> lock(g_nightMutex);
         g_night.RecordSudden(results);
@@ -342,8 +363,17 @@ void RecordRace() {
             g_night.cup.length, log.c_str(), 10);
     log.clear();
     for (const cup_score::Row& row : g_night.cup.rows) log += " " + std::to_string(row.id) + ":" + std::to_string(row.Total());
+    for (const cup_score::Row& row : g_night.cup.cpus) log += " CPU" + std::to_string((row.id & 0xFFu) + 1) + ":" + std::to_string(row.Total());
     if (g_night.cup.teams) log += "; red " + std::to_string(g_night.cup.TeamTotal(0)) + ", blue " + std::to_string(g_night.cup.TeamTotal(1));
     RT_LOGF("eight-view", "front end: cup %d totals:%s%c", g_night.cup.number, log.c_str(), 10);
+    if (g_fe.testStart > 0 && g_night.cup.teams) { // (what the table shows adds up)
+        int sum[2] = {};
+        for (const cup_score::Row* const row : g_night.cup.Table()) {
+            for (const cup_score::Past& race : row->races) sum[row->team] += race.Total();
+        }
+        const bool right = sum[0] == g_night.cup.TeamTotal(0) && sum[1] == g_night.cup.TeamTotal(1);
+        RT_LOGF("eight-view", "front end: test: the teams' totals are %s%c", right ? "their racers'" : "WRONG", 10);
+    }
     if (g_night.cup.Over()) {
         g_cup.before = g_cup.twist;
         std::string winners;
@@ -387,7 +417,7 @@ void BackFromRace(bool finished) {
 }
 
 // The game's own totals (menu racers +0xD8 / +0xDA) when a cup goes on with other racers in the slots: the players' from
-// the cup, a CPU's from 0.
+// and the CPUs' from the cup, a new CPU's from 0.
 // The starting order is the places of the race before, by racer, and must be 1 to N: GMData::HandlePositionTracking
 // (0x8052EB90) files each racer under theirs. With no CPUs, 2 left of 4 with places 3 and 4 had it write through a racer who
 // isn't there; someone who wasn't in that race has place 0. Then those here line up by their own last places, the rest after.
@@ -416,6 +446,21 @@ void WriteStartOrder(const mkw::RaceScenario& menu) {
     }
     RT_LOGF("eight-view", "front end: not the race before's racers: they line up%s%c", log.c_str(), 10);
 }
+// A CPU of the race to come (WriteScenario): in a cup under way who it was in the last race, so its points in the table are one
+// character's. A player has taken that character since, or a new cup: the boot list's (and the clash check after it).
+void CupCpu(uint32_t r, const mkw::ScenarioPlayer& racer) {
+    const auto taken = [&](uint32_t character) {
+        uint32_t ports = g_fe.joined;
+        for (uint32_t k = 0; k < g_fe.players && ports != 0; ++k, ports &= ports - 1) {
+            if (RaceCharacter(static_cast<uint32_t>(std::countr_zero(ports)), k) == character) return true;
+        }
+        return false;
+    };
+    const int was = g_fe.seriesRaces > 0 && !SuddenOn() ? g_cup.cpuCharacter[r] : -1;
+    const bool keep = was >= 0 && !taken(static_cast<uint32_t>(was));
+    racer.CharacterId().Set(keep ? static_cast<uint32_t>(was) : kPicks[r].character);
+    racer.KartId().Set(keep ? g_cup.cpuKart[r] : kPicks[r].kart);
+}
 void WriteCupTotals(const mkw::RaceScenario& menu) {
     if (!g_cup.resumed) { // (the total before the race: what it is now, so WatchPoints sees only this race's)
         for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
@@ -429,6 +474,9 @@ void WriteCupTotals(const mkw::RaceScenario& menu) {
         uint16_t points = 0;
         for (const cup_score::Row& row : g_night.cup.rows) {
             if (r < g_fe.players && row.id == g_cup.id[r]) points = static_cast<uint16_t>(row.points);
+        }
+        for (const cup_score::Row& row : g_night.cup.cpus) {
+            if (r >= g_fe.players && row.id == cup_score::CpuId(r)) points = static_cast<uint16_t>(row.points);
         }
         const uint32_t racer = menu.Player(r).Address();
         Memory::Write16(racer + 0xD8, points);
@@ -491,8 +539,8 @@ void CupPageDone() { // the twist, the standings or Sudden death, timed out or s
     else NextRace();
 }
 void CupPagePress(uint32_t port, uint16_t now) {
-    if (g_fe.screen == kScreenStandings && (now & PAD_BUTTON_B) != 0) return HopToJoin(port); // (anyone's)
-    if (port != Picker()) return;
+    if (!Leads(port)) return; // (the others have nothing of their own here: quiet)
+    if (g_fe.screen == kScreenStandings && (now & PAD_BUTTON_B) != 0) return HopToJoin(port);
     const bool a = (now & (PAD_BUTTON_A | PAD_BUTTON_START)) != 0;
     if (g_fe.screen != kScreenCupOver) {
         if (a) {
@@ -593,6 +641,7 @@ void CarryOnWithout(uint32_t seat) {
     g_mii[seat].choosing = false;
     if (SuddenOn()) return SuddenLeave(seat);
     g_fe.joined &= ~bit;
+    LeadUpdate();
     g_fe.ready &= ~bit;
     g_fe.allDone = 0;
     g_cup.resumed = true; // (the racers after them move up a slot: the game's totals are written again)

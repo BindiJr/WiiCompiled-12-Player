@@ -148,7 +148,7 @@ double, Casey takes it 45 to 43 and it ends 3 to 3; Alex wins on points over the
 | Leaves early | Points stay in the cup, no more added | Stays; leaving costs nothing |
 | 5 play instead of 12 | The game's own 5-player points; a win is still 15 | About a third of the swing (+52, not +143) |
 | Guest, no name | Counts in full, can win a cup | None, and nobody's VR moves because of them |
-| CPUs | Take places and points, as in the game | Don't count |
+| CPUs | Count since Dec 27, in the table and for their team (section 12) | Don't count |
 | Teams | Team totals, as in the game | Only against the other team |
 | Battle | Battle points; cups work the same | A separate battle rating, as in the original game |
 | Quit from the pause menu | Doesn't count | Doesn't count |
@@ -428,7 +428,7 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
 (the flow), `front_end_page.cpp` `DrawTwist` and `DrawTable` (the pages), `front_end_layout.h` `CupFor` (their places at every window shape).
 
 - **Who is who:** a name tag, or a guest from joining to leaving. Someone with a tag who leaves and comes back gets their row back;
-  a guest who does starts on 0. CPUs take places and points in the race but have no row.
+  a guest who does starts on 0. CPUs have rows of their own (section 12).
 - **A cup** is the Races row's number of races. Changing Mode or Races on Join in the middle of a cup drops it and starts that cup again.
   The page says so while the picks differ: the Rules page's band on Mode, Races and OK ("This starts cup 2 over.  Its points so far are
   lost."), and Join's ("Go: cup 2 starts over."). Putting them back clears both and the cup goes on; Go decides (`Night::GoesOn`). Balloon
@@ -557,3 +557,17 @@ last pick is refused and the page says to switch (`OneTeam`). Uneven teams are f
 Test switches: `MKW_TEST_FRONT_END_BATTLE_RULES=<cpu><items>` and `MKW_TEST_FRONT_END_VS_RULES=<cpu><items>` (each 0-3), `MKW_TEST_FRONT_END_PILE_PANEL=100+n` (the first n players stay on
 one team). Checked headless: Balloon Battle and Coin Runners, CPUs off, with 5 (1 against 4), 7, 8, 9 and 12 players; Hard and
 Aggressive, Hard and Strategic, and Items None in both modes.
+
+## 12. CPUs count (the user, Dec 27)
+
+CPUs who are in the race count: their points go into their team's total, and they are listed with the players in the standings and
+on Cup is over, with their character's name and icon and no number. With CPUs off nothing is different: uneven teams aren't
+filled up and scores aren't averaged.
+
+- `cup_score.h`: the players' rows stay in `Cup::rows`, the CPUs' are in `Cup::cpus`, `Cup::Table()` is both in order. A CPU is
+  its racer number, and keeps its character and vehicle through a cup (`CupCpu`), unless a player picks that character.
+- **The night is between people:** coins, VR, sudden death and the night's cups are the players' only. If a CPU tops a plain VS
+  cup, the best person gets the cup for the night; if a team of only CPUs wins, the other team does. One place:
+  `Night::WinnersForTheNight`.
+- With CPUs in the cup, two to four players get the table, not a card each.
+- The podium has them too (doc 116). Checks: `CPUTEAM7`, `CPUTEAM7TV2`, `CPUVS5`.
