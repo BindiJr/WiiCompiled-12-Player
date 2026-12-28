@@ -66,7 +66,9 @@ float SlideItems(int view, float frames, bool in, int& most) {
     std::vector<Rml::Element*> items;
     std::vector<page_change::Box> boxes;
     const float dp = Dp();
-    ForItems(Find(ContainerOf(view)), false, [&](Rml::Element* e) {
+    std::vector<Rml::Element*> hidden; // (one shown this frame counts as shown from the next: it waits off the side too)
+    ForItems(Find(ContainerOf(view)), true, [&](Rml::Element* e) {
+        if (!e->IsVisible(true)) return hidden.push_back(e);
         const Rml::Vector2f at = e->GetAbsoluteOffset(Rml::BoxArea::Border), size = e->GetBox().GetSize(Rml::BoxArea::Border);
         const float k = e->IsClassSet("jb") ? static_cast<float>(front_end::g_join.box) / 426.3f : 1.0f; // (Join's boxes: laid out large, drawn small)
         items.push_back(e);
@@ -76,9 +78,10 @@ float SlideItems(int view, float frames, bool in, int& most) {
     const std::vector<int> row = page_change::RowsOf(boxes, rows);
     most = std::max(most, rows);
     float last = 0;
+    for (size_t i = 0; i < items.size(); ++i) last = std::max(last, page_change::RowDelay(row[i], rows, g_change.back));
+    items.insert(items.end(), hidden.begin(), hidden.end());
     for (size_t i = 0; i < items.size(); ++i) {
-        const float delay = page_change::RowDelay(row[i], rows, g_change.back);
-        last = std::max(last, delay);
+        const float delay = i < row.size() ? page_change::RowDelay(row[i], rows, g_change.back) : in ? page_change::kLastDelay : 0.0f;
         // (Over its own transform, which Join's boxes are drawn small by.)
         std::string own = items[i]->GetAttribute<Rml::String>("data-transform", "");
         if (own.empty() && items[i]->IsClassSet("jb")) own = "scale(0.516)";
@@ -101,7 +104,8 @@ void EndPageOut() {
 void BeginPageRows() {
     const float now = NowFrames();
     static float s_drawn = 0;
-    g_change.longest = std::max(g_change.longest, now - s_drawn);
+    const float since = now - s_drawn;
+    g_change.longest = std::max(g_change.longest, since);
     s_drawn = now;
     const int view = ViewNow();
     if (view != g_change.to) {
@@ -111,7 +115,7 @@ void BeginPageRows() {
         const auto place = [](int v) { return v == kRulesView ? 0.5f : static_cast<float>(PageOrder(v)); };
         // (Cup is over to the next cup: on.)
         const bool on = from < 0 || (from >= 5 && from != kRulesView && front_end::Screen() != 0) || place(view) > place(from);
-        g_change = {from < 0 ? PageChange::kIn : PageChange::kOut, from, view, !on, now, page_change::kLastDelay, {}, now, 0};
+        g_change = {from < 0 ? PageChange::kIn : PageChange::kOut, from, view, !on, now, page_change::kLastDelay, {}, now, from < 0 ? 0 : since};
         for (Anim& a : g_anims) { // (a button's light would stay behind)
             if (a.target == Find("back")) continue;
             EndAnim(a);
@@ -126,6 +130,8 @@ void BeginPageRows() {
         g_change.last = page_change::kLastDelay;
     }
 }
+// (Join's pointers wait for the page: they belong to no row.)
+void SetChanging(bool on) { ForDocs([&] { SetClass("page", "changing", on); }); }
 void SetTextOpacity(float opacity) {
     ForDocs([&] {
         for (const char* id : {"title", "band"}) {
@@ -140,6 +146,7 @@ void SetTextOpacity(float opacity) {
 void StepPageRows() {
     if (g_change.phase == PageChange::kNone) return;
     const float f = NowFrames() - g_change.at;
+    SetChanging(true);
     if (g_change.phase == PageChange::kOut) {
         float last = 0;
         ForDocs([&] {
@@ -154,6 +161,7 @@ void StepPageRows() {
     if (f >= page_change::kMoveFrames + g_change.last) {
         RestItems(g_change.to);
         SetTextOpacity(1.0f);
+        SetChanging(false);
         RT_LOGF("front-end", "front end: page: %d to %d%s: %d rows out, %d in, %.0f frames, longest between two drawn %.1f%c", g_change.from, g_change.to,
                 g_change.back ? " (back)" : "", g_change.rows[0], g_change.rows[1], NowFrames() - g_change.began, g_change.longest, 10);
         g_change.phase = PageChange::kNone;

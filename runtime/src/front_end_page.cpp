@@ -353,7 +353,8 @@ img.plr { top: 147dp; width: 64dp; height: 64dp; }
 .kbkey.wide .kbt, .kbkey.wide .kbf { font-size: 42dp; color: #f0e1aa; }
 .kbkey .kbf, .kbkey.wide .kbf { color: #b4ff28; opacity: 0; }
 #page.join #lstack { display: none; }
-#page.rules #jstack { display: none; }
+#page.rules #jstack, #page.rules #pointers { display: none; }
+#page.changing #pointers { display: none; }
 /* The Players screen (doc 115 section 7.3), over Join as the rules are. */
 #page.players .jb, #page.players .nplate, #page.players .npanel, #page.players #jstack, #page.players #lstack { display: none; }
 #page.players #kb { background-color: #0a0a0cf0; } /* (over the last cards at 4:3 and 16:10) */

@@ -233,12 +233,12 @@ game's numbers come from its code (the USA addresses, in the translated sources)
 | Button select (grow + light) | 0.9 to 1 in 3 frames, light gone at 25-30 (`w004 free_to_select`) | The same keys | **Same** |
 | Button OK animation and the delay to the page change | 31 (`text_light_01_ok`; the button's delay to `LoadNextPageWithDelayById`) | 31 (`kOkDelayFrames`) | **Same** (doc 108 fix 1) |
 | Page out / gap / in | about 11 / 3 / 11 (measured, every 3rd frame) | 11 / 3 / 11 | **Same** (fix 2) |
-| Input ready after a page change | When the new page is in | 25 (`kPageChangeHold`) | **Same** |
+| Input ready after a page change | When the new page is in | 39 (`page_change::kChangeFrames`; 25 as a page first opens) | **Same** (Dec 28) |
 | Arrow press | 31, light gone at 28 (`w134/w135 ..._ok`) | The same keys | **Same** (fix 5) |
 | Join box fill | `entry_light`: white flash 255 to 0 over 8 | 8 | **Same** |
 | Join stripes | A tile per 25 frames, loop 24 (`borderline_loop`) | Same | **Same** (`9f6b538`) |
 | Reconnect window open / close | Its BRLAN keys | Same, 60 Hz clock | **Same** (`5cad0e0`) |
-| Title change | Fades with the page | Fades with the page out (11) | **Please playtest**: the game's title text, not timed |
+| Title change | The old one fades out in 10, the new one in, in 10 | Same | **Same** (Dec 28, measured) |
 | Panel and kart arrival on Characters & Vehicles | The game's page shows one player's models | None of our own; the model as it loads | **Please playtest**: no game page with the same layout |
 | The drawn row's flash | `decision_color`, 50 | 50 | **Same** |
 
@@ -248,7 +248,7 @@ change), so **please playtest** and say which press feels too quick.
 
 ## Not checked
 
-- **The page change's exact numbers in the game** (the slide's distance and timing, the OK delay in frames): from the
+- (Measured since: "The page change, a row at a time" below.) **The page change's exact numbers in the game** (the slide's distance and timing, the OK delay in frames): from the
   layouts and our hooks, not timed in a run. SNDREF's log has the page order but no times.
 - **SNDREF and FEDEMO don't finish on today's build.** SNDREF stays on the character page (its scripted moves log no
   7, its A and B alternate 8 and 6); FEDEMO stays on Characters & Vehicles after player 4 lands on the Mii card and takes
@@ -258,3 +258,23 @@ change), so **please playtest** and say which press feels too quick.
 - Whether the game's Rules rows wrap top to bottom; whether the title animates; a Mii's voice on its pick.
 - The two-display page (Screens) has no game page to compare.
 - Nothing was heard: sounds are by id from the logs and code, not by ear.
+
+## The page change, a row at a time (Dec 28, 2026)
+
+Every frame of the original's Characters to Vehicles change was looked at. Its rows leave and arrive one after another; ours
+moved the whole page as one, and showed the new title before the old page left. Now, in `page_change.h` (the numbers, with a
+test) and `front_end_page_change.part.h` (the RmlUi side):
+
+- An item moves one page width in 10 frames at an even speed, after its row's delay: 0, 1, 2, 4, 6, 9 for up to six rows,
+  the original's. Pages with more rows share the nine frames.
+- Forward the top row goes first, both ways. Back is the mirror, the bottom row first (from the game's code; not in the
+  recording).
+- The new page starts when the old one's last row has gone, so a moment with only the backdrop is right.
+- The old title and the band's words fade out in 10 frames, then the new ones in. Back stays; where a page has none it goes
+  between the two.
+- Join to Rules and back is a page change like the others. Two TVs change together (TV 2 used to cut).
+- Which row an item is in comes from where it is on the page (`RowsOf`), so a page's new parts need nothing here.
+- A change takes 31 to 39 frames, by the rows (it was 25). Presses are dropped for 39.
+
+`MKW_FRONT_END_PAGE_ROWS=0`: as before. The log has a line for every change: the rows, the frames and the longest time
+between two drawn frames.

@@ -48,6 +48,9 @@ void Rows() {
     // A rule: its name, the line right of it, its choices; the next rule 90 below.
     r = RowsOf({{100, 200, 400, 66}, {500, 263, 1200, 3}, {700, 200, 200, 66}, {690, 192, 220, 82}, {100, 290, 400, 66}, {500, 353, 1200, 3}}, rows);
     Require(rows == 2 && r[0] == 0 && r[1] == 0 && r[2] == 0 && r[3] == 0 && r[4] == 1 && r[5] == 1, "a rule goes as one");
+    // Join: a box level with Go, its name plate below Go's edge; the rules' summary, three lines under each other.
+    r = RowsOf({{119, 384, 220, 220}, {139, 530, 180, 50}, {1213, 372, 570, 152}, {1161, 168, 680, 84}, {1161, 252, 680, 50}, {1161, 302, 680, 50}, {1243, 562, 512, 134}}, rows);
+    Require(rows == 3 && r[0] == 1 && r[1] == 1 && r[2] == 1 && r[3] == 0 && r[4] == 0 && r[5] == 0 && r[6] == 2, "a plate goes with its box, a text as one");
     r = RowsOf({}, rows);
     Require(rows == 0 && r.empty(), "nothing");
 }

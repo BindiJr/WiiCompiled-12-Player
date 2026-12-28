@@ -50,38 +50,47 @@ struct Box {
     float x = 0, y = 0, w = 0, h = 0;
 };
 // Which row each item is in, from the top (`rows`: how many). An item on a bigger one (a tab on a card, a frame round it)
-// goes with it, and so does one level with a low item (a rule's line, its name and its choices).
+// goes with it, and so does one level with a low item (a rule's line, its name and its choices). Low items one right under
+// the other (a text's lines, a cup's name under its picture, a list) go as one, as the original's course list does.
 inline std::vector<int> RowsOf(const std::vector<Box>& items, int& rows) {
-    constexpr float kEdge = 14.0f, kLow = 170.0f, kSameRow = 24.0f;
+    constexpr float kEdge = 14.0f, kLow = 170.0f, kSameRow = 24.0f, kLine = 60.0f, kTouch = 6.0f;
     std::vector<size_t> order(items.size());
     std::iota(order.begin(), order.end(), size_t{0});
     std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return items[a].w * items[a].h > items[b].w * items[b].h; });
-    std::vector<size_t> roots, root(items.size());
+    std::vector<size_t> placed, roots, root(items.size());
     for (const size_t i : order) {
         const Box& b = items[i];
         const float cx = b.x + b.w / 2, cy = b.y + b.h / 2;
         size_t best = i;
         float bestAway = 1e9f;
-        for (const size_t r : roots) {
+        for (const size_t r : placed) {
             const Box& o = items[r];
             const float dx = std::max({o.x - cx, cx - (o.x + o.w), 0.0f}), dy = std::max({o.y - cy, cy - (o.y + o.h), 0.0f});
-            if (dy > kEdge || (dx > kEdge && (o.h > kLow || dy > 0.0f))) continue;
+            if (dy > kEdge || (dx > kEdge && (o.h > kLow || dy > 0.0f || root[r] != r))) continue;
             const float away = dy * 10000.0f + dx;
-            if (away < bestAway) bestAway = away, best = r;
+            if (away < bestAway) bestAway = away, best = root[r];
         }
         root[i] = best;
+        placed.push_back(i);
         if (best == i) roots.push_back(i);
     }
     std::stable_sort(roots.begin(), roots.end(), [&](size_t a, size_t b) { return items[a].y < items[b].y; });
     std::vector<int> row(items.size(), 0);
     rows = 0;
     float top = -1e9f;
-    for (const size_t r : roots) {
-        if (items[r].y - top > kSameRow) {
-            ++rows;
-            top = items[r].y;
+    for (size_t k = 0; k < roots.size(); ++k) {
+        const Box& b = items[roots[k]];
+        int under = -1;
+        for (size_t j = 0; j < k && under < 0; ++j) {
+            const Box& o = items[roots[j]];
+            const float gap = b.y - (o.y + o.h);
+            if (std::min(b.h, o.h) <= kLine && std::max(gap, -gap) <= kTouch && b.x < o.x + o.w && o.x < b.x + b.w) under = row[roots[j]];
         }
-        row[r] = rows - 1;
+        if (under < 0 && b.y - top > kSameRow) {
+            ++rows;
+            top = b.y;
+        }
+        row[roots[k]] = under >= 0 ? under : rows - 1;
     }
     for (size_t i = 0; i < items.size(); ++i) row[i] = row[root[i]];
     return row;
