@@ -85,6 +85,7 @@ struct ResultsCapture {
     std::chrono::steady_clock::time_point last{}, pressAt{};
 };
 ResultsCapture g_resultsCapture;
+int g_scorePicture = -1; // (test pictures: layouts drawn since the last row counted to its end)
 int ResultsPagesWanted() {
     static const int s_pages = [] {
         const char* v = EnvSwitches::Get("MKW_TEST_RESULTS_PAGES");
@@ -100,7 +101,37 @@ void ResultsCaptureNoteRow() {
     }
 }
 } // namespace
+namespace {
+bool g_scoreStrip = false; // (the strip's pictures are being taken: the test doesn't press A)
+bool g_scoreCounting = false; // (a results page's rows are counting, or have: ResultsScoreBeforeDraw)
+}
+bool EightViewResultsStrip() { return g_scoreStrip; }
 void EightViewResultsCaptureTick() {
+    // With a capture folder: the page as its last row has counted (the tests leave right after), a picture a race (results-score-1.bmp ...).
+    if (g_scorePicture >= 0 && ++g_scorePicture == 2) {
+        g_scorePicture = -1;
+        static int s_race = 0;
+        if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed(("results-score-" + std::to_string(++s_race)).c_str());
+    }
+    // Test switch MKW_TEST_RESULTS_STRIP=N: with a capture folder, the count of race N, a picture every tenth of a second for 3 s, then one a second
+    // (results-count-00 ...). 100 + N: the totals shown 100 higher too, for the widest ones. The test's A waits 8 s.
+    static const char* const s_value = EnvSwitches::Get("MKW_TEST_RESULTS_STRIP");
+    static const uint32_t s_strip = s_value != nullptr ? static_cast<uint32_t>(std::atoi(s_value)) : 0u;
+    static uint32_t s_races = 0;
+    static int s_taken = -1;
+    static std::chrono::steady_clock::time_point s_from{};
+    if (s_strip != 0 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+        if (!g_scoreCounting) s_taken = -1;
+        else if (s_taken < 0) ++s_races, s_from = std::chrono::steady_clock::now();
+        const int at = g_scoreCounting ? static_cast<int>(std::chrono::duration<float>(std::chrono::steady_clock::now() - s_from).count() * 10.0f) : -1;
+        if (at > s_taken && (at < 30 || at / 10 != s_taken / 10) && at < 80 && s_races == s_strip % 100) {
+            char name[32];
+            std::snprintf(name, sizeof(name), "results-count-%02d", at);
+            FrameCaptureNamed(name);
+        }
+        s_taken = std::max(s_taken, at);
+        g_scoreStrip = at >= 0 && at < 80 && s_races == s_strip % 100;
+    }
     ResultsCapture& rc = g_resultsCapture;
     const int wanted = ResultsPagesWanted();
     if (wanted <= 0 || rc.taken >= wanted) {
@@ -143,118 +174,245 @@ void WithTvRacerScreenless(uint32_t racer, Fn&& fn) {
     fn();
 }
 
-// ---- VR on the race's results page (doc 115; vr.h) ----
+// ---- The cup's score on the race's results page (doc 115; the user, Dec 28: people care about their score far more than VR) ----
 #include "vr_count.h"
-#include "hle/vr.h" // (at file scope: this part is included at file scope)
 uint32_t EightViewVrMessage(uint32_t key, const char* text, uint32_t styleMessage); // cup_twist_texts.part.h
-// After a VS race the results rows show each player's VR change in `get_point` and the new VR in `total_score`, the
-// way the same row shows them online; untagged players and CPUs get blank fields. Display only: the points are
-// still counted (the standings page after it shows them). Not on the TV tower (its rows go through the same Fill),
-// not in battle. Kill switch MKW_VR_RESULTS=0.
+int EightViewResultsScore(uint32_t racer, int& gained, int& coins, int& total, bool& withCoins); // menu_front_end_cups.part.h
+void EightViewResultsCounted(uint32_t racer, int total);                            // the row's total has counted up to this
+// After a VS race of a cup the results rows show the points for the place in `get_point` and the cup's total in `total_score`,
+// counting up by them; then, on all rows together, the race's coins (a text of ours between the two: the font's coin and
+// "+4") come in and the total counts up by them too (the user, Dec 28: "start with the +15, then the plus for coins"). It
+// ends as our standings page has it right after (that has the VR). Sudden death has
+// neither: blank. Not on the TV tower (its rows go through the same Fill), not in battle; outside our menus the game's own
+// numbers stay. Kill switch MKW_VR_RESULTS=0 (from when they were the VR's).
 namespace {
-bool VrResultsOn() {
+bool ScoreResultsOn() {
     static const bool on = [] {
         const char* v = EnvSwitches::Get("MKW_VR_RESULTS");
         return v == nullptr || v[0] != '0';
     }();
     return on;
 }
-// The player (0 is player 1) racing as `racer`, or -1 for a CPU (ShowNameTag's rule).
-int32_t ResultRowPlayer(uint32_t scenario, uint32_t racer) {
-    if (const EightViewScreenInfo* e = RaceTableForResults().OfRacer(racer); e != nullptr) {
-        const bool person = e->kind == EightViewScreenKind::kNativePlayer || e->kind == EightViewScreenKind::kPadPlayer;
-        return person ? e->playerNumber - 1 : -1;
-    }
-    const mkw::ScenarioPlayer p = mkw::RaceScenario(scenario).Player(racer);
-    return p.PlayerType().Get() == mkw::ScenarioPlayer::kTypeLocal ? p.Screen().Get() : -1;
-}
-// The rows filled on this race's results page, with the texts they show in place of the points. The game counts its
+// The rows filled on this race's results page, with the texts they show in place of the game's points. The game counts its
 // points up in those two fields (CtrlRaceResult::OnUpdate), so the texts are set again just before a row draws
-// (ResultsVrBeforeDraw, from wipe.part.h's draw hook), by the game's own SetTextBoxMessage.
-struct VrRow {
-    uint32_t row = 0, serial = 0, position = 0;
-    std::array<std::array<char, 8>, 3> text{}; // get_point, total_score, total_point (the "pts" after it)
-    int32_t vr = -1, change = 0; // total_score counts from the VR before the race to `vr` (vr_count.h)
+// (ResultsScoreBeforeDraw, from wipe.part.h's draw hook), by the game's own SetTextBoxMessage.
+struct ScoreRow {
+    uint32_t row = 0, serial = 0, section = 0, position = 0; // (the section it is in: the memory is another's after it)
+    uint32_t racer = 0, coinPane = 0, coinHandler = 0; // (our text for the coins; 0 none)
+    bool coinsTried = false;
+    std::array<std::array<char, 8>, 3> text{}; // get_point, total_score, total_point (the "pts" after it: the game's own stays)
+    int32_t total = -1, gained = 0, coins = 0; // total_score counts from the total before the race to `total` (vr_count.h); -1: blank
     std::chrono::steady_clock::time_point from{}; // when it began to
     bool counts = false, counted = false;
 };
-std::vector<VrRow> g_vrRows;
-constexpr std::array<const char*, 3> kVrPanes{{"get_point", "total_score", "total_point"}};
+std::vector<ScoreRow> g_scoreRows;
+constexpr std::array<const char*, 3> kScorePanes{{"get_point", "total_score", "total_point"}};
 
-void ShowRowVr(uint32_t row, uint32_t position, uint32_t racer) {
-    g_vrRows.erase(std::remove_if(g_vrRows.begin(), g_vrRows.end(), [&](const VrRow& r) { return r.row == row; }),
-                   g_vrRows.end());
+// The row's panes, as the disc's layout has them: the points' right edge at 135, the total from 146, its "pts" from 220.8.
+// With coins in the cup the points go left and the total right, for "[coin]+5" between them at a three-digit total.
+constexpr float kPointsX = 135.0f, kTotalX = 146.0f, kUnitX = 220.8f, kPointsLeft = 27.0f, kTotalRight = 20.0f;
+constexpr uint32_t kCoinsBeat = 15, kCoinsComeIn = 14; // frames
+constexpr float kCoinsRight = 173.0f, kCoinsScale = 0.95f; // (the coins' right edge)
+uint32_t RowPane(uint32_t row, const char* name) { return FindPaneDeep(UIControl(row).RootPanePointer().Get(), name); }
+void MakeRoomForCoins(uint32_t row) {
+    const auto move = [&](const char* name, float from, float by) {
+        const uint32_t pane = RowPane(row, name);
+        if (pane != 0 && std::fabs(Pane(pane).TransX().Get() - from) < 1.0f) Pane(pane).TransX().Set(from + by); // (once a layout)
+    };
+    move("get_point", kPointsX, -kPointsLeft);
+    move("total_score", kTotalX, kTotalRight);
+    move("total_point", kUnitX, kTotalRight);
+}
+// The row's text for its coins: a copy of `get_point` beside it, drawn as it is (0: not made). The layout doesn't draw a text
+// box itself: each has a Text::PaneHandler (its pane, its glyphs +4 and how many fit +8, the kind with their own style +0xC and
+// +0x10, the counts +0x14 and +0x18), which the draw list's entry points at and SetTextBoxMessage finds by the pane's name in
+// the layout's array (+0x6C, count +0x70). Ours has its own, put in that array's place while its text is set (ResultsScoreBeforeDraw).
+constexpr const char* kCoinsPane = "cup_coins";
+constexpr uint32_t kHandlers = 0x6C, kHandlerCount = 0x70, kHandlerSize = 28, kGlyphSize = 24, kCoinGlyphs = 8;
+uint32_t MakeCoinsPane(CpuContext* ctx, uint32_t row, uint32_t& handler) {
+    using namespace twist_coins;
+    const uint32_t source = RowPane(row, "get_point");
+    if (source == 0 || KindOf(source) != PaneKind::Text) return 0;
+    const uint32_t srcMat = Memory::Read32(source + 0x28), parent = Memory::Read32(source + 0x0C), srcBuffer = Memory::Read32(source + kTextBoxBuffer);
+    const uint32_t srcGx = IsGuestPointer(srcMat) ? Memory::Read32(srcMat + kMatGxMem) : 0u;
+    const uint32_t size = BlockSize(source), gxSize = IsGuestPointer(srcGx) ? BlockSize(srcGx) : 0u, bytes = Memory::Read16(source + kTextBoxLength - 2);
+    // Its entry in the layout's draw list (MakePicture, cup_twist_coins.part.h).
+    const uint32_t layout = row + kCtrlMainLayout;
+    uint32_t entry = Memory::Read32(layout + kHolderHead);
+    for (int i = 0; i < 64 && IsGuestPointer(entry) && Memory::Read32(Memory::Read32(entry + 8)) != source; ++i) entry = Memory::Read32(entry + 4);
+    const uint32_t srcHandler = IsGuestPointer(entry) ? Memory::Read32(entry + 8) : 0u, srcGlyphs = srcHandler != 0 ? Memory::Read32(srcHandler + 4) : 0u;
+    if (srcHandler == 0 || Memory::Read32(srcHandler) != source || !IsGuestPointer(srcGlyphs) || !IsGuestPointer(parent) || !IsGuestPointer(srcBuffer) || size < 0x104 || size > 0x140 ||
+        !IsGuestPointer(srcMat) || (srcGx != 0 && (gxSize == 0 || gxSize > 0x400)) || bytes == 0) { // (a text's material may have no GX block)
+        RT_LOGF("eight-view", "results row: WRONG, no text for the coins (pane size %u, material %u, text %u, handler %08X)%c", size, gxSize, bytes, srcHandler, 10);
+        return 0;
+    }
+    const uint32_t text = LytAlloc(ctx, size), mat = LytAlloc(ctx, kMaterialSize), gx = srcGx != 0 ? LytAlloc(ctx, gxSize) : 0u, buffer = LytAlloc(ctx, bytes), draw = LytAlloc(ctx, 12),
+                   glyphs = LytAlloc(ctx, kGlyphSize * kCoinGlyphs);
+    handler = LytAlloc(ctx, kHandlerSize);
+    if (glyphs == 0 || handler == 0 || text == 0 || mat == 0 || (srcGx != 0 && gx == 0) || buffer == 0 || draw == 0) return 0; // (what was made is freed with the layout's heap)
+    Copy(text, source, size & ~3u);
+    Copy(mat, srcMat, kMaterialSize);
+    if (gx != 0) Copy(gx, srcGx, gxSize & ~3u);
+    for (uint32_t i = 0; i < bytes; ++i) Memory::Write8(buffer + i, 0);
+    // No links, no children, no animations; its own material, text and name.
+    Memory::Write32(text + 4, 0);
+    Memory::Write32(text + 8, 0);
+    Memory::Write32(text + 0x0C, 0);
+    EmptyList(text + 0x10);
+    EmptyList(text + 0x1C);
+    Memory::Write32(text + 0x28, mat);
+    Memory::Write32(text + 0xB4, 0);
+    for (uint32_t i = 0; i < 16; ++i) Memory::Write8(text + 0xBC + i, i < std::strlen(kCoinsPane) ? kCoinsPane[i] : 0);
+    Memory::Write32(text + kTextBoxBuffer, buffer);
+    Memory::Write16(text + kTextBoxLength, 0);
+    EmptyList(mat + 4);
+    if (gx != 0) Memory::Write32(mat + kMatGxMem, gx), Memory::Write8(mat + kMatUserAllocated, 0);
+    for (uint32_t i = 0; i < 20; ++i) Memory::Write8(mat + 0x44 + i, i < std::strlen(kCoinsPane) ? kCoinsPane[i] : 0);
+    const CpuContext saved = *ctx;
+    ctx->gpr[3] = parent;
+    ctx->gpr[4] = text;
+    MKW_GUEST_FUNC(80078C00)(ctx); // nw4r::lyt::Pane::AppendChild
+    *ctx = saved;
+    Copy(handler, srcHandler, kHandlerSize);
+    for (uint32_t i = 0; i < kCoinGlyphs; ++i) Copy(glyphs + i * kGlyphSize, srcGlyphs, kGlyphSize);
+    Memory::Write32(handler, text);
+    Memory::Write32(handler + 4, glyphs);
+    Memory::Write32(handler + 8, kCoinGlyphs);
+    for (const uint32_t at : {0x0Cu, 0x10u, 0x14u, 0x18u}) Memory::Write32(handler + at, 0);
+    Memory::Write32(draw, Memory::Read32(entry));
+    Memory::Write32(draw + 4, 0);
+    Memory::Write32(draw + 8, handler);
+    Memory::Write32(Memory::Read32(layout + kHolderTail) + 4, draw);
+    Memory::Write32(layout + kHolderTail, draw);
+    Pane(text).TransX().Set(kCoinsRight);
+    return text;
+}
+
+void ShowRowScore(uint32_t row, uint32_t position, uint32_t racer) {
+    ScoreRow r;
+    for (const ScoreRow& was : g_scoreRows) { // (filled again: its coins' text is still there)
+        if (was.row == row && was.serial == cup_twist::RaceSerial() && was.section == mkw::SectionMgr::Get().Section().Address()) r.coinPane = was.coinPane, r.coinHandler = was.coinHandler, r.coinsTried = was.coinsTried;
+    }
+    g_scoreRows.erase(std::remove_if(g_scoreRows.begin(), g_scoreRows.end(), [&](const ScoreRow& r) { return r.row == row; }),
+                      g_scoreRows.end());
     const uint32_t scenario = RaceScenario();
-    if (!VrResultsOn() || scenario == 0 || racer >= kPlayerCount || position == 0 || position > kPlayerCount) return;
-    if (!RaceTableLive().active) return; // (the race's own results page only: not the standings after the scene)
+    if (!ScoreResultsOn() || scenario == 0 || racer >= kPlayerCount || position == 0 || position > kPlayerCount) return;
     if (std::find(g_towerRows.begin(), g_towerRows.end(), row) != g_towerRows.end()) return;
     if (mkw::RaceScenario(scenario).Settings().GameMode().Get() != mkw::Settings::kGameModeVs) return;
-    const int32_t player = ResultRowPlayer(scenario, racer);
-    const int32_t rating = player >= 0 ? vr::VrOf(static_cast<uint32_t>(player)) : -1;
-    VrRow r;
+    int gained = 0, coins = 0, total = 0;
+    bool withCoins = false;
+    const int score = EightViewResultsScore(racer, gained, coins, total, withCoins); // (0 once the race is recorded: not the standings after it)
+    if (score == 0) return;
     r.row = row;
     r.position = position;
+    r.racer = racer;
     r.serial = cup_twist::RaceSerial();
-    if (rating >= 0) {
-        const int32_t d = vr::LastChange(static_cast<uint32_t>(player));
-        if (vr::LastRaceCounted()) std::snprintf(r.text[0].data(), r.text[0].size(), "%+d", d), r.change = d;
-        r.vr = rating;
-        std::snprintf(r.text[1].data(), r.text[1].size(), "%d", vr_count::Shown(rating, r.change, 0));
-        std::snprintf(r.text[2].data(), r.text[2].size(), "VR");
+    r.section = mkw::SectionMgr::Get().Section().Address();
+    if (score == 1) {
+        r.total = total;
+        r.gained = gained;
+        r.coins = coins;
+        std::snprintf(r.text[0].data(), r.text[0].size(), "%+d", gained - coins);
+        if (withCoins) MakeRoomForCoins(row);
+        std::snprintf(r.text[1].data(), r.text[1].size(), "%d", vr_count::Shown(total, gained, 0));
     }
-    g_vrRows.push_back(r);
+    g_scoreRows.push_back(r);
+    g_scoreCounting = false;
     static uint32_t s_logged = 0;
     if ((s_logged >> position & 1u) == 0) {
-        RT_LOGF("vr", "results row %u: racer %u player %d change \"%s\" vr \"%s\"%c", position, racer, player + 1,
-                r.text[0].data(), r.text[1].data(), 10);
+        RT_LOGF("eight-view", "results row %u: racer %u %+d and %d coins, total %d%c", position, racer, gained - coins, coins, r.total, 10);
         s_logged |= 1u << position;
     }
 }
 } // namespace
 void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl); // cup_twist_hud.part.h
 // (Also the cup twist's count and pop-up texts: this is the one call before each control draws, in wipe.part.h.)
-void ResultsVrBeforeDraw(CpuContext* ctx, uint32_t ctrl) {
+void ResultsScoreBeforeDraw(CpuContext* ctx, uint32_t ctrl) {
     CupTwistBeforeControlDraw(ctx, ctrl);
-    if (g_vrRows.empty()) return;
-    const auto it = std::find_if(g_vrRows.begin(), g_vrRows.end(), [&](const VrRow& r) { return r.row == ctrl; });
-    if (it == g_vrRows.end()) return;
-    if (it->serial != cup_twist::RaceSerial() || !RaceTableLive().active) {
-        g_vrRows.erase(it);
+    if (g_scoreRows.empty()) return;
+    const auto it = std::find_if(g_scoreRows.begin(), g_scoreRows.end(), [&](const ScoreRow& r) { return r.row == ctrl; });
+    if (it == g_scoreRows.end()) return;
+    if (it->serial != cup_twist::RaceSerial() || it->section != mkw::SectionMgr::Get().Section().Address()) {
+        g_scoreRows.erase(it);
+        if (g_scoreRows.empty()) g_scoreCounting = false;
         return;
     }
-    if (it->vr >= 0 && !it->counted) {
+    float coinsIn = 0.0f; // 0 to 1: the coins coming in
+    if (it->total >= 0) {
         // The game's rows count once their page is in place (OnUpdate: the page's state is 4).
         const uint32_t group = Memory::Read32(ctrl + 100), page = IsGuestPointer(group) ? Memory::Read32(group + 12) : 0;
         const auto now = std::chrono::steady_clock::now();
-        if (!it->counts && IsGuestPointer(page) && Memory::Read32(page + 8) == 4) it->counts = true, it->from = now;
+        if (!it->counts && IsGuestPointer(page) && Memory::Read32(page + 8) == 4) { // (all its rows from one moment)
+            for (ScoreRow& r : g_scoreRows) {
+                if (!r.counts) r.counts = true, r.from = now;
+            }
+            g_scoreCounting = true;
+        }
         const auto frames = static_cast<uint32_t>(it->counts ? std::chrono::duration<float>(now - it->from).count() * 60.0f : 0.0f);
-        const int32_t shown = vr_count::Shown(it->vr, it->change, frames);
-        std::snprintf(it->text[1].data(), it->text[1].size(), "%d", shown);
-        if (it->counts && shown == it->vr) {
+        // The place's points on every row, a short beat, then the coins on every row.
+        uint32_t coinsAt = 0, end = 0;
+        for (const ScoreRow& r : g_scoreRows) {
+            const int32_t points = r.gained - r.coins;
+            coinsAt = std::max(coinsAt, points > 0 ? vr_count::Frames(points) : 0u);
+        }
+        coinsAt += kCoinsBeat;
+        const uint32_t since = frames > coinsAt ? frames - coinsAt : 0u;
+        end = it->coins > 0 ? coinsAt + std::max(vr_count::Frames(it->coins), kCoinsComeIn) : vr_count::Frames(it->gained);
+        coinsIn = std::min(1.0f, static_cast<float>(since) / static_cast<float>(kCoinsComeIn));
+        const int32_t shown = since == 0 ? vr_count::Shown(it->total - it->coins, it->gained - it->coins, frames) : vr_count::Shown(it->total, it->coins, since);
+        static const int s_more = [] {
+            const char* v = EnvSwitches::Get("MKW_TEST_RESULTS_STRIP");
+            return v != nullptr && std::atoi(v) >= 100 ? 100 : 0;
+        }();
+        std::snprintf(it->text[1].data(), it->text[1].size(), "%d", shown + s_more);
+        if (it->counts && !it->counted && frames >= end && shown == it->total) {
             it->counted = true;
-            RT_LOGF("vr", "results row %u: counted from %d to %d in %u frames%c", it->position, it->vr - it->change, it->vr, frames, 10);
+            EightViewResultsCounted(it->racer, shown);
+            if (std::all_of(g_scoreRows.begin(), g_scoreRows.end(), [](const ScoreRow& r) { return r.counted || r.total < 0; })) g_scorePicture = 0;
+            RT_LOGF("eight-view", "results row %u: counted from %d by %d, coins %d, to %d in %u frames%c", it->position, it->total - it->gained,
+                    it->gained - it->coins, it->coins, it->total, frames, 10);
         }
     }
     const CpuContext saved = *ctx;
-    for (size_t f = 0; f < kVrPanes.size(); ++f) {
+    if (it->coins > 0 && it->coinPane == 0 && !it->coinsTried) {
+        it->coinsTried = true;
+        it->coinPane = MakeCoinsPane(ctx, ctrl, it->coinHandler);
+    }
+    if (it->coinPane != 0) { // (in with a small swell, and there to stay)
+        Pane p(it->coinPane);
+        const float scale = kCoinsScale * (1.0f + 0.15f * std::sin(3.14159f * coinsIn));
+        p.ScaleX().Set(1.2f * scale);
+        p.ScaleY().Set(scale);
+        p.Alpha().Set(static_cast<uint8_t>(255.0f * std::min(1.0f, coinsIn * 2.0f)));
+        p.Flags().Set(static_cast<uint8_t>(coinsIn > 0.0f && it->coins > 0 ? p.Flags().Get() | Pane::kFlagVisible : p.Flags().Get() & ~Pane::kFlagVisible));
+    }
+    char coins[8];
+    std::snprintf(coins, sizeof(coins), "*+%d", it->coins);
+    for (size_t f = 0; f < kScorePanes.size() + (it->coinPane != 0 ? 1u : 0u); ++f) {
         // (One entry per field, shared by the rows: the text is copied into the pane when it is set.)
-        const uint32_t message = EightViewVrMessage(static_cast<uint32_t>(f), it->text[f].data(), 9501);
+        // The game's own "pts" (the row's own message, 1313) says "pt" or "pts" by the number it is given: ours.
+        const bool points = f == 2 && it->total >= 0;
+        const uint32_t message = points ? Memory::Read32(ctrl + 400) : EightViewVrMessage(static_cast<uint32_t>(f), f == 3 ? coins : it->text[f].data(), 9501);
         if (message == 0) continue;
         const uint32_t name = (ctx->gpr[1] - 0x200u) & ~0xFu; // (scratch below the stack)
-        const char* pane = kVrPanes[f];
+        const char* pane = f == 3 ? kCoinsPane : kScorePanes[f];
         uint32_t i = 0;
         do Memory::Write8(name + i, static_cast<uint8_t>(pane[i])); while (pane[i++] != 0);
-        ctx->gpr[1] = name - 0x100u;
+        const uint32_t info = points ? name - 0x120u : 0; // (its message info: the number first)
+        for (uint32_t k = 0; points && k < 0x100u; k += 4) Memory::Write32(info + k, k == 0 ? static_cast<uint32_t>(std::atoi(it->text[1].data())) : 0u);
+        ctx->gpr[1] = name - 0x220u;
         ctx->gpr[3] = ctrl;
         ctx->gpr[4] = name;
         ctx->gpr[5] = message;
-        ctx->gpr[6] = 0;
+        ctx->gpr[6] = info;
+        const uint32_t array = ctrl + twist_coins::kCtrlMainLayout + kHandlers, count = ctrl + twist_coins::kCtrlMainLayout + kHandlerCount;
+        const uint32_t wasArray = Memory::Read32(array), wasCount = Memory::Read32(count);
+        if (f == 3) Memory::Write32(array, it->coinHandler), Memory::Write32(count, 1);
         MKW_GUEST_FUNC(8063DCBC)(ctx); // LayoutUIControl::SetTextBoxMessage
+        if (f == 3) Memory::Write32(array, wasArray), Memory::Write32(count, wasCount);
         *ctx = saved;
     }
 }
-namespace {
-} // namespace
 
 extern "C" void CtrlRaceResult_Fill_807f5fec(CpuContext* ctx) {
     const RaceTable& table = RaceTableForResults();
@@ -264,7 +422,7 @@ extern "C" void CtrlRaceResult_Fill_807f5fec(CpuContext* ctx) {
     if (TvRacer(table, racer)) {
         WithTvRacerScreenless(racer, [&] { MKW_GUEST_NEXT(807F5FEC)(ctx); });
         NoteResultRow(row, racer);
-        ShowRowVr(row, position, racer);
+        ShowRowScore(row, position, racer);
         return;
     }
     const uint32_t groups = Memory::Read32(row + 0x98);
@@ -284,7 +442,7 @@ extern "C" void CtrlRaceResult_Fill_807f5fec(CpuContext* ctx) {
     }
     g_resultRowGroup = 0;
     NoteResultRow(row, racer);
-    ShowRowVr(row, position, racer);
+    ShowRowScore(row, position, racer);
     ResultsCaptureNoteRow();
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807F5FEC, CtrlRaceResult_Fill_807f5fec, "CtrlRaceResult_Fill_807f5fec");

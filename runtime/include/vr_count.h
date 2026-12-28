@@ -14,4 +14,10 @@ constexpr int32_t Shown(int32_t now, int32_t change, uint32_t frames) {
     const auto done = static_cast<int32_t>(std::min(static_cast<float>(size), step * static_cast<float>(std::min(frames, 1000u)) / 10.0f));
     return now - change + (change < 0 ? -done : done);
 }
+// The frames Shown takes to be there.
+constexpr uint32_t Frames(int32_t change) {
+    uint32_t f = 0;
+    while (change != 0 && f < 1000u && Shown(0, change, f) != 0) ++f;
+    return f;
+}
 } // namespace vr_count

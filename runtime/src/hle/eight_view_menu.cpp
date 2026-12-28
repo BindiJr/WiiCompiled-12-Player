@@ -24,6 +24,7 @@
 #include "podium_stand.h"
 #include "runtime_config.h"
 #include "runtime_log.h"
+#include "vr.h"
 
 #include <dolphin/pad.h>
 

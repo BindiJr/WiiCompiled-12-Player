@@ -125,6 +125,7 @@ bool OneTeamOnly();      // Teams with no CPUs and everyone on one side: the las
 // Cups (doc 115, menu_front_end_cups.part.h).
 uint32_t TwistRule();    // the Cup twist row: 0 Off, 1 Random, 2-6 the five
 cup_score::Night NightNow();
+uint32_t ScreenFrames(); // since the page came up
 uint32_t CupTwist();     // this cup's: 0 off, 1-5
 uint32_t CupTwistLit();  // the twist page's lit card (Random runs over them)
 bool CupTwistPicked();
@@ -149,6 +150,7 @@ void* GuestToHostPtr(uint32_t addr, size_t len); // hle/gx: an EFB copy's destin
 #include "player_stats_reader.h"
 #include "players_page.h"
 #include "vehicle_stats.h"
+#include "vr_count.h"
 #include "vr_file.h"
 namespace front_end_art {
 std::vector<uint8_t> ReadFile(const std::string& archive, std::string_view path);
@@ -568,6 +570,11 @@ img.model { width: 116dp; height: 116dp; }
 .ccard .cl { text-align: left; }
 .ccard .cm { text-align: center; }
 .ccard .cell { background-color: #00000078; }
+.ccard .cell.none { background-color: #00000030; }
+/* A square a race, or a cup of the night: the game's dark striped glass; a win its picked option's checker
+   over the player's own colour (below, a rule each), in the lit yellow frame. */
+.csq { border: 2dp #6b6900; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); text-align: center; }
+.csq.win { border: 3dp #ffec3c; }
 .ccard.left { opacity: 0.55; }
 .vrow.gold { border: 3dp #ecc046; decorator: vertical-gradient(#c89a28f0 #8a6814f0); }
 .stack { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
@@ -625,9 +632,7 @@ img.model { width: 116dp; height: 116dp; }
 #tname { top: 28dp; font-size: 120dp; line-height: 120dp; }
 #trule { top: 158dp; font-size: 79dp; line-height: 80dp; }
 #tcoin { top: 282dp; width: 84dp; height: 84dp; }
-#tplate.lastcup #tname { top: 6dp; font-size: 100dp; line-height: 108dp; }
-#tplate.lastcup #trule { top: 116dp; }
-#tdouble { font-size: 92dp; line-height: 100dp; }
+#slevel { font-size: 92dp; line-height: 100dp; }
 #page.sudden #twist .tcard, #page.sudden #tplate { display: none; }
 .sdc { text-align: center; overflow: hidden; clip: always; }
 .sdn { background-color: #101014a0; }
@@ -922,6 +927,7 @@ std::string PadWindowRml() {
 namespace players {
 std::string Markup(); // (below: the Players screen)
 }
+constexpr int kTableSquares = 16, kTableSquaresW = 280; // (the night's table with squares, a try-out: DrawTable)
 std::string PageRml() {
     front_end::g_join = {}; // (the page is written as at 16:9; PlaceJoin moves it)
     std::string css = kStyle;
@@ -954,6 +960,11 @@ std::string PageRml() {
                       p + 1, Hex(c, 0.5, "").c_str(), Hex(c, 0.27, "c8").c_str(), Hex(c, 0.2, "c8").c_str(),
                       p + 1, Hex(edge, 1, "").c_str(), Hex(c, 0.68, "f0").c_str(), Hex(c, 0.5, "f0").c_str());
         css += buf;
+        { // A won square: their colour, a light one darkened until the lit letters read on it.
+            const double light2 = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2], k = std::min(0.85, 105.0 / std::max(light2, 1.0));
+            css += ".csq.win.p" + std::to_string(p + 1) + " { decorator: image(game://Scene/UI/MenuMulti.szs/button/timg/tt_pattern_chek_alpha_nasi_32x32.tpl#ink repeat), vertical-gradient(" +
+                   Hex(c, k * 1.1, "").c_str() + " " + Hex(c, k * 0.8, "").c_str() + "); }\n";
+        }
         std::snprintf(buf, sizeof(buf), ".own.vcard.p%d .ov { border: 3dp %s; }\n", p + 1, Hex(c, 1, "").c_str());
         css += buf;
         const auto full = [&](size_t k) { return std::min(255, static_cast<int>(static_cast<double>(c[k]) * 1.04 + 6.5)); };
@@ -1219,15 +1230,18 @@ std::string PageRml() {
         std::snprintf(buf, sizeof(buf), "<div class=\"sdc hide\" id=\"sdC%d\"><div class=\"sdb\" id=\"sdB%d\"><img id=\"sdF%d\" src=\"\"/></div><div class=\"tag\" id=\"sdT%d\"></div><div id=\"sdN%d\"></div></div>\n", k, k, k, k, k);
         twist += buf;
     }
-    twist += "<div class=\"opt t-lit hide\" id=\"tdouble\">The final cup counts double</div>";
+    twist += "<div class=\"opt t-lit hide\" id=\"slevel\"></div>";
     std::string table;
     for (int k = 0; k < front_end_layout::kCupRowsMost; ++k) {
         std::snprintf(buf, sizeof(buf),
                       "<div class=\"crow hide\" id=\"cuR%d\"><div class=\"cr\" id=\"cuP%d\"></div><img id=\"cuF%d\" src=\"\"/><div class=\"tag\" id=\"cuT%d\"></div>"
                       "<div class=\"cl\" id=\"cuN%d\"></div><div class=\"cr\" id=\"cuA%d\"></div><img id=\"cuI%d\" src=\"%s\"/><div class=\"cr\" id=\"cuC%d\"></div>"
-                      "<div class=\"cr\" id=\"cuO%d\"></div><div class=\"cl\" id=\"cuU%d\">pts</div><div class=\"cr\" id=\"cuG%d\"></div></div>\n",
-                      k, k, k, k, k, k, k, kCoin, k, k, k, k);
+                      "<div class=\"cr\" id=\"cuO%d\"></div><div class=\"cl\" id=\"cuU%d\">pts</div><div class=\"cr\" id=\"cuG%d\"></div>"
+                      "<div class=\"cr\" id=\"cuX%d\"></div><div class=\"cr\" id=\"cuY%d\"></div><div class=\"cl\" id=\"cuZ%d\">VR</div>",
+                      k, k, k, k, k, k, k, kCoin, k, k, k, k, k, k, k);
         table += buf;
+        for (int r = 0; r < kTableSquares; ++r) table += "<div class=\"csq hide\" id=\"cuz" + std::to_string(k * kTableSquares + r) + "\"></div>";
+        table += "</div>\n";
     }
     for (int k = 0; k < 4; ++k) { // (2 to 4 players: a card each in place of the rows)
         const std::string n = std::to_string(k);
@@ -1237,7 +1251,8 @@ std::string PageRml() {
             table += "<div class=\"cell\" id=\"cdr" + m + "\"></div><div id=\"cdc" + m + "\"></div><div id=\"cdq" + m + "\"></div><div id=\"cdg" + m + "\"></div><img id=\"cdi" + m + "\" src=\"" + kCoin +
                      "\"/><div id=\"cdo" + m + "\"></div>";
         }
-        table += "<div id=\"cdO" + n + "\"></div><div id=\"cdU" + n + "\"></div><div id=\"cdG" + n + "\"></div><div id=\"cdH" + n + "\"></div></div>\n";
+        for (int r = 0; r < front_end_layout::kCardSquares; ++r) table += "<div class=\"csq hide\" id=\"cdz" + std::to_string(k * front_end_layout::kCardSquares + r) + "\"></div>";
+        table += "<div id=\"cdO" + n + "\"></div><div id=\"cdU" + n + "\"></div><div id=\"cdG" + n + "\"></div><div id=\"cdV" + n + "\"></div><div id=\"cdW" + n + "\"></div></div>\n";
     }
     table += "<div class=\"hide\" id=\"cuLine\"></div><div class=\"opt cside2\" id=\"cuS\"><div class=\"cm t-lit\" id=\"cuH\" style=\"top: 14dp; font-size: 64dp; line-height: 60dp;\"></div>"
              "<div class=\"hr\" id=\"cuL0\"></div><div class=\"hr\" id=\"cuL1\"></div>"
@@ -1249,7 +1264,7 @@ std::string PageRml() {
         std::snprintf(buf, sizeof(buf), "<div class=\"ck t-dim\" id=\"cuK%d\"></div><img id=\"cuE%d\" src=\"\"/><div class=\"cv t-white\" id=\"cuV%d\"></div>", k, k, k);
         table += buf;
     }
-    table += "</div><div class=\"cbtn opt\" id=\"cubtn0\"></div><div class=\"cbtn opt\" id=\"cubtn1\">Final cup: counts double</div><div class=\"cbtn opt\" id=\"cubtn2\">End the night</div>";
+    table += "</div><div class=\"cbtn opt\" id=\"cubtn0\"></div><div class=\"cbtn opt\" id=\"cubtn1\">End the night</div>";
     return "<rml><head><style>" + css +
            "</style></head><body><div id=\"page\" class=\"on-lobby" + std::string(Slant() ? " slant" : "") + "\"><div id=\"title\"></div>"
            "<div id=\"lobby\">" + lobby + "</div><div id=\"chars\">" + chars + "</div><div id=\"courses\">" + courses +
@@ -3527,11 +3542,10 @@ void DrawAsk() {
         line = NightLine(ask.then);
     } else {
         const cup_score::Won& w = ask.then.won.back();
-        head = (cup.last ? std::string("End the final cup") : "End cup " + std::to_string(cup.number)) + " after " + (cup.battle ? "battle " : "race ") + std::to_string(cup.race) + "?";
+        head = "End cup " + std::to_string(cup.number) + " after " + (cup.battle ? "battle " : "race ") + std::to_string(cup.race) + "?";
         const cup_score::Player* const p = w.winners.empty() ? nullptr : ask.then.Find(w.winners[0]);
         line = w.team == cup_score::kBothTeams ? "Both teams win it." : w.team >= 0 ? std::string(w.team == 0 ? "Red Team" : "Blue Team") + " wins it."
              : p != nullptr ? NightName(*p, ask.then.Playing(p->id)) + " wins it." : "";
-        if (cup.last) line += "  " + NightLine(ask.then);
     }
     const int count = ask.sudden ? 3 : 2, w = 1060, h = 200 + count * 106 + 14;
     SetBox("askbg", g_shape.left, 0, g_shape.width, 1080);
@@ -3559,34 +3573,15 @@ void DrawTwist() {
     const cup_score::Cup& cup = night.cup;
     PlaceFrame(at.w + 60);
     for (int i = 0; i < 12; ++i) SetClass("sdC" + std::to_string(i), "hide", true);
-    SetText("tdouble", "The final cup counts double");
-    // A final cup says so in a plate of its own, from the start: between the cards and the twist, or alone where there is no
-    // twist (Off, battle; the user, Dec 23: everyone must know).
-    const bool twist = front_end::CupTwist() != 0;
-    SetText("title", (cup.last ? std::string("Final cup") : "Cup " + std::to_string(cup.number)) + (twist ? ": the twist" : ""));
-    SetClass("tdouble", "hide", !cup.last);
-    SetClass("tplate", "hide", !twist);
-    SetClass("tplate", "lastcup", cup.last);
-    for (uint32_t k = 0; k < 5; ++k) SetClass("tcard" + N(k), "hide", !twist);
-    if (cup.last) {
-        const int h = twist ? 116 : 260;
-        SetBox("tdouble", at.x, twist ? 436 : 390, at.w, h);
-        SetProp("tdouble", "line-height", std::to_string(h - 8) + "dp");
-        FitText("tdouble", at.w - 80, twist ? 92.0f : 140.0f);
-    }
-    if (!twist) {
-        const char* const race = cup.battle ? "battle" : "race";
-        SetText("band", cup.length == 1 ? std::string("One ") + race + "." : std::to_string(cup.length) + " " + race + "s.");
-        FitBand(at.w + 60);
-        return;
-    }
+    SetText("title", "Cup " + std::to_string(cup.number) + ": the twist");
+    SetClass("slevel", "hide", true);
     const uint32_t lit = front_end::CupTwistLit();
     const bool picked = front_end::CupTwistPicked();
     for (uint32_t k = 0; k < 5; ++k) {
         SetBox("tcard" + N(k), at.x + static_cast<int>(k) * at.cardPitch, 170, at.cardW, 250);
         SetClass("tcard" + N(k), "picked", k + 1 == lit);
     }
-    SetBox("tplate", at.x, cup.last ? 568 : 460, at.w, cup.last ? 324 : 420);
+    SetBox("tplate", at.x, 460, at.w, 420);
     const TwistArt& t = kTwists[(lit + 4) % 5];
     SetText("tname", picked ? t.name : "");
     SetText("trule", picked ? t.rule : "");
@@ -3595,8 +3590,8 @@ void DrawTwist() {
     int words = 830;
     if (Rml::Element* e = Find("tpays"); e != nullptr && e->IsVisible()) words = static_cast<int>(static_cast<float>(Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML())) / Dp()) + 8;
     const int left = (at.w - words - 100) / 2;
-    SetBox("tcoin", left, cup.last ? 216 : 282);
-    SetProp("tpays", "top", cup.last ? "222dp" : "288dp");
+    SetBox("tcoin", left, 282);
+    SetProp("tpays", "top", "288dp");
     SetProp("tpays", "left", std::to_string(left + 100) + "dp");
     SetProp("tpays", "width", std::to_string(words) + "dp");
     std::string band;
@@ -3665,13 +3660,25 @@ void DrawSudden() {
     if (models != s_models) RT_LOGF("front-end", "front end: sudden death: %d of %d on their models%c", models, count, 10);
     s_models = models;
     const int cups = count > 0 ? who[0]->cups : 0;
-    SetClass("tdouble", "hide", false);
-    SetBox("tdouble", at.x, c.plate, at.w, c.plateH);
-    SetProp("tdouble", "line-height", std::to_string(c.plateH - 8) + "dp");
-    SetText("tdouble", "Level on " + std::to_string(cups) + (cups == 1 ? " cup" : " cups") + ".  One race for the night.");
-    FitText("tdouble", at.w - 80, 92.0f);
+    SetClass("slevel", "hide", false);
+    SetBox("slevel", at.x, c.plate, at.w, c.plateH);
+    SetProp("slevel", "line-height", std::to_string(c.plateH - 8) + "dp");
+    SetText("slevel", "Level on " + std::to_string(cups) + (cups == 1 ? " cup" : " cups") + ".  One race for the night.");
+    FitText("slevel", at.w - 80, 92.0f);
     SetText("band", "No CPUs, no coins.  First over the line wins.");
     FitBand(at.w + 60);
+}
+
+// "N64 DK's Jungle Parkway" without its console, if no other course has the name that is left.
+std::string WithoutConsole(const std::string& name) {
+    const size_t space = name.find(' ');
+    if (space == std::string::npos) return name;
+    const std::string first = name.substr(0, space), bare = name.substr(space + 1);
+    if (first != "SNES" && first != "N64" && first != "GBA" && first != "GCN" && first != "DS") return name;
+    for (uint32_t c = 0; c < 32; ++c) {
+        if (CourseName(c) == bare) return name;
+    }
+    return bare;
 }
 
 std::string RowFace(const cup_score::Row* row, const cup_score::Player* player, bool here) {
@@ -3692,6 +3699,45 @@ struct TableRow {
     bool Cpu() const { return row != nullptr && row->cpu >= 0; } // (no player: its character's name and icon, no P-tag)
     bool playing = true; // (false: left. No P-tag and no player colour: the number may be another's now)
 };
+// The last race's VR (the user, Dec 28: the game's page has the score, ours the VR): a name's, nothing for guests and CPUs.
+const cup_score::Row* VrRowOf(const cup_score::Night& night, const TableRow& t) {
+    const cup_score::Row* row = t.row;
+    for (const cup_score::Row& r : night.cup.rows) {
+        if (row == nullptr && t.player != nullptr && r.id == t.player->id) row = &r; // (the night's table)
+    }
+    return row != nullptr && row->here && row->vr >= 0 ? row : nullptr;
+}
+// It counts to its new number once the page is in place, as the game's results rows count.
+constexpr uint32_t kVrCountFrom = 40;
+int32_t VrShown(const cup_score::Row& row) {
+    const uint32_t f = front_end::ScreenFrames();
+    return vr_count::Shown(row.vr, row.vrChange, f > kVrCountFrom ? f - kVrCountFrom : 0u);
+}
+// Once a page (the check): everyone's has counted to the end.
+void NoteVrCounted(const cup_score::Night& night, const std::vector<TableRow>& rows, bool over) {
+    static uint32_t s_noted = 0, s_last = 0; // (the page's frame, or a new page)
+    const uint32_t f = front_end::ScreenFrames();
+    if (f < s_last) s_noted = 0;
+    s_last = f;
+    int names = 0;
+    for (const TableRow& t : rows) {
+        const cup_score::Row* const row = VrRowOf(night, t);
+        if (row != nullptr && VrShown(*row) != row->vr) return;
+        names += row != nullptr ? 1 : 0;
+    }
+    if (s_noted != 0 || names == 0 || f < kVrCountFrom) return;
+    s_noted = f;
+    RT_LOGF("front-end", "front end: %s: the VR counted: %d names, by frame %u%c", over ? "the end" : "standings", names, f, 10);
+}
+std::string VrChange(const cup_score::Row& row) { return !row.vrMoved ? "" : (row.vrChange < 0 ? "" : "+") + std::to_string(row.vrChange); }
+// One square of a card or a row: its place, or empty.
+void PutSquare(const std::string& id, const front_end_layout::Squares& q, int i, int x, int y, int place, bool win, uint32_t port) {
+    SetBox(id, x + q.x + i % q.across * (q.w + q.gap), y + q.y + i / q.across * (q.h + q.gap), q.w, q.h);
+    SetClasses(id, win ? "csq win p" + std::to_string(port + 1) + " t-lit" : std::string("csq t-dim"));
+    SetProp(id, "line-height", std::to_string(q.h - (win ? 6 : 4)) + "dp");
+    SetText(id, place <= 0 ? "" : q.number ? std::to_string(place) : Ordinal(place));
+    FitText(id, q.w - 10, q.text);
+}
 // 2 to 4 players: a card each in place of the table (doc 119). Between races and at the cup's end the cup's races, at the
 // night's its cups.
 void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<TableRow>& rows, const front_end_layout::CupPage& at) {
@@ -3699,8 +3745,14 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
     const cup_score::Cup& cup = night.cup;
     const bool nightEnd = over && night.over;
     const int count = static_cast<int>(rows.size());
-    const CupCards c = CupCardsFor(over ? at.tableW : at.w, count, cup.coins && !nightEnd);
-    const int in = c.w - 4;
+    const bool vr = std::any_of(rows.begin(), rows.end(), [&](const TableRow& t) { return VrRowOf(night, t) != nullptr; });
+    const int length = nightEnd ? static_cast<int>(night.won.size()) : cup.length, done = nightEnd ? length : cup.race;
+    int digitsMost = 1;
+    for (const TableRow& t : rows) digitsMost = std::max(digitsMost, static_cast<int>(std::to_string(nightEnd ? t.coins : t.total).size()));
+    const CupCards c = CupCardsFor(over ? at.tableW : at.w, count, cup.coins && !nightEnd, vr, length, digitsMost, nightEnd);
+    const Squares sq = SquaresFor(c.w - 4 - 16, c.rows * c.pitch - 6, c.squares);
+    int wrong = 0; // (the check: as many lit places as cups)
+    const int in = c.w - 4, right = in - c.inset;
     const auto put = [&](const std::string& id, int x, int y, int w, int h, float size, const char* cls, const std::string& text) {
         SetBox(id, x, y, std::max(w, 10), h);
         SetProp(id, "line-height", std::to_string(h) + "dp");
@@ -3713,12 +3765,12 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
     for (const TableRow& t : rows) {
         if (seated(t)) tall = std::max(tall, TallPercent(t.player->card, front_end::VehicleOf(t.player->port)));
     }
-    const int model = std::min((in - 24) * 100 / 78, c.modelH * 100 / tall);
-    const int length = nightEnd ? static_cast<int>(night.won.size()) : cup.length, done = nightEnd ? length : cup.race;
-    float names = c.two ? 38.0f : c.w < 700 ? 36.0f : 42.0f; // (one size for every course: the longest one's)
-    int models = 0, digitsMost = 1;
-    for (const TableRow& t : rows) digitsMost = std::max(digitsMost, static_cast<int>(std::to_string(nightEnd ? t.coins : t.total).size()));
-    const bool under = CupFootUnder(c, digitsMost); // (how far behind: under the total)
+    // (Its picture as wide as the widest vehicle needs; most take less, so beside the total it is a little larger.)
+    const int model = std::min(c.kartW * 100 / (c.side ? 73 : 78), c.kartH * 100 / tall);
+    float names = c.courseText; // (one size for every course)
+    std::unordered_map<std::string, float> fits; // (what each name has room for)
+    std::array<std::string, 4 * kCupCardRaces> cells;
+    int models = 0;
     for (int k = 0; k < 4; ++k) {
         const std::string n = std::to_string(k);
         SetClass("cdR" + n, "hide", k >= count);
@@ -3728,35 +3780,69 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
         const std::string how = st;
         SetClasses("cdR" + n, "ccard " + (t.playing ? "pl p" + std::to_string(t.player->port + 1) + (t.lit ? " lit" : "") : std::string("glass left")));
         SetBox("cdR" + n, at.x + k * (c.w + c.step), kCupTop, c.w, c.h);
-        put("cdP" + n, 20, 6, in - 130, 68, c.two ? 60.0f : 68.0f, ("cl " + how).c_str(), Ordinal(t.rank));
+        put("cdP" + n, c.inset, c.nameY < 40 ? c.nameY : 0, c.nameY < 40 ? c.nameX - c.inset - 8 : in - 130, c.nameY < 40 ? c.nameH : 64, c.placeText, ("cl " + how).c_str(), Ordinal(t.rank));
         SetClasses("cdT" + n, t.playing ? "tag p" + std::to_string(t.player->port + 1) : "tag hide");
         SetBox("cdT" + n, in - 96, 20);
         SetText("cdT" + n, "P" + std::to_string(t.player->port + 1));
+        put("cdN" + n, c.nameX, c.nameY, c.nameW, c.nameH, c.nameText, ("cl " + how).c_str(), NightName(*t.player, t.playing));
+        // The vehicle in the middle of its area (its picture: the figure from 94% down up to `tall`).
         const std::string posed = seated(t) ? PosedModel(t.player->port) : std::string();
-        const int s = posed.empty() ? kSuddenIcon : model;
-        SetBox("cdF" + n, (in - s) / 2, c.modelY + c.modelH - (posed.empty() ? s + 20 : s * 94 / 100), s, s);
+        const int s = posed.empty() ? kSuddenIcon : model, figure = posed.empty() ? s : s * tall / 100;
+        SetBox("cdF" + n, c.kartX + (c.kartW - s) / 2, c.kartY + (c.kartH - figure) / 2 + figure - (posed.empty() ? s : s * 94 / 100), s, s);
         SetSrc("cdF" + n, posed.empty() ? NightFace(*t.player, t.playing) : posed);
         models += posed.empty() ? 0 : 1;
-        put("cdN" + n, 12, c.nameY, in - 24, 56, 53.0f, ("cm " + how).c_str(), NightName(*t.player, t.playing));
-        const std::vector<cup_score::CardLine> lines = nightEnd ? std::vector<cup_score::CardLine>{} : cup_score::CardLines(*t.row, done, kCupCardRaces);
+        const cup_score::Row* const rated = VrRowOf(night, t);
+        SetClass("cdV" + n, "hide", rated == nullptr);
+        SetClass("cdW" + n, "hide", rated == nullptr);
+        if (rated != nullptr) { // ("5130 VR  +130": two texts, so the count doesn't move the change)
+            const std::string moved = VrChange(*rated), change = c.vrShort ? "" : moved;
+            const std::string now = !c.vrShort ? std::to_string(VrShown(*rated)) + " VR" : moved.empty() ? "" : moved + " VR";
+            const int changeW = change.empty() || c.vrTwo ? 0 : static_cast<int>(c.vrText * 2.4f), nowW = static_cast<int>(c.vrText * 4.2f), line = c.vrTwo ? c.vrH / 2 : c.vrH;
+            if (c.side) {
+                put("cdV" + n, right - changeW - std::min(nowW, c.totalW - changeW), c.vrY, std::min(nowW, c.totalW - changeW), line, c.vrText, "cr t-white", now);
+                put("cdW" + n, c.vrTwo ? right - nowW : right - changeW, c.vrTwo ? c.vrY + line : c.vrY, c.vrTwo ? nowW : changeW, line, c.vrText, "cr t-white", change);
+            } else {
+                const int first = c.vrShort ? c.totalW - 10 : std::min(nowW, c.totalW * 62 / 100);
+                put("cdV" + n, c.inset, c.vrY, first, line, c.vrText, "cl t-white", now);
+                put("cdW" + n, c.inset + first + 6, c.vrY, std::min(changeW, c.totalW - first - 6), line, c.vrText, "cl t-white", change);
+            }
+        }
+        int litPlaces = 0;
+        for (int i = 0; i < kCardSquares; ++i) { // (longer than there are squares: the last ones)
+            const std::string id = "cdz" + std::to_string(k * kCardSquares + i);
+            SetClass(id, "hide", i >= c.squares);
+            if (i >= c.squares) continue;
+            const size_t at2 = static_cast<size_t>(i + std::max(length - c.squares, 0));
+            int place = 0;
+            if (nightEnd) place = night.won[at2].Of(t.player->id).place;
+            else if (at2 < t.row->races.size() && t.row->races[at2].in) place = t.row->races[at2].place;
+            const bool win = nightEnd ? night.won[at2].WonBy(t.player->id) : place == 1;
+            litPlaces += win ? 1 : 0;
+            PutSquare(id, sq, i, 8, c.rowY, place, win, t.player->port);
+        }
+        const std::vector<cup_score::CardLine> lines = nightEnd || c.squares != 0 ? std::vector<cup_score::CardLine>{} : cup_score::CardLines(*t.row, done, c.rows);
         for (int r = 0; r < kCupCardRaces; ++r) {
             const std::string m = std::to_string(k * kCupCardRaces + r);
             const int y = c.rowY + r * c.pitch;
-            const bool used = nightEnd ? r < length : r < static_cast<int>(lines.size());
-            for (const char* id : {"cdr", "cdc", "cdq", "cdg", "cdi", "cdo"}) SetClass(id + m, "hide", !used);
+            const bool used = c.squares != 0 ? false : nightEnd ? r < std::min(length, c.rows) : r < static_cast<int>(lines.size());
+            for (const char* id : {"cdc", "cdq", "cdg", "cdi", "cdo"}) SetClass(id + m, "hide", !used);
+            SetClasses("cdr" + m, r >= c.rows || c.squares != 0 ? "cell hide" : used ? "cell" : "cell none"); // (a race to come: its strip, faint)
+            if (r < c.rows) SetBox("cdr" + m, 6, y, in - 12, c.rowH);
             if (!used) continue;
             const cup_score::CardLine line = nightEnd ? cup_score::CardLine{length - 1 - r, {}} : lines[static_cast<size_t>(r)];
             const int race = line.race;
-            SetBox("cdr" + m, 6, y, in - 12, c.rowH);
-            std::string label = nightEnd ? (night.won[static_cast<size_t>(race)].last ? std::string("Final cup") : "Cup " + std::to_string(night.won[static_cast<size_t>(race)].number))
+            std::string label = nightEnd ? "Cup " + std::to_string(night.won[static_cast<size_t>(race)].number)
                                          : std::string(cup.battle ? "Battle " : "Race ") + std::to_string(race + 1);
             std::string place, points, coins;
             bool best = false, grey = false;
             if (nightEnd) {
-                const std::vector<uint32_t>& w = night.won[static_cast<size_t>(race)].winners;
-                best = std::find(w.begin(), w.end(), t.player->id) != w.end();
-                place = best ? "Won" : "";
-                grey = !best;
+                const cup_score::Won& w = night.won[static_cast<size_t>(race)];
+                const cup_score::Finish f = w.Of(t.player->id);
+                best = w.WonBy(t.player->id);
+                litPlaces += best ? 1 : 0;
+                grey = f.id == 0; // (they weren't in it)
+                place = f.place > 0 ? Ordinal(f.place) : "";
+                if (!grey) points = std::to_string(f.points);
             } else {
                 const int course = cup.courses[static_cast<size_t>(race)];
                 if (course >= 0) label = course >= 0x20 ? ArenaName(static_cast<uint32_t>(course) - 0x20u) : CourseName(static_cast<uint32_t>(course));
@@ -3769,26 +3855,30 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
                     coins = std::to_string(x.coins);
                 }
             }
-            const int nameW = nightEnd ? in - 2 * c.inset - 62 : c.nameW;
-            const std::string shown = c.two && !nightEnd ? TwoLineName(label) : label;
-            SetBox("cdc" + m, c.inset, y, nameW, c.rowH);
-            SetProp("cdc" + m, "line-height", std::to_string(shown.size() > label.size() ? c.rowH / 2 : c.rowH) + "dp");
+            const int nameW = c.courseW;
+            const bool two = c.two;
+            const int nameH = two ? c.nameLine : c.rowH;
+            SetBox("cdc" + m, c.inset, two ? y + 1 : y, nameW, nameH);
+            SetProp("cdc" + m, "line-height", std::to_string(nameH) + "dp");
             SetClasses("cdc" + m, grey ? "cl t-dim" : "cl t-white");
-            SetText("cdc" + m, shown);
+            SetText("cdc" + m, label);
             if (Rml::Element* e = Find("cdc" + m); e != nullptr && e->IsVisible(true)) { // (as FitText measures)
-                std::string line = label;
-                if (shown.size() > label.size()) TwoLineName(label, &line);
                 const float now = e->GetComputedValues().font_size();
-                const int width = Rml::ElementUtilities::GetStringWidth(e, line);
-                if (width > 0 && now > 0.0f) names = std::min(names, now * static_cast<float>(nameW) * 0.95f / static_cast<float>(width));
+                int width = Rml::ElementUtilities::GetStringWidth(e, label);
+                if (const std::string bare = WithoutConsole(label); !nightEnd && width > 0 && bare != label && now * static_cast<float>(nameW) * 0.95f < c.vrText * static_cast<float>(width)) {
+                    SetText("cdc" + m, bare); // (too long for the card at the size of the lines above it)
+                    width = Rml::ElementUtilities::GetStringWidth(e, bare);
+                }
+                if (width > 0 && now > 0.0f) {
+                    const float fit = now * static_cast<float>(nameW) * 0.95f / static_cast<float>(width);
+                    fits[label] = fits.count(label) != 0 ? std::min(fits[label], fit) : fit;
+                    cells[static_cast<size_t>(k * kCupCardRaces + r)] = label;
+                }
             }
-            // (A narrow card: the place in the row's upper half, the coins and the points in its lower one.)
-            const bool halves = c.two && !nightEnd;
-            const int half = c.rowH / 2, low = halves ? y + half - 1 : y, lowH = halves ? half : c.rowH;
-            const int placeRight = nightEnd ? in - c.inset : c.place, placeW = nightEnd ? 90 : 76;
-            put("cdq" + m, placeRight - placeW, halves ? y + 1 : y, placeW, halves ? half : c.rowH, nightEnd ? c.pointsText : c.placeText, best ? "cr t-focus" : "cr t-white", place);
-            SetClass("cdg" + m, "hide", nightEnd);
-            if (!nightEnd) put("cdg" + m, c.points - 76, low, 76, lowH, c.pointsText, "cr t-white", points);
+            const int low = two ? y + c.nameLine - 1 : y, lowH = two ? c.rowH - c.nameLine : c.rowH;
+            put("cdq" + m, two ? c.inset : c.place - c.placeW, low, c.placeW, lowH, c.racePlaceText,
+                (std::string(two ? "cl" : "cr") + (best ? " t-focus" : " t-white")).c_str(), place); // (on a line of its own: under the name's start)
+            put("cdg" + m, c.points - c.pointsW, low, c.pointsW, lowH, c.pointsText, "cr t-white", points);
             const bool coin = c.coins != 0 && !coins.empty();
             SetClass("cdi" + m, "hide", !coin);
             SetClass("cdo" + m, "hide", !coin);
@@ -3797,42 +3887,54 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
                 put("cdo" + m, c.coins + c.icon + 3, low, c.coinW - c.icon - 3 + 4, lowH, c.coinText, "cl t-white", coins);
             }
         }
-        // The foot: the total, and how far behind; the night's end: the cups, and the points (or what else ordered them).
+        if (nightEnd && length <= kCardSquares && litPlaces != t.coins) ++wrong;
+        // The total, and how far behind; the night's end: the cups, and the points (or what else ordered them).
         const int big = nightEnd ? t.coins : t.total;
         const std::string unit = nightEnd ? (big == 1 ? "cup" : "cups") : big == 1 ? "pt" : "pts";
-        const int digits = static_cast<int>(std::to_string(big).size()), numberW = (under ? 35 : 42) * digits + 4, foot = c.inset + 2;
-        put("cdO" + n, foot, c.footY, numberW, under ? 58 : 92, under ? 60.0f : c.two ? 72.0f : 83.0f, ("cr " + how).c_str(), std::to_string(big));
-        put("cdU" + n, foot + numberW + 6, c.footY + (under ? 5 : 10), 80, under ? 53 : 82, under ? 34.0f : c.two ? 38.0f : 45.0f, ("cl " + how).c_str(), unit);
-        // (Narrow cards: two short lines, not one too small to read.)
-        const bool sudden = nightEnd && t.words != nullptr && std::string_view(t.words) != "left";
-        const bool twoLines = c.two && !under && (sudden || (!nightEnd && t.here && t.gap > 0));
-        const std::string behind = twoLines ? (sudden ? std::string("sudden") : std::to_string(t.gap))
-                                   : nightEnd ? (t.words != nullptr ? std::string(t.words) : std::to_string(t.total) + (t.total == 1 ? " pt" : " pts"))
-                                   : !t.here ? "left" : t.gap > 0 ? std::to_string(t.gap) + " behind" : t.rank > 1 ? "level" : "";
-        const int from = foot + numberW + (c.two ? 68 : 92), room = in - c.inset - from;
-        const char* const side = nightEnd && t.live && t.words != nullptr ? "cr t-lit" : "cr t-white";
-        if (under) {
-            put("cdG" + n, foot, c.footY + 57, in - c.inset - foot, 36, 34.0f, nightEnd && t.live && t.words != nullptr ? "cl t-lit" : "cl t-white", behind);
-            put("cdH" + n, foot, c.footY + 57, 10, 36, 10.0f, side, "");
-        } else if (twoLines) {
-            const float text = static_cast<float>(std::min(34, room * 10 / 25)); // (six letters)
-            put("cdG" + n, from, c.footY + 8, room, 41, text, side, behind);
-            put("cdH" + n, from, c.footY + 49, room, 41, text, side, sudden ? "death" : "behind");
-        } else {
-            put("cdG" + n, from, c.footY + 8, room, 82, c.two ? 38.0f : 45.0f, side, behind);
-            put("cdH" + n, from, c.footY + 49, room, 41, 10.0f, side, "");
+        int unitAt = c.side ? right - c.unitW : c.inset + (c.totalText > 0 ? static_cast<int>(std::to_string(big).size()) * static_cast<int>(c.totalText) * 58 / 100 + 12 : 0);
+        const int drop = static_cast<int>(c.totalText - c.unitText) * 30 / 100; // (both on one line at their feet)
+        put("cdO" + n, c.side ? unitAt - 8 - c.numberW : c.inset, c.totalY, c.side ? c.numberW : unitAt - 6 - c.inset, c.totalH, c.totalText, ((c.side ? "cr " : "cl ") + how).c_str(), std::to_string(big));
+        if (Rml::Element* e = Find("cdO" + n); !c.side && e != nullptr && e->IsVisible(true)) { // (from the card's left edge, the unit right after it)
+            const int width = Rml::ElementUtilities::GetStringWidth(e, std::to_string(big));
+            if (width > 0) unitAt = std::min(unitAt, c.inset + width + 10);
         }
+        put("cdU" + n, unitAt, c.totalY + drop, c.unitW, c.totalH, c.unitText, ("cl " + how).c_str(), unit);
+        const std::string behind = nightEnd ? (t.words != nullptr ? std::string(t.words) : std::to_string(t.total) + (t.total == 1 ? " pt" : " pts"))
+                                   : !t.here ? "left" : t.gap > 0 ? std::to_string(t.gap) + " behind" : t.rank > 1 ? "level" : "";
+        const char* const align = !nightEnd ? (c.under ? "cl t-white" : "cr t-white") : t.live && t.words != nullptr ? "cl t-lit" : "cl t-white";
+        put("cdG" + n, c.behindX, c.behindY, c.behindW, c.behindH, c.behindText, align, behind);
     }
-    for (int m = 0; m < 4 * kCupCardRaces; ++m) SetProp("cdc" + std::to_string(m), "font-size", std::to_string(static_cast<int>(names)) + "dp");
+    // One size for the page's names. If one name alone would hold them down, that one is smaller and the others keep theirs.
+    const float most = names;
+    std::string longest;
+    for (const auto& [name, fit] : fits) {
+        if (longest.empty() || fit < fits[longest]) longest = name;
+    }
+    for (const auto& [name, fit] : fits) {
+        if (name != longest || fits.size() == 1) names = std::min(names, fit);
+    }
+    for (int m = 0; m < 4 * kCupCardRaces; ++m) {
+        const std::string& name = cells[static_cast<size_t>(m)];
+        const float size = !name.empty() && name == longest ? std::min(most, std::min(names, fits[name])) : names;
+        SetProp("cdc" + std::to_string(m), "font-size", std::to_string(static_cast<int>(size)) + "dp");
+    }
     static int s_models = -1; // (the check: every model up)
     if (models != s_models) RT_LOGF("front-end", "front end: %s: %d of %d cards with their models%c", over ? "the end" : "standings", models, count, 10);
     s_models = models;
+    static int s_nights = 0; // (cups and forms, once each)
+    if (const int now = nightEnd ? length * 10 + count : 0; now != s_nights) {
+        s_nights = now;
+        if (now != 0) RT_LOGF("front-end", "front end: the night's cards: %d cups as %s, %s%c", length, c.squares != 0 ? "squares" : "rows", wrong == 0 ? "every card lights as many as it won" : "WRONG: a card lights another number than it won", 10);
+    }
 }
+
+// (A try-out, off: the night's table with every cup as a small square in the rows, in place of the last race's VR.)
+bool g_nightTable = false; // (it shows them now)
 
 // The table: the standings (over: false; each race's gains and the gaps), or the cup's or the night's end.
 void DrawTable(bool over) {
     using namespace front_end_layout;
-    const CupPage at = CupFor(g_shape);
+    CupPage at = CupFor(g_shape);
     const cup_score::Night night = front_end::NightNow();
     const cup_score::Cup& cup = night.cup;
     PlaceFrame(at.w + 60);
@@ -3904,6 +4006,7 @@ void DrawTable(bool over) {
     // More rows than fit: whoever left goes first, from the bottom, never someone playing (or a team's row).
     cup_score::Trim(rows, static_cast<size_t>(kCupRowsMost), [](const TableRow& t) { return t.team < 0 && !t.playing; });
     const bool cards = night.AsCards() && !rows.empty() && rows.size() <= cup_score::Night::kCards;
+    if (cards && over) at = CardsPage(at, static_cast<int>(rows.size()));
     if (cards) DrawCupCards(over, night, rows, at);
     for (int k = 0; k < 4 && !cards; ++k) SetClass("cdR" + std::to_string(k), "hide", true);
     const int count = std::min(static_cast<int>(rows.size()), kCupRowsMost);
@@ -3919,12 +4022,19 @@ void DrawTable(bool over) {
     const int w = over ? at.tableW : at.w;
     int top = kCupTop;
     const bool showCoins = cup.coins && !nightEnd;
-    const NightColumns nc = NightColumnsFor(at.tableW);
+    static const bool s_squares = EnvSwitches::Get("MKW_NIGHT_TABLE_SQUARES") != nullptr;
+    const int nightCups = static_cast<int>(night.won.size());
+    g_nightTable = s_squares && nightEnd && !cards && nightCups <= kTableSquares;
+    const bool vr = !g_nightTable && std::any_of(rows.begin(), rows.begin() + count, [&](const TableRow& t) { return VrRowOf(night, t) != nullptr; });
+    const NightColumns nc = NightColumnsFor(at.tableW, vr);
+    const EndColumns ec = EndColumnsFor(at.tableW, vr);
+    const TableColumns tc = TableColumnsFor(at, size.low, vr); // (between races the rows are all one height)
     for (int i = 0; i < kCupRowsMost; ++i) {
         const std::string n = std::to_string(i);
         SetClass("cuR" + n, "hide", i >= count || cards);
         if (i >= count || cards) continue;
         const TableRow& t = rows[static_cast<size_t>(i)];
+        for (int c = 0; c < kTableSquares; ++c) SetClass("cuz" + std::to_string(i * kTableSquares + c), "hide", !g_nightTable || t.player == nullptr || c >= nightCups);
         // (`out`: a larger row is wider, its pieces stay where the others' are; `grown`: how far its last column's words start sooner, to
         // end where the others' do. What ordered them, before the cups, stays small.)
         const int h = over && t.live ? size.win : nightEnd && t.coins > 0 ? size.cup : size.low;
@@ -3940,7 +4050,18 @@ void DrawTable(bool over) {
         const std::string right = "cr ", leftText = "cl ";
         // (Across: the places of the mockup, squeezed or spread with the page past the names.)
         const auto x = [&](int x16) { return over ? x16 * w / 1190 + out : at.At(x16); };
-        const int name = (t.team >= 0 ? 124 : 272) + out, first = nightEnd ? (t.words != nullptr ? nc.words : nc.points - NightColumns::kPointsW) - 8 + out : over ? (showCoins ? x(780) : x(960)) : x(800);
+        const int name = (t.team >= 0 ? 124 : 272) + out, coinsEnd = ec.coins + out, first = nightEnd ? (vr && (nc.vr != 0 || t.words == nullptr) ? nc.change - kVrChangeW : t.words != nullptr ? nc.words : nc.points - NightColumns::kPointsW) - 8 + out - (g_nightTable ? kTableSquaresW * at.tableW / 1190 + 16 : 0)
+                                                                       : over ? (showCoins ? coinsEnd - 80 : ec.total + out - 120) : vr ? tc.coin - 8 : x(800);
+        // The last race's VR, one size in every row: the change, the new number, its unit.
+        const cup_score::Row* const rated = g_nightTable ? nullptr : VrRowOf(night, t);
+        const int change = nightEnd ? nc.change : over ? ec.change : tc.change, number = nightEnd ? nc.vr : over ? ec.vr : tc.vr, unit = nightEnd ? nc.vrUnit : over ? ec.unit : tc.unit;
+        const bool rate = rated != nullptr && !(nightEnd && number == 0 && t.words != nullptr); // (a narrow table: sudden death's words are there)
+        for (const char* id : {"cuX", "cuY", "cuZ"}) SetClass(id + n, "hide", !rate || (id[2] == 'Y' && number == 0) || (id[2] == 'X' && !rated->vrMoved));
+        if (rate) {
+            if (rated->vrMoved) PlaceText("cuX" + n, change - kVrChangeW + out, kVrChangeW, h, 48 * small, "cr sub t-white", VrChange(*rated));
+            if (number != 0) PlaceText("cuY" + n, number - kVrW + out, kVrW, h, 48 * small, "cr sub t-white", std::to_string(VrShown(*rated)));
+            if (number != 0 || rated->vrMoved) PlaceText("cuZ" + n, unit + out, kVrUnitW, h, 32 * small, "cl sub t-white", "VR");
+        }
         PlaceText("cuP" + n, 0, 104 + out - more * 4 / 25, h, 52 * k, (right + st).c_str(), t.rank > 0 ? Ordinal(t.rank) : "");
         SetClass("cuF" + n, "hide", t.team >= 0);
         SetClass("cuT" + n, "hide", t.team >= 0 || !t.playing || t.Cpu());
@@ -3957,6 +4078,17 @@ void DrawTable(bool over) {
         }
         PlaceText("cuN" + n, name, first - name, h, 56 * k, (leftText + (t.team == 0 ? "t-red" : t.team == 1 ? "t-blue" : st)).c_str(),
                   t.team >= 0 ? (t.team == 0 ? "Red Team" : "Blue Team") : RowName(t.row, t.player, t.playing));
+        if (g_nightTable && t.player != nullptr) {
+            const int wide = kTableSquaresW * at.tableW / 1190, from = nc.points - NightColumns::kPointsW - 16 - wide + out;
+            // (One line of them; the place's number alone, larger than "1st" would be.)
+            Squares q{nightCups, std::min((wide - 4 * (nightCups - 1)) / nightCups, h + 4), h - 8, 4};
+            q.number = true;
+            q.text = static_cast<float>(std::min(q.w * 62 / 100, q.h * 74 / 100));
+            for (int c = 0; c < nightCups; ++c) {
+                const cup_score::Won& cupWon = night.won[static_cast<size_t>(c)];
+                PutSquare("cuz" + std::to_string(i * kTableSquares + c), q, c, from, 2, cupWon.Of(t.player->id).place, cupWon.WonBy(t.player->id), t.player->port);
+            }
+        }
         if (nightEnd) { // (cups decide the night: big, at the right. What ordered those level on them: small, before it)
             SetClass("cuA" + n, "hide", t.words != nullptr);
             if (t.words == nullptr) PlaceText("cuA" + n, nc.points - NightColumns::kPointsW + out, NightColumns::kPointsW, h, 46 * small, "cr sub t-white", std::to_string(t.total));
@@ -3973,9 +4105,8 @@ void DrawTable(bool over) {
             PlaceText("cuU" + n, nc.cupsUnit + out - sooner, NightColumns::kCupsUnitW, h, 38 * k, (leftText + how).c_str(), t.coins == 1 ? "cup" : "cups");
             continue;
         }
-        SetClass("cuA" + n, "hide", over);
-        const TableColumns tc = TableColumnsFor(at, h);
-        if (!over) PlaceText("cuA" + n, tc.points - tc.pointsW, tc.pointsW, h, 55 * k, "cr t-white", t.here ? "+" + std::to_string(t.gained) : "");
+        SetClass("cuA" + n, "hide", over || !tc.gains);
+        if (!over && tc.gains) PlaceText("cuA" + n, tc.points - tc.pointsW, tc.pointsW, h, 55 * k, "cr t-white", t.here ? "+" + std::to_string(t.gained) : "");
         const bool coins = showCoins && (over || t.here) && !t.Cpu(); // (CPUs' coins don't count)
         SetClass("cuC" + n, "hide", !coins);
         SetClass("cuI" + n, "hide", !coins);
@@ -3983,46 +4114,50 @@ void DrawTable(bool over) {
             PlaceText("cuC" + n, tc.number, tc.numberW, h, 45 * k, "cl t-white", std::to_string(t.coins));
             SetBox("cuI" + n, tc.coin, (h - tc.icon) / 2 - 2, tc.icon, tc.icon);
         } else if (coins) {
-            const int edge = x(860), room = 66, icon = h * 46 / 56;
+            const int edge = coinsEnd, room = 66, icon = h * 46 / 56;
             PlaceText("cuC" + n, edge - room, room, h, 50 * k, "cr t-white", std::to_string(t.coins));
             SetBox("cuI" + n, edge - room - icon + 14, (h - icon) / 2 - 2, icon, icon);
         }
-        const int total = over ? x(1080) - grown(t.total == 1 ? 29 : 43) : tc.total;
+        const int total = over ? ec.total + out - grown(t.total == 1 ? 29 : 43) : tc.total;
         PlaceText("cuO" + n, total - 110, 110, h, 63 * k, (right + st).c_str(), std::to_string(t.total));
         PlaceText("cuU" + n, total + 9, 70, h, 38 * k, (leftText + st).c_str(), t.total == 1 ? "pt" : "pts");
         SetClass("cuG" + n, "hide", over);
         if (!over) {
             const std::string gap = !t.here ? "left" : t.team < 0 && cup.teams ? "" : t.gap == 0 ? (t.rank == 1 && !levelTop ? "leads" : "level") : std::to_string(t.gap) + " behind";
-            PlaceText("cuG" + n, total + 90, x(1770) - total - 90, h, 46 * k, (right + (t.live ? "t-lit" : "t-dim")).c_str(), gap);
+            PlaceText("cuG" + n, tc.gap, x(1770) - tc.gap, h, 46 * k, (right + (t.live ? "t-lit" : "t-dim")).c_str(), gap);
         }
     }
+    NoteVrCounted(night, rows, over);
     // The line under the last one who can still win (when someone can't).
     const bool line = !over && canWin > 0 && canWin < count;
     SetClass("cuLine", "hide", !line || cards);
     if (line && !cards) SetBox("cuLine", at.x, kCupTop + canWin * (size.low + 6) - 5, w, 5);
-    for (const char* id : {"cuS", "cubtn0", "cubtn1", "cubtn2"}) SetClass(id, "hide", !over || (id[2] == 'b' && id[5] != '0' && night.over));
-    const std::string cupName = cup.last ? std::string("Final cup") : "Cup " + std::to_string(cup.number);
+    for (const char* id : {"cuS", "cubtn0", "cubtn1"}) SetClass(id, "hide", !over || (id[2] == 'b' && id[5] != '0' && night.over));
+    const std::string cupName = "Cup " + std::to_string(cup.number);
     const char* const race = cup.battle ? "battle" : "race";
     if (!over) {
         SetText("title", cupName + ": " + race + " " + std::to_string(cup.race) + " of " + std::to_string(cup.length));
         const int left = night.RacesLeft();
-        // (The cup's twist by name, and who can still win, once someone can't.)
-        std::string band = cup.coins && front_end::CupTwist() != 0 ? std::string(kTwists[(front_end::CupTwist() - 1) % 5].name) : "";
+        // (The cup's twist by name; once someone can't win, who still can.)
+        std::string band = cup.coins && front_end::CupTwist() != 0 && !line ? std::string(kTwists[(front_end::CupTwist() - 1) % 5].name) : "";
         if (line) {
-            if (!band.empty()) band += ".  ";
             band += (left == 1 ? std::string("One") : std::to_string(left)) + " " + race + (left == 1 ? "" : "s") + " left";
             if (canWin == 1) band += ": " + RowName(table[0], night.Find(table[0]->id), table[0]->here) + " can't be caught.";
-            else band += ": the top " + std::to_string(canWin) + " can still win the cup.";
+            else band += ": the top " + std::to_string(canWin) + " can still win.";
         }
         SetText("band", band + (band.empty() ? "" : band.back() == '.' ? "  " : ".  ") + "P" + N(front_end::PickerPort() + 1) + "'s B: join or leave.");
-        FitBand(at.w + 60);
+        FitBand(at.w + 60, 1180); // (on the dark band)
         return;
     }
     SetText("title", night.over ? "The night is over" : cupName + " is over");
     SetText("band", night.over ? "" : "B: join or change characters.");
     FitBand(at.w + 60);
-    SetBox("cuS", at.sideX, 148, at.sideW, 492);
+    SetBox("cuS", at.sideX, 148, at.sideW, night.over ? 598 : 492); // (the night's end has one button)
     const int leaders = nightLeaders;
+    const bool noList = night.over && (cards || g_nightTable); // (the squares say who won which cup: the winner has the plate)
+    const int winnerHigh = noList ? 250 : kWinnerHigh;
+    SetProp("cuH", "top", noList ? "44dp" : "14dp");
+    SetProp("cuWN", "top", noList ? "398dp" : "248dp");
     for (int i = 0; i < 12; ++i) SetClass("cuW" + std::to_string(i), "hide", i >= leaders);
     SetClass("cuWN", "hide", !night.over);
     SetClass("cuWC", "hide", !night.over);
@@ -4068,12 +4203,12 @@ void DrawTable(bool over) {
                 const cup_score::Player& w1 = standing[static_cast<size_t>(i)];
                 const std::string model = faces == 1 && night.Playing(w1.id) && front_end::CardOf(w1.port) == w1.card ? PosedModel(w1.port) : std::string();
                 if (!model.empty()) {
-                    const int s = std::min((at.sideW - 20) * 100 / 78, kWinnerHigh * 100 / TallPercent(w1.card, front_end::VehicleOf(w1.port)));
-                    SetBox("cuW0", at.sideW / 2 - s / 2, 250 - s * 94 / 100, s, s);
+                    const int s = std::min((at.sideW - 20) * 100 / 78, winnerHigh * 100 / TallPercent(w1.card, front_end::VehicleOf(w1.port)));
+                    SetBox("cuW0", at.sideW / 2 - s / 2, (noList ? 388 : 250) - s * 94 / 100, s, s);
                     SetSrc("cuW0", model);
                     break;
                 }
-                const int top = faces > 6 ? 162 - pitch + row * pitch : 162 - face / 2;
+                const int mid = noList ? 256 : 162, top = faces > 6 ? mid - pitch + row * pitch : mid - face / 2;
                 SetBox("cuW" + std::to_string(i), at.sideW / 2 - inRow * pitch / 2 + i % across * pitch + (pitch - face) / 2, top, face, face);
                 SetSrc("cuW" + std::to_string(i), NightFace(standing[static_cast<size_t>(i)], night.Playing(standing[static_cast<size_t>(i)].id)));
             }
@@ -4085,22 +4220,23 @@ void DrawTable(bool over) {
             FitText("cuWN", at.sideW - 40, 83.0f);
             // How they won, and under it, smaller, the detail (the user, Dec 24: "3 cups, then sudden death" didn't read). A win in
             // sudden death is its own thing, gold: neither a fourth cup nor a cup's afterthought.
-            const std::vector<uint32_t>& last = night.won.back().winners;
             const std::string cups = std::to_string(best->cups) + (best->cups == 1 ? " cup" : " cups");
             const bool raced = night.sudden.rows.size() > 1, stayed = !raced && night.sudden.Over();
-            const bool twice = std::find(last.begin(), last.end(), best->id) != last.end();
-            const std::string detail = leaders > 1 ? (night.tie ? "" : "They left before sudden death") : raced || stayed ? "Tied on " + cups : twice && night.won.back().last ? "Final cup counted double" : "";
+            const std::string detail = leaders > 1 ? (night.tie ? "" : "They left before sudden death") : raced || stayed ? "Tied on " + cups : "";
             SetClasses("cuWC", raced ? "cm t-lit" : "cm t-white");
             SetText("cuWC", leaders > 1 ? cups + " each" : raced ? "Won sudden death" : stayed ? "Last leader here" : cups);
-            SetProp("cuWC", "top", detail.empty() ? "346dp" : "328dp");
+            SetProp("cuWC", "top", noList ? "486dp" : detail.empty() ? "346dp" : "328dp");
+            SetProp("cuWD", "top", noList ? "540dp" : "384dp");
             SetText("cuWD", detail);
             FitText("cuWD", at.sideW - 40, 42.0f);
             FitText("cuWC", at.sideW - 40, 54.0f);
         }
-        if (!night.won.empty()) {
+        const int cupsShown = noList ? 0 : static_cast<int>(std::min<size_t>(night.won.size(), 3)); // (the last ones, the newest first)
+        for (int i = 0; i < cupsShown; ++i) {
+            const cup_score::Won& cupWon = night.won[night.won.size() - 1 - static_cast<size_t>(i)];
             std::string face;
-            const std::string who = wonBy(night.won.back(), face);
-            put(used++, 460, night.won.back().last ? std::string("Final cup") : "Cup " + std::to_string(night.won.back().number), face, who, "t-dim", 44.0f); // (always said, but under the winner)
+            const std::string who = wonBy(cupWon, face);
+            put(used++, 516 + (2 * i - cupsShown + 1) * 26, "Cup " + std::to_string(cupWon.number), face, who, "t-dim", 44.0f);
         }
     } else {
         SetText("cuH", "Tonight");
@@ -4134,17 +4270,17 @@ void DrawTable(bool over) {
     }
     for (; used < 7; ++used) put(used, 110, "", "", "", "t-white");
     SetProp("cuL0", "top", night.over ? "434dp" : "272dp");
+    SetClass("cuL0", "hide", noList);
     SetClass("cuL1", "hide", night.over || !cup.coins);
     SetProp("cuL1", "top", "392dp");
     const uint32_t pick = night.over ? 0u : front_end::CupOverPick();
     SetText("cubtn0", night.over ? "OK" : "Next cup");
-    for (uint32_t b = 0; b < 3; ++b) {
-        if (b > 0 && night.over) break;
-        const int h = b == 0 ? 110 : 60;
+    for (uint32_t b = 0; b < (night.over ? 1u : 2u); ++b) {
+        const int h = b == 0 ? 130 : 90; // (the two reach down to the cards' and the table's foot)
         SetClasses("cubtn" + N(b), pick == b ? "cbtn opt picked t-lit" : "cbtn opt t-dim");
-        SetBox("cubtn" + N(b), at.sideX, b == 0 ? 656 : 706 + 70 * static_cast<int>(b), at.sideW, h);
+        SetBox("cubtn" + N(b), at.sideX, night.over ? 762 : b == 0 ? 656 : 802, at.sideW, h);
         SetProp("cubtn" + N(b), "line-height", std::to_string(h - (pick == b ? 8 : 6)) + "dp");
-        FitText("cubtn" + N(b), at.sideW - 40, b == 0 ? 87.0f : 50.0f);
+        FitText("cubtn" + N(b), at.sideW - 40, b == 0 ? 87.0f : 64.0f);
     }
 }
 

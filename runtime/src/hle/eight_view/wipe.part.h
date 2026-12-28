@@ -301,18 +301,22 @@ void RecolourField(const ColourField& f, uint32_t slot) {
 // rows of players in different colours (A, B) and a plain row. Without a plain row, pass B again:
 // every field where A and B differ is then a player colour. A row of player 1-4 is recoloured in place
 // (row = human A): its animation sets its colours again before each draw.
-void RecolourRowFrom(uint32_t row, uint32_t slot, uint32_t humanA, uint32_t humanB, uint32_t plainRow) {
+// False: the rows' panes don't match, and the row keeps the game's colour.
+bool RecolourRowFrom(uint32_t row, uint32_t slot, uint32_t humanA, uint32_t humanB, uint32_t plainRow) {
     if (slot >= kColouredPlayers || humanA == humanB || !IsGuestPointer(humanA) || !IsGuestPointer(humanB) || !IsGuestPointer(plainRow)) {
-        return;
+        return true; // (nothing to compare)
     }
     std::array<std::vector<uint32_t>, 4> panes;
     const uint32_t rows[4] = {row, humanA, humanB, plainRow};
     for (int r = 0; r < 4; ++r) {
-        CollectPanes(Memory::Read32(rows[r] + kCtrlRootPane), 0, panes[static_cast<size_t>(r)]);
+        auto& list = panes[static_cast<size_t>(r)];
+        CollectPanes(Memory::Read32(rows[r] + kCtrlRootPane), 0, list);
+        // (Not our text for the coins, which only the rows with coins have: results_music.part.h, "cup_coins".)
+        std::erase_if(list, [](uint32_t p) { return Memory::Read32(p + 0xBC) == 0x6375705Fu && Memory::Read32(p + 0xC0) == 0x636F696Eu; });
     }
     const size_t n = panes[0].size();
     if (panes[1].size() != n || panes[2].size() != n || panes[3].size() != n) {
-        return;
+        return false;
     }
     const uint32_t s = slot;
     for (size_t i = 0; i < n; ++i) {
@@ -355,6 +359,17 @@ void RecolourRowFrom(uint32_t row, uint32_t slot, uint32_t humanA, uint32_t huma
             }
         }
     }
+    return true;
+}
+
+// (For the checks: how many players' rows on the results page have had their own colours, or that one didn't.)
+void NoteOwnColours(uint32_t slot, bool own) {
+    static uint32_t s_own = 0;
+    static bool s_wrong = false;
+    if (!own && !s_wrong) RT_LOGF("eight-view", "results rows: WRONG, player %u's keeps the game's colour%c", slot + 1, 10);
+    if (own && (s_own >> slot & 1u) == 0) RT_LOGF("eight-view", "results rows: %d in their own colours%c", std::popcount(s_own | 1u << slot), 10);
+    s_wrong = s_wrong || !own;
+    if (own) s_own |= 1u << slot;
 }
 
 void RecolourResultRow(uint32_t row, uint32_t slot) {
@@ -371,7 +386,7 @@ void RecolourResultRow(uint32_t row, uint32_t slot) {
     }
     // With no CPU in the race (every racer a player: M15, user Dec 10, 2026: the rows kept the game's four colours,
     // repeated) there is no plain row: human B stands in for it, as RecolourRowFrom allows.
-    RecolourRowFrom(row, slot, humanA, humanB, IsGuestPointer(g_plainRow) ? g_plainRow : humanB);
+    NoteOwnColours(slot, RecolourRowFrom(row, slot, humanA, humanB, IsGuestPointer(g_plainRow) ? g_plainRow : humanB));
 }
 } // namespace
 
@@ -647,7 +662,7 @@ extern "C" void MainLayout_Draw_805e9268(CpuContext* ctx) {
             }
             for (const uint32_t other : g_humanRows) {
                 if (IsGuestPointer(other) && other != ctrl) {
-                    RecolourRowFrom(ctrl, s, ctrl, other, IsGuestPointer(g_plainRow) ? g_plainRow : other);
+                    NoteOwnColours(s, RecolourRowFrom(ctrl, s, ctrl, other, IsGuestPointer(g_plainRow) ? g_plainRow : other));
                     break;
                 }
             }
@@ -739,14 +754,14 @@ REGISTER_NATIVE_WRAPPER_AS(0x805E9268, MainLayout_Draw_805e9268, "MainLayout_Dra
 // in the race scenario), updated, drawn into that screen's cell, then pointed back and updated again.
 bool EightViewMenuBeforeControlDraw(uint32_t control); // eight_view_menu.cpp: false = not drawn now (per-TV pages)
 void EightViewMenuAfterControlDraw(uint32_t control);  // eight_view_menu.cpp
-void ResultsVrBeforeDraw(CpuContext* ctx, uint32_t ctrl); // results_music.part.h
+void ResultsScoreBeforeDraw(CpuContext* ctx, uint32_t ctrl); // results_music.part.h
 extern "C" void LayoutUIControl_Draw_8063db84(CpuContext* ctx) {
     const uint32_t ctrl = ctx->gpr[3];
     if (!EightViewMenuBeforeControlDraw(ctrl)) { // (the other TV's control in this pass, doc 92 stage 2)
         return;
     }
     const SavedRegs regs = SaveRegisters(ctx);
-    ResultsVrBeforeDraw(ctx, ctrl); // a results row's VR in place of its points (results_music.part.h)
+    ResultsScoreBeforeDraw(ctx, ctrl); // a results row's cup score in place of the game's points (results_music.part.h)
     MKW_GUEST_NEXT(8063DB84)(ctx);
     EightViewMenuAfterControlDraw(ctrl);
     CupTwistAfterControlDraw(ctx, ctrl, regs); // the cup twist's coin stack over a count (cup_twist_hud.part.h)

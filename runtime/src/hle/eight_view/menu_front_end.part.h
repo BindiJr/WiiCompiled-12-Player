@@ -52,6 +52,7 @@
 #include <SDL3/SDL_keyboard.h>
 
 void EightViewFrontEndSetPlayers(uint32_t players); // main_menu.part.h
+bool EightViewResultsStrip();                       // results_music.part.h
 void FrameCaptureNamed(const char* name);           // frame_capture.cpp
 namespace front_end {
 void Start(); // below (the page's Start)
@@ -1973,7 +1974,7 @@ void TakeClicks(bool waiting) {
         case front_end::kClickPlayerCard:
         case front_end::kClickPlayerFlip:
         case front_end::kClickPlayerButton: PlayersClick(c.kind, c.index); break;
-        case front_end::kClickCupOver: CupClick(c.index == 2 ? 3 : c.index); break;
+        case front_end::kClickCupOver: CupClick(c.index); break;
         case front_end::kClickRandomTeams:
             if (g_fe.screen == kScreenTeams && Picker() < PAD_MAX_CONTROLLERS) RandomTeams(Picker());
             break;
@@ -3123,7 +3124,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         FrameCaptureNamed(name);
     }
     // Test: through the results with A (the game's own way out), or Quit as the pause page's Quit.
-    if (g_fe.testBack == 1 && g_fe.endFrames > 0 && g_fe.endFrames % 90 == 0) {
+    if (g_fe.testBack == 1 && g_fe.endFrames > 0 && g_fe.endFrames % 90 == 0 && !EightViewResultsStrip()) {
         statuses[0].err = PAD_ERR_NONE;
         statuses[0].button |= PAD_BUTTON_A;
     }
@@ -3196,6 +3197,7 @@ cup_score::Night NightNow() {
     const std::lock_guard<std::mutex> lock(g_nightMutex);
     return g_night;
 }
+uint32_t ScreenFrames() { return g_fe.screenFrames; }
 uint32_t CupTwist() { return g_cup.twist; }
 uint32_t CupTwistLit() { return TwistLit(); }
 bool CupTwistPicked() { return !TwistRuns() || g_fe.screenFrames >= HopFrame(kTwistHops); }
@@ -3208,7 +3210,7 @@ std::string CupRuleNote(uint32_t row) {
     const std::lock_guard<std::mutex> lock(g_nightMutex);
     const uint32_t change = RulesChange();
     if (change == kRulesCupOver && (row == kRowMode || row == kRowRaces || row == kRowStart)) {
-        return "This starts " + (g_night.cup.last ? std::string("the final cup") : "cup " + std::to_string(g_night.cup.number)) + " over.  Its points so far are lost.";
+        return "This starts cup " + std::to_string(g_night.cup.number) + " over.  Its points so far are lost.";
     }
     return change == kRulesTwistNext && row == kRowTwist ? "From the next cup." : "";
 }
@@ -3217,11 +3219,11 @@ std::string CupHint() {
     const std::lock_guard<std::mutex> lock(g_nightMutex);
     const cup_score::Cup& c = g_night.cup;
     if (c.number == 0 || (c.number == 1 && c.race == 0)) return {};
-    if (RulesChange() == kRulesCupOver) return "Go: " + (c.last ? std::string("the final cup") : "cup " + std::to_string(c.number)) + " starts over.";
+    if (RulesChange() == kRulesCupOver) return "Go: cup " + std::to_string(c.number) + " starts over.";
     if (g_night.UnderWay()) {
         return "Go: cup " + std::to_string(c.number) + ", " + (c.battle ? "battle " : "race ") + std::to_string(c.race + 1) + " of " + std::to_string(c.length) + ".";
     }
-    return "Go: cup " + std::to_string(c.Over() ? c.number + 1 : c.number) + (g_night.IsNextLast() ? ", the last: it counts double." : ".");
+    return "Go: cup " + std::to_string(c.Over() ? c.number + 1 : c.number) + ".";
 }
 uint32_t DriftOf(uint32_t port) { return g_fe.drift[port]; }
 uint32_t RaceCount() { return SeriesLength(); }

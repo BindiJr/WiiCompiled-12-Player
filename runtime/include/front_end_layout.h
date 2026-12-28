@@ -803,9 +803,31 @@ constexpr CupPage CupFor(const Shape& s) {
 struct TableColumns {
     int coin, icon, number, numberW; // left edges; the number up to two digits (a team's)
     int points, pointsW, total;      // right edges; the points up to three digits
+    bool gains = true;               // the race's points are shown
+    int change = 0, vr = 0, unit = 0, gap = 0; // with VR: its change and its number (right edges), "VR" and how far behind (left)
 };
-constexpr TableColumns TableColumnsFor(const CupPage& c, int h) {
+// With names in the race their VR has its own group between the total and how far behind (the user, Dec 28). A narrow page (4:3)
+// has no room for the race's points beside it: the game's results page has just shown them.
+constexpr int kVrW = 112, kVrChangeW = 100, kVrUnitW = 44;
+constexpr TableColumns TableColumnsFor(const CupPage& c, int h, bool vr = false) {
     TableColumns t{};
+    if (vr) {
+        t.gains = c.w >= 1700;
+        const auto at = [&](int wide, int narrow) { return t.gains ? wide * c.w / 1800 : narrow * c.w / 1404; };
+        t.coin = at(744, 588);
+        t.icon = h * 46 / 56;
+        t.number = t.coin + t.icon + 5;
+        t.numberW = 54 * h / 56;
+        t.points = at(1014, 0);
+        t.pointsW = 100 * h / 56;
+        t.total = at(1156, 832);
+        t.change = at(1362, 1006);
+        t.vr = at(1488, 1126);
+        t.unit = t.vr + 7;
+        t.gap = t.unit + kVrUnitW + 12;
+        return t;
+    }
+    t.gap = c.At(1310) + 90;
     t.coin = c.At(800) + 8;
     t.icon = h * 46 / 56;
     t.number = t.coin + t.icon + 5;
@@ -840,53 +862,183 @@ constexpr Rect SuddenCard(const CupPage& at, const SuddenCards& c, int players, 
 }
 // 2 to 4 players (doc 119): a card each in place of the table: the place and the tag, the model, the name, the cup's races
 // (up to five; a longer cup's last ones), the total. A race's numbers (the user, Dec 24): the place, then the coin with its
-// number close beside it, then the points at the edge, the largest: they are what adds up. A narrow card has its courses on
-// two lines, the place over the other two; the narrowest gives up the coins.
+// number close beside it, then the points at the edge, the largest: they are what adds up. A card with the width for it has
+// each race on one line; else every race has two, the course's name alone on the upper one (a name never breaks).
 constexpr int kCupCardRaces = 5;
+// More of them than rows fit: all of them as squares in the rows' place, the first to the last, as large as fill it (the user, Dec 28).
+constexpr int kCardSquares = 32;
+struct Squares {
+    int across = 1, w = 0, h = 0, gap = 6, x = 0, y = 0; // (x, y: how far in the first one is)
+    float text = 0;
+    bool number = false; // too small for "1st": "1"
+};
+constexpr Squares SquaresFor(int wide, int high, int count) {
+    Squares best;
+    if (count < 1) return best;
+    int most = 0, empty = 0;
+    for (int across = 1; across <= count; ++across) {
+        const int down = (count + across - 1) / across, gap = across > 5 || down > 5 ? 4 : 6;
+        const int w = (wide - (across - 1) * gap) / across, h = (high - (down - 1) * gap) / down, side = std::min(w * 43, h * 62) / 100; // (the letters' size)
+        if (side < most || (side == most && across * down - count > empty)) continue; // (as large letters: the fullest last row, then more to a row)
+        most = side;
+        empty = across * down - count;
+        best = {across, std::min(w, h * 17 / 10), std::min(h, w * 3 / 2), gap, 0, 0, 0.0f, false};
+        best.x = (wide - across * best.w - (across - 1) * gap) / 2;
+        best.y = (high - down * best.h - (down - 1) * gap) / 2;
+    }
+    best.number = best.w < 50;
+    best.text = static_cast<float>(std::min(best.w * (best.number ? 70 : 43) / 100, best.h * 62 / 100));
+    return best;
+}
+// Cup is over with cards: the plate beside them narrower than beside the table.
+constexpr CupPage CardsPage(CupPage at, int players) {
+    const int gap = at.sideX - at.x - at.tableW, side = std::min(at.sideW, players == 2 ? 500 : 450);
+    at.sideX += at.sideW - side;
+    at.sideW = side;
+    at.tableW = at.sideX - gap - at.x;
+    return at;
+}
+// Top to bottom: place, name and tag; the vehicle and the total; the races, a row for each of the cup's from its start (up to
+// kCupCardRaces), so nothing moves as it goes on. A card with the width has the total beside the vehicle, else under it.
 struct CupCards {
     int w = 0, h = kCupBottom - kCupTop, step = 20;
-    int modelY = 62, modelH = 254; // the model's area
-    int nameY = 0, rowY = 0, pitch = 52, rowH = 46;
     int inset = 14;                // the texts' distance from the card's sides
-    int nameW = 0;                 // the course's room
-    int place = 0, points = 0;     // the columns' right edges
+    bool side = false;             // the total beside the vehicle
+    bool two = false;              // each race on two lines: the course, then the numbers
+    int nameLine = 0;              // (two) the upper one's height
+    bool under = false;            // (not side) how far behind under the total, not beside it
+    bool vrShort = false;          // the VR's change alone ("+130 VR")
+    float placeText = 68, nameText = 53;
+    int nameX = 14, nameY = 60, nameW = 0, nameH = 56; // beside the place, or a line of its own
+    int kartX = 8, kartW = 0, kartY = 0, kartH = 0;    // the vehicle's area
+    int totalX = 0, totalW = 0, totalY = 0, totalH = 0, numberW = 0, unitW = 0; // the number and its unit
+    float totalText = 0, unitText = 0;
+    int behindX = 0, behindY = 0, behindW = 0, behindH = 0; // how far behind
+    float behindText = 45;
+    int vrY = 0, vrH = 0;          // the VR's line (0: none)
+    float vrText = 42;
+    bool vrTwo = false;            // its change under it
+    int rows = 1, rowY = 0, pitch = 52, rowH = 46;
+    int courseW = 0;               // the course's room
+    int place = 0, placeW = 76, points = 0, pointsW = 76; // the columns' right edges, and their boxes
     int coins = 0, coinW = 0;      // the coin's left edge (0: none), and the pair's width, up to two digits
+    int squares = 0;               // that many in place of the rows (0: rows)
     int icon = 28;
-    float placeText = 36, coinText = 31, pointsText = 40;
-    int footY = 0;                 // the total's
-    bool two = false;              // the courses on two lines, the place over the coins and points
+    float courseText = 36, racePlaceText = 36, coinText = 31, pointsText = 40;
 };
-constexpr CupCards CupCardsFor(int wide, int players, bool withCoins) {
+// `rows`: the cup's races (the night's cups); `digits`: the largest total's. `night`: a cup has one line, and the night's points and
+// VR are small under them, the cups won alone over them.
+constexpr CupCards CupCardsFor(int wide, int players, bool withCoins, bool withVr = false, int rows = 4, int digits = 2, bool night = false) {
     CupCards c;
     c.w = (wide - c.step * (players - 1)) / players;
     const int in = c.w - 4;
-    const bool narrow = c.w < 700, tight = c.w < 372;
-    c.inset = narrow ? 14 : 40;
-    c.two = tight;
-    const int right = in - c.inset, pointsW = tight ? 50 : narrow ? 54 : 66, apart = tight ? 14 : narrow ? 18 : 34;
-    if (tight) c.icon = 24, c.placeText = 34, c.coinText = 29, c.pointsText = 38;
-    if (!narrow) c.icon = 34, c.placeText = 42, c.coinText = 37, c.pointsText = 47;
+    const bool big = c.w >= 840, beside = c.w >= 600, tight = c.w < 400, tiny = c.w < 280;
+    c.side = c.w >= 560;
+    c.two = !big && !night;
+    const int full = beside ? kCupCardRaces : kCupCardRaces - 1; // (two lines each: four fit under a narrow card's vehicle)
+    c.rows = std::clamp(rows, 1, full);
+    c.squares = rows > full ? std::min(rows, kCardSquares) : 0;
+    c.vrShort = withVr && c.w < 300;
+    c.inset = big ? 28 : beside ? 20 : tiny ? 10 : 14;
+    const int right = in - c.inset;
+    // The races' columns.
     c.points = right;
-    if (withCoins && c.w >= 272) {
-        c.coinW = c.icon + 3 + (tight ? 30 : narrow ? 32 : 38);
-        c.coins = right - pointsW - apart - c.coinW;
+    if (big) {
+        constexpr int gain = 98, apart = 26, before = 26, name = 114; // (the points' own width, then the gaps)
+        c.icon = 46, c.courseText = 60, c.racePlaceText = 58, c.coinText = 52, c.pointsText = 66, c.placeW = 110, c.pointsW = 112;
+        if (withCoins) {
+            c.coinW = c.icon + 3 + 56;
+            c.coins = right - gain - apart - c.coinW;
+        }
+        c.place = (withCoins ? c.coins : right - gain) - before;
+        c.courseW = c.place - name - c.inset;
+    } else { // (the place at the left, the coin in the middle of what is left, the points at the edge)
+        c.icon = tiny ? 25 : 34, c.racePlaceText = tiny ? 38 : 45, c.coinText = tiny ? 36 : 42, c.pointsText = tiny ? 42 : 50;
+        c.placeW = tiny ? 62 : 76, c.pointsW = tiny ? 68 : 86;
+        c.courseText = tight ? 42 : 45;
+        c.place = c.inset + c.placeW;
+        c.courseW = right - c.inset;
+        if (withCoins) {
+            c.coinW = c.icon + 3 + (tiny ? 22 : 40);
+            c.coins = (c.place + right - c.pointsW - c.coinW) / 2;
+        }
     }
-    c.place = tight ? right : (c.coins != 0 ? c.coins : right - pointsW) - (narrow ? 14 : 34);
-    c.nameW = (tight ? (c.coins != 0 ? c.coins : right - 54) - 8 : c.place - (narrow ? 62 : 76)) - c.inset;
-    if (tight) c.modelH = std::min(183, in * 66 / 100); // (no more: its rows are two lines high)
-    c.nameY = c.modelY + c.modelH + 6;
-    c.rowY = c.nameY + 62;
-    c.footY = c.h - 4 - 98;
-    if (tight) {
-        c.pitch = std::min((c.footY - c.rowY - 4) / kCupCardRaces, 84);
-        c.rowH = c.pitch - 6;
+    if (night) { // (the cup, the place, its points)
+        c.courseText = tiny ? 36.0f : tight ? 42.0f : 50.0f, c.racePlaceText = c.courseText, c.pointsText = tiny ? 38.0f : tight ? 44.0f : 54.0f;
+        c.pointsW = tiny ? 52 : tight ? 74 : 100;
+        c.placeW = tiny ? 58 : 80;
+        c.place = right - c.pointsW - (tiny ? 2 : 10);
+        c.courseW = c.place - c.placeW - 4 - c.inset;
     }
+    // The top.
+    if (tight) c.placeText = 60;
+    if (beside) c.placeText = 76, c.nameText = 66, c.nameX = c.inset + 144, c.nameY = 10, c.nameH = 74;
+    if (big) c.placeText = 92, c.nameText = 84, c.nameX = c.inset + 176, c.nameH = 90;
+    c.nameW = (beside ? in - 132 : right) - c.nameX;
+    const int head = big ? 102 : beside ? 88 : 116;
+    // The heights: the vehicle's by its width, the rows as high as is left, then the vehicle has the rest.
+    c.kartW = big ? in * 56 / 100 : c.side ? in * 52 / 100 : in - 16;
+    const int want = c.kartW * kTallPercent / 78;
+    const auto fits = [&](int width, int cap) { return std::min(cap, (width - 6) * 100 / (digits * 58)); };
+    if (!c.side) { // (the total under the vehicle, and how far behind beside it with room for "28 behind")
+        c.unitText = tight ? 42.0f : 45.0f;
+        c.unitW = tight ? 66 : 86;
+        c.totalText = static_cast<float>(fits(right - c.inset - c.unitW - 6, 84));
+        c.behindX = c.inset + digits * static_cast<int>(c.totalText) * 58 / 100 + 12 + c.unitW + 8;
+        c.under = right - c.behindX < 176;
+    }
+    const int tail = !night ? 0 : c.side ? 60 : withVr ? 90 : 50; // (under the rows)
+    const int foot = c.side ? 0 : night ? 82 : 82 + (c.under ? 40 : 0) + (withVr ? 42 : 0);
+    const int room = c.h - 4 - head - foot - tail - 8;
+    const int least = night ? 60 : big ? 60 : 74, most = big ? 86 : 96;
+    c.pitch = std::clamp((room - want) / c.rows, least, most);
+    c.rowH = c.pitch - 6;
+    c.nameLine = c.two ? c.rowH / 2 : 0;
+    c.rowY = c.h - 4 - 2 - tail - c.rows * c.pitch;
+    c.kartY = head;
+    c.kartH = c.rowY - foot - 6 - head;
+    // The total, how far behind, the VR.
+    if (c.side) {
+        c.totalX = c.kartX + c.kartW + 8;
+        c.totalW = right - c.totalX;
+        c.unitText = big ? 60.0f : 48.0f;
+        c.unitW = big ? 98 : 80;
+        c.behindText = big ? 60.0f : 48.0f;
+        c.behindH = big ? 62 : 50;
+        c.vrText = big ? 50.0f : 42.0f;
+        c.vrTwo = withVr && c.totalW < 290;
+        c.vrH = !withVr ? 0 : c.vrTwo ? 84 : 52;
+        const int text = std::min({fits(c.totalW - c.unitW - 8, big ? 200 : 150), c.kartH * 48 / 100, c.kartH - c.behindH - c.vrH - 6});
+        c.totalText = static_cast<float>(text);
+        c.totalH = text;
+        c.totalY = head + (c.kartH - c.totalH - c.behindH - c.vrH) / 2;
+        c.behindX = c.totalX, c.behindW = c.totalW, c.behindY = c.totalY + c.totalH;
+        c.vrY = withVr ? c.behindY + c.behindH + 2 : 0;
+    } else {
+        const int from = c.rowY - foot;
+        c.totalX = c.inset, c.totalW = right - c.inset;
+        c.totalY = from, c.totalH = 80;
+        c.behindText = c.under ? 42.0f : 45.0f;
+        if (c.under) c.behindX = c.inset;
+        c.behindY = c.under ? from + 80 : from + 2;
+        c.behindH = c.under ? 40 : 78;
+        c.behindW = right - c.behindX;
+        c.vrH = withVr ? 40 : 0;
+        c.vrY = withVr ? from + (c.under ? 121 : 81) : 0;
+    }
+    if (night) {
+        const int at = c.h - 4 - tail + 6, line = c.side ? 46 : 38;
+        c.behindText = c.vrText = c.side ? 48.0f : tiny ? 36.0f : 42.0f;
+        c.behindX = c.inset, c.behindY = at, c.behindH = line;
+        c.behindW = c.side && withVr ? c.totalX - 8 - c.inset : right - c.inset;
+        c.vrTwo = false;
+        c.vrH = withVr ? line : 0;
+        c.vrY = !withVr ? 0 : c.side ? at : at + line + 1;
+        if (c.side) c.totalY = head + (c.kartH - c.totalH) / 2;
+    }
+    c.numberW = digits * static_cast<int>(c.totalText) * 58 / 100 + 6;
     return c;
 }
-// The foot of a narrow card: how much is left beside the total for how far behind; too little to read, and it goes under a smaller
-// total instead, on every card of the page alike (`digits`: the largest total's).
-constexpr int CupFootRoom(const CupCards& c, int digits) { return c.w - 4 - c.inset - (c.inset + 2 + 42 * std::max(digits, 2) + 4 + 68); }
-constexpr bool CupFootUnder(const CupCards& c, int digits) { return c.two && CupFootRoom(c, digits) < 80; }
 
 constexpr CupRows CupRowsFor(int rows, int gap = 0) { // (gap: left free somewhere between them)
     const int pitch = std::min(62, (kCupBottom - kCupTop - gap) / std::max(rows, 1));
@@ -913,20 +1065,38 @@ constexpr EndRows EndRowsFor(int winners, int cups, int rest, int gap) {
     const int even = CupRowsFor(rows, gap).h;
     return {even, even, even};
 }
+// Cup is over, with VR in it: the coins, the total, then the last race's VR. A narrow table has the change alone.
+struct EndColumns {
+    int coins, total, change, vr, unit; // right edges, but the unit's left; vr 0: not shown
+};
+constexpr bool NarrowTable(int tableW) { return tableW < 1170; }
+constexpr EndColumns EndColumnsFor(int tableW, bool withVr) {
+    const auto at = [&](int x) { return x * tableW / 1190; };
+    if (!withVr) return {at(860), at(1080), 0, 0, 0};
+    if (NarrowTable(tableW)) return {580 * tableW / 930, 706 * tableW / 930, 869 * tableW / 930, 0, 869 * tableW / 930 + 7};
+    return {at(682), at(810), at(988), at(1112), at(1112) + 7};
+}
 // The night is over: across a row past the name, what ordered those level on cups (points, or words), then the cups, big.
 constexpr int kNightGap = 16; // (between those who won a cup and those who didn't)
 struct NightColumns {
     int name = 272, points, unit, words, right, cups, cupsUnit; // (points and cups: their numbers' right edges)
+    int change = 0, vr = 0, vrUnit = 0; // the last race's VR, as EndColumns
     static constexpr int kPointsW = 76, kUnitW = 46, kCupsW = 66, kCupsUnitW = 86;
 };
-constexpr NightColumns NightColumnsFor(int tableW) {
+constexpr NightColumns NightColumnsFor(int tableW, bool withVr = false) {
     NightColumns c{};
     c.cups = std::min(1080 * tableW / 1190, tableW - NightColumns::kCupsUnitW - 18);
     c.cupsUnit = c.cups + 9;
     c.right = std::max(850 * tableW / 1190, std::min(850, c.cups - NightColumns::kCupsW - 10));
+    if (withVr && !NarrowTable(tableW)) {
+        c.right = c.cups - NightColumns::kCupsW - 12;
+        c.change = 640 * tableW / 1190, c.vr = 758 * tableW / 1190, c.vrUnit = c.vr + 7;
+    }
     c.unit = c.right - 34; // ("pts" ends where the words do; its box has some to spare)
     c.points = c.unit - 7;
+    if (withVr && NarrowTable(tableW)) c.vrUnit = c.points - 60 - kVrUnitW, c.change = c.vrUnit - 7;
     c.words = c.right - std::min(250, (c.right - c.name) * 47 / 100);
+    if (c.vr != 0) c.words = std::max(c.words, c.vrUnit + kVrUnitW + 10);
     return c;
 }
 

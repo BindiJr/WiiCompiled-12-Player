@@ -40,13 +40,16 @@ int main() {
         Expect(n.cup.rows[0].id == a && n.cup.rows[1].Total() == 12, "no coins with the twist off");
         n.Record(Results{{a, 2, 12, 0}, {b, 1, 15, 0}});
         Expect(n.cup.Over() && n.cup.rows[0].id == b && n.won.size() == 1 && n.won[0].winners == std::vector<uint32_t>{b}, "level: ahead in the last race wins");
+        Expect(n.won[0].Of(b).place == 1 && n.won[0].Of(a).place == 2 && n.won[0].Of(b).points == n.cup.rows[0].Total() && n.won[0].Of(99).place == 0, "the night knows each place in the cup");
         n.Record(Results{{a, 1, 15, 0}});
         Expect(n.cup.rows[1].Total() == 27, "nothing after the end");
-        // The last cup twice: a wins it, 2 to 1.
-        n.NextIsLast(true);
-        Expect(n.Start(1, false, false, false) && n.cup.number == 2 && n.cup.last && n.cup.rows.empty(), "the last cup");
+        // Every cup counts once, and the night goes on until it is ended.
+        Expect(n.Start(1, false, false, false) && n.cup.number == 2 && n.cup.rows.empty(), "the next cup");
         n.Record(Results{{a, 1, 15, 0}, {b, 2, 12, 0}});
-        Expect(n.over && n.Standing()[0].id == a && n.Standing()[0].cups == 2 && n.Standing()[1].cups == 1, "the last cup counts twice");
+        Expect(!n.over && n.Find(a)->cups == 1 && n.Find(b)->cups == 1, "a cup each: the night goes on");
+        n.Start(1, false, false, false);
+        n.Record(Results{{a, 1, 15, 0}, {b, 2, 12, 0}});
+        Expect(!n.over && n.EndNightNow({a, b}) && n.over && n.Standing()[0].id == a && n.Standing()[0].cups == 2 && n.NightLeaders() == 1, "ended: most cups wins");
         Expect(n.Start(1, false, false, false) && n.cup.number == 1 && !n.over && n.Find(a)->cups == 0 && n.won.empty(), "a new night");
     }
     { // CPUs in a plain VS cup: in the table; the best person gets the cup for the night.
@@ -139,7 +142,7 @@ int main() {
         n.Record(Results{{a, 1, 15, 0, 0}, {b, 2, 9, 4, 1}, {c, 3, 5, 0, 0}});
         Expect(n.cup.TeamTotal(0) == 20 && n.cup.TeamTotal(1) == 13 && n.cup.leadTeam == 0 && n.CanWinCount() == 0, "team totals");
         n.Record(Results{{a, 3, 5, 0, 0}, {b, 1, 15, 0, 1}, {c, 2, 9, 0, 1}});
-        Expect(n.cup.TeamTotal(0) == 25 && n.cup.TeamTotal(1) == 37 && n.won[0].team == 1 && n.won[0].winners.size() == 2 && n.Find(a)->cups == 0 && n.Find(c)->cups == 1,
+        Expect(n.cup.TeamTotal(0) == 25 && n.cup.TeamTotal(1) == 37 && n.won[0].team == 1 && n.won[0].winners.size() == 2 && n.Find(a)->cups == 0 && n.Find(c)->cups == 1 && n.won[0].Of(a).place == 2 && n.won[0].Of(c).place == 1,
                "the winning team's members each win the cup");
         n.Start(1, true, false, true);
         n.Record(Results{{a, 2, 9, 0, 0}, {b, 1, 9, 0, 1}});
@@ -150,18 +153,17 @@ int main() {
         n.Record(Results{{a, 1, 0, 0, 1}, {b, 2, 0, 0, 1}});
         Expect(!n.cup.teamsLevel && n.won[2].team == 1 && n.won[2].winners.size() == 2, "nobody on the other team: not level");
     }
-    { // A 0-0 battle, then a tied last cup: a win for all, the last one twice; the night by cups, then points.
+    { // A 0-0 battle, then a tied cup: a win for all; the night by cups, then points.
         Night n;
         const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 0), c = n.Enter(0, "", 2, 0);
         n.Start(1, true, true, false);
         n.Record(Results{{a, 1, 0, 0, 1}, {b, 2, 0, 0, 0}, {c, 3, 0, 0, 0}});
         Expect(n.cup.teamsLevel && n.won[0].team == cup_score::kBothTeams && n.won[0].winners.size() == 3 && n.Find(a)->cups == 1 && n.Find(b)->cups == 1 &&
                    n.Find(c)->cups == 1, "a 0-0 battle: both teams win");
-        n.NextIsLast(true);
         n.Start(1, true, true, false);
         n.Record(Results{{a, 1, 5, 0, 1}, {b, 2, 2, 0, 0}, {c, 3, 3, 0, 0}});
-        Expect(n.over && n.won[1].team == cup_score::kBothTeams && n.Find(a)->cups == 3 && n.Find(b)->cups == 3 && n.Find(c)->cups == 3,
-               "a tied last cup counts twice for both teams");
+        Expect(n.EndNightNow({a, b, c}) && n.won[1].team == cup_score::kBothTeams && n.Find(a)->cups == 2 && n.Find(b)->cups == 2 && n.Find(c)->cups == 2,
+               "a tied cup is a win for both teams");
         Expect(n.NightLeaders() == 3 && n.SuddenDeath().size() == 3, "level on cups: points don't decide it, all three race");
         Expect(n.Standing()[0].id == a && n.Standing()[1].id == c && n.Find(a)->points == 5, "the night: level on cups, then points");
     }
@@ -169,21 +171,19 @@ int main() {
         Night n;
         const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 0), c = n.Enter(0, "", 2, 0);
         Expect(Night().NightLeaders() == 0, "no players, no leader");
-        n.NextIsLast(true);
         n.Start(1, true, true, false);
         n.Record(Results{{a, 1, 0, 0, 1}, {b, 2, 0, 0, 0}, {c, 3, 0, 0, 0}});
-        Expect(n.over && n.NightLeaders() == 3, "every battle 0-0: a tie between all");
-        n.NextIsLast(true);
+        Expect(n.EndNightNow({a, b, c}) && n.NightLeaders() == 3, "every battle 0-0: a tie between all");
         n.Start(1, true, true, false);
-        Expect(!n.over && !n.IsNextLast() && !n.cup.last, "a new night has its last cup still to pick");
+        Expect(!n.over && n.cup.number == 1, "a new night");
         n.Record(Results{{a, 1, 4, 0, 1}, {b, 2, 4, 0, 1}, {c, 3, 1, 0, 0}});
+        n.EndNightNow({a, b, c});
         Expect(n.NightLeaders() == 2 && n.Standing()[2].id == c, "two level in front, the third not");
     }
     { // Sudden death: the leaders on cups who are here; the race's winner has the night, cups and points as they were.
         Night n;
         const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 0), c = n.Enter(0, "", 2, 0);
-        const auto cup = [&](uint32_t winner, bool last) {
-            n.NextIsLast(last);
+        const auto cup = [&](uint32_t winner) {
             n.Start(1, false, false, false);
             Results r{{winner, 1, 15, 0}};
             for (const uint32_t id : {a, b, c}) {
@@ -191,34 +191,35 @@ int main() {
             }
             n.Record(r);
         };
-        cup(a, false), cup(a, false);
+        cup(a), cup(a), cup(c);
         Expect(n.SuddenDeath().empty(), "the night isn't over");
-        cup(c, true); // a 2, c 2, b 0
-        Expect(n.NightLeaders() == 2 && n.SuddenDeath() == std::vector<uint32_t>{c, a}, "two level on cups race, the third doesn't");
-        Expect(n.Standing()[0].id == a, "until then: listed by points");
+        cup(c); // a 2, c 2, b 0
+        Expect(n.EndNightNow({a, b, c}) && n.NightLeaders() == 2 && n.SuddenDeath() == std::vector<uint32_t>{c, a}, "two level on cups race, the third doesn't");
+        Expect(n.Standing().size() == 3 && n.Standing()[2].id == b, "until then: the two in front");
         n.RecordSudden(Results{{a, 2, 12, 0}, {c, 1, 15, 0}});
-        Expect(n.NightLeaders() == 1 && n.Standing()[0].id == c && n.Standing()[1].id == a && n.SuddenDeath().empty(), "the race's winner has the night, with fewer points");
-        Expect(n.Find(a)->points == 40 && n.Find(c)->points == 35 && n.Find(c)->cups == 2 && n.won.size() == 3 && n.cup.rows[0].id == c && n.cup.rows[0].Total() == 15,
+        Expect(n.NightLeaders() == 1 && n.Standing()[0].id == c && n.Standing()[1].id == a && n.SuddenDeath().empty(), "the race's winner has the night");
+        Expect(n.Find(a)->points == 50 && n.Find(c)->points == 50 && n.Find(c)->cups == 2 && n.won.size() == 4 && n.cup.rows[0].id == c && n.cup.rows[0].Total() == 15,
                "the race gives no cup and no points");
         n.NewNight();
         Expect(n.sudden.rows.empty() && !n.sudden.Over() && n.NightLeaders() == 3, "a new night");
-        cup(b, true);
-        Expect(n.NightLeaders() == 1 && n.SuddenDeath().empty(), "one ahead on cups: no race");
+        cup(b);
+        Expect(n.EndNightNow({a, b, c}) && n.NightLeaders() == 1 && n.SuddenDeath().empty(), "one ahead on cups: no race");
     }
     { // A leader who has left: the one still here wins without a race; three level with one gone: the two race.
         for (const int gone : {1, 2, 3}) { // (the last `gone` of the leaders leave)
             Night n;
             const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 0), c = n.Enter(0, "", 2, 0), d = n.Enter(0, "", 3, 0);
-            n.Start(1, true, false, false); // (a, b and c on red win two cups; the last one goes to d alone)
+            n.Start(1, true, false, false); // (a, b and c on red win a cup; the next goes to d alone)
             n.Record(Results{{a, 1, 15, 0, 0}, {b, 2, 9, 0, 0}, {c, 3, 5, 0, 0}, {d, 4, 1, 0, 1}});
-            n.Start(1, true, false, false);
-            n.Record(Results{{a, 1, 15, 0, 0}, {b, 2, 9, 0, 0}, {c, 3, 5, 0, 0}, {d, 4, 1, 0, 1}});
-            n.NextIsLast(true);
             n.Start(1, false, false, false);
             Results r{{d, 1, 15, 0}};
             if (gone < 3) r.push_back({a, 2, 12, 0});
             if (gone < 2) r.push_back({b, 3, 10, 0});
             n.Record(r);
+            std::vector<uint32_t> here{d};
+            if (gone < 3) here.push_back(a);
+            if (gone < 2) here.push_back(b);
+            n.EndNightNow(here);
             if (gone == 1) {
                 Expect(n.NightLeaders() == 4 && n.SuddenDeath() == std::vector<uint32_t>{d, a, b}, "one of four gone: three race");
                 n.RecordSudden(Results{{d, 3, 10, 0}, {a, 2, 12, 0}, {b, 1, 15, 0}});
@@ -238,11 +239,7 @@ int main() {
         n.Record(Results{{c, 1, 1, 0}});
         n.Start(1, true, false, false);
         n.Record(Results{{a, 1, 9, 0, 0}, {b, 2, 9, 0, 0}, {c, 3, 1, 0, 1}});
-        n.NextIsLast(true);
-        n.Start(2, true, false, false); // (a and b win the last cup's first race, then are gone)
-        n.Record(Results{{a, 1, 9, 0, 0}, {b, 2, 9, 0, 0}, {c, 3, 1, 0, 1}});
-        n.Record(Results{{c, 1, 1, 0, 1}});
-        Expect(n.over && n.Find(a)->cups == 2 && n.Find(b)->cups == 2 && n.Find(c)->cups == 0 && n.NightLeaders() == 2 && n.SuddenDeath().empty() && !n.sudden.Over(),
+        Expect(n.EndNightNow({c}) && n.Find(a)->cups == 2 && n.Find(b)->cups == 2 && n.Find(c)->cups == 0 && n.NightLeaders() == 2 && n.SuddenDeath().empty() && !n.sudden.Over(),
                "none of them here: the tie stands, no race");
     }
     { // Rules changed in the middle of a cup: it would start over; put back, it goes on with its points.
@@ -270,11 +267,10 @@ int main() {
         n.Enter(c, "", 1, 2); // (Ann left: player 3 is player 2 now)
         n.Record(Results{{a, 1, 15, 0}, {c, 2, 12, 0}});
         Expect(n.cup.Over() && n.Playing(c) && !n.Playing(b) && n.Find(b)->port == n.Find(c)->port, "left in the middle of a cup: no number at its end");
-        n.NextIsLast(true);
         n.Start(1, false, false, false);
         Expect(!n.Playing(a), "nobody has raced in this cup");
         n.Record(Results{{a, 1, 15, 0}, {c, 2, 12, 0}});
-        Expect(n.over && n.Playing(a) && !n.Playing(b) && n.Find(b)->points == 12 && n.Find(b)->tag == "Ann", "not in the last cup at all: no number, their name and points stay");
+        Expect(n.EndNightNow({a, c}) && n.Playing(a) && !n.Playing(b) && n.Find(b)->points == 12 && n.Find(b)->tag == "Ann", "not in the last cup at all: no number, their name and points stay");
         const uint32_t back = n.Enter(0, "Ann", 2, 1);
         n.Start(1, false, false, false);
         n.Record(Results{{a, 1, 15, 0}, {c, 2, 12, 0}, {back, 3, 10, 0}});
@@ -283,13 +279,11 @@ int main() {
     { // The night's table: everyone playing, with nothing too; who left only with something.
         Night n;
         const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 1), c = n.Enter(0, "", 2, 2), d = n.Enter(0, "", 3, 3);
-        n.NextIsLast(false);
         n.Start(1, false, false, false);
         n.Record(Results{{a, 1, 15, 0}, {b, 2, 12, 0}, {c, 3, 0, 0}, {d, 4, 0, 0}});
-        n.NextIsLast(true);
         n.Start(1, false, false, false);
         n.Record(Results{{a, 1, 15, 0}, {c, 2, 0, 0}});
-        Expect(n.over && n.Listed(*n.Find(c)), "still playing, no points and no cups: listed");
+        Expect(n.EndNightNow({a, c}) && n.Listed(*n.Find(c)), "still playing, no points and no cups: listed");
         Expect(n.Listed(*n.Find(b)) && !n.Listed(*n.Find(d)), "left: listed with points, not without");
         std::vector<int> rows; // (12 playing, the last with nothing, and 6 who left among them (below 0): 16 fit)
         for (int i = 0; i < 18; ++i) rows.push_back(i % 3 == 1 ? -i : i);
@@ -406,10 +400,9 @@ int main() {
         Night many;
         Results five;
         for (uint32_t p = 0; p < 5; ++p) five.push_back({many.Enter(0, "", p, 0), static_cast<int>(p) + 1, 10, 0});
-        many.NextIsLast(true);
         many.Start(1, false, false, false);
         many.Record(five);
-        Expect(many.over && !many.AsCards(), "cards: not for five");
+        Expect(many.cup.Over() && !many.AsCards(), "cards: not for five");
     }
     { // Ending early: a cup counts as it stands, for as many races as it had.
         Night n;
@@ -427,7 +420,7 @@ int main() {
         n.Start(4, false, false, true);
         Expect(n.cup.number == 2 && n.CanEndNight(), "early: a cup nobody raced in is dropped");
         Night level = n;
-        Expect(n.EndNightNow(all) && n.over && n.cup.number == 1 && n.won.size() == 1 && n.NightLeaders() == 1 && n.Standing()[0].id == a && n.Find(a)->cups == 1, "early: the night as it stands, nothing doubled");
+        Expect(n.EndNightNow(all) && n.over && n.cup.number == 1 && n.won.size() == 1 && n.NightLeaders() == 1 && n.Standing()[0].id == a && n.Find(a)->cups == 1, "early: the night as it stands");
         Expect(!n.EndNightNow(all), "early: a night ends once");
         // Level on cups: sudden death, or a tie.
         level.Record(Results{{b, 1, 15, 0}, {a, 2, 12, 0}, {c, 3, 10, 0}});
@@ -443,16 +436,28 @@ int main() {
         one.RecordSudden(Results{{a, 1, 15, 0}, {b, 2, 12, 0}});
         Expect(one.NightLeaders() == 1 && one.Standing()[0].id == a, "early: sudden death settles it");
     }
-    { // A final cup ended early still counts double, and only one leader here has the night.
+    { // Level at the end of the night with one of them gone: the other has it.
         Night n;
         const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 0);
-        for (int k = 0; k < 2; ++k) n.Start(1, false, false, false), n.Record(Results{{a, 1, 15, 0}, {b, 2, 12, 0}});
-        n.NextIsLast(true);
+        n.Start(1, false, false, false), n.Record(Results{{a, 1, 15, 0}, {b, 2, 12, 0}});
         n.Start(4, false, false, false);
         n.Record(Results{{b, 1, 15, 0}, {a, 2, 12, 0}});
+        Expect(n.EndCupNow({a, b}) && !n.over && n.Find(b)->cups == 1, "early: a cup ended early leaves the night open");
         Night gone = n;
-        Expect(n.EndCupNow({a, b}) && n.over && n.Find(b)->cups == 2 && n.SuddenDeath().size() == 2, "early: the final cup counts double");
-        Expect(gone.EndCupNow({a}) && gone.NightLeaders() == 1 && gone.Standing()[0].id == a, "early: level, one of them gone: the other's night");
+        Expect(n.EndNightNow({a, b}) && n.SuddenDeath().size() == 2, "early: level, both here: they race");
+        Expect(gone.EndNightNow({a}) && gone.NightLeaders() == 1 && gone.Standing()[0].id == a, "early: level, one of them gone: the other's night");
+    }
+    { // The last race's VR is on the row, and not kept for someone who sat a race out.
+        Night n;
+        const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 0);
+        n.Start(4, false, false, false);
+        Result x{a, 1, 15, 0};
+        x.vr = 5130, x.vrChange = 130, x.vrMoved = true;
+        n.Record({x, Result{b, 2, 12, 0}});
+        const auto row = [&](uint32_t id) { return *std::find_if(n.cup.rows.begin(), n.cup.rows.end(), [&](const Row& r) { return r.id == id; }); };
+        Expect(row(a).vr == 5130 && row(a).vrChange == 130 && row(a).vrMoved && row(b).vr < 0, "vr: a name's on its row, a guest has none");
+        n.Record({Result{b, 1, 15, 0}});
+        Expect(row(a).vr < 0, "vr: none for a race they weren't in");
     }
     for (uint32_t before = 0; before <= 5; ++before) {
         uint32_t seen = 0;

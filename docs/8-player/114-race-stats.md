@@ -424,13 +424,13 @@ twist is set. The rules as built:
     the "+1"/"-1" doesn't jump. Beside coin-3600.png at the same scale: same size, tilt and shine; ours sits about
     3 px (at 1600x900) higher over the digits, since the lift is the game's 4-screen one. Twist Off: nothing loaded or
     drawn. `MKW_CUP_TWIST_STACK=0` turns the stack off.
-- **VR on the results page** (doc 115; `vr.h`): after a VS race each row shows the player's VR change in `get_point`,
-  the new VR in `total_score` and "VR" for its "pts", as the same row does online; untagged players and CPUs get
-  blank fields. Display only: the points are still counted. The game counts its points up in those fields
+- **The cup's score on the results page** (doc 115 section 13): after a VS race of a cup each row shows what the race gave
+  the racer in `get_point` (the place's points; then the coins, a copy of that field with the game font's coin, `MakeCoinsPane`), and the cup's total in `total_score`, before the game's own "pts". Until Dec 28
+  these two fields had the VR; that is on our standings now. The game counts its points up in those fields
   (CtrlRaceResult::OnUpdate), so the texts are set again with `SetTextBoxMessage` just before each row draws (the
   draw hook in wipe.part.h), for rows filled by `CtrlRaceResult::Fill` while the race scene is live: not the TV
-  tower's rows, not battle, not the standings after the scene. Three shared custom text entries. Twist on or off.
-  `MKW_VR_RESULTS=0` turns it off.
+  tower's rows, not battle, not the standings after the scene. Shared custom text entries, one a field.
+  `MKW_VR_RESULTS=0` turns it off (the game's own points).
 - **The VR file** `UserData\Stats\vr.txt` (`vr_file.h`, unit test `mkw_vr_file_tests`): a `vr\t1` header, then
   "tag id, race VR, battle VR" a line, every line ending in a newline. Written whole to `vr.txt.new` and renamed over
   the old one as the race ends, so closing the game right after the results loses nothing. A file that doesn't read
