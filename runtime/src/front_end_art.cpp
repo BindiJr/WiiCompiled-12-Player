@@ -243,8 +243,9 @@ struct ArchiveSlot {
     std::once_flag read;
     Bytes bytes;
 };
-std::mutex g_archivesMutex; // the map only: a slot stays where it is
-std::map<std::string, ArchiveSlot, std::less<>> g_archives;
+// (Both never freed: a thread of Prepare's may still be reading as the game closes.)
+std::mutex& g_archivesMutex = *new std::mutex; // the map only: a slot stays where it is
+auto& g_archives = *new std::map<std::string, ArchiveSlot, std::less<>>;
 std::map<std::string, std::shared_ptr<Image>, std::less<>> g_images;
 
 const Bytes* Archive(const std::string& discPath) {
@@ -254,9 +255,13 @@ const Bytes* Archive(const std::string& discPath) {
         slot = &g_archives[discPath];
     }
     std::call_once(slot->read, [&] { // (someone else reading it: wait for the rest)
-        if (const char* host = DVDResolveHostPathForTest(discPath.c_str())) {
-            std::ifstream f(host, std::ios::binary);
-            slot->bytes = Yaz0Decode(Bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()));
+        try {
+            if (const char* host = DVDResolveHostPathForTest(discPath.c_str())) {
+                std::ifstream f(host, std::ios::binary);
+                slot->bytes = Yaz0Decode(Bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()));
+            }
+        } catch (...) { // (not read: empty, as a file that isn't there)
+            slot->bytes = Bytes{};
         }
         RT_LOGF("front-end", "art: %s %s (%zu bytes)%c", discPath.c_str(), slot->bytes.empty() ? "not read" : "read", slot->bytes.size(), 10);
     });
@@ -268,7 +273,15 @@ const Bytes* Archive(const std::string& discPath) {
 // Read an archive ahead on its own thread, for a page that comes later: read as the page opened, it held the picture
 // (Race.szs for Screens up to 1.8 s from a cold disk, MenuSingle.szs for Characters 14 ms).
 void Prepare(const char* archive) {
-    std::thread([disc = std::string(archive)] { (void)Archive(disc); }).detach();
+    try {
+        std::thread([disc = std::string(archive)] {
+            try {
+                (void)Archive(disc);
+            } catch (...) { // (nothing may leave the thread: it would end the game)
+            }
+        }).detach();
+    } catch (...) { // (no thread: read when its page asks)
+    }
 }
 
 // A file inside a disc archive: ReadFile("/Scene/UI/Font.szs", "kart_kanji_font.brfnt"), or empty.
