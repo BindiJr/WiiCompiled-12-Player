@@ -3970,7 +3970,7 @@ void DrawTable(bool over) {
         const int name = (t.team >= 0 ? 124 : 272) + out, coinsEnd = ec.coins + out, first = nightEnd ? (vr && (nc.vr != 0 || t.words == nullptr) ? nc.change - kVrChangeW : t.words != nullptr ? nc.words : nc.points - NightColumns::kPointsW) - 8 + out - (g_nightTable ? kTableSquaresW * at.tableW / 1190 + 16 : 0)
                                                                        : over ? (showCoins ? coinsEnd - 80 : ec.total + out - 120) : vr ? tc.coin - 8 : x(800);
         // The last race's VR, one size in every row: the change, the new number, its unit.
-        const cup_score::Row* const rated = VrRowOf(night, t);
+        const cup_score::Row* const rated = g_nightTable ? nullptr : VrRowOf(night, t);
         const int change = nightEnd ? nc.change : over ? ec.change : tc.change, number = nightEnd ? nc.vr : over ? ec.vr : tc.vr, unit = nightEnd ? nc.vrUnit : over ? ec.unit : tc.unit;
         const bool rate = rated != nullptr && !(nightEnd && number == 0 && t.words != nullptr); // (a narrow table: sudden death's words are there)
         for (const char* id : {"cuX", "cuY", "cuZ"}) SetClass(id + n, "hide", !rate || (id[2] == 'Y' && number == 0) || (id[2] == 'X' && !rated->vrMoved));
@@ -3997,7 +3997,10 @@ void DrawTable(bool over) {
                   t.team >= 0 ? (t.team == 0 ? "Red Team" : "Blue Team") : RowName(t.row, t.player, t.playing));
         if (g_nightTable && t.player != nullptr) {
             const int wide = kTableSquaresW * at.tableW / 1190, from = nc.points - NightColumns::kPointsW - 16 - wide + out;
-            const Squares q = SquaresFor(wide, h - 8, nightCups);
+            // (One line of them; the place's number alone, larger than "1st" would be.)
+            Squares q{nightCups, std::min((wide - 4 * (nightCups - 1)) / nightCups, h + 4), h - 8, 4};
+            q.number = true;
+            q.text = static_cast<float>(std::min(q.w * 62 / 100, q.h * 74 / 100));
             for (int c = 0; c < nightCups; ++c) {
                 const cup_score::Won& cupWon = night.won[static_cast<size_t>(c)];
                 PutSquare("cuz" + std::to_string(i * kTableSquares + c), q, c, from, 2, cupWon.Of(t.player->id).place, cupWon.WonBy(t.player->id), t.player->port);
