@@ -982,7 +982,7 @@ constexpr CupCards CupCardsFor(int wide, int players, bool withCoins, bool withV
     if (!c.side) { // (the total under the vehicle, and how far behind beside it with room for "28 behind")
         c.unitText = tight ? 42.0f : 45.0f;
         c.unitW = tight ? 66 : 86;
-        c.totalText = static_cast<float>(fits(right - c.inset - c.unitW - 6, 84));
+        c.totalText = static_cast<float>(fits(right - c.inset - c.unitW - 6, !night ? 84 : c.w >= 440 ? 124 : 100)); // (the night's cups: as large as the points between races)
         c.behindX = c.inset + digits * static_cast<int>(c.totalText) * 58 / 100 + 12 + c.unitW + 8;
         c.under = right - c.behindX < 176;
     }
@@ -995,7 +995,8 @@ constexpr CupCards CupCardsFor(int wide, int players, bool withCoins, bool withV
     c.nameLine = c.two ? c.rowH / 2 : 0;
     c.rowY = c.h - 4 - 2 - tail - c.rows * c.pitch;
     c.kartY = head;
-    c.kartH = c.rowY - foot - 6 - head;
+    const int taller = night && !c.side ? std::max(static_cast<int>(c.totalText) - 84, 0) : 0; // (from the vehicle's area, not the rows)
+    c.kartH = c.rowY - foot - taller - 6 - head;
     // The total, how far behind, the VR.
     if (c.side) {
         c.totalX = c.kartX + c.kartW + 8;
@@ -1007,16 +1008,16 @@ constexpr CupCards CupCardsFor(int wide, int players, bool withCoins, bool withV
         c.vrText = big ? 50.0f : 42.0f;
         c.vrTwo = withVr && c.totalW < 290;
         c.vrH = !withVr ? 0 : c.vrTwo ? 84 : 52;
-        const int text = std::min({fits(c.totalW - c.unitW - 8, big ? 200 : 150), c.kartH * 48 / 100, c.kartH - c.behindH - c.vrH - 6});
+        const int text = std::min({fits(c.totalW - c.unitW - 8, big ? 200 : 150), c.kartH * (night ? 62 : 48) / 100, c.kartH - (night ? 0 : c.behindH + c.vrH) - 6});
         c.totalText = static_cast<float>(text);
         c.totalH = text;
         c.totalY = head + (c.kartH - c.totalH - c.behindH - c.vrH) / 2;
         c.behindX = c.totalX, c.behindW = c.totalW, c.behindY = c.totalY + c.totalH;
         c.vrY = withVr ? c.behindY + c.behindH + 2 : 0;
     } else {
-        const int from = c.rowY - foot;
+        const int from = c.rowY - foot - taller;
         c.totalX = c.inset, c.totalW = right - c.inset;
-        c.totalY = from, c.totalH = 80;
+        c.totalY = from, c.totalH = 80 + taller;
         c.behindText = c.under ? 42.0f : 45.0f;
         if (c.under) c.behindX = c.inset;
         c.behindY = c.under ? from + 80 : from + 2;
