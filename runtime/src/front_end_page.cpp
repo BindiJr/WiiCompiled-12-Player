@@ -4366,6 +4366,8 @@ constexpr Key kLightAlpha[] = {{0, 255, -10.2f}, {25, 0, 0}};
 // A driver's card (CharacterSelect4_0, common_w006_chara): its picture's shape over it, from its bottom middle. SelectIn is
 // chara_light_02, a white one hardly larger than the picture; OK is chara_light_01, pale green, stretched as the others'. The card stays.
 constexpr Key kCardSelectAlpha[] = {{0, 150, 0}, {30, 0, 0}};
+// Moved onto (a rule's option, common_w024_rule_icon text_light_02): the words in white, hardly larger, fading. OK's is the wide one.
+constexpr Key kSelectSize[] = {{0, 1.057f, 0}, {30, 1, 0}}, kSelectAlpha[] = {{0, 200, 0}, {30, 0, 0}};
 constexpr float kCardSelectSize = 50.0f / 48.0f, kCardOkSize = 1.0f / 0.9f; // (to the picture's 48 units at 0.9)
 constexpr Key kPulseW[] = {{0, 1, 0}, {5, 1.054f, 0}, {11, 1.012f, -0.002f}, {30, 1, 0}};
 constexpr Key kPulseH[] = {{0, 1, -0.148f}, {1, 0.852f, -0.397f}, {1, 0.852f, 0.014f}, {21, 0.993f, 0.001f}, {30, 1, 0}};
@@ -4467,7 +4469,7 @@ void DrawCountdown(bool step) { // (step: once a frame, the first TV's draw)
     }
 }
 
-enum AnimKind { kAnimSelect, kAnimOk, kAnimPageIn, kAnimPageOut, kAnimArrow };
+enum AnimKind { kAnimSelect, kAnimFocus, kAnimOk, kAnimPress, kAnimPageIn, kAnimPageOut, kAnimArrow }; // (focus: a rule or button moved onto; press: OK's light alone, the button still)
 struct Anim {
     Rml::Element* target = nullptr;
     Rml::Element* light = nullptr;
@@ -4597,7 +4599,7 @@ void StepAnims() {
                 sx *= Curve(kPulseW, f);
                 sy *= Curve(kPulseH, f);
             }
-            if (a.card && a.kind == kAnimOk) sx = sy = 1;
+            if ((a.card && a.kind == kAnimOk) || a.kind == kAnimPress) sx = sy = 1;
             std::snprintf(buf, sizeof(buf), "scale(%.4f, %.4f)", sx, sy);
             a.target->SetProperty("transform", buf);
             if (a.light != nullptr && a.card) {
@@ -4607,9 +4609,10 @@ void StepAnims() {
                 std::snprintf(buf, sizeof(buf), "%.3f", (ok ? Curve(kLightAlpha, f) : Curve(kCardSelectAlpha, f)) / 255.0f);
                 a.light->SetProperty("opacity", buf);
             } else if (a.light != nullptr) {
-                std::snprintf(buf, sizeof(buf), "scale(%.4f, %.4f)", Curve(kLightW, f), Curve(kLightH, f));
+                const bool select = a.kind == kAnimFocus;
+                std::snprintf(buf, sizeof(buf), "scale(%.4f, %.4f)", select ? Curve(kSelectSize, f) : Curve(kLightW, f), select ? Curve(kSelectSize, f) : Curve(kLightH, f));
                 if (!a.wash) a.light->SetProperty("transform", buf);
-                std::snprintf(buf, sizeof(buf), "%.3f", Curve(kLightAlpha, f) / 255.0f);
+                std::snprintf(buf, sizeof(buf), "%.3f", (select ? Curve(kSelectAlpha, f) : Curve(kLightAlpha, f)) / 255.0f);
                 a.light->SetProperty("opacity", buf);
             }
             done = f >= 30;
@@ -4728,9 +4731,14 @@ void Watch(uint32_t joined) {
     }
     if (screen == 5 && front_end::CupTwist() != 0) focusId = "tcard" + std::to_string((front_end::CupTwistLit() + 4) % 5);
     if (screen == 7) focusId = "cubtn" + std::to_string(front_end::CupOverPick());
+    static uint32_t s_pressed = 0; // (OK: the button it was on, which a rule's OK leaves for the next)
+    if (const uint32_t pressed = page_change::g_pressed.load(); pressed != s_pressed) {
+        s_pressed = pressed;
+        if (!g_seen.focusId.empty() && !(PageRows() && g_change.phase != PageChange::kNone)) Animate(g_seen.focusId, kAnimPress);
+    }
     if (focusId != g_seen.focusId) {
         if (!focusId.empty() && !g_seen.focusId.empty()) {
-            Animate(focusId, kAnimSelect);
+            Animate(focusId, kAnimFocus);
             if (screen == 0) Animate("fr", kAnimSelect);
         }
         g_seen.focusId = focusId;

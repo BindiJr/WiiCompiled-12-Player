@@ -293,5 +293,6 @@ only the group's panes move. Reading the `.brlan` alone gave three wrong rows ab
 | `VSSetting`, the OK buttons (`w004_menu`) | `fuchi_pattern` | `text` (the words pulse) | `text_light_01` |
 | `CharacterSelect4_0` (`w006_chara`) | `fuchi_pattern`, `ok_fuchi_pattern` | `chara_light_02` | `chara_light_01` |
 
-Still different: our options and buttons play OK's wide light (`text_light_01`) on a select too. The game's select is, on an
-option, the words in white, 1.06 their size, fading over 30 frames; on a button, the words' pulse alone.
+Our options and buttons play the small light (`text_light_02`: the words in white, 1.06 their size, fading over 30 frames)
+when moved onto, and OK's wide one (`text_light_01`) when A is pressed on them. Still different: the game's buttons have no
+light on a select, only their words' pulse.

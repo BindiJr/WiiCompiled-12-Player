@@ -102,5 +102,6 @@ inline std::vector<int> RowsOf(const std::vector<Box>& items, int& rows) {
 // The changes asked for (the pad read: a page chosen) and the last one the page has finished: pads count again then, or
 // after kChangeFrames where nothing is drawn.
 inline std::atomic<uint32_t> g_asked{0}, g_done{0};
+inline std::atomic<uint32_t> g_pressed{0}; // OK on a rule or a button that stays on for its light
 
 } // namespace page_change

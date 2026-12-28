@@ -1738,6 +1738,7 @@ bool TryStart(uint32_t port) {
         return false;
     }
     Sfx(kSndOk, port);
+    ++page_change::g_pressed;
     SaveRules();
     // (The page changes once Go's OK animation has played, as the game's buttons: ChangeAfterOk.)
     ChangeAfterOk([] {
@@ -1824,6 +1825,7 @@ bool LobbyPress(uint32_t port, uint16_t now) { // (port: the player it moves to 
     } else if ((now & PAD_BUTTON_A) != 0 && g_fe.focus + 1 < kRows) {
         do ++g_fe.focus; while (!RowShown(g_fe.focus)); // A on a row: on to the next (its pick stands), as a radio row's OK
         Sfx(kSndRowOk, port);
+        ++page_change::g_pressed;
     }
     return false;
 }
