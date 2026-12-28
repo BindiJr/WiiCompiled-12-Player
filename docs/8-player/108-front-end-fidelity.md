@@ -296,3 +296,7 @@ only the group's panes move. Reading the `.brlan` alone gave three wrong rows ab
 Our options and buttons play the small light (`text_light_02`: the words in white, 1.06 their size, fading over 30 frames)
 when moved onto, and OK's wide one (`text_light_01`) when A is pressed on them. Still different: the game's buttons have no
 light on a select, only their words' pulse.
+
+**Open: Screens to Characters skips 3 to 4 frames with 12 players (Dec 28, 2026; 1.1 with 8).** About 6 frames in, one draw pass on aurora's render worker takes 61 ms and the game waits 34 to 44 ms for it.
+Ruled out by timers: the archives (now read ahead), page code, layout, FitText, texture conversion and our model step. Shaders compiling isn't the whole of it: a run with none queued still skipped 3.4 frames.
+Next: time inside that pass (pipeline wait, texture upload, the driver's first draw). The timers: `notes/front-end-3/worker-timers.patch` (beside the repo, for aurora).
