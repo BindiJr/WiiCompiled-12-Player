@@ -113,8 +113,8 @@ void EightViewResultsCaptureTick() {
         static int s_race = 0;
         if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed(("results-score-" + std::to_string(++s_race)).c_str());
     }
-    // Test switch MKW_TEST_RESULTS_STRIP=N: with a capture folder, the count of race N, a picture every tenth of a second
-    // (results-count-00 ...). 100 + N: the totals shown 100 higher too, for the widest ones.
+    // Test switch MKW_TEST_RESULTS_STRIP=N: with a capture folder, the count of race N, a picture every tenth of a second for 3 s, then one a second
+    // (results-count-00 ...). 100 + N: the totals shown 100 higher too, for the widest ones. The test's A waits 8 s.
     static const char* const s_value = EnvSwitches::Get("MKW_TEST_RESULTS_STRIP");
     static const uint32_t s_strip = s_value != nullptr ? static_cast<uint32_t>(std::atoi(s_value)) : 0u;
     static uint32_t s_races = 0;
@@ -124,13 +124,13 @@ void EightViewResultsCaptureTick() {
         if (!g_scoreCounting) s_taken = -1;
         else if (s_taken < 0) ++s_races, s_from = std::chrono::steady_clock::now();
         const int at = g_scoreCounting ? static_cast<int>(std::chrono::duration<float>(std::chrono::steady_clock::now() - s_from).count() * 10.0f) : -1;
-        if (at > s_taken && at < 30 && s_races == s_strip % 100) {
+        if (at > s_taken && (at < 30 || at / 10 != s_taken / 10) && at < 80 && s_races == s_strip % 100) {
             char name[32];
             std::snprintf(name, sizeof(name), "results-count-%02d", at);
             FrameCaptureNamed(name);
         }
         s_taken = std::max(s_taken, at);
-        g_scoreStrip = at >= 0 && at < 30 && s_races == s_strip % 100;
+        g_scoreStrip = at >= 0 && at < 80 && s_races == s_strip % 100;
     }
     ResultsCapture& rc = g_resultsCapture;
     const int wanted = ResultsPagesWanted();

@@ -3661,7 +3661,9 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
     }
     // (Its picture as wide as the widest vehicle needs; most take less, so beside the total it is a little larger.)
     const int model = std::min(c.kartW * 100 / (c.side ? 73 : 78), c.kartH * 100 / tall);
-    float names = c.courseText; // (one size for every course: the longest one's)
+    float names = c.courseText; // (one size for every course)
+    std::unordered_map<std::string, float> fits; // (what each name has room for)
+    std::array<std::string, 4 * kCupCardRaces> cells;
     int models = 0;
     for (int k = 0; k < 4; ++k) {
         const std::string n = std::to_string(k);
@@ -3745,7 +3747,11 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
                     SetText("cdc" + m, bare); // (too long for the card at the size of the lines above it)
                     width = Rml::ElementUtilities::GetStringWidth(e, bare);
                 }
-                if (width > 0 && now > 0.0f) names = std::min(names, now * static_cast<float>(nameW) * 0.95f / static_cast<float>(width));
+                if (width > 0 && now > 0.0f) {
+                    const float fit = now * static_cast<float>(nameW) * 0.95f / static_cast<float>(width);
+                    fits[label] = fits.count(label) != 0 ? std::min(fits[label], fit) : fit;
+                    cells[static_cast<size_t>(k * kCupCardRaces + r)] = label;
+                }
             }
             const int low = two ? y + c.nameLine - 1 : y, lowH = two ? c.rowH - c.nameLine : c.rowH;
             const int placeRight = nightEnd ? right : c.place, placeW = nightEnd ? c.placeW + 14 : c.placeW;
@@ -3778,7 +3784,20 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
         const char* const align = !c.under ? side : nightEnd && t.live && t.words != nullptr ? "cl t-lit" : "cl t-white";
         put("cdG" + n, c.behindX, c.behindY, c.behindW, c.behindH, c.behindText, align, behind);
     }
-    for (int m = 0; m < 4 * kCupCardRaces; ++m) SetProp("cdc" + std::to_string(m), "font-size", std::to_string(static_cast<int>(names)) + "dp");
+    // One size for the page's names. If one name alone would hold them down, that one is smaller and the others keep theirs.
+    const float most = names;
+    std::string longest;
+    for (const auto& [name, fit] : fits) {
+        if (longest.empty() || fit < fits[longest]) longest = name;
+    }
+    for (const auto& [name, fit] : fits) {
+        if (name != longest || fits.size() == 1) names = std::min(names, fit);
+    }
+    for (int m = 0; m < 4 * kCupCardRaces; ++m) {
+        const std::string& name = cells[static_cast<size_t>(m)];
+        const float size = !name.empty() && name == longest ? std::min(most, std::min(names, fits[name])) : names;
+        SetProp("cdc" + std::to_string(m), "font-size", std::to_string(static_cast<int>(size)) + "dp");
+    }
     static int s_models = -1; // (the check: every model up)
     if (models != s_models) RT_LOGF("front-end", "front end: %s: %d of %d cards with their models%c", over ? "the end" : "standings", models, count, 10);
     s_models = models;
