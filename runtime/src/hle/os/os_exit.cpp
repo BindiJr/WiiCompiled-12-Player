@@ -11,6 +11,7 @@
 #include "platform/host_platform.h"
 #include "ppc_runtime.h"
 #include "runtime_log.h"
+#include "single_instance.h"
 #if defined(__linux__)
 #include "linux_graphics_retry.h"
 #endif
@@ -107,6 +108,7 @@ bool StartNewInstance() noexcept {
     // Waits for submitted save commits so the new instance reads them. A file still open for
     // writing is not published, like a window close; the game finishes its saves before it exits.
     PrepareForAuroraWindowClose();
+    SingleInstance::Release(); // (the new copy starts while this one ends)
     if (!StartNewInstance()) {
         RT_LOGF(RT_TAG_OS, "%s: closing the game instead\n", request);
     }

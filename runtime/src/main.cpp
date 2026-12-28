@@ -79,6 +79,7 @@
 #include "guest_wait.h"
 #include "hle_stubs.h"
 #include "runtime_config.h"
+#include "single_instance.h"
 #include "runtime_log.h"
 #include "log_paths.h"
 #if defined(__linux__)
@@ -1796,6 +1797,11 @@ int RuntimeMain(int argc, char** argv) {
 #endif
     // Before the transcript opens its log there: the data folder's one-time move to its new name.
     const int legacyDataMove = RuntimeConfigFile::MigrateLegacyApplicationData();
+    // One copy of the game on a data folder; test games (--headless) have folders of their own and take no lock.
+    if (std::none_of(argv + 1, argv + argc, [](const char* arg) { return std::string_view(arg) == "--headless"; }) &&
+        !SingleInstance::Claim(RuntimeConfigFile::ApplicationDataDirectory())) {
+        return EXIT_SUCCESS; // (the other copy is in front now; no log of this one)
+    }
     InitializeProcessTranscript(argc, argv);
     if (legacyDataMove > 0) {
         RT_LOG(RT_TAG_RUNTIME) << "data folder: moved " << RuntimeConfigFile::kLegacyApplicationDirectoryName
