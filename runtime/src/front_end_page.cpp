@@ -548,6 +548,7 @@ img.model { width: 116dp; height: 116dp; }
 #page.arenas .vrow .vname { width: 340dp; }
 #pfacts { left: 860dp; width: 1000dp; top: 41.6dp; text-align: right; white-space: pre; font-family: "KartTitle"; font-size: 64.2dp; line-height: 64.2dp; }
 .vrow { left: 1380dp; width: 480dp; height: 38dp; } /* (placed each frame: the courses' two columns, the arenas' one) */
+.vrow.glass { border-color: #46464c; } /* (not voted yet: a step behind the rows that have) */
 .vrow img { left: 6dp; top: 1dp; width: 34dp; height: 34dp; }
 .vrow .tag { left: 46dp; top: 0dp; }
 .vrow .vwho { left: 134dp; width: 172dp; top: 0dp; height: 34dp; font-size: 38dp; line-height: 34dp; }
@@ -845,7 +846,7 @@ std::string ArenaRect(uint32_t i, uint32_t height) {
 constexpr int kTileW = 220, kTileH = 86, kColumnW = kTileW, kColumnStep = 232, kColumnsX = (1920 - (8 * kColumnStep - (kColumnStep - kColumnW))) / 2;
 // The cups' own colours (the user's idea, Dec 28), in kCupArt's order: Mushroom red, Flower orange, Star teal, Special purple,
 // Shell green, Banana yellow, Leaf brown, Lightning blue.
-constexpr uint8_t kCupColours[8][3] = {{214, 44, 40}, {236, 122, 28}, {24, 168, 186}, {142, 80, 216}, {44, 158, 62}, {206, 184, 16}, {158, 98, 48}, {44, 104, 226}};
+constexpr uint8_t kCupColours[8][3] = {{214, 44, 40}, {244, 128, 20}, {24, 168, 186}, {142, 80, 216}, {44, 158, 62}, {206, 184, 16}, {140, 100, 68}, {44, 104, 226}};
 // MKW_CUP_COLORS: 0 the blue banners and the olive courses as before, 1 the banners alone (and the neutral dim), 2 (the
 // default) the resting courses' edges too.
 int CupColors() {
@@ -1906,7 +1907,7 @@ void Draw(const char* frame, uint32_t item, const Box4& cell, uint32_t on, uint3
 void Fill(const std::string& id, int w, int h, uint32_t picked, const char* alpha, int band = 0) {
     SetProp(id, "display", picked != 0 ? "block" : "none");
     if (picked == 0) return;
-    if (band > 0) SetBox(id, 0, h - band, w, band);
+    if (band > 0) SetBox(id, -2, h - band, w + 4, band + 2); // (out to the item's edge)
     else SetBox(id, 4, 4, w - 8, h - 8);
     std::string g = "repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp), vertical-gradient(#00000000 #00000048), linear-gradient(90deg";
     const int n = std::popcount(picked);
@@ -4232,6 +4233,7 @@ void DrawCourses(uint32_t joined, bool two) {
         const bool filled = here && voted[i] != 0 && !lit;
         SetClasses(tileId(i), lit ? tileClass + " gold live" : here && (!in || filled) ? tileClass + " glass lit live who" : tileClass + " glass" + (bt ? "" : " cup" + N(i / 4)));
         who::Fill((bt ? "afl" : "tfl") + N(i), t.w - 4, t.h - 4 - (bt ? 0 : layout.c.nameH), filled ? voted[i] : 0u, "ff", bt ? 7 : layout.c.rows ? 9 : 14);
+        if (filled && (bt || !layout.c.under)) SetClass("tf" + N(i) + "_2", "hide", true); // (the band is its lower edge)
         // (Every name white, someone on it or not, so all 32 can be read; only the vote's light dims the others.)
         if (!bt) SetClasses("cn" + N(i), filled && in ? "cname t-white" : lit || (here && !in) ? "cname t-lit" : in ? "cname t-dim" : "cname t-white");
     }
@@ -4270,7 +4272,7 @@ void DrawCourses(uint32_t joined, bool two) {
         SetBox("vote" + N(k), row.x, row.y, row.w, row.h);
         const int32_t v = front_end::VoteOf(p);
         const bool lit = chosen(p);
-        SetClasses("vote" + N(k), (v < 0 ? std::string("vrow glass") : lit ? std::string("vrow gold") : "vrow pl p" + N(p + 1)) + far(p));
+        SetClasses("vote" + N(k), (v < 0 ? std::string("vrow glass") : lit ? std::string("vrow gold") : "vrow pl lit p" + N(p + 1)) + far(p));
         if (Rml::Element* row = Find("vote" + N(k))) {
             if (lit) row->SetProperty("decorator", goldShine);
             else if (row->GetLocalProperty("decorator") != nullptr) row->RemoveProperty("decorator");
