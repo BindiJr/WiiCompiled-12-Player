@@ -308,6 +308,16 @@ img.plr { top: 147dp; width: 64dp; height: 64dp; }
                                  vertical-gradient(#9d0800 #9d4e00); }
 #lstack .row-opt.picked { line-height: 58dp; }
 #lstack .row-opt.grown, #lstack #races.grown, #lstack #twistv.grown { line-height: 72dp; border: 5dp #c8c800; } /* (the focused pick: the game's bright yellow frame) */
+/* Its light (front_end_page_change.part.h PlaceFocusRing): one end of the frame dark, the other bright, and the other way round. */
+#ring, #ring div { pointer-events: none; }
+.rg { left: 0dp; top: 0dp; width: 100%; height: 100%; }
+.rg div { left: 0dp; width: 100%; height: 5dp; decorator: linear-gradient(90deg, #a58500 0%, #a58500 45%, #c8c800 100%); }
+.rg .b { bottom: 0dp; }
+.rg .l, .rg .r { width: 5dp; height: 100%; top: 0dp; decorator: none; background-color: #a58500; }
+.rg .r { left: auto; right: 0dp; background-color: #c8c800; }
+#ring2 div { decorator: linear-gradient(90deg, #c8c800 0%, #a58500 55%, #a58500 100%); }
+#ring2 .l { decorator: none; background-color: #c8c800; }
+#ring2 .r { decorator: none; background-color: #a58500; }
 .abox { width: 90dp; height: 50dp; border: 3dp #c8c8dc; background-color: #0c0c10e0; }
 .abox .arrow { left: 26dp; top: -1dp; width: 32dp; height: 46dp; image-color: #dcdcff; }
 #start { line-height: 98dp; text-align: center; font-size: 98dp; }
@@ -968,6 +978,8 @@ std::string PageRml() {
         lobby += buf;
         std::snprintf(buf, sizeof(buf),
                       "<div class=\"rvb t-revise\" id=\"start\" style=\"left: 442dp; top: %ddp; width: 1036dp; height: %ddp;\">OK<div class=\"sd l\"></div><div class=\"sd r\"></div></div>\n"
+                      "<div class=\"hide\" id=\"ring\"><div class=\"rg\"><div class=\"t\"></div><div class=\"b\"></div><div class=\"l\"></div><div class=\"r\"></div></div>"
+                      "<div class=\"rg\" id=\"ring2\"><div class=\"t\"></div><div class=\"b\"></div><div class=\"l\"></div><div class=\"r\"></div></div></div>\n"
                       "<div class=\"frame hide\" id=\"fr\"></div>\n",
                       kOkY, kOkH);
         lobby += buf;
@@ -4613,8 +4625,6 @@ void StepPageTexts() {
 struct Seen {
     int screen = -1;
     std::string focusId;
-    float focusAt = 0;
-    uint32_t loops = 0;
     std::array<uint32_t, 12> card{}, stage{}, vehicle{}, drift{};
     std::array<int32_t, 12> vote{};
     bool decided = false;
@@ -4674,7 +4684,7 @@ void Watch(uint32_t joined) {
         }
         return;
     }
-    // The one focus (the lobby's row pick, the course): select when it moves, its loop's light every 200 frames.
+    // The one focus (the lobby's row pick, the course): select when it moves. At rest only its frame's light moves (PlaceFocusRing).
     std::string focusId;
     if (screen == 0) {
         const uint32_t focus = front_end::Focus();
@@ -4693,11 +4703,6 @@ void Watch(uint32_t joined) {
             if (screen == 0) Animate("fr", kAnimSelect);
         }
         g_seen.focusId = focusId;
-        g_seen.focusAt = now;
-        g_seen.loops = 0;
-    } else if (!focusId.empty() && now - g_seen.focusAt >= 100.0f + 200.0f * static_cast<float>(g_seen.loops)) {
-        ++g_seen.loops;
-        Animate(focusId, kAnimSelect);
     }
     if (screen == 1) {
         for (uint32_t p = 0; p < 12; ++p) {
@@ -4963,6 +4968,7 @@ bool DrawRml(bool active) {
     Watch(joined);
     StepAnims();
     StepPageTexts();
+    PlaceFocusRing();
     return true;
 }
 #endif

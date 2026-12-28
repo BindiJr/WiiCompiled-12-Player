@@ -174,3 +174,26 @@ void StepPageRows() {
     if (f > 0.0f) g_change.last = last; // (laid out by now)
     if (g_change.from >= 0) SetTextOpacity(page_change::TitleOpacity(f, true));
 }
+// The focused option's frame at rest: the game's fuchi_pattern (VSSettingRadioOption's Loop group, the only thing in it), a
+// soft checker turning once in 100 frames, so the frame's two ends trade dark and bright every 25. The words stay still.
+void PlaceFocusRing() {
+    static constexpr float kTurn = 2.0f * 3.14159265f / 50.0f;
+    const std::string bright = std::to_string(std::clamp(0.5f + 0.72f * std::sin(NowFrames() * kTurn), 0.0f, 1.0f));
+    ForDocs([&] {
+        Rml::Element* const ring = Find("ring");
+        Rml::Element* const stack = Find("lstack");
+        if (ring == nullptr || stack == nullptr) return;
+        Rml::Element* on = nullptr;
+        for (int i = 0; i < stack->GetNumChildren() && on == nullptr; ++i) {
+            Rml::Element* e = stack->GetChild(i);
+            if (e->IsClassSet("grown") && !e->IsClassSet("hide") && !e->GetId().empty()) on = e;
+        }
+        SetClass("ring", "hide", on == nullptr);
+        if (on == nullptr) return;
+        CopyPlace(*on, *ring);
+        SetProp("ring2", "opacity", bright);
+        if (g_change.phase != PageChange::kNone) return; // (moved with the page's other items)
+        if (const Rml::Property* p = on->GetLocalProperty("transform")) ring->SetProperty("transform", p->ToString());
+        else ring->RemoveProperty("transform");
+    });
+}
