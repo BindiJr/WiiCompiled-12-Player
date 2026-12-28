@@ -3135,6 +3135,7 @@ cup_score::Night NightNow() {
     const std::lock_guard<std::mutex> lock(g_nightMutex);
     return g_night;
 }
+uint32_t ScreenFrames() { return g_fe.screenFrames; }
 uint32_t CupTwist() { return g_cup.twist; }
 uint32_t CupTwistLit() { return TwistLit(); }
 bool CupTwistPicked() { return !TwistRuns() || g_fe.screenFrames >= HopFrame(kTwistHops); }

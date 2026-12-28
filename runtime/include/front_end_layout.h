@@ -802,9 +802,31 @@ constexpr CupPage CupFor(const Shape& s) {
 struct TableColumns {
     int coin, icon, number, numberW; // left edges; the number up to two digits (a team's)
     int points, pointsW, total;      // right edges; the points up to three digits
+    bool gains = true;               // the race's points are shown
+    int change = 0, vr = 0, unit = 0, gap = 0; // with VR: its change and its number (right edges), "VR" and how far behind (left)
 };
-constexpr TableColumns TableColumnsFor(const CupPage& c, int h) {
+// With names in the race their VR has its own group between the total and how far behind (the user, Dec 28). A narrow page (4:3)
+// has no room for the race's points beside it: the game's results page has just shown them.
+constexpr int kVrW = 112, kVrChangeW = 100, kVrUnitW = 44;
+constexpr TableColumns TableColumnsFor(const CupPage& c, int h, bool vr = false) {
     TableColumns t{};
+    if (vr) {
+        t.gains = c.w >= 1600;
+        const auto at = [&](int wide, int narrow) { return t.gains ? wide * c.w / 1800 : narrow * c.w / 1404; };
+        t.coin = at(744, 588);
+        t.icon = h * 46 / 56;
+        t.number = t.coin + t.icon + 5;
+        t.numberW = 54 * h / 56;
+        t.points = at(1014, 0);
+        t.pointsW = 100 * h / 56;
+        t.total = at(1156, 832);
+        t.change = at(1362, 1006);
+        t.vr = at(1488, 1126);
+        t.unit = t.vr + 7;
+        t.gap = t.unit + kVrUnitW + 12;
+        return t;
+    }
+    t.gap = c.At(1310) + 90;
     t.coin = c.At(800) + 8;
     t.icon = h * 46 / 56;
     t.number = t.coin + t.icon + 5;
@@ -852,10 +874,11 @@ struct CupCards {
     int coins = 0, coinW = 0;      // the coin's left edge (0: none), and the pair's width, up to two digits
     int icon = 28;
     float placeText = 36, coinText = 31, pointsText = 40;
+    int vrY = 0;                   // the VR's line under the name (0: none)
     int footY = 0;                 // the total's
     bool two = false;              // the courses on two lines, the place over the coins and points
 };
-constexpr CupCards CupCardsFor(int wide, int players, bool withCoins) {
+constexpr CupCards CupCardsFor(int wide, int players, bool withCoins, bool withVr = false) {
     CupCards c;
     c.w = (wide - c.step * (players - 1)) / players;
     const int in = c.w - 4;
@@ -873,8 +896,10 @@ constexpr CupCards CupCardsFor(int wide, int players, bool withCoins) {
     c.place = tight ? right : (c.coins != 0 ? c.coins : right - pointsW) - (narrow ? 14 : 34);
     c.nameW = (tight ? (c.coins != 0 ? c.coins : right - 54) - 8 : c.place - (narrow ? 62 : 76)) - c.inset;
     if (tight) c.modelH = std::min(183, in * 66 / 100); // (no more: its rows are two lines high)
+    if (withVr) c.modelH = tight ? std::min(c.modelH, 138) : c.modelH - 40; // (the narrow one's rows are lower instead)
     c.nameY = c.modelY + c.modelH + 6;
     c.rowY = c.nameY + 62;
+    if (withVr) c.vrY = c.nameY + 56, c.rowY += 40;
     c.footY = c.h - 4 - 98;
     if (tight) {
         c.pitch = std::min((c.footY - c.rowY - 4) / kCupCardRaces, 84);
@@ -912,20 +937,38 @@ constexpr EndRows EndRowsFor(int winners, int cups, int rest, int gap) {
     const int even = CupRowsFor(rows, gap).h;
     return {even, even, even};
 }
+// Cup is over, with VR in it: the coins, the total, then the last race's VR. A narrow table has the change alone.
+struct EndColumns {
+    int coins, total, change, vr, unit; // right edges, but the unit's left; vr 0: not shown
+};
+constexpr bool NarrowTable(int tableW) { return tableW < 1050; }
+constexpr EndColumns EndColumnsFor(int tableW, bool withVr) {
+    const auto at = [&](int x) { return x * tableW / 1190; };
+    if (!withVr) return {at(860), at(1080), 0, 0, 0};
+    if (NarrowTable(tableW)) return {596 * tableW / 930, 694 * tableW / 930, 862 * tableW / 930, 0, 862 * tableW / 930 + 7};
+    return {at(690), at(806), at(988), at(1112), at(1112) + 7};
+}
 // The night is over: across a row past the name, what ordered those level on cups (points, or words), then the cups, big.
 constexpr int kNightGap = 16; // (between those who won a cup and those who didn't)
 struct NightColumns {
     int name = 272, points, unit, words, right, cups, cupsUnit; // (points and cups: their numbers' right edges)
+    int change = 0, vr = 0, vrUnit = 0; // the last race's VR, as EndColumns
     static constexpr int kPointsW = 76, kUnitW = 46, kCupsW = 66, kCupsUnitW = 86;
 };
-constexpr NightColumns NightColumnsFor(int tableW) {
+constexpr NightColumns NightColumnsFor(int tableW, bool withVr = false) {
     NightColumns c{};
     c.cups = std::min(1080 * tableW / 1190, tableW - NightColumns::kCupsUnitW - 18);
     c.cupsUnit = c.cups + 9;
     c.right = std::max(850 * tableW / 1190, std::min(850, c.cups - NightColumns::kCupsW - 10));
+    if (withVr && NarrowTable(tableW)) c.change = 572 * tableW / 930, c.vrUnit = c.change + 7;
+    if (withVr && !NarrowTable(tableW)) {
+        c.right = c.cups - NightColumns::kCupsW - 12;
+        c.change = 640 * tableW / 1190, c.vr = 758 * tableW / 1190, c.vrUnit = c.vr + 7;
+    }
     c.unit = c.right - 34; // ("pts" ends where the words do; its box has some to spare)
     c.points = c.unit - 7;
     c.words = c.right - std::min(250, (c.right - c.name) * 47 / 100);
+    if (c.vr != 0) c.words = std::max(c.words, c.vrUnit + kVrUnitW + 10);
     return c;
 }
 

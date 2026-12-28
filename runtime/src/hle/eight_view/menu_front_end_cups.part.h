@@ -296,16 +296,14 @@ void SkipSecondResults(CpuContext* ctx) {
     RT_LOGF("eight-view", "front end: the game's results page %u left out, %u comes next (our table follows)%c", id, next, 10);
 }
 
-// The race's way out (SectionMgr::SetNextSection's hook, the results done): its points and coins into the cup.
-void RecordRace() {
+// The race as it ended, by racer: what the cup records on its way out, and what the game's results page shows before that
+// (ResultsScore). `log`: the places and points in words.
+std::vector<cup_score::Result> RaceResults(std::string& log) {
     const mkw::Racedata racedata = mkw::Racedata::Get();
     const mkw::Raceinfo info = mkw::Raceinfo::Get();
-    if (!racedata.Valid() || !RaceCup().Running()) return;
     static const uint32_t s_testCoins = EnvU("MKW_TEST_CUP_COINS", 0);
     uint32_t level = s_testCoins;
-    g_cup.recorded = true;
     std::vector<cup_score::Result> results;
-    std::string log;
     uint32_t ports = g_fe.joined;
     for (uint32_t r = 0; r < g_fe.players && r < mkw::kRacerCount && ports != 0; ++r) {
         const uint32_t port = static_cast<uint32_t>(std::countr_zero(ports)); // (racer r: the r-th joined port's player)
@@ -323,11 +321,15 @@ void RecordRace() {
             x.points = x.team == 0 && level > 0 ? 10 : 1;
             if (x.points == 10) --level;
         }
+        if (!Battle() && !SuddenOn()) { // (a race that didn't count for them: their VR as it is)
+            x.vrMoved = vr::LastVr(r) >= 0;
+            x.vr = x.vrMoved ? vr::LastVr(r) : vr::VrOf(r);
+            x.vrChange = x.vrMoved ? vr::LastChange(r) : 0;
+        }
         log += " P" + std::to_string(port + 1) + ":" + std::to_string(x.place) + "/" + std::to_string(x.points) + "+" + std::to_string(x.coins);
         results.push_back(x);
     }
     // The CPUs after them (doc 115 section 12): places and points as the game gave them, for the table and their team.
-    g_cup.cpuCharacter.fill(-1);
     for (uint32_t r = g_fe.players; r < mkw::kRacerCount && !SuddenOn() && !CpusOff(); ++r) {
         const mkw::ScenarioPlayer racer = racedata.Race().Player(r);
         const mkw::RaceinfoPlayer in = info.Valid() ? info.Player(r) : mkw::RaceinfoPlayer();
@@ -338,10 +340,83 @@ void RecordRace() {
         x.place = in.Valid() ? static_cast<int>(in.Position().Get()) : 0;
         x.points = s_testCoins > 1 && g_fe.teams ? 0 : g_cup.points[r];
         x.team = g_fe.teams ? static_cast<int>(racer.Team().Get() & 1u) : 0;
-        g_cup.cpuCharacter[r] = x.cpu;
-        g_cup.cpuKart[r] = racer.KartId().Get();
         log += " CPU" + std::to_string(r + 1) + ":" + std::to_string(x.place) + "/" + std::to_string(x.points);
         results.push_back(x);
+    }
+    return results;
+}
+// The racer of result `i` of RaceResults: the players first, in order, then the CPUs.
+uint32_t RacerOf(const std::vector<cup_score::Result>& results, size_t i) {
+    return results[i].cpu >= 0 ? results[i].id & 0xFFu : static_cast<uint32_t>(i);
+}
+
+// The game's results page shows the cup's score (results_music.part.h): what the race gave each racer, coins included, and
+// their total after it, as the standings page will have them: the cup as it would be, from the same RaceResults.
+struct ShownScore {
+    bool shown = false;
+    int gained = 0, total = 0;
+};
+std::array<ShownScore, mkw::kRacerCount> g_shownScore; // (this race's; compared as it is recorded)
+}
+int EightViewResultsScore(uint32_t racer, int& gained, int& total) { // 0: not our cup's race; 1: the score; 2: a race without one
+    if (!FrontEndOn() || !g_fe.racing || !RaceCup().Running() || !mkw::Racedata::Get().Valid() || racer >= mkw::kRacerCount) return 0;
+    if (SuddenOn()) return 2;
+    if (g_cup.recorded) return 0;
+    WatchPoints(); // (the page may fill its rows before this frame's look)
+    std::string log;
+    const std::vector<cup_score::Result> results = RaceResults(log);
+    cup_score::Night after = g_night;
+    after.Record(results);
+    for (size_t i = 0; i < results.size(); ++i) {
+        if (RacerOf(results, i) != racer) continue;
+        for (const std::vector<cup_score::Row>* list : {&after.cup.rows, &after.cup.cpus}) {
+            for (const cup_score::Row& row : *list) {
+                if (row.id != results[i].id) continue;
+                gained = row.LastTotal();
+                total = row.Total();
+                g_shownScore[racer] = {true, gained, total};
+                return 1;
+            }
+        }
+    }
+    return 2;
+}
+namespace {
+// The race is recorded: the page showed what the standings will.
+void CompareShownScore(const std::vector<cup_score::Result>& results) {
+    int rows = 0;
+    std::string wrong;
+    for (size_t i = 0; i < results.size(); ++i) {
+        const uint32_t racer = RacerOf(results, i);
+        for (const std::vector<cup_score::Row>* list : {&g_night.cup.rows, &g_night.cup.cpus}) {
+            for (const cup_score::Row& row : *list) {
+                const ShownScore& s = g_shownScore[racer];
+                if (row.id != results[i].id || !s.shown) continue;
+                ++rows;
+                if (s.gained != row.LastTotal() || s.total != row.Total()) {
+                    wrong += " racer " + std::to_string(racer + 1) + " +" + std::to_string(s.gained) + "/" + std::to_string(s.total) + " is +" +
+                             std::to_string(row.LastTotal()) + "/" + std::to_string(row.Total());
+                }
+            }
+        }
+    }
+    g_shownScore = {};
+    RT_LOGF("eight-view", "front end: the results page and our standings %s (%d of %zu racers shown)%s%c", wrong.empty() ? "agree" : "DISAGREE:",
+            rows, results.size(), wrong.c_str(), 10);
+}
+
+// The race's way out (SectionMgr::SetNextSection's hook, the results done): its points and coins into the cup.
+void RecordRace() {
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    if (!racedata.Valid() || !RaceCup().Running()) return;
+    g_cup.recorded = true;
+    std::string log;
+    const std::vector<cup_score::Result> results = RaceResults(log);
+    g_cup.cpuCharacter.fill(-1);
+    for (const cup_score::Result& x : results) {
+        if (x.cpu < 0) continue;
+        g_cup.cpuCharacter[x.id & 0xFFu] = x.cpu;
+        g_cup.cpuKart[x.id & 0xFFu] = racedata.Race().Player(x.id & 0xFFu).KartId().Get();
     }
     if (SuddenOn()) {
         const std::lock_guard<std::mutex> lock(g_nightMutex);
@@ -361,6 +436,7 @@ void RecordRace() {
     }
     RT_LOGF("eight-view", "front end: cup %d, race %d of %d (player:place/points+coins):%s%c", g_night.cup.number, g_night.cup.race,
             g_night.cup.length, log.c_str(), 10);
+    if (!Battle()) CompareShownScore(results);
     log.clear();
     for (const cup_score::Row& row : g_night.cup.rows) log += " " + std::to_string(row.id) + ":" + std::to_string(row.Total());
     for (const cup_score::Row& row : g_night.cup.cpus) log += " CPU" + std::to_string((row.id & 0xFFu) + 1) + ":" + std::to_string(row.Total());

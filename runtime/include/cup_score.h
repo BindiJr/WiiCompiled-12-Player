@@ -30,6 +30,8 @@ struct Result {
     int points = 0, coins = 0;
     int team = 0;  // 0 red, 1 blue
     int cpu = -1;  // a CPU: its character (`id` then is CpuId's)
+    int vr = -1, vrChange = 0; // their VR after it (-1: a guest, a CPU, a battle) and what it moved it by
+    bool vrMoved = false;      // (it counted for VR)
 };
 // A CPU in a cup, by its racer's place in the race (0-11): it keeps it, and its character, from race to race.
 constexpr uint32_t kCpuId = 0x80000000u;
@@ -49,6 +51,8 @@ struct Row {
     bool here = true;                  // in the last race (false: left)
     std::vector<Past> races{};         // the cup's, one each (as many as Cup::race)
     int cpu = -1;                      // a CPU's: its character, as last raced
+    int vr = -1, vrChange = 0;         // the last race's (Result)
+    bool vrMoved = false;
     int Total() const { return points + coins; }
     int LastTotal() const { return lastPoints + lastCoins; } // (what the last race added)
 };
@@ -236,6 +240,7 @@ public:
             for (Row& r : *list) {
                 r.here = false;
                 r.place = r.lastPoints = r.lastCoins = 0;
+                r.vr = -1;
                 r.races.resize(static_cast<size_t>(cup.race));
             }
         }
@@ -259,6 +264,9 @@ public:
             row->team = x.team & 1;
             row->lastPoints = x.points;
             row->lastCoins = cup.coins && x.cpu < 0 ? std::clamp(x.coins, 0, kRaceCoins) : 0;
+            row->vr = x.vr;
+            row->vrChange = x.vrChange;
+            row->vrMoved = x.vrMoved;
             row->points += row->lastPoints;
             row->coins += row->lastCoins;
             row->races.back() = {true, row->place, row->lastPoints, row->lastCoins};

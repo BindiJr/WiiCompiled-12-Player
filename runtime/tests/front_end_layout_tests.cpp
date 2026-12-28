@@ -205,7 +205,27 @@ int main() {
                 if (t.number - t.coin - t.icon > 6 || t.points - t.pointsW * 75 / 100 - (t.number + t.numberW) < 20) Fail("table: the coins and the points", width, rows, what);
                 if (t.total - 110 < t.points || t.coin < 272 + 280 || t.total + 90 > at.At(1770)) Fail("table: the columns", width, rows, what);
             }
+            for (int rows = 5; rows <= kCupRowsMost; ++rows) { // (with VR: the coins, the points where there is room, the total, the VR, how far behind)
+                const int h = EndRowsFor(0, 0, rows, 0).low;
+                const TableColumns t = TableColumnsFor(at, h, true);
+                const Rect what{t.coin, t.total, t.change, t.vr};
+                if (t.coin < 272 + 270 || (t.gains && (t.points - t.pointsW * 75 / 100 - (t.number + t.numberW) < 20 || t.total - 104 < t.points)) || (!t.gains && t.total - 104 < t.number + t.numberW)) Fail("table with VR: the score", width, rows, what);
+                if (t.change - kVrChangeW < t.total + 64 || t.vr - kVrW < t.change || t.unit + kVrUnitW > t.gap || t.gap + 190 > at.At(1770)) Fail("table with VR: the VR", width, rows, what);
+            }
+            {
+                const EndColumns e = EndColumnsFor(at.tableW, true);
+                const Rect what{e.coins, e.total, e.change, e.vr};
+                if (e.coins - 104 < 272 + 200 || e.total - 90 < e.coins || e.change - kVrChangeW < e.total + 62 || (e.vr != 0 && e.vr - kVrW < e.change - 2) || e.unit + kVrUnitW > at.tableW) Fail("Cup is over with VR", width, 0, what);
+                const NightColumns c = NightColumnsFor(at.tableW, true);
+                const Rect night{c.change, c.vr, c.points, c.cups};
+                if (c.change - kVrChangeW < 272 + 190 || (c.vr != 0 && c.vr - kVrW < c.change - 2) || c.vrUnit + kVrUnitW > c.points - 60 || (c.vr != 0 && c.right - c.words < 160) || c.right > c.cups - NightColumns::kCupsW) Fail("the night with VR", width, 0, night);
+            }
             for (const int wide : {at.w, at.tableW}) {
+                for (const bool coins : {false, true}) { // (with VR: its line between the name and the races)
+                    const CupCards c = CupCardsFor(wide, n, coins, true);
+                    const Rect what{c.vrY, c.rowY, c.modelH, c.footY};
+                    if (c.vrY < c.nameY + 50 || c.rowY < c.vrY + 40 || c.rowY + kCupCardRaces * c.pitch - 6 > c.footY || c.modelH < 120 || (c.two && c.rowH / 2 < 29)) Fail("cup cards with VR", width, n, what);
+                }
                 for (const bool coins : {false, true}) {
                     const CupCards c = CupCardsFor(wide, n, coins);
                     const Rect what{c.w, c.place, c.points, c.footY};
