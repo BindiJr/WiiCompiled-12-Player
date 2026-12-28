@@ -184,6 +184,7 @@ struct FrontEnd {
     int32_t drawn = -1;
     std::array<uint32_t, PAD_MAX_CONTROLLERS> voteRows{}; // the players in the order the roulette goes round them
     bool roulette = false, decided = false;
+    bool oneCourse = false; // every vote for the same course: no draw, that course at once (voters 0: no light)
     uint32_t voters = 0, hop = 0, hops = 0, hopIn = 0, decideIn = 0;
     float rPos = 0.0f, rSpeed = 0.0f; // the roulette's light: its place down the list (rows) and speed (rows a frame)
     uint32_t screenFrames = 0;
@@ -860,7 +861,7 @@ void ToCourses() {
     g_fe.tookBack.fill(0);
     g_fe.votes = 0;
     g_fe.drawn = -1;
-    g_fe.roulette = g_fe.decided = false;
+    g_fe.roulette = g_fe.decided = g_fe.oneCourse = false;
     g_fe.hop = g_fe.hops = g_fe.hopIn = g_fe.decideIn = 0;
     RT_LOGF("eight-view", "front end: %s (race %u of %u)%c", Battle() ? "arenas" : "courses", g_fe.seriesRaces + 1, SeriesLength(), 10);
     HopVotesBack();
@@ -1189,6 +1190,14 @@ void DrawWhenAllIn() {
     }
     uint32_t rows[PAD_MAX_CONTROLLERS];
     const uint32_t n = VoteRows(rows);
+    g_fe.oneCourse = std::all_of(rows, rows + n, [&](uint32_t p) { return g_fe.vote[p] == g_fe.vote[rows[0]]; });
+    if (g_fe.oneCourse) {
+        g_fe.drawn = static_cast<int32_t>(rows[0]);
+        g_fe.voters = 0;
+        g_fe.roulette = true; // (the votes are in: nobody takes theirs back)
+        g_fe.hopIn = 20;      // (the last vote's own light first)
+        return;
+    }
     const uint32_t win = static_cast<uint32_t>(SDL_GetTicks() * 2654435761ull >> 9) % n;
     g_fe.drawn = static_cast<int32_t>(rows[win]);
     g_fe.voters = n;
@@ -1216,6 +1225,14 @@ void DecideStep() {
     }
     if (g_fe.hopIn > 0) {
         --g_fe.hopIn;
+        return;
+    }
+    if (g_fe.oneCourse) {
+        g_fe.course = CourseAt(static_cast<uint32_t>(g_fe.vote[static_cast<uint32_t>(g_fe.drawn)]));
+        g_fe.decided = true;
+        g_fe.decideIn = kRouletteToRace;
+        Sfx(kSndDecide, static_cast<uint32_t>(g_fe.drawn));
+        RT_LOGF("eight-view", "front end: every vote is for %02X: no draw%c", g_fe.course, 10);
         return;
     }
     // (Test pictures, with MKW_CAPTURE_DIR: the roulette every 20 frames, for a strip.)
@@ -3235,6 +3252,7 @@ uint32_t VoteOrderOf(uint32_t port) { return g_fe.voteOrder[port]; }
 bool VoteIn() { return g_fe.roulette; }
 int32_t Drawn() { return g_fe.drawn; }
 bool Decided() { return g_fe.decided; }
+bool OneCourse() { return g_fe.roulette && g_fe.oneCourse; }
 int32_t RoulettePlayer() { // the player whose vote is under the light (-1 none)
     return g_fe.roulette && g_fe.voters > 0 ? static_cast<int32_t>(g_fe.voteRows[g_fe.hop % g_fe.voters]) : -1;
 }

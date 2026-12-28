@@ -82,6 +82,7 @@ uint32_t VoteOrderOf(uint32_t port);
 bool VoteIn();
 int32_t Drawn();
 int32_t RoulettePlayer();
+bool OneCourse(); // (every vote for the same course: no light, it is chosen at once)
 void SetVotesByPort(bool on);
 void SetCourseRows(uint32_t tv, bool rows);
 bool Decided();
@@ -4173,12 +4174,17 @@ void DrawCourses(uint32_t joined, bool two) {
     }
     // (Two TVs: the other TV's players a step back, except the one under the roulette's light, the drawn one too.)
     const auto far = [&](uint32_t p) { return g_perTv && front_end::Tv(p) != g_tv && static_cast<int32_t>(p) != front_end::RoulettePlayer() ? " far" : ""; };
+    // (No draw, every vote for one course: once it is chosen, everyone who voted for it is as the drawn one.)
+    const auto chosen = [&](uint32_t p) {
+        return static_cast<int32_t>(p) == front_end::RoulettePlayer() ||
+               (front_end::OneCourse() && decided && drawn >= 0 && front_end::VoteOf(p) == front_end::VoteOf(static_cast<uint32_t>(drawn)));
+    };
     // The vote list's row under the roulette's light (-1 none).
     int32_t gold = -1;
     for (uint32_t k = 0; k < n; ++k) gold = static_cast<int32_t>(order[k]) == front_end::RoulettePlayer() ? static_cast<int32_t>(k) : gold;
     // The preview: the vote under the roulette's light, the drawn one once decided, else the course most players
     // are on (the first such).
-    int32_t shown = decided && drawn >= 0 && drawn < 12 ? front_end::VoteOf(static_cast<uint32_t>(drawn))
+    int32_t shown = (decided || front_end::OneCourse()) && drawn >= 0 && drawn < 12 ? front_end::VoteOf(static_cast<uint32_t>(drawn))
                     : gold >= 0 && static_cast<uint32_t>(gold) < n ? front_end::VoteOf(order[static_cast<uint32_t>(gold)])
                                                                    : -1;
     if (shown < 0) {
@@ -4263,7 +4269,7 @@ void DrawCourses(uint32_t joined, bool two) {
         const front_end_layout::Rect row = front_end_layout::VoteRect(layout.c, std::popcount(joined & ((1u << p) - 1u)));
         SetBox("vote" + N(k), row.x, row.y, row.w, row.h);
         const int32_t v = front_end::VoteOf(p);
-        const bool lit = static_cast<int32_t>(k) == gold;
+        const bool lit = chosen(p);
         SetClasses("vote" + N(k), (v < 0 ? std::string("vrow glass") : lit ? std::string("vrow gold") : "vrow pl p" + N(p + 1)) + far(p));
         if (Rml::Element* row = Find("vote" + N(k))) {
             if (lit) row->SetProperty("decorator", goldShine);
@@ -4298,7 +4304,7 @@ void DrawCourses(uint32_t joined, bool two) {
         SetProp("vote-name" + N(k), "left", std::to_string(left) + "dp");
         SetProp("vote-name" + N(k), "width", std::to_string(wide) + "dp");
         SetText("vote-name" + N(k), name(static_cast<uint32_t>(where) % picks)); // (dim: where they are, not voted yet)
-        SetClasses("vote-name" + N(k), v >= 0 ? (static_cast<int32_t>(k) == gold ? "vname t-lit" : "vname t-white") : "vname t-dim");
+        SetClasses("vote-name" + N(k), v >= 0 ? (lit ? "vname t-lit" : "vname t-white") : "vname t-dim");
         FitText("vote-name" + N(k), g_shape.exact && tag.empty() ? 10000 : wide, nameSize);
     }
     // 2 to 4 players: a card a player in place of the list and its one preview (doc 119).
@@ -4313,7 +4319,7 @@ void DrawCourses(uint32_t joined, bool two) {
             continue;
         }
         const uint32_t i = static_cast<uint32_t>(at[p]) % picks;
-        const bool voted = front_end::VoteOf(p) >= 0, lit = static_cast<int32_t>(p) == front_end::RoulettePlayer();
+        const bool voted = front_end::VoteOf(p) >= 0, lit = chosen(p);
         SetClasses("own" + id, "own pl p" + N(p + 1) + (lit ? " gold" : voted ? " lit" : "") + far(p));
         if (Rml::Element* panel = Find("own" + id)) {
             if (lit) panel->SetProperty("decorator", goldShine);
