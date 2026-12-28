@@ -10,7 +10,7 @@
 //     the plate on their own box. The pointer's A or the D-pad's focus presses keys, Y or Shift turns capitals on or
 //     off for everyone at once (the user, Dec 22: "everyone on screen would be fighting over" it), a real keyboard types too (into the last panel opened); Start is OK, B takes a letter back,
 //     then goes back to the list.
-// A tag remembers its player's last character, vehicle and drift: Characters & Vehicles starts on them, one A from done.
+// A tag remembers its player's last character, vehicle, drift and Mii (that also after races as someone else): Characters & Vehicles starts on them, one A from done.
 constexpr int kListRows = front_end::kListRows;
 struct TagState {
     std::string name;      // the tag ("" none)
@@ -68,9 +68,11 @@ void TagSet(uint32_t port, const std::string& name) {
             g_fe.card[port] = k.card;
             g_fe.slot[port] = k.slot;
             g_fe.drift[port] = k.drift;
+            // (Their Mii too, whoever they raced as last: it is where the chooser opens.)
+            g_mii[port] = {};
+            if (k.mii >= 0 && static_cast<uint32_t>(k.mii) < MiiListSize()) g_mii[port].index = k.mii;
             if (OnMiiCard(port)) {
-                g_mii[port] = {};
-                g_mii[port].index = k.mii >= 0 && static_cast<uint32_t>(k.mii) < MiiListSize() ? k.mii : 0;
+                g_mii[port].index = std::max(g_mii[port].index, 0);
                 g_mii[port].load = true;
             }
         }
@@ -94,7 +96,12 @@ void TagsKeepPicks() {
         if ((g_fe.joined >> p & 1u) == 0) continue;
         front_end_profiles::SetLast(PadKey(p), g_tags[p].name);
         if (!g_tags[p].name.empty()) {
-            front_end_profiles::SetPicks(g_tags[p].name, {true, g_fe.card[p], g_fe.slot[p], g_fe.drift[p], OnMiiCard(p) ? g_mii[p].index : -1});
+            // (Racing as someone else, the Mii they were last seen on; none this time: the one their name has.)
+            const int i = front_end_profiles::IndexOf(g_tags[p].name);
+            const int32_t had = i >= 0 ? front_end_profiles::All()[static_cast<size_t>(i)].picks.mii : -1;
+            const int32_t mii = g_mii[p].index >= 0 ? g_mii[p].index : had;
+            front_end_profiles::SetPicks(g_tags[p].name, {true, g_fe.card[p], g_fe.slot[p], g_fe.drift[p], mii});
+            if (mii != had) RT_LOGF("eight-view", "front end: player %u's name keeps Mii %d%c", p + 1, mii, 10);
         }
     }
     front_end_profiles::Save();

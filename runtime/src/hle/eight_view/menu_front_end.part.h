@@ -777,11 +777,12 @@ void CharsStep(uint32_t port, uint16_t now) {
         } else if (a && kCards[c].character == 0xFF) {
             Sfx(kSndCant, port);
         } else if (a && (c == kMiiCard || c == kMiiCardB)) {
-            // The Mii chooser: last time's Mii (or the first), loaded to show its name and face.
+            // The Mii chooser: last time's Mii (the first time the player's own number in the list, so they don't all
+            // start on the same one), loaded to show its name and face.
             MiiPick& m = g_mii[port];
             m.choosing = true;
             m.outfit = MiiOutfitOf(port);
-            if (m.index < 0 || static_cast<uint32_t>(m.index) >= MiiListSize()) m.index = 0;
+            if (m.index < 0 || static_cast<uint32_t>(m.index) >= MiiListSize()) m.index = static_cast<int32_t>(port % (ConsoleMiis() > 0 ? ConsoleMiis() : kGuestMiis));
             m.load = true;
             Sfx(kSndOk, port);
         } else if (a) {
