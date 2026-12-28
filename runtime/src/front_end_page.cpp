@@ -151,6 +151,7 @@ void* GuestToHostPtr(uint32_t addr, size_t len); // hle/gx: an EFB copy's destin
 #include "vr_file.h"
 namespace front_end_art {
 std::vector<uint8_t> ReadFile(const std::string& archive, std::string_view path);
+void Prepare(const char* archive);
 void Register(); // front_end_art.cpp
 }
 namespace front_end_font {
@@ -4826,6 +4827,12 @@ bool DrawRml(bool active) {
     if (g_doc == nullptr) {
         front_end_art::Register();
         front_end_movie::Register();
+        static bool s_prepared = false; // (the archives of the pages after Join)
+        if (!s_prepared) {
+            s_prepared = true;
+            front_end_art::Prepare("/Scene/UI/MenuSingle.szs");
+            front_end_art::Prepare("/Scene/UI/Race.szs");
+        }
         front_end_pointer::Register();
         if (const char* test = EnvSwitches::Get("MKW_TEST_FRONT_END_MOVIE")) {
             front_end_movie::SelfTest(test);
@@ -4851,6 +4858,7 @@ bool DrawRml(bool active) {
             g_doc2->Show();
         }
     }
+    if (front_end::Screen() == 1) front_end_movie::Ahead(); // (Characters: Courses is next)
     front_end_movie::Pump();
     FeedMouse(context);
     // dp: 1080 to the window's height at every shape, 4:3 the narrowest (doc 113, front_end_layout.h): each page

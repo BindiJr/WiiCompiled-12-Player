@@ -13,6 +13,7 @@ constexpr uint32_t kMovieCount = 10;
 constexpr uint32_t kArenaW = 336, kArenaH = 250;
 void Register();          // the movie:// textures and the decoding thread (once)
 void Want(uint32_t cups); // the cups (bits) whose movies play; the others keep their last frame
+void Ahead();             // decode every cup's first picture on that thread, for a course page about to come
 void Pump();              // on the RmlUi thread, each frame: the newest frames to their textures
 int CupOf(std::string_view source);
 void SelfTest(const char* dump); // MKW_TEST_FRONT_END_MOVIE: decode 60 frames, log the time; a path: write the last (RGBA)

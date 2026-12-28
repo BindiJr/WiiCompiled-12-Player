@@ -337,6 +337,7 @@ struct State {
     std::condition_variable wake;
     std::array<Movie, kMovieCount> movies;
     uint32_t want = 0;
+    uint32_t ahead = kCupCount; // the next cup whose first picture is decoded ahead (Ahead), the count: none
     bool stop = false;
     std::thread worker;
     bool started = false;
@@ -448,6 +449,22 @@ void Work() {
             m.due = std::max(m.due + kStep, now);
             soonest = std::min(soonest, m.due);
         }
+        // (Ahead: one first picture, then round again: the playing ones go first.)
+        if (s.ahead < kCupCount) {
+            const uint32_t cup = s.ahead++;
+            Movie& m = s.movies[cup];
+            if (!m.failed && m.front.empty()) {
+                lock.unlock();
+                bool ok = false;
+                {
+                    const std::lock_guard io(s.io);
+                    ok = Open(m, cup) && Next(m, true, rgba);
+                }
+                lock.lock();
+                if (ok) m.front.swap(rgba);
+            }
+            continue;
+        }
         s.wake.wait_for(lock, std::chrono::duration<double>(std::max(0.0, soonest - now)));
     }
 }
@@ -470,6 +487,16 @@ void Want(uint32_t cups) {
         s.want = cups;
         s.wake.notify_one();
     }
+}
+
+void Ahead() {
+    static bool s_done = false;
+    if (s_done) return;
+    s_done = true;
+    State& s = S();
+    const std::lock_guard lock(s.mutex);
+    s.ahead = 0;
+    s.wake.notify_one();
 }
 
 int CupOf(std::string_view source) {

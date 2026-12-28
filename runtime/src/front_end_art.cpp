@@ -16,9 +16,11 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 extern "C" const char* DVDResolveHostPathForTest(const char* dvdPath); // hle/storage/dvd.cpp
@@ -237,23 +239,37 @@ std::optional<Image> DecodeTpl(const Bytes& d) {
     return img;
 }
 
-std::map<std::string, std::shared_ptr<Bytes>, std::less<>> g_archives;
+struct ArchiveSlot {
+    std::once_flag read;
+    Bytes bytes;
+};
+std::mutex g_archivesMutex; // the map only: a slot stays where it is
+std::map<std::string, ArchiveSlot, std::less<>> g_archives;
 std::map<std::string, std::shared_ptr<Image>, std::less<>> g_images;
 
 const Bytes* Archive(const std::string& discPath) {
-    if (const auto it = g_archives.find(discPath); it != g_archives.end()) {
-        return it->second.get();
+    ArchiveSlot* slot;
+    {
+        const std::lock_guard lock(g_archivesMutex);
+        slot = &g_archives[discPath];
     }
-    auto bytes = std::make_shared<Bytes>();
-    if (const char* host = DVDResolveHostPathForTest(discPath.c_str())) {
-        std::ifstream f(host, std::ios::binary);
-        *bytes = Yaz0Decode(Bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()));
-    }
-    RT_LOGF("front-end", "art: %s %s (%zu bytes)%c", discPath.c_str(), bytes->empty() ? "not read" : "read", bytes->size(), 10);
-    return g_archives.emplace(discPath, std::move(bytes)).first->second.get();
+    std::call_once(slot->read, [&] { // (someone else reading it: wait for the rest)
+        if (const char* host = DVDResolveHostPathForTest(discPath.c_str())) {
+            std::ifstream f(host, std::ios::binary);
+            slot->bytes = Yaz0Decode(Bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()));
+        }
+        RT_LOGF("front-end", "art: %s %s (%zu bytes)%c", discPath.c_str(), slot->bytes.empty() ? "not read" : "read", slot->bytes.size(), 10);
+    });
+    return &slot->bytes;
 }
 
 } // namespace
+
+// Read an archive ahead on its own thread, for a page that comes later: read as the page opened, it held the picture
+// (Race.szs for Screens up to 1.8 s from a cold disk, MenuSingle.szs for Characters 14 ms).
+void Prepare(const char* archive) {
+    std::thread([disc = std::string(archive)] { (void)Archive(disc); }).detach();
+}
 
 // A file inside a disc archive: ReadFile("/Scene/UI/Font.szs", "kart_kanji_font.brfnt"), or empty.
 std::vector<uint8_t> ReadFile(const std::string& archive, std::string_view path) {
