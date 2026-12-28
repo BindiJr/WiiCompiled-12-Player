@@ -1428,13 +1428,9 @@ std::string WhoText(uint32_t p) {
 }
 
 
-// The pad picture for a port: the GameCube pad for GameCube pads, the keyboard and the bridge pads with none;
-// the Classic Controller for any other gamepad.
-const char* PadArt(uint32_t port) {
-    const s32 index = PADGetIndexForPort(port);
-    SDL_Gamepad* gamepad = index >= 0 ? PADGetSDLGamepadForIndex(static_cast<u32>(index)) : nullptr;
-    return gamepad == nullptr || PAD_HLE_IsGameCubePad(gamepad) ? "tt_gccon_body" : "tt_clacon_body";
-}
+// The pad picture on Join and Screens: the GameCube pad for everyone, whatever they hold (the user, Dec 27): it is what the
+// game takes them all for. (A Wii Remote joins on the game's own connect page, with its own pictures, not here.)
+constexpr const char* kPadArt = "game://Scene/UI/MenuMulti.szs/pad_recognize/timg/tt_gccon_body.tpl";
 
 // Every shown button, card and tile takes the mouse at its middle: nothing lies over it, wherever this window's shape
 // has it. Logged once a page.
@@ -1874,7 +1870,6 @@ void DrawJoinBoxes(uint32_t joined) {
         SetProp("jbw" + n, "image-color", HexRgb(set[0][0], set[0][1], set[0][2]));
         SetProp("jbl" + n, "image-color", HexRgb(set[2][0], set[2][1], set[2][2]));
         SetProp("jbin" + n, "decorator", StripesFor(set[1], in ? shift : 0.0));
-        SetSrc("art" + n, std::string("game://Scene/UI/MenuMulti.szs/pad_recognize/timg/") + (in ? PadArt(static_cast<uint32_t>(p)) : "tt_gccon_body") + ".tpl");
         SetProp("art" + n, "image-color", in ? std::string("#ffffff") : std::string("#323232"));
         const uint32_t since = s_frame - s_joinedAt[p];
         const double flash = in && since < 8 ? 1.0 - since / 8.0 : 0.0;
@@ -3327,7 +3322,7 @@ void DrawPanels(uint32_t joined, bool tvs) {
                 SetText("pbn" + N(p), tag);
                 FitText("pbn" + N(p), static_cast<int>(size) - 24, size == 124 ? 30.0f : 38.0f);
             }
-            SetSrc("pbf" + N(p), tvs ? std::string("game://Scene/UI/MenuMulti.szs/pad_recognize/timg/") + PadArt(p) + ".tpl" : FaceSrc(p));
+            SetSrc("pbf" + N(p), tvs ? std::string(kPadArt) : FaceSrc(p));
         }
     }
     for (uint32_t p = 0; p < 12; ++p) {
