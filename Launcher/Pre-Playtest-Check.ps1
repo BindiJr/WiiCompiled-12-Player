@@ -523,7 +523,7 @@ $cases = @(
     @{ Name = 'FETAG12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_FRONT_END_TAGS = (Join-Path $env:TEMP 'mkw-check-name-tags-12.txt'); MKW_TEST_RESULTS_PAGES = '2' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 240; Until = 'results: pages captured'
        Write = @((Join-Path $env:TEMP 'mkw-check-name-tags-12.txt'), $tags12)
-       Expect = @('front end: name tags: 11 loaded', 'results row \d+: counted from 0 to \d+ in \d+ frames') + @(1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12 | ForEach-Object { "name tag: player $_ on chara_name"; "name tag: player $_ on player_name" }); Forbid = @('name tag: player 5 on', 'NOT saved') }
+       Expect = @('front end: name tags: 11 loaded', 'results row \d+: counted from 0 by \d+, coins \d+, to \d+ in \d+ frames') + @(1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12 | ForEach-Object { "name tag: player $_ on chara_name"; "name tag: player $_ on player_name" }); Forbid = @('name tag: player 5 on', 'NOT saved') }
     # The Players screen (doc 115 section 7.3): 12 cursors, 40 made-up names in files of the check's own
     # (New-PlayersFixture.ps1): pages, a rename, a delete, a name brought back, every refusal, and everyone's B at once.
     # PLAYERS2: the same on two TVs. PLAYERSDROP: a controller gone in the middle of a rename. PLAYERSIDLE: a rename and the
