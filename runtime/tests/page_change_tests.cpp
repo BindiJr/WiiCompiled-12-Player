@@ -51,6 +51,12 @@ void Rows() {
     // Join: a box level with Go, its name plate below Go's edge; the rules' summary, three lines under each other.
     r = RowsOf({{119, 384, 220, 220}, {139, 530, 180, 50}, {1213, 372, 570, 152}, {1161, 168, 680, 84}, {1161, 252, 680, 50}, {1161, 302, 680, 50}, {1243, 562, 512, 134}}, rows);
     Require(rows == 3 && r[0] == 1 && r[1] == 1 && r[2] == 1 && r[3] == 0 && r[4] == 0 && r[5] == 0 && r[6] == 2, "a plate goes with its box, a text as one");
+    // Courses: the big picture, its name under it, and the list of votes beside both.
+    r = RowsOf({{38, 604, 400, 150}, {38, 760, 400, 57}, {458, 604, 690, 38}, {458, 644, 690, 38}, {458, 684, 690, 38}, {458, 724, 690, 38}, {458, 764, 690, 38}, {458, 804, 690, 38}}, rows);
+    Require(rows == 1, "the list of votes goes as one");
+    // Two rules stay apart, the focused one's choice grown to within 4 of the next.
+    r = RowsOf({{100, 150, 400, 66}, {700, 142, 220, 82}, {100, 228, 400, 66}, {700, 228, 200, 66}, {500, 213, 1200, 3}}, rows);
+    Require(rows == 2, "two rules stay two rows");
     r = RowsOf({}, rows);
     Require(rows == 0 && r.empty(), "nothing");
 }

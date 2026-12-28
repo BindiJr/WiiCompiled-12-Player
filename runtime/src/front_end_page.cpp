@@ -4495,9 +4495,10 @@ void Animate(const std::string& id, AnimKind kind, float slide = 0, float wait =
     Anim a{target, nullptr, kind, NowFrames(), slide, wait, outClass};
     // (No light for the focus frame, a plate only, a player's row, whose parts have ids of their own, or a course row:
     // grown as one piece, a light as wide as the row drew its name a second time, well off the first.)
+    // (Nor for Back: its parts are placed by its id, so the copy drew its word over the arrow.)
     // (A course or an arena has its light over its whole tile instead, on OK: .wash. Nor for a vote's row or card.)
     const bool tile = id.rfind("course", 0) == 0 || id.rfind("arena", 0) == 0;
-    const bool light = !tile && id != "fr" && id != "prev" && id.rfind("row", 0) != 0 && id.rfind("tcard", 0) != 0 && id.rfind("vote", 0) != 0 && id.rfind("own", 0) != 0;
+    const bool light = !tile && id != "back" && id != "fr" && id != "prev" && id.rfind("row", 0) != 0 && id.rfind("tcard", 0) != 0 && id.rfind("vote", 0) != 0 && id.rfind("own", 0) != 0;
     if (tile && kind == kAnimOk) {
         Rml::ElementPtr wash = target->GetOwnerDocument()->CreateElement("div");
         wash->SetClass("wash", true);

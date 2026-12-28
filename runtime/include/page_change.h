@@ -53,7 +53,7 @@ struct Box {
 // goes with it, and so does one level with a low item (a rule's line, its name and its choices). Low items one right under
 // the other (a text's lines, a cup's name under its picture, a list) go as one, as the original's course list does.
 inline std::vector<int> RowsOf(const std::vector<Box>& items, int& rows) {
-    constexpr float kEdge = 14.0f, kLow = 170.0f, kSameRow = 24.0f, kLine = 60.0f, kTouch = 6.0f;
+    constexpr float kEdge = 14.0f, kLow = 170.0f, kSameRow = 24.0f, kLineMin = 30.0f, kLine = 60.0f, kTouch = 7.0f;
     std::vector<size_t> order(items.size());
     std::iota(order.begin(), order.end(), size_t{0});
     std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return items[a].w * items[a].h > items[b].w * items[b].h; });
@@ -75,16 +75,17 @@ inline std::vector<int> RowsOf(const std::vector<Box>& items, int& rows) {
         if (best == i) roots.push_back(i);
     }
     std::stable_sort(roots.begin(), roots.end(), [&](size_t a, size_t b) { return items[a].y < items[b].y; });
-    std::vector<int> row(items.size(), 0);
+    std::vector<int> row(items.size(), -1);
     rows = 0;
     float top = -1e9f;
     for (size_t k = 0; k < roots.size(); ++k) {
         const Box& b = items[roots[k]];
         int under = -1;
-        for (size_t j = 0; j < k && under < 0; ++j) {
-            const Box& o = items[roots[j]];
+        for (size_t j = 0; j < items.size() && under < 0; ++j) {
+            if (row[root[j]] < 0) continue;
+            const Box& o = items[j];
             const float gap = b.y - (o.y + o.h);
-            if (std::min(b.h, o.h) <= kLine && std::max(gap, -gap) <= kTouch && b.x < o.x + o.w && o.x < b.x + b.w) under = row[roots[j]];
+            if (std::min(b.h, o.h) >= kLineMin && std::min(b.h, o.h) <= kLine && std::max(gap, -gap) <= kTouch && b.x < o.x + o.w && o.x < b.x + b.w) under = row[root[j]];
         }
         if (under < 0 && b.y - top > kSameRow) {
             ++rows;
