@@ -23,6 +23,7 @@
 #include "env_switches.h"
 #include "front_end_layout.h"
 #include "front_end_pointer.h"
+#include "page_change.h"
 #include "settings_scale.h"
 #include "runtime_log.h"
 
@@ -4460,7 +4461,11 @@ struct Anim {
     bool wash = false; // the light is a course's .wash: it stays the tile's size
 };
 std::vector<Anim> g_anims;
-float NowFrames() { return static_cast<float>(SDL_GetTicks()) * 0.06f; }
+uint32_t g_draws = 0;
+float NowFrames() { // (every frame saved as a picture, MKW_CAPTURE_FRAMES: by drawn frames, so each step is in one)
+    static const bool s_counted = EnvSwitches::Get("MKW_CAPTURE_FRAMES") != nullptr;
+    return s_counted ? static_cast<float>(g_draws) : static_cast<float>(SDL_GetTicks()) * 0.06f;
+}
 
 void EndAnim(Anim& a) {
     if (a.light != nullptr && a.light->GetParentNode() != nullptr) {
@@ -4565,13 +4570,17 @@ void StepAnims() {
     std::erase_if(g_anims, [](const Anim& a) { return a.target == nullptr; });
 }
 
+#include "front_end_page_change.part.h"
+
 // The title and the band during a page change: the old page's words stay and fade out with it, the new page's fade in
 // with it (as the game's band texts, measured with the slides above).
 float g_pageChangeAt = -1000;
 bool TextFrozen(const std::string& id) {
+    if (PageRows()) return (id == "title" || id == "band") && g_change.phase == PageChange::kOut;
     return (id == "title" || id == "band") && NowFrames() - g_pageChangeAt < kPageOutFrames;
 }
 void StepPageTexts() {
+    if (PageRows()) return StepPageRows();
     const float f = NowFrames() - g_pageChangeAt;
     const float in = kPageOutFrames + kPageGapFrames;
     float opacity = 1.0f;
@@ -4621,20 +4630,26 @@ void Watch(uint32_t joined) {
     if (back) {
         Animate("back", kAnimOk);
     }
+    static bool s_rules = false; // (Rules opened or closed: a page change, its first focus no move)
+    if (PageRows() && screen == g_seen.screen && s_rules != front_end::RulesOpen()) {
+        if (!front_end::RulesOpen()) Animate("back", kAnimOk);
+        g_seen.focusId.clear();
+    }
+    s_rules = front_end::RulesOpen();
     if (screen != g_seen.screen) {
         // The page change (doc 108 fix 2): the old page slides off one side, then the new one in from the other
         // (forward: out to the left, in from the right; back: the other way). When our page first shows, only the in.
         static const char* const kScreens[9] = {"lobby", "chars", "courses", "panels", "panels", "twist", "ctable", "ctable", "twist"};
         const float dir = g_seen.screen < 0 || g_seen.screen >= 5 && screen != 0 || PageOrder(screen) > PageOrder(g_seen.screen) ? 1.0f : -1.0f; // (Cup is over to the next cup: on)
         float wait = 0;
-        if (g_seen.screen >= 0 && std::strcmp(kScreens[g_seen.screen % 9], kScreens[screen % 9]) != 0) {
+        if (!PageRows() && g_seen.screen >= 0 && std::strcmp(kScreens[g_seen.screen % 9], kScreens[screen % 9]) != 0) {
             const std::string old = kScreens[g_seen.screen % 9];
             SetClass("page", ("out-" + old).c_str(), true);
             Animate(old, kAnimPageOut, -dir * PageSlide(), 0, "out-" + old);
             wait = kPageOutFrames + kPageGapFrames;
             g_pageChangeAt = now;
         }
-        Animate(kScreens[screen % 9], kAnimPageIn, dir * PageSlide(), wait);
+        if (!PageRows()) Animate(kScreens[screen % 9], kAnimPageIn, dir * PageSlide(), wait);
         g_seen.screen = screen;
         g_seen.focusId.clear();
         for (uint32_t p = 0; p < 12; ++p) {
@@ -4755,6 +4770,7 @@ bool DrawRml(bool active) {
         if (g_doc != nullptr) {
             g_anims.clear();
             g_seen = {};
+            g_change = {};
             g_doc->Close(); // (closed, aurora skips RmlUi's pass again)
             g_ids.clear();
             g_doc = nullptr;
@@ -4805,6 +4821,9 @@ bool DrawRml(bool active) {
     const uint32_t joined = front_end::Joined();
     const uint32_t count = static_cast<uint32_t>(std::popcount(joined));
     const uint32_t screen = front_end::Screen();
+    ++g_draws;
+    if (PageRows()) BeginPageRows();
+    const bool held = PageHeld(); // (the page as it was, going out)
     Rml::ElementDocument* const main = g_doc;
     for (uint32_t tv = 0; tv < (g_doc2 != nullptr ? 2u : 1u); ++tv) {
         g_doc = tv == 0 ? main : g_doc2;
@@ -4817,20 +4836,23 @@ bool DrawRml(bool active) {
             s_width[tv] = g_shape.width;
             RT_LOGF("front-end", "front end: page: TV %u is %d dp wide (%d x %d)%c", tv + 1, g_shape.width, size.x, size.y, 10);
         }
-        SetClass("page", "on-lobby", screen == 0);
-        SetClass("page", "on-chars", screen == 1);
-        SetClass("page", "on-courses", screen == 2);
-        SetClass("page", "on-teams", screen == 3);
-        SetClass("page", "on-tvs", screen == 4);
-        SetClass("page", "on-twist", screen == 5 || screen == 8);
-        if (screen != g_seen.screen || screen == 8) SetClass("page", "sudden", screen == 8);
-        SetClass("page", "on-ctable", screen == 6 || screen == 7);
+        if (!held) SetClass("page", "on-lobby", screen == 0);
+        if (!held) SetClass("page", "on-chars", screen == 1);
+        if (!held) SetClass("page", "on-courses", screen == 2);
+        if (!held) SetClass("page", "on-teams", screen == 3);
+        if (!held) SetClass("page", "on-tvs", screen == 4);
+        if (!held) SetClass("page", "on-twist", screen == 5 || screen == 8);
+        if (PageRows() ? !held && (screen == 5 || screen == 8) : screen != g_seen.screen || screen == 8) SetClass("page", "sudden", screen == 8);
+        if (!held) SetClass("page", "on-ctable", screen == 6 || screen == 7);
         // (No Back where it does nothing: the twist, the standings and the night's end go on by themselves or by A.)
         const bool backShown = screen < 5 || (screen == 7 && !front_end::NightNow().over);
-        SetClass("back", "hide", !backShown);
-        SetClass("back-shadow", "hide", !backShown);
+        if (!PageRows() || g_change.phase != PageChange::kOut) { // (it goes and comes between the two pages)
+            SetClass("back", "hide", !backShown);
+            SetClass("back-shadow", "hide", !backShown);
+        }
         DrawAsk();
-        if (screen == 0) {
+        if (held) {
+        } else if (screen == 0) {
             DrawLobby(joined, count);
         } else if (screen == 1) {
             // (MKW_PERF_STATS: our part of the page's frame, apart from RmlUi's layout and drawing.)
@@ -4896,14 +4918,15 @@ bool DrawRml(bool active) {
         }
         const uint32_t bit = 1u << (screen * 2 + tv);
         static const char* const kNames[8] = {"lobby", "characters", "courses", "teams", "screens", "twist", "standings", "cup over"};
-        if (s_frames == 20 && screen < 8 && (s_checked & bit) == 0) {
+        const bool still = !PageRows() || g_change.phase == PageChange::kNone;
+        if ((PageRows() ? s_frames >= 20 && still : s_frames == 20) && screen < 8 && (s_checked & bit) == 0) {
             s_checked |= bit;
             CheckTextFits(kNames[screen]);
         }
         DrawCountdown(tv == 0);
         static uint32_t s_clicked = 0, s_noAsk = 0;
         if (tv == 0) s_noAsk = front_end::AskNow().open ? 0 : s_noAsk + 1;
-        if (tv == 0 && s_frames >= 40 && screen < 8 && (s_clicked & bit) == 0 && s_noAsk > 5) { // (the question gone, the page laid out without it) // (the page has slid in: about 25 frames)
+        if (tv == 0 && s_frames >= 40 && still && screen < 8 && (s_clicked & bit) == 0 && s_noAsk > 5) { // (the question gone, the page laid out without it) // (the page has slid in: about 25 frames)
             s_clicked |= bit;
             CheckClicks(kNames[screen]);
         }
@@ -4918,7 +4941,7 @@ bool DrawRml(bool active) {
         if (tv == 0 && screen < 8) TestResize(screen, kNames[screen]);
         static uint32_t s_rules = 0; // (the rules, over Join: their own check, once)
         if (tv == 0 && s_rules < 40) {
-            s_rules = screen == 0 && front_end::RulesOpen() ? s_rules + 1 : 0;
+            s_rules = screen == 0 && front_end::RulesOpen() && still ? s_rules + 1 : 0;
             if (s_rules == 40) {
                 CheckTextFits("rules");
                 CheckClicks("rules");

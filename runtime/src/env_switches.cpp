@@ -115,6 +115,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_FRONT_END_MODEL_COPIES", Tier::Kill}, // (on by default: 0 players on one character share its model)
     {"MKW_FRONT_END_MODEL_LAYOUT", Tier::OptIn},
     {"MKW_FRONT_END_PADWAIT", Tier::OptIn},
+    {"MKW_FRONT_END_PAGE_ROWS", Tier::Kill}, // (on by default: 0 a page slides as one, not a row at a time, doc 108)
     {"MKW_FRONT_END_PLAYERS", Tier::OptIn},
     {"MKW_FRONT_END_PODIUM", Tier::Kill}, // (on by default: 0 no award ceremony after a cup, doc 116)
     {"MKW_FRONT_END_TEAMS", Tier::OptIn},

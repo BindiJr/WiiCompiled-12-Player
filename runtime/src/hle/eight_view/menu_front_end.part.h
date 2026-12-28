@@ -35,6 +35,7 @@
 #include <functional>
 
 #include "../../front_end_pointer.h"
+#include "page_change.h"
 #include "../../front_end_profiles.h"
 #include "../cup_twist.h"
 #include "cup_score.h"
@@ -2191,9 +2192,9 @@ constexpr uint16_t kA = PAD_BUTTON_A, kB = PAD_BUTTON_B, kUp = PAD_BUTTON_UP, kD
 constexpr DemoHold kDemo[] = {
     {0, 40, 0, 4, kA}, {0, 52, 1, 4, kA}, {0, 64, 2, 4, kA}, {0, 76, 3, 4, kA}, {0, 88, 4, 4, kA}, {0, 100, 5, 4, kA},
     {0, 56, 0, 48, 0, 70, -6}, {0, 106, 0, 14, 0, 0, -70}, {0, 130, 0, 4, kA}, // (the stick: to Go, down to Change rules)
-    {0, 138, 0, 62, kDown}, {0, 230, 0, 35, kUp}, {0, 290, 0, 4, kUp}, {0, 320, 0, 4, kRight}, {0, 350, 0, 4, kLeft},
-    {0, 380, 1, 4, kUp}, {0, 410, 1, 4, kRight}, {0, 440, 1, 4, kLeft}, {0, 460, 0, 4, kB}, {0, 480, 0, 4, kStart},
-    {0, 492, 0, 4, kA}, {1, 3, 0, 4, kA}, // (A again after Start, and on the page coming in: both dropped, doc 108 fix 1)
+    {0, 178, 0, 62, kDown}, {0, 270, 0, 35, kUp}, {0, 330, 0, 4, kUp}, {0, 360, 0, 4, kRight}, {0, 390, 0, 4, kLeft},
+    {0, 420, 1, 4, kUp}, {0, 450, 1, 4, kRight}, {0, 480, 1, 4, kLeft}, {0, 500, 0, 4, kB}, {0, 560, 0, 4, kStart},
+    {0, 572, 0, 4, kA}, {1, 3, 0, 4, kA}, // (A again after Start, and on the page coming in: both dropped, doc 108 fix 1)
     {1, 30, 0, 35, kRight}, {1, 32, 1, 4, kDown}, {1, 34, 2, 4, kLeft}, {1, 50, 3, 4, kDown}, {1, 52, 4, 4, kRight},
     {1, 54, 5, 4, kDown}, {1, 90, 0, 4, kA}, {1, 100, 1, 4, kA}, {1, 110, 2, 4, kA}, {1, 130, 0, 4, kRight},
     {1, 145, 0, 4, kRight}, {1, 165, 0, 4, kA}, {1, 185, 0, 4, kRight}, {1, 205, 0, 4, kA}, {1, 235, 0, 4, kB},
@@ -2268,7 +2269,8 @@ void DemoPads(PADStatus* statuses) {
     }
     for (const DemoHold& d : kDemo) {
         if (s_tags && d.screen == kScreenLobby) continue;
-        if (d.screen == g_fe.screen && at >= d.frame && at < d.frame + d.frames) {
+        const uint32_t from = d.frame + (d.screen != kScreenLobby && d.frame >= 30 ? page_change::kChangeFrames - 25 : 0); // (once the page is in)
+        if (d.screen == g_fe.screen && at >= from && at < from + d.frames) {
             statuses[d.port].button |= d.buttons;
             if (d.stickX != 0 || d.stickY != 0) statuses[d.port].stickX = d.stickX, statuses[d.port].stickY = d.stickY;
         }
@@ -2943,9 +2945,14 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         if (CupScreen() && !waiting && !PageChanging()) CupPagesStep();
         else if (CupScreen() && waiting) --g_fe.screenFrames; // (a controller gone: the page's time stands still)
         // A new page: presses wait while the old page goes out and the new one comes in.
-        if (static_cast<int32_t>(g_fe.screen) != g_fe.shownScreen) {
-            g_fe.shownScreen = static_cast<int32_t>(g_fe.screen);
-            g_fe.hold = kPageChangeHold;
+        // (A row at a time, page_change.h: Join and Rules change the same way, and it takes the original's time.)
+        static const bool s_rows = EnvU("MKW_FRONT_END_PAGE_ROWS", 1) != 0;
+        static uint32_t s_holdFrom = kPageChangeHold;
+        const int32_t shown = static_cast<int32_t>(g_fe.screen) + (s_rows && g_fe.screen == kScreenLobby && g_fe.rulesOpen ? 100 : 0);
+        if (shown != g_fe.shownScreen) {
+            s_holdFrom = s_rows && g_fe.shownScreen >= 0 ? page_change::kChangeFrames : kPageChangeHold;
+            g_fe.shownScreen = shown;
+            g_fe.hold = s_holdFrom;
         } else if (g_fe.hold > 0 && !waiting) {
             --g_fe.hold;
             // Test pictures of the first page change mid-slide (MKW_TEST_FRONT_END with MKW_CAPTURE_DIR): the lobby
@@ -2953,7 +2960,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             // land a few frames either side.)
             static uint32_t s_slideShots = 0;
             if (g_fe.testStart > 0 && g_fe.visits == 1 && s_slideShots < 2 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr &&
-                (g_fe.hold == kPageChangeHold - 6 || g_fe.hold == 6)) {
+                (g_fe.hold == s_holdFrom - 6 || g_fe.hold == 6)) {
                 FrameCaptureNamed(g_fe.hold == 6 ? "fe-slide-in" : "fe-slide-out");
                 ++s_slideShots;
             }
