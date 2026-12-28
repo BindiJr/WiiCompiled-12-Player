@@ -228,8 +228,9 @@ int main() {
                         const Rect what{q.x, q.w, q.count, cups};
                         const int end = q.x + q.count * (q.w + q.gap) - q.gap;
                         if (q.count != std::min(cups, kTableSquares) || q.x < c.name + 60 || end > (words ? c.words : c.points - NightColumns::kPointsW)) Fail("the night's squares: their room", width, cups, what);
-                        if (!q.tally && (q.w < kNightSquareLeast || q.text < 21.0f)) Fail("the night's squares: too small for a place", width, cups, what);
-                        if (at.tableW == 1190 && !words && q.tally != (cups > 12)) Fail("the night's squares: 12 with places at 16:9", width, cups, what);
+                        if (!q.tally && (q.w < std::min(NightSquareLeast(cups), low + 4) || q.text < 21.0f)) Fail("the night's squares: too small for a place", width, cups, what);
+                        if (at.tableW == 1190 && !words && q.tally != (cups > 8)) Fail("the night's squares: 8 with places at 16:9", width, cups, what);
+                        if (cups <= 5 && !words && q.tally) Fail("the night's squares: 5 with places at every shape", width, cups, what);
                         if (c.points - 60 < c.name || c.right > c.cups - NightColumns::kCupsW || q.w < 1) Fail("the night's squares: the columns", width, cups, what);
                     }
                 }

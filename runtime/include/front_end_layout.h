@@ -1101,9 +1101,11 @@ constexpr NightColumns NightColumnsFor(int tableW, bool withVr = false) {
     return c;
 }
 // The same with every cup of the night as a square in the rows (the user, Dec 28), in place of the last race's VR: the points (or
-// words) move next to the cups, the squares have the width between them and the names. While a square can stay kNightSquareLeast
+// words) move next to the cups, the squares have the width between them and the names. While a square can stay NightSquareLeast
 // wide, one a cup with its place; more cups than that: only the cups won, lit, side by side from the left, a tally.
-constexpr int kNightSquareLeast = 33; // ("12" at 23 px of 1080 lines)
+// (A long night's places only while they stay large, from a couch: 8 cups at 16:9, 9 are the tally. A short one's down to "12" at 23 px of
+// 1080 lines: 5 cups at 4:3.)
+constexpr int NightSquareLeast(int cups) { return cups > 8 ? 48 : 33; }
 constexpr int kTableSquares = 32;     // (a row's: that many cups won by one player)
 constexpr NightColumns NightSquareColumnsFor(int tableW) {
     NightColumns c = NightColumnsFor(tableW);
@@ -1125,7 +1127,7 @@ constexpr NightSquares NightSquaresFor(int tableW, int low, int cups, int most, 
     const int end = (words ? c.words : c.points - NightColumns::kPointsW) - 12;
     const int room = end - c.name - std::min(156, (end - c.name) / 2); // (the names keep that much)
     NightSquares s;
-    s.tally = (room + s.gap) / std::max(cups, 1) - s.gap < kNightSquareLeast;
+    s.tally = (room + s.gap) / std::max(cups, 1) - s.gap < NightSquareLeast(cups);
     s.count = std::clamp(s.tally ? most : cups, 0, kTableSquares);
     if (s.count == 0) return s;
     const int pitch = (room + s.gap) / s.count;
