@@ -1076,6 +1076,20 @@ constexpr EndColumns EndColumnsFor(int tableW, bool withVr) {
     if (NarrowTable(tableW)) return {580 * tableW / 930, 706 * tableW / 930, 869 * tableW / 930, 0, 869 * tableW / 930 + 7};
     return {at(682), at(810), at(988), at(1112), at(1112) + 7};
 }
+// A number and the word after it ("2 cups", "58 pts"), in boxes of one height: the number's ink ends at `edge` and the word's
+// starts at `from` whatever their sizes and letters (a 1 has more room beside it than a 0), both standing on one line (a line
+// centres each size on itself: a smaller word would hang above the number's feet).
+struct FontInk {
+    float left = 0, right = 0; // the word's clear room before its ink, the number's after its own (shares of their sizes)
+    float feet = 0;            // how far below a line's middle letters stand (a share of their size)
+};
+struct NumberWord {
+    int edge, from, down; // the number's box's right edge, the word's left edge, how much lower the word's box is
+};
+constexpr int Nearest(float v) { return static_cast<int>(v < 0 ? v - 0.5f : v + 0.5f); }
+constexpr NumberWord NumberWordAt(int edge, int from, float number, float word, const FontInk& ink) {
+    return {edge + Nearest(ink.right * number), from - Nearest(ink.left * word), Nearest((number - word) * ink.feet)};
+}
 // The night is over: across a row past the name, what ordered those level on cups (points, or words), then the cups, big.
 constexpr int kNightGap = 16; // (between those who won a cup and those who didn't)
 struct NightColumns {

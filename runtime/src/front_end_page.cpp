@@ -155,6 +155,8 @@ std::vector<uint8_t> ReadFile(const std::string& archive, std::string_view path)
 void Register(); // front_end_art.cpp
 }
 namespace front_end_font {
+float Feet();
+float ClearRoom(char c, bool after);
 bool Registered(); // front_end_font.cpp: the game's font is RmlUi's (keeps that file linked)
 bool RasterText(std::string_view text, float inkH, int w, int h, std::vector<float>& cover, std::vector<float>& fill);
 }
@@ -3429,12 +3431,31 @@ std::string NightName(const cup_score::Player& p, bool here) {
     return here && front_end::CardOf(p.port) == p.card ? WhoText(p.port) : std::string(kCardArt[p.card % kCardCount].name);
 }
 // A text in a row (or on a plate): its box, its line the box's height, its size.
-void PlaceText(const std::string& id, int x, int w, int h, float size, const char* cls, const std::string& text) {
-    SetBox(id, x, -2, std::max(w, 10), h);
+void PlaceText(const std::string& id, int x, int w, int h, float size, const char* cls, const std::string& text, int y = -2) {
+    SetBox(id, x, y, std::max(w, 10), h);
     SetProp(id, "line-height", std::to_string(h) + "dp");
     SetClasses(id, cls);
     SetText(id, text);
     FitText(id, w, size);
+}
+// The size a text is drawn at: FitText's, once it has settled.
+float SizeOf(const std::string& id, float base) {
+    Rml::Element* const e = Find(id);
+    return e == nullptr || e->GetAttribute<Rml::String>("data-fit", "").empty() ? base : e->GetComputedValues().font_size() / Dp();
+}
+// A number and its word in a row (NumberWordAt): the number's right edge, the word's left one, each one's room.
+struct PairText {
+    std::string id, classes, text;
+    int at, room;
+    float size;
+};
+void PlacePair(const PairText& number, const PairText& word, int h) {
+    using namespace front_end_layout;
+    const FontInk ink{front_end_font::ClearRoom(word.text.empty() ? '0' : word.text.front(), false),
+                      front_end_font::ClearRoom(number.text.empty() ? '0' : number.text.back(), true), front_end_font::Feet()};
+    const NumberWord to = NumberWordAt(number.at, word.at, SizeOf(number.id, number.size), SizeOf(word.id, word.size), ink);
+    PlaceText(number.id, to.edge - number.room, number.room, h, number.size, number.classes.c_str(), number.text);
+    PlaceText(word.id, to.from, word.room, h, word.size, word.classes.c_str(), word.text, to.down - 2);
 }
 
 // The question before a cup or the night ends early (menu_front_end_early.part.h): what happens, from the night as it would be.
@@ -3809,7 +3830,7 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
         const int big = nightEnd ? t.coins : t.total;
         const std::string unit = nightEnd ? (big == 1 ? "cup" : "cups") : big == 1 ? "pt" : "pts";
         int unitAt = c.side ? right - c.unitW : c.inset + (c.totalText > 0 ? static_cast<int>(std::to_string(big).size()) * static_cast<int>(c.totalText) * 58 / 100 + 12 : 0);
-        const int drop = static_cast<int>(c.totalText - c.unitText) * 30 / 100; // (both on one line at their feet)
+        const int drop = Nearest((SizeOf("cdO" + n, c.totalText) - SizeOf("cdU" + n, c.unitText)) * front_end_font::Feet()); // (both on one line at their feet)
         put("cdO" + n, c.side ? unitAt - 8 - c.numberW : c.inset, c.totalY, c.side ? c.numberW : unitAt - 6 - c.inset, c.totalH, c.totalText, ((c.side ? "cr " : "cl ") + how).c_str(), std::to_string(big));
         if (Rml::Element* e = Find("cdO" + n); !c.side && e != nullptr && e->IsVisible(true)) { // (from the card's left edge, the unit right after it)
             const int width = Rml::ElementUtilities::GetStringWidth(e, std::to_string(big));
@@ -3957,13 +3978,11 @@ void DrawTable(bool over) {
         SetClass("cuR" + n, "hide", i >= count || cards);
         if (i >= count || cards) continue;
         const TableRow& t = rows[static_cast<size_t>(i)];
-        // (`out`: a larger row is wider, its pieces stay where the others' are; `grown`: how far its last column's words start sooner, to
-        // end where the others' do. What ordered them, before the cups, stays small.)
+        // (`out`: a larger row is wider, its pieces stay where the others' are. What ordered them, before the cups, stays small.)
         const int h = over && t.live ? size.win : nightEnd && t.coins > 0 ? size.cup : size.low;
         const int out = h == size.low ? 0 : t.live ? kWinnerOut : kCupOut;
         const int more = 100 * h / size.low - 100; // (% larger, up to 25: the place, face and tag closer together by it)
         const float small = static_cast<float>(size.low) / 56.0f, k = static_cast<float>(h) / 56.0f;
-        const auto grown = [&](int wide) { return static_cast<int>(static_cast<float>(wide) * (k - small)); };
         if (gapped && i == withCups) top += kNightGap;
         SetBox("cuR" + n, at.x - out, top, w + 2 * out, h);
         top += h + 6;
@@ -3980,9 +3999,10 @@ void DrawTable(bool over) {
         const bool rate = rated != nullptr && !(nightEnd && number == 0 && t.words != nullptr); // (a narrow table: sudden death's words are there)
         for (const char* id : {"cuX", "cuY", "cuZ"}) SetClass(id + n, "hide", !rate || (id[2] == 'Y' && number == 0) || (id[2] == 'X' && !rated->vrMoved));
         if (rate) {
-            if (rated->vrMoved) PlaceText("cuX" + n, change - kVrChangeW + out, kVrChangeW, h, 48 * small, "cr sub t-white", VrChange(*rated));
-            if (number != 0) PlaceText("cuY" + n, number - kVrW + out, kVrW, h, 48 * small, "cr sub t-white", std::to_string(VrShown(*rated)));
-            if (number != 0 || rated->vrMoved) PlaceText("cuZ" + n, unit + out, kVrUnitW, h, 32 * small, "cl sub t-white", "VR");
+            if (rated->vrMoved && number != 0) PlaceText("cuX" + n, change - kVrChangeW + out, kVrChangeW, h, 48 * small, "cr sub t-white", VrChange(*rated));
+            const PairText vrWord{"cuZ" + n, "cl sub t-white", "VR", unit + out, kVrUnitW, 32 * small};
+            if (number != 0) PlacePair({"cuY" + n, "cr sub t-white", std::to_string(VrShown(*rated)), number + out, kVrW, 48 * small}, vrWord, h);
+            else if (rated->vrMoved) PlacePair({"cuX" + n, "cr sub t-white", VrChange(*rated), change + out, kVrChangeW, 48 * small}, vrWord, h);
         }
         PlaceText("cuP" + n, 0, 104 + out - more * 4 / 25, h, 52 * k, (right + st).c_str(), t.rank > 0 ? Ordinal(t.rank) : "");
         SetClass("cuF" + n, "hide", t.team >= 0);
@@ -4017,8 +4037,8 @@ void DrawTable(bool over) {
         s_shown[static_cast<size_t>(i)] = shown;
         if (nightEnd) { // (cups decide the night: big, at the right. What ordered those level on them: small, before it)
             SetClass("cuA" + n, "hide", t.words != nullptr);
-            if (t.words == nullptr) PlaceText("cuA" + n, nc.points - NightColumns::kPointsW + out, NightColumns::kPointsW, h, 46 * small, "cr sub t-white", std::to_string(t.total));
-            if (t.words == nullptr) PlaceText("cuC" + n, nc.unit + out, NightColumns::kUnitW, h, 32 * small, "cl sub t-white", t.total == 1 ? "pt" : "pts");
+            if (t.words == nullptr) PlacePair({"cuA" + n, "cr sub t-white", std::to_string(t.total), nc.points + out, NightColumns::kPointsW, 46 * small},
+                                              {"cuC" + n, "cl sub t-white", t.total == 1 ? "pt" : "pts", nc.unit + out, NightColumns::kUnitW, 32 * small}, h);
             else { // (the winner's words are longer: the room their name leaves)
                 const int room = std::max(nc.right - nc.words, t.live && !g_nightTable ? nc.right + out - name - TextWidth("cuN" + n) - 16 : 0);
                 PlaceText("cuC" + n, nc.right + out - room, room, h, 40 * small, t.live ? "cr t-lit" : "cr sub t-white", t.words);
@@ -4026,9 +4046,8 @@ void DrawTable(bool over) {
             SetClass("cuI" + n, "hide", true);
             SetClass("cuG" + n, "hide", true);
             const std::string how = std::string(t.coins == 0 ? "none " : "") + st;
-            const int sooner = grown(t.coins == 1 ? 46 : 60);
-            PlaceText("cuO" + n, nc.cups - NightColumns::kCupsW + out - sooner, NightColumns::kCupsW, h, 63 * k, (right + how).c_str(), std::to_string(t.coins));
-            PlaceText("cuU" + n, nc.cupsUnit + out - sooner, NightColumns::kCupsUnitW, h, 38 * k, (leftText + how).c_str(), t.coins == 1 ? "cup" : "cups");
+            PlacePair({"cuO" + n, right + how, std::to_string(t.coins), nc.cups + out, NightColumns::kCupsW, 63 * k},
+                      {"cuU" + n, leftText + how, t.coins == 1 ? "cup" : "cups", nc.cupsUnit + out, NightColumns::kCupsUnitW, 38 * k}, h);
             continue;
         }
         SetClass("cuA" + n, "hide", over || !tc.gains);
@@ -4044,9 +4063,8 @@ void DrawTable(bool over) {
             PlaceText("cuC" + n, edge - room, room, h, 50 * k, "cr t-white", std::to_string(t.coins));
             SetBox("cuI" + n, edge - room - icon + 14, (h - icon) / 2 - 2, icon, icon);
         }
-        const int total = over ? ec.total + out - grown(t.total == 1 ? 29 : 43) : tc.total;
-        PlaceText("cuO" + n, total - 110, 110, h, 63 * k, (right + st).c_str(), std::to_string(t.total));
-        PlaceText("cuU" + n, total + 9, 70, h, 38 * k, (leftText + st).c_str(), t.total == 1 ? "pt" : "pts");
+        const int total = over ? ec.total + out : tc.total;
+        PlacePair({"cuO" + n, right + st, std::to_string(t.total), total, 110, 63 * k}, {"cuU" + n, leftText + st, t.total == 1 ? "pt" : "pts", total + 9, 70, 38 * k}, h);
         SetClass("cuG" + n, "hide", over);
         if (!over) {
             const std::string gap = !t.here ? "left" : t.team < 0 && cup.teams ? "" : t.gap == 0 ? (t.rank == 1 && !levelTop ? "leads" : "level") : std::to_string(t.gap) + " behind";

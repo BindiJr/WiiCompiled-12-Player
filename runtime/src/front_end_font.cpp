@@ -599,6 +599,33 @@ public:
     }
     void ReleaseFontResources() override {}
 
+    float Feet() const {
+        const Brfnt* f = fonts_.Main();
+        return f == nullptr || f->cellH == 0 ? 0.0f : static_cast<float>(f->baseline) / static_cast<float>(f->cellH) - 0.5f;
+    }
+    float ClearRoom(char32_t c, bool after) {
+        const Brfnt* main = fonts_.Main();
+        if (main == nullptr || main->cellH == 0) return 0.0f;
+        if (const auto it = clear_.find(c); it != clear_.end()) return after ? it->second.second : it->second.first;
+        std::pair<float, float> room{0.0f, 0.0f};
+        const auto [fi, g] = fonts_.Find(c);
+        const Brfnt* f = fonts_.list[fi].get();
+        if (f != nullptr && f->ok && f->cols > 0 && f->rows > 0 && g < f->widths.size() && size_t(g / (f->cols * f->rows)) < f->sheets.size()) {
+            const Width w = f->widths[g];
+            const int cell = g % (f->cols * f->rows), cx = cell % f->cols * (f->cellW + 1), cy = cell / f->cols * (f->cellH + 1);
+            const std::vector<uint8_t>& sheet = f->sheets[g / (f->cols * f->rows)];
+            int first = w.glyph, last = -1;
+            for (int y = 0; y < f->cellH; ++y) {
+                for (int x = 0; x < w.glyph; ++x) {
+                    if (sheet[(size_t(cy + y) * f->sheetW + cx + x) * 4 + 3] >= 128) first = std::min(first, x), last = std::max(last, x);
+                }
+            }
+            if (last >= first) room = {static_cast<float>(w.left + first) / main->cellH, static_cast<float>(w.advance - w.left - last - 1) / main->cellH};
+        }
+        clear_[c] = room;
+        return after ? room.second : room.first;
+    }
+
 private:
     float Advance(uint32_t fi, uint16_t g) const {
         const Brfnt* f = fonts_.list[fi].get();
@@ -607,6 +634,7 @@ private:
 
     Fonts fonts_;
     std::map<int, std::unique_ptr<Face>> faces_;
+    std::map<char32_t, std::pair<float, float>> clear_; // (ClearRoom's)
 };
 
 Engine g_engine;
@@ -618,6 +646,11 @@ bool Registered() {
     g_engine.Preload(); // (the fonts and the button pictures' textures, before the page asks for them)
     return g_registered;
 }
+
+// How far below a line's middle its letters stand, as a share of their size (RmlUi centres a font's cell on the line).
+float Feet() { return g_engine.Feet(); }
+// The clear room before a letter's ink, or after it, as a share of the size.
+float ClearRoom(char c, bool after) { return g_engine.ClearRoom(static_cast<unsigned char>(c), after); }
 
 // The game's text drawn into a picture (the P-tags the game's own connect boxes and reconnect window show,
 // front_end_page.cpp FrontEndDrawPlayerTag): per pixel of w x h, its coverage and its fill (0-1, the fill

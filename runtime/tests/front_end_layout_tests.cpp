@@ -220,6 +220,22 @@ int main() {
                 const Rect night{c.change, c.vr, c.points, c.cups};
                 if (c.change - kVrChangeW < 272 + 190 || (c.vr != 0 && c.vr - kVrW < c.change - 2) || c.vrUnit + kVrUnitW > c.points - 60 || (c.vr != 0 && c.right - c.words < 160) || c.right > c.cups - NightColumns::kCupsW) Fail("the night with VR", width, 0, night);
             }
+            // (A number and its word in the rows of the end tables: one column, one line, at every height and whatever the letters.)
+            for (const EndRows& rows : {EndRows{53, 59, 66}, EndRows{38, 41, 47}, EndRows{56, 62, 70}}) {
+                for (const float right : {0.0f, 0.02f, 0.08f}) {
+                    const NightColumns c = NightSquareColumnsFor(at.tableW);
+                    for (const int h : {rows.low, rows.cup, rows.win}) {
+                        const FontInk ink{0.02f, right, 0.32f};
+                        const float big = 63.0f * static_cast<float>(h) / 56.0f, small = 38.0f * static_cast<float>(h) / 56.0f;
+                        const NumberWord w = NumberWordAt(c.cups, c.cupsUnit, big, small, ink);
+                        const float edge = static_cast<float>(w.edge) - right * big, from = static_cast<float>(w.from) + ink.left * small;
+                        const float feet = big * ink.feet, wordFeet = small * ink.feet + static_cast<float>(w.down);
+                        if (std::abs(edge - static_cast<float>(c.cups)) > 0.51f || std::abs(from - static_cast<float>(c.cupsUnit)) > 0.51f) Fail("the end tables: a number's and a word's column", width, h, {w.edge, 0, w.from, 0});
+                        if (std::abs(feet - wordFeet) > 0.51f) Fail("the end tables: a number and its word on one line", width, h, {0, w.down, 0, 0});
+                        if (w.from + NightColumns::kCupsUnitW > at.tableW) Fail("the end tables: the words inside the row", width, h, {w.from, 0, 0, 0});
+                    }
+                }
+            }
             for (const bool words : {false, true}) { // (the night's squares in the table: between the names and the points or words)
                 for (int cups = 1; cups <= 40; ++cups) {
                     for (const int low : {38, 46, 56}) {
