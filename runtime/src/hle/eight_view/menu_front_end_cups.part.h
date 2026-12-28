@@ -382,12 +382,15 @@ int EightViewResultsScore(uint32_t racer, int& gained, int& total) { // 0: not o
     return 2;
 }
 namespace {
-// The race is recorded: the page showed what the standings will.
+// The race is recorded: the page showed what the standings will, for every racer (one without a row is a failure too).
 void CompareShownScore(const std::vector<cup_score::Result>& results) {
+    const char* on = EnvSwitches::Get("MKW_VR_RESULTS");
+    if (on != nullptr && on[0] == '0') return; // (the game's own points: results_music.part.h)
     int rows = 0;
     std::string wrong;
     for (size_t i = 0; i < results.size(); ++i) {
         const uint32_t racer = RacerOf(results, i);
+        const int before = rows;
         for (const std::vector<cup_score::Row>* list : {&g_night.cup.rows, &g_night.cup.cpus}) {
             for (const cup_score::Row& row : *list) {
                 const ShownScore& s = g_shownScore[racer];
@@ -399,6 +402,7 @@ void CompareShownScore(const std::vector<cup_score::Result>& results) {
                 }
             }
         }
+        if (rows == before) wrong += " racer " + std::to_string(racer + 1) + " not shown";
     }
     g_shownScore = {};
     RT_LOGF("eight-view", "front end: the results page and our standings %s (%d of %zu racers shown)%s%c", wrong.empty() ? "agree" : "DISAGREE:",
