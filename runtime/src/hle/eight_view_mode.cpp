@@ -15,6 +15,7 @@
 #include "eight_view_hud_tune.h"
 #include "eight_view_race_table.h"
 #include "eight_view_tv_board.h"
+#include "glitch_recorder_game.h"
 #include "eight_view/ev_util.h"
 #include "guest_abi/guest_region.h"
 #include "guest_function_imports.h"
