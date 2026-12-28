@@ -136,6 +136,9 @@ All are drawn at the page's 1080-line size, among the neighbouring cards.
 - The first row's tabs rise 13 dp above the grid's top (217). Check that they clear the title band, or move the grid
   down by that much.
 - Picked players' tabs stay, with the white edge, so the roster shows every choice made.
+- A player's card lights up when they lock in, on every page (the user, Dec 28): Characters, Teams and Screens (`.pk`), as the
+  rows on Courses once voted. Lit is a fuller fill and a frame in a light tint of the color (so P11's white and P12's gray show it).
+  Still choosing is a quieter fill and frame only; the character, the name and the options stay as bright.
 - The game's own cursor light (the select light on a move) runs on the frame, as it does on the cards today.
 - One check: FE12 with the test's 12 players spread over a few cards, and a picture.
 
