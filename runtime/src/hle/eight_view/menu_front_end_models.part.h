@@ -452,7 +452,7 @@ bool CupRulesTest() {
     }
     return !s_done;
 }
-// Test switch MKW_TEST_CARD_PAGES=1 (2: a guest among them): with everyone's picks in, the cards of 2 to 4 players in one state after
+// Test switch MKW_TEST_CARD_PAGES=1 (2: a guest among them; 3: up to 12, the table's; 4: players 1, 10, 11 and 12): with everyone's picks in, the cards of 2 to 4 players in one state after
 // another from made-up results, no races run, a picture of each (cards-1 ...): the standings early and late in a cup, a long
 // cup, level, Cup is over, the night's end.
 bool CardPagesTest() {
@@ -464,27 +464,30 @@ bool CardPagesTest() {
         bool level, over, end;
     };
     static constexpr State kStates[] = {{4, 1, 0, false, false, false}, {4, 3, 0, false, false, false}, {8, 7, 0, false, false, false}, {2, 1, 0, true, false, false},
-                                        {4, 4, 0, false, true, false},  {8, 8, 0, false, true, false},  {4, 4, 1, false, true, true},   {2, 2, 4, false, true, true}};
+                                        {4, 4, 0, false, true, false},  {8, 8, 0, false, true, false},  {16, 12, 0, false, false, false}, {2, 2, 1, true, true, true},
+                                        {4, 4, 0, false, true, true},   {4, 4, 2, false, true, true},   {4, 4, 3, false, true, true},     {4, 4, 4, false, true, true},
+                                        {4, 4, 7, false, true, true},   {4, 4, 8, false, true, true},   {4, 4, 11, false, true, true}};
     constexpr uint32_t kStay = 220;
     const uint32_t at = s_frame / kStay, in = s_frame % kStay;
     if (at >= std::size(kStates)) return true;
     ++s_frame;
     if (in == 0) {
-        static constexpr const char* kNames[4] = {"Alex", "Morgan", "WWWWWWWWWW", "Sam"};
-        static constexpr int kPoints[4] = {15, 12, 10, 8}, kCourses[8] = {8, 0x12, 0, 0x1D, 9, 0x0D, 0x12, 0x19};
+        static constexpr const char* kNames[12] = {"Alex", "Morgan", "WWWWWWWWWW", "Sam", "Robin", "Charlie", "Jamie", "Taylor", "Casey", "Riley", "Quinn", "Drew"};
+        static constexpr int kPoints[12] = {15, 12, 10, 8, 7, 6, 5, 4, 3, 2, 1, 0}, kShift[12] = {0, 1, 0, 2, 1, 0, 3, 0, 2, 1, 0, 0}, kLight[4] = {0, 9, 10, 11}, kCourses[8] = {8, 0x12, 0, 0x1D, 9, 0x0D, 0x12, 0x19};
         const State& s = kStates[at];
-        const uint32_t n = std::min(JoinedCount(), 4u);
+        const uint32_t n = std::min(JoinedCount(), s_on == 3 ? 12u : 4u);
         {
             const std::lock_guard<std::mutex> lock(g_nightMutex);
             g_night = {};
-            std::array<uint32_t, 4> id{};
-            for (uint32_t p = 0; p < n; ++p) id[p] = g_night.Enter(0, s_on == 2 && p == n - 1 ? "" : kNames[p], p, g_fe.card[p]);
+            const auto port = [&](uint32_t p) { return s_on == 4 ? static_cast<uint32_t>(kLight[p]) : p; };
+            std::array<uint32_t, 12> id{};
+            for (uint32_t p = 0; p < n; ++p) id[p] = g_night.Enter(0, s_on == 2 && p == n - 1 ? "" : kNames[p], port(p), g_fe.card[port(p)]);
             for (int c = 0; c <= s.cups; ++c) {
                 g_night.Start(s.length, false, false, true);
                 for (int r = 0; r < (c == s.cups ? s.races : s.length); ++r) {
                     std::vector<cup_score::Result> results;
                     for (uint32_t p = 0; p < n; ++p) {
-                        const uint32_t place = r == 0 ? p : r % 3 == 2 ? (p + 1) % n : (p * 3 + static_cast<uint32_t>(c)) % n;
+                        const uint32_t from = (p + static_cast<uint32_t>(kShift[c % 12])) % n, place = r % 4 == 1 ? n - 1 - from : r % 4 == 3 ? (from + 1) % n : from;
                         cup_score::Result x{id[p], static_cast<int>(place) + 1, s.level ? 12 : kPoints[place], s.level ? 2 : static_cast<int>((p + static_cast<uint32_t>(r) * 2) % 6)};
                         if (s_on != 2 || p != n - 1) x.vr = 5130 - static_cast<int>(place) * 97, x.vrChange = 130 - static_cast<int>(place) * 97, x.vrMoved = true;
                         results.push_back(x);

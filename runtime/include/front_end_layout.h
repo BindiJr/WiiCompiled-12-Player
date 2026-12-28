@@ -864,6 +864,29 @@ constexpr Rect SuddenCard(const CupPage& at, const SuddenCards& c, int players, 
 // number close beside it, then the points at the edge, the largest: they are what adds up. A card with the width for it has
 // each race on one line; else every race has two, the course's name alone on the upper one (a name never breaks).
 constexpr int kCupCardRaces = 5;
+// More of them than rows fit: all of them as squares in the rows' place, the first to the last, as large as fill it (the user, Dec 28).
+constexpr int kCardSquares = 32;
+struct Squares {
+    int across = 1, w = 0, h = 0, gap = 6, x = 0, y = 0; // (x, y: how far in the first one is)
+    float text = 0;
+    bool number = false; // too small for "1st": "1"
+};
+constexpr Squares SquaresFor(int wide, int high, int count) {
+    Squares best;
+    int most = 0;
+    for (int across = 1; across <= std::max(count, 1); ++across) {
+        const int down = (count + across - 1) / across, gap = across > 5 || down > 5 ? 4 : 6;
+        const int w = (wide - (across - 1) * gap) / across, h = (high - (down - 1) * gap) / down, side = std::min(w, h);
+        if (side < most) continue; // (as large: the one with more to a row)
+        most = side;
+        best = {across, std::min(w, h * 17 / 10), std::min(h, w * 3 / 2), gap, 0, 0, 0.0f, false};
+        best.x = (wide - across * best.w - (across - 1) * gap) / 2;
+        best.y = (high - down * best.h - (down - 1) * gap) / 2;
+    }
+    best.number = best.w < 50;
+    best.text = static_cast<float>(std::min(best.w * (best.number ? 70 : 43) / 100, best.h * 62 / 100));
+    return best;
+}
 // Cup is over with cards: the plate beside them narrower than beside the table.
 constexpr CupPage CardsPage(CupPage at, int players) {
     const int gap = at.sideX - at.x - at.tableW, side = std::min(at.sideW, players == 2 ? 500 : 450);
@@ -896,18 +919,22 @@ struct CupCards {
     int courseW = 0;               // the course's room
     int place = 0, placeW = 76, points = 0, pointsW = 76; // the columns' right edges, and their boxes
     int coins = 0, coinW = 0;      // the coin's left edge (0: none), and the pair's width, up to two digits
+    int squares = 0;               // that many in place of the rows (0: rows)
     int icon = 28;
     float courseText = 36, racePlaceText = 36, coinText = 31, pointsText = 40;
 };
-// `rows`: the cup's races (the night's cups); `digits`: the largest total's.
-constexpr CupCards CupCardsFor(int wide, int players, bool withCoins, bool withVr = false, int rows = 4, int digits = 2) {
+// `rows`: the cup's races (the night's cups); `digits`: the largest total's. `night`: a cup has one line, and the night's points and
+// VR are small under them, the cups won alone over them.
+constexpr CupCards CupCardsFor(int wide, int players, bool withCoins, bool withVr = false, int rows = 4, int digits = 2, bool night = false) {
     CupCards c;
     c.w = (wide - c.step * (players - 1)) / players;
     const int in = c.w - 4;
     const bool big = c.w >= 840, beside = c.w >= 600, tight = c.w < 400, tiny = c.w < 280;
     c.side = c.w >= 560;
-    c.two = !big;
-    c.rows = std::clamp(rows, 1, beside ? kCupCardRaces : kCupCardRaces - 1); // (two lines each: four fit under a narrow card's vehicle)
+    c.two = !big && !night;
+    const int full = beside ? kCupCardRaces : kCupCardRaces - 1; // (two lines each: four fit under a narrow card's vehicle)
+    c.rows = std::clamp(rows, 1, full);
+    c.squares = rows > full ? std::min(rows, kCardSquares) : 0;
     c.vrShort = withVr && c.w < 300;
     c.inset = big ? 28 : beside ? 20 : tiny ? 10 : 14;
     const int right = in - c.inset;
@@ -933,6 +960,13 @@ constexpr CupCards CupCardsFor(int wide, int players, bool withCoins, bool withV
             c.coins = (c.place + right - c.pointsW - c.coinW) / 2;
         }
     }
+    if (night) { // (the cup, the place, its points)
+        c.courseText = tiny ? 36.0f : tight ? 42.0f : 50.0f, c.racePlaceText = c.courseText, c.pointsText = tiny ? 38.0f : tight ? 44.0f : 54.0f;
+        c.pointsW = tiny ? 52 : tight ? 74 : 100;
+        c.placeW = tiny ? 58 : 80;
+        c.place = right - c.pointsW - (tiny ? 2 : 10);
+        c.courseW = c.place - c.placeW - 4 - c.inset;
+    }
     // The top.
     if (tight) c.placeText = 60;
     if (beside) c.placeText = 76, c.nameText = 66, c.nameX = c.inset + 144, c.nameY = 10, c.nameH = 74;
@@ -950,13 +984,14 @@ constexpr CupCards CupCardsFor(int wide, int players, bool withCoins, bool withV
         c.behindX = c.inset + digits * static_cast<int>(c.totalText) * 58 / 100 + 12 + c.unitW + 8;
         c.under = right - c.behindX < 176;
     }
-    const int foot = c.side ? 0 : 82 + (c.under ? 40 : 0) + (withVr ? 42 : 0);
-    const int room = c.h - 4 - head - foot - 8;
-    const int least = big ? 60 : 74, most = big ? 86 : 96;
+    const int tail = !night ? 0 : c.side ? 60 : withVr ? 90 : 50; // (under the rows)
+    const int foot = c.side ? 0 : night ? 82 : 82 + (c.under ? 40 : 0) + (withVr ? 42 : 0);
+    const int room = c.h - 4 - head - foot - tail - 8;
+    const int least = night ? 60 : big ? 60 : 74, most = big ? 86 : 96;
     c.pitch = std::clamp((room - want) / c.rows, least, most);
     c.rowH = c.pitch - 6;
     c.nameLine = c.two ? c.rowH / 2 : 0;
-    c.rowY = c.h - 4 - 2 - c.rows * c.pitch;
+    c.rowY = c.h - 4 - 2 - tail - c.rows * c.pitch;
     c.kartY = head;
     c.kartH = c.rowY - foot - 6 - head;
     // The total, how far behind, the VR.
@@ -987,6 +1022,16 @@ constexpr CupCards CupCardsFor(int wide, int players, bool withCoins, bool withV
         c.behindW = right - c.behindX;
         c.vrH = withVr ? 40 : 0;
         c.vrY = withVr ? from + (c.under ? 121 : 81) : 0;
+    }
+    if (night) {
+        const int at = c.h - 4 - tail + 6, line = c.side ? 46 : 38;
+        c.behindText = c.vrText = c.side ? 48.0f : tiny ? 36.0f : 42.0f;
+        c.behindX = c.inset, c.behindY = at, c.behindH = line;
+        c.behindW = c.side && withVr ? c.totalX - 8 - c.inset : right - c.inset;
+        c.vrTwo = false;
+        c.vrH = withVr ? line : 0;
+        c.vrY = !withVr ? 0 : c.side ? at : at + line + 1;
+        if (c.side) c.totalY = head + (c.kartH - c.totalH) / 2;
     }
     c.numberW = digits * static_cast<int>(c.totalText) * 58 / 100 + 6;
     return c;

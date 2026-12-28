@@ -76,10 +76,22 @@ struct Player { // the night's
     int cups = 0, points = 0;
     bool renamedOver = false;    // someone else took this (deleted) name: not who the name brings back
 };
+struct Finish { // a player's in one cup of the night
+    uint32_t id = 0;
+    int place = 0, points = 0; // (among the people, each winner 1st; a team cup's by team. 0: they left before its end)
+};
 struct Won {
     int number = 0;
     std::vector<uint32_t> winners; // (a team's: each of them)
     int team = -1; // 0, 1; kBothTeams: they ended level; -1: no teams
+    std::vector<Finish> finishes = {}; // everyone's who was in it
+    Finish Of(uint32_t id) const {
+        for (const Finish& f : finishes) {
+            if (f.id == id) return f;
+        }
+        return {};
+    }
+    bool WonBy(uint32_t id) const { return std::find(winners.begin(), winners.end(), id) != winners.end(); }
 };
 constexpr int kBothTeams = 2;
 
@@ -385,6 +397,11 @@ private:
         Won w;
         w.number = cup.number;
         WinnersForTheNight(w);
+        for (size_t i = 0; i < cup.rows.size(); ++i) {
+            const Row& r = cup.rows[i];
+            const int place = w.WonBy(r.id) ? 1 : !cup.teams ? static_cast<int>(i) + 1 : r.team == w.team || w.team == kBothTeams ? 0 : 2;
+            w.finishes.push_back({r.id, place, r.Total()});
+        }
         for (Player& p : players) {
             for (const Row& r : cup.rows) {
                 if (r.id == p.id) p.points += r.Total();

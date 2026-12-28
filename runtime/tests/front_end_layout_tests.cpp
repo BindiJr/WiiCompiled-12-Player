@@ -221,14 +221,14 @@ int main() {
                 if (c.change - kVrChangeW < 272 + 190 || (c.vr != 0 && c.vr - kVrW < c.change - 2) || c.vrUnit + kVrUnitW > c.points - 60 || (c.vr != 0 && c.right - c.words < 160) || c.right > c.cups - NightColumns::kCupsW) Fail("the night with VR", width, 0, night);
             }
             for (const bool over : {false, true}) {
-                for (const int k : {0, 1, 2, 3}) {
-                    for (int rows = 1; rows <= 8; ++rows) {
+                for (const int k : {0, 1, 2, 3, 4, 6}) { // (4: the night's)
+                    for (const int rows : {1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 16, 32}) {
                         for (int digits = 1; digits <= 3; ++digits) {
-                            const bool coins = (k & 1) != 0, vr = (k & 2) != 0;
+                            const bool coins = (k & 1) != 0, vr = (k & 2) != 0, night = (k & 4) != 0;
                             const CupPage page = over ? CardsPage(at, n) : at;
                             const int wide = over ? page.tableW : page.w;
                             if (over && (page.x + wide + 20 > page.sideX || page.sideX + page.sideW > at.x + at.w)) Fail("cup cards: the plate beside them", width, n, {});
-                            const CupCards c = CupCardsFor(wide, n, coins, vr, rows, digits);
+                            const CupCards c = CupCardsFor(wide, n, coins, vr, rows, digits, night);
                             const int in = c.w - 4, right = in - c.inset;
                             const Rect what{c.w, c.kartH, c.pitch, rows * 100 + digits * 10 + k};
                             if (n * c.w + (n - 1) * c.step > wide || c.rows != std::min(rows, c.w >= 600 ? kCupCardRaces : kCupCardRaces - 1)) Fail("cup cards: the cards", width, n, what);
@@ -244,8 +244,13 @@ int main() {
                                     if (pieces[j].h != 0 && pieces[i].x < pieces[j].Right() && pieces[j].x < pieces[i].Right() && pieces[i].y < pieces[j].Bottom() && pieces[j].y < pieces[i].Bottom()) Fail("cup cards: pieces over each other", width, static_cast<int>(i * 10 + j), what);
                                 }
                             }
-                            if (c.kartH < 118 || c.rowH < 41 || (c.two && (c.nameLine < 33 || c.rowH - c.nameLine < 33)) || c.totalText < 54.0f || c.behindW < 150) Fail("cup cards: too small", width, n, what);
-                            if (c.courseW < (c.two ? right - c.inset : 380) || c.points != right || c.place > c.points) Fail("cup cards: the columns", width, n, what);
+                            if (c.kartH < 118 || c.rowH < 41 || (c.two && (c.nameLine < 33 || c.rowH - c.nameLine < 33)) || c.totalText < 54.0f || c.behindW < 150 || (c.squares != 0) != (rows > c.rows)) Fail("cup cards: too small", width, n, what);
+                            if (c.courseW < (night ? 60 : c.two ? right - c.inset : 380) || c.points != right || c.place > c.points) Fail("cup cards: the columns", width, n, what);
+                            if (c.squares != 0) { // (every one inside the rows' place)
+                                const Squares q = SquaresFor(in - 16, c.rows * c.pitch - 6, rows);
+                                const int down = (rows + q.across - 1) / q.across;
+                                if (q.x < 0 || q.y < 0 || q.x + q.across * (q.w + q.gap) - q.gap > in - 16 || q.y + down * (q.h + q.gap) - q.gap > c.rows * c.pitch - 6 || q.text < (rows <= 12 ? 20.0f : 14.0f)) Fail("cup cards: the squares", width, n, {q.w, q.h, q.across, rows});
+                            }
                             // (The coin and its number between the place and the points.)
                             if (coins && (c.coins < c.place || c.coins + c.coinW > c.points - c.pointsW + (c.two ? 1 : 20) || (!c.two && c.inset + c.courseW > c.place - 80))) Fail("cup cards: the coins", width, n, what);
                         }

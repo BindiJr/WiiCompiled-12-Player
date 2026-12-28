@@ -110,6 +110,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_FRONT_END_CARDS", Tier::OptIn},
     {"MKW_FRONT_END_COURSE", Tier::OptIn},
     {"MKW_FRONT_END_LOOK", Tier::OptIn},
+    {"MKW_NIGHT_TABLE_SQUARES", Tier::OptIn},
     {"MKW_FRONT_END_MIIS", Tier::Kill}, // (on by default: 0 no Mii card, doc 104)
     {"MKW_FRONT_END_MODELS", Tier::Kill}, // (on by default: 0 the faces only)
     {"MKW_FRONT_END_MODEL_COPIES", Tier::Kill}, // (on by default: 0 players on one character share its model)

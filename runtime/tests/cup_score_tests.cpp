@@ -40,6 +40,7 @@ int main() {
         Expect(n.cup.rows[0].id == a && n.cup.rows[1].Total() == 12, "no coins with the twist off");
         n.Record(Results{{a, 2, 12, 0}, {b, 1, 15, 0}});
         Expect(n.cup.Over() && n.cup.rows[0].id == b && n.won.size() == 1 && n.won[0].winners == std::vector<uint32_t>{b}, "level: ahead in the last race wins");
+        Expect(n.won[0].Of(b).place == 1 && n.won[0].Of(a).place == 2 && n.won[0].Of(b).points == n.cup.rows[0].Total() && n.won[0].Of(99).place == 0, "the night knows each place in the cup");
         n.Record(Results{{a, 1, 15, 0}});
         Expect(n.cup.rows[1].Total() == 27, "nothing after the end");
         // Every cup counts once, and the night goes on until it is ended.
@@ -141,7 +142,7 @@ int main() {
         n.Record(Results{{a, 1, 15, 0, 0}, {b, 2, 9, 4, 1}, {c, 3, 5, 0, 0}});
         Expect(n.cup.TeamTotal(0) == 20 && n.cup.TeamTotal(1) == 13 && n.cup.leadTeam == 0 && n.CanWinCount() == 0, "team totals");
         n.Record(Results{{a, 3, 5, 0, 0}, {b, 1, 15, 0, 1}, {c, 2, 9, 0, 1}});
-        Expect(n.cup.TeamTotal(0) == 25 && n.cup.TeamTotal(1) == 37 && n.won[0].team == 1 && n.won[0].winners.size() == 2 && n.Find(a)->cups == 0 && n.Find(c)->cups == 1,
+        Expect(n.cup.TeamTotal(0) == 25 && n.cup.TeamTotal(1) == 37 && n.won[0].team == 1 && n.won[0].winners.size() == 2 && n.Find(a)->cups == 0 && n.Find(c)->cups == 1 && n.won[0].Of(a).place == 2 && n.won[0].Of(c).place == 1,
                "the winning team's members each win the cup");
         n.Start(1, true, false, true);
         n.Record(Results{{a, 2, 9, 0, 0}, {b, 1, 9, 0, 1}});
