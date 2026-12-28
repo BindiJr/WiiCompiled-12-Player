@@ -1057,7 +1057,7 @@ std::string PageRml() {
         lobby += buf;
     }
     lobby += "<div class=\"hide\" id=\"kbname\"><div class=\"tag\" id=\"kbtag\"></div><div id=\"kbtyped\"></div><div id=\"kbcaret\"></div></div>";
-    lobby += "<div class=\"kbhint t-white\" id=\"kbhint\">A: press   B: delete   Y: Shift for everyone   Start: OK</div></div>";
+    lobby += "<div class=\"kbhint t-white\" id=\"kbhint\">A: press   B: delete   Y: Shift   Start: OK</div></div>";
     // Characters & Vehicles (mockup 2): the cards in the middle (5 x 5, pictures only), the players in rows down both
     // sides (odd left, even right): tag, character and name; the vehicle, then the drift, each a step with arrows.
     std::string chars;
@@ -2011,9 +2011,13 @@ void DrawKeyboard(uint32_t joined) {
     SetClass("kb", "hide", !open);
     SetClass("page", "typing", open);
     if (open) {
-        SetText("kbhint", "A: press   B: delete   " + ButtonNames(typing, PAD_BUTTON_Y, "Y") + ": Shift for everyone   Start: OK");
+        SetText("kbhint", "A: press   B: delete   " + ButtonNames(typing, PAD_BUTTON_Y, "Y") + ": Shift   Start: OK");
         FitText("kbhint", 770, 34.0f);
     }
+    // Capitals or small: a key under someone's pointer as they would type it, the rest as everyone typing would, or capitals
+    // where they differ.
+    uint32_t small = 0;
+    for (uint32_t p = 0; p < 12; ++p) small |= (typing >> p & 1u) != 0 && !front_end::Capitals(p) ? 1u << p : 0u;
     for (int k = 0; k < front_end::kKeys; ++k) {
         const size_t i = static_cast<size_t>(k);
         const uint32_t presses = front_end::KeyPresses(k);
@@ -2031,9 +2035,10 @@ void DrawKeyboard(uint32_t joined) {
         SetClass("kb" + n, "on", p >= 0);
         SetProp("kb" + n, "background-color", p < 0 ? std::string("#8a8678") : HexRgb(kColours[p][0], kColours[p][1], kColours[p][2]));
         SetProp("kb" + n, "z-index", p >= 0 ? "1" : "0");
-        SetText("kbt" + n, KeyText(k, front_end::Capitals()));
-        SetText("kbf" + n, KeyText(k, front_end::Capitals()));
-        if (k == front_end::kKeyShift) SetClass("kb" + n, "held", front_end::Capitals());
+        const bool capitals = p >= 0 ? (small >> p & 1u) == 0 : small == 0 || small != typing;
+        SetText("kbt" + n, KeyText(k, capitals));
+        SetText("kbf" + n, KeyText(k, capitals));
+        if (k == front_end::kKeyShift) SetClass("kb" + n, "held", capitals);
         const float left = presses == 0 ? 0.0f : 1.0f - std::clamp((now - s_pressedAt[i]) / 30.0f, 0.0f, 1.0f);
         std::snprintf(t, sizeof(t), "%.3f", left);
         SetProp("kbf" + n, "opacity", t);
