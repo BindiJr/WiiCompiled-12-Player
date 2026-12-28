@@ -1102,11 +1102,11 @@ constexpr NightColumns NightColumnsFor(int tableW, bool withVr = false) {
 // The same with every cup of the night as a square in the rows (the user, Dec 28), in place of the last race's VR: the points (or
 // words) move next to the cups, the squares have the width between them and the names. While a square can stay kNightSquareLeast
 // wide, one a cup with its place; more cups than that: only the cups won, lit, side by side from the left, a tally.
-constexpr int kNightSquareLeast = 34; // ("12" at 24 px of 1080 lines)
+constexpr int kNightSquareLeast = 33; // ("12" at 23 px of 1080 lines)
 constexpr int kTableSquares = 32;     // (a row's: that many cups won by one player)
 constexpr NightColumns NightSquareColumnsFor(int tableW) {
     NightColumns c = NightColumnsFor(tableW);
-    c.right = c.cups - NightColumns::kCupsW - 10;
+    c.right = c.cups - NightColumns::kCupsW - 24; // (clear of a larger row's "10")
     c.unit = c.right - 34;
     c.points = c.unit - 7;
     c.words = c.right - std::min(250, (c.right - c.name) * 47 / 100);
