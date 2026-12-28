@@ -114,7 +114,7 @@ int main() {
         }
         if (r.pitch - r.optW < r.grow) Fail("rules: the grown pick", width, 0, {});
         const CupPage cp = CupFor(s);
-        std::vector<Rect> twist{{cp.x, 460, cp.w, 420}}, over{{cp.sideX, 148, cp.sideW, 492}, {cp.sideX, 656, cp.sideW, 110}, {cp.sideX, 776, cp.sideW, 110}};
+        std::vector<Rect> twist{{cp.x, 460, cp.w, 420}}, over{{cp.sideX, 148, cp.sideW, 492}, {cp.sideX, 656, cp.sideW, 130}, {cp.sideX, 802, cp.sideW, 90}};
         for (int k = 0; k < 5; ++k) twist.push_back({cp.x + k * cp.cardPitch, 170, cp.cardW, 250});
         const CupRows rows = CupRowsFor(kCupRowsMost);
         for (int k = 0; k < kCupRowsMost; ++k) over.push_back({cp.x, kCupTop + k * rows.pitch, cp.tableW, rows.h});
@@ -205,22 +205,91 @@ int main() {
                 if (t.number - t.coin - t.icon > 6 || t.points - t.pointsW * 75 / 100 - (t.number + t.numberW) < 20) Fail("table: the coins and the points", width, rows, what);
                 if (t.total - 110 < t.points || t.coin < 272 + 280 || t.total + 90 > at.At(1770)) Fail("table: the columns", width, rows, what);
             }
-            for (const int wide : {at.w, at.tableW}) {
-                for (const bool coins : {false, true}) {
-                    const CupCards c = CupCardsFor(wide, n, coins);
-                    const Rect what{c.w, c.place, c.points, c.footY};
-                    if (n * c.w + (n - 1) * c.step > wide || c.rowY + kCupCardRaces * c.pitch - 6 > c.footY || c.pitch < 46) Fail("cup cards: the rows", width, n, what);
-                    if (c.nameW < 110 || c.points != c.w - 4 - c.inset || c.place > c.points) Fail("cup cards: the columns", width, n, what);
-                    // (The coin's number nearer its coin than the points are, at two digits too.)
-                    if (coins && c.coins != 0 && (c.points - 50 - (c.coins + c.coinW) < 12 || c.inset + c.nameW > c.coins || (!c.two && c.place > c.coins - 12))) Fail("cup cards: the coins", width, n, what);
-                    if (c.two && c.rowH / 2 < 29) Fail("cup cards: the place over the points", width, n, what);
-                    for (int digits = 1; digits <= 3; ++digits) { // (how far behind can be read: beside the total, or under it)
-                        if (c.two && !CupFootUnder(c, digits) && CupFootRoom(c, digits) * 10 / 25 < 32) Fail("cup cards: how far behind", width, n, what);
+            for (int rows = 5; rows <= kCupRowsMost; ++rows) { // (with VR: the coins, the points where there is room, the total, the VR, how far behind)
+                const int h = EndRowsFor(0, 0, rows, 0).low;
+                const TableColumns t = TableColumnsFor(at, h, true);
+                const Rect what{t.coin, t.total, t.change, t.vr};
+                if (t.coin < 272 + 270 || (t.gains && (t.points - t.pointsW * 75 / 100 - (t.number + t.numberW) < 20 || t.total - 104 < t.points)) || (!t.gains && t.total - 104 < t.number + t.numberW)) Fail("table with VR: the score", width, rows, what);
+                if (t.change - kVrChangeW < t.total + 64 || t.vr - kVrW < t.change || t.unit + kVrUnitW > t.gap || t.gap + 190 > at.At(1770)) Fail("table with VR: the VR", width, rows, what);
+            }
+            {
+                const EndColumns e = EndColumnsFor(at.tableW, true);
+                const Rect what{e.coins, e.total, e.change, e.vr};
+                if (e.coins - 104 < 272 + 200 || e.total - 116 < e.coins || e.change - kVrChangeW < e.total + 62 || (e.vr != 0 && e.vr - kVrW < e.change - 2) || e.unit + kVrUnitW > at.tableW) Fail("Cup is over with VR", width, 0, what);
+                const NightColumns c = NightColumnsFor(at.tableW, true);
+                const Rect night{c.change, c.vr, c.points, c.cups};
+                if (c.change - kVrChangeW < 272 + 190 || (c.vr != 0 && c.vr - kVrW < c.change - 2) || c.vrUnit + kVrUnitW > c.points - 60 || (c.vr != 0 && c.right - c.words < 160) || c.right > c.cups - NightColumns::kCupsW) Fail("the night with VR", width, 0, night);
+            }
+            // (A number and its word in the rows of the end tables: one column, one line, at every height and whatever the letters.)
+            for (const EndRows& rows : {EndRows{53, 59, 66}, EndRows{38, 41, 47}, EndRows{56, 62, 70}}) {
+                for (const float right : {0.0f, 0.02f, 0.08f}) {
+                    const NightColumns c = NightSquareColumnsFor(at.tableW);
+                    for (const int h : {rows.low, rows.cup, rows.win}) {
+                        const FontInk ink{0.02f, right, 0.32f};
+                        const float big = 63.0f * static_cast<float>(h) / 56.0f, small = 38.0f * static_cast<float>(h) / 56.0f;
+                        const NumberWord w = NumberWordAt(c.cups, c.cupsUnit, big, small, ink);
+                        const float edge = static_cast<float>(w.edge) - right * big, from = static_cast<float>(w.from) + ink.left * small;
+                        const float feet = big * ink.feet, wordFeet = small * ink.feet + static_cast<float>(w.down);
+                        if (std::abs(edge - static_cast<float>(c.cups)) > 0.51f || std::abs(from - static_cast<float>(c.cupsUnit)) > 0.51f) Fail("the end tables: a number's and a word's column", width, h, {w.edge, 0, w.from, 0});
+                        if (std::abs(feet - wordFeet) > 0.51f) Fail("the end tables: a number and its word on one line", width, h, {0, w.down, 0, 0});
+                        if (w.from + NightColumns::kCupsUnitW > at.tableW) Fail("the end tables: the words inside the row", width, h, {w.from, 0, 0, 0});
                     }
-                    if (coins && c.w >= 272 && c.coins == 0) Fail("cup cards: no coins", width, n, what);
+                }
+            }
+            for (const bool words : {false, true}) { // (the night's squares in the table: between the names and the points or words)
+                for (int cups = 1; cups <= 40; ++cups) {
+                    for (const int low : {38, 46, 56}) {
+                        const NightColumns c = NightSquareColumnsFor(at.tableW);
+                        const NightSquares q = NightSquaresFor(at.tableW, low, cups, cups, words);
+                        const Rect what{q.x, q.w, q.count, cups};
+                        const int end = q.x + q.count * (q.w + q.gap) - q.gap;
+                        if (q.count != std::min(cups, kTableSquares) || q.x < c.name + 60 || end > (words ? c.words : c.points - NightColumns::kPointsW)) Fail("the night's squares: their room", width, cups, what);
+                        if (!q.tally && (q.w < std::min(NightSquareLeast(cups), low + 4) || q.text < 21.0f)) Fail("the night's squares: too small for a place", width, cups, what);
+                        if (at.tableW == 1190 && !words && q.tally != (cups > 8)) Fail("the night's squares: 8 with places at 16:9", width, cups, what);
+                        if (cups <= 5 && !words && q.tally) Fail("the night's squares: 5 with places at every shape", width, cups, what);
+                        if (c.points - 60 < c.name || c.right > c.cups - NightColumns::kCupsW || q.w < 1) Fail("the night's squares: the columns", width, cups, what);
+                    }
+                }
+            }
+            for (const bool over : {false, true}) {
+                for (const int k : {0, 1, 2, 3, 4, 6}) { // (4: the night's)
+                    for (const int rows : {1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 16, 32}) {
+                        for (int digits = 1; digits <= 3; ++digits) {
+                            const bool coins = (k & 1) != 0, vr = (k & 2) != 0, night = (k & 4) != 0;
+                            const CupPage page = over ? CardsPage(at, n) : at;
+                            const int wide = over ? page.tableW : page.w;
+                            if (over && (page.x + wide + 20 > page.sideX || page.sideX + page.sideW > at.x + at.w)) Fail("cup cards: the plate beside them", width, n, {});
+                            const CupCards c = CupCardsFor(wide, n, coins, vr, rows, digits, night);
+                            const int in = c.w - 4, right = in - c.inset;
+                            const Rect what{c.w, c.kartH, c.pitch, rows * 100 + digits * 10 + k};
+                            if (n * c.w + (n - 1) * c.step > wide || c.rows != std::min(rows, c.w >= 600 ? kCupCardRaces : kCupCardRaces - 1)) Fail("cup cards: the cards", width, n, what);
+                            // (The pieces, none over another: place, tag, name, vehicle, total, how far behind, VR, rows.)
+                            const bool own = c.nameY >= 40;
+                            const std::vector<Rect> pieces{{c.inset, 0, own ? in - 130 : c.nameX - c.inset - 8, own ? 58 : 88}, {in - 96, 20, 90, 36}, {c.nameX, c.nameY, c.nameW, c.nameH}, {c.kartX, c.kartY, c.kartW, c.kartH},
+                                                           {c.side ? right - c.unitW - 8 - c.numberW : c.inset, c.totalY, c.numberW + 8 + c.unitW, c.totalH}, {c.behindX, c.behindY, c.behindW, c.behindH},
+                                                           {c.side ? c.totalX : c.inset, c.vrY, c.totalW, c.vrH}, {6, c.rowY, in - 12, c.rows * c.pitch - 6}};
+                            for (size_t i = 0; i < pieces.size(); ++i) {
+                                if (pieces[i].h == 0) continue;
+                                if (pieces[i].x < 0 || pieces[i].y < 0 || pieces[i].Right() > in || pieces[i].Bottom() > c.h - 4) Fail("cup cards: a piece outside", width, static_cast<int>(i), what);
+                                for (size_t j = 0; j < i; ++j) {
+                                    if (pieces[j].h != 0 && pieces[i].x < pieces[j].Right() && pieces[j].x < pieces[i].Right() && pieces[i].y < pieces[j].Bottom() && pieces[j].y < pieces[i].Bottom()) Fail("cup cards: pieces over each other", width, static_cast<int>(i * 10 + j), what);
+                                }
+                            }
+                            if (c.kartH < 118 || c.rowH < 41 || (c.two && (c.nameLine < 33 || c.rowH - c.nameLine < 33)) || c.totalText < 54.0f || c.behindW < 150 || (c.squares != 0) != (rows > c.rows)) Fail("cup cards: too small", width, n, what);
+                            if (c.courseW < (night ? 60 : c.two ? right - c.inset : 380) || c.points != right || c.place > c.points) Fail("cup cards: the columns", width, n, what);
+                            if (c.squares != 0) { // (every one inside the rows' place)
+                                const Squares q = SquaresFor(in - 16, c.rows * c.pitch - 6, rows);
+                                const int down = (rows + q.across - 1) / q.across;
+                                if (q.x < 0 || q.y < 0 || q.x + q.across * (q.w + q.gap) - q.gap > in - 16 || q.y + down * (q.h + q.gap) - q.gap > c.rows * c.pitch - 6 || q.text < (rows <= 12 ? 20.0f : 14.0f)) Fail("cup cards: the squares", width, n, {q.w, q.h, q.across, rows});
+                            }
+                            // (The coin and its number between the place and the points.)
+                            if (coins && (c.coins < c.place || c.coins + c.coinW > c.points - c.pointsW + (c.two ? 1 : 20) || (!c.two && c.inset + c.courseW > c.place - 80))) Fail("cup cards: the coins", width, n, what);
+                        }
+                    }
                 }
             }
         }
+        Expect(SquaresFor(200, 200, 0).w == 0, "no squares");
         const Panels p = PanelsFor(s);
         Check("teams", s, 0, {{p.left, 178, p.w, 484}, {p.right, 178, p.w, 484}, {p.random, 720, 540, 100}, {p.ok, 720, 540, 100}}, 500);
         Check("team heads", s, 0, {{p.left + p.leftKey, 147, 64, 64}, {p.left + p.flag, 139, 78, 78}, {p.left + p.head, 144, p.headW, 68}, {p.left + p.rightKey, 147, 64, 64}}, 60);
@@ -244,7 +313,7 @@ int main() {
         const Rect outfit = CardRect(c, 25);
         Expect(CardRect(c, 7).x == 736 && CardRect(c, 7).y == 341 && outfit.x == 964 && outfit.y == 713 && outfit.w == 334, "16:9 cards");
         const Courses v = CoursesFor(s, 12);
-        Expect(TileRect(v, 7, 3).x == 38 + 7 * 232 && TileRect(v, 7, 3).y == 491 && VoteRect(v, 11).x == 1182 && VoteRect(v, 11).y == 804, "16:9 courses");
+        Expect(TileRect(v, 7, 3).x == 39 + 7 * 232 && TileRect(v, 7, 3).y == 195 + 3 * 96 && VoteRect(v, 11).x == 1182 && VoteRect(v, 11).y == 804, "16:9 courses");
     }
     Expect(ShapeFor(1440, 1080).kind == Kind::Narrow && ShapeFor(1920, 1200).kind == Kind::Normal && ShapeFor(2560, 1080).kind == Kind::Wide &&
                ShapeFor(3440, 1440).kind == Kind::Wide && ShapeFor(5120, 1440).kind == Kind::Ultra, "the usual shapes");

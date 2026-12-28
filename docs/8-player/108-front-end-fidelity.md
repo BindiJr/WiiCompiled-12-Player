@@ -30,8 +30,8 @@ Much of this was done in doc 102's section 7 and holds up:
   the stick past 40 and held while past 30; a held direction moves at once, then every 15 frames (`PadPresses`,
   `menu_front_end.part.h:1891`). Buttons count when they go down.
 - **The button animations** use the game's keyframes on the game's curves (`front_end_page.cpp:1949`): select
-  (`free_to_select`, the 0.9 to 1 grow and the light), OK (`text_light_01_ok` plus `text_light_02_select`'s pulse), the
-  resting focus's light every 200 frames (`fuchi_check_loop`, 199 frames: light at frame 100).
+  (`free_to_select`, the 0.9 to 1 grow and the light), OK (`text_light_01_ok` plus `text_light_02_select`'s pulse). At rest
+  only the frame's light moves (corrected Dec 28: "What a control's groups play" below).
 - **The backdrop and bands are the game's**: pages 92 and 94 stay up under ours (`kKeepPages`,
   `menu_front_end.part.h:1659`), so the band edges' scroll and the backdrop's `bg_Loop` run as in the game. The waving
   flag is the game's model, asked for as the game's Multiplayer page asks (`ShowBackModel`, `RequestModel` 2 / 3).
@@ -72,8 +72,8 @@ Ours: one Rules page with Mode as a row; Class hidden in battle (`RowShown`).
 | Up / down past the ends | Not checked against the game | Wraps top to bottom (`Move`, :1444) | **Not checked** |
 | Race Count at its ends | Stops | Stops (`Change`, :1412) | **Same** |
 | Focused button: grow and light | `free_to_select` | Same keys | **Same** |
-| Focused button: resting light | `fuchi_check_loop`, light at 100 of 199 | At 100, then every 200 | **Same** |
-| Focus frame's moving check pattern | `fuchi_pattern` scrolls 5 tiles over 200 frames (`fuchi_check_loop`, RLTS) | Still | **Missing** |
+| Focused button at rest | Only `fuchi_pattern` moves (the controls' `Loop` group); the words stay still | The same since Dec 28 (it replayed the whole select every 200 frames: this row said "Same", wrongly) | **Same** |
+| Focus frame's moving light | An option's (`common_w024_rule_icon`) turns once in 100 frames, so the frame's ends trade dark and bright every 25. OK's (`common_w004_menu`) scrolls 5 tiles in 200 | An option's: the same (`PlaceFocusRing`). OK, Go and Join's buttons: still | **Same** / **Missing** |
 | Unfocused buttons | At 0.9 with a dark overlay (`color_down` 100 in `free`) | Full size, no overlay | **Different** (doc 102 kept our look on purpose) |
 | Focus leaving a button | `select_to_free`: shrinks 1 to 0.9 and darkens over 5 frames | Snaps back | **Missing** (goes with the row above) |
 | The band's help text | The focused option explained | The same idea (`front_end_page.cpp:1335`) | **Same** |
@@ -112,7 +112,7 @@ each player at their own pace.
 | Grid wrap | Both ways (`Neighbour`, `menu_character_select.part.h`) | Both ways | **Same** |
 | One page for all three steps | Three pages | One | **By design** (doc 102, 106) |
 | B on the character step | Back a page | Back to Screens or the lobby for everyone, by any player | **Different**: one player's B takes all 12 back. The game's B on a multi page also goes back for everyone, but with 4 players. At 12 a stray B costs more |
-| Card select light, OK pulse | `w006_chara` keys | Same keys (`Watch`, :2146) | **Same** |
+| Card's lights | Select: a white shape of the picture, 1.04 its size, 150 to 0 in 30 frames (`chara_light_02`). OK: a pale green one, 1.85 wide and 0.6 high to its own size, gone in 25 (`chara_light_01`); the card stays | The same since Dec 28 (both drew the whole picture in colour, stretched as OK's) | **Same** |
 | Vehicle arrows on a press | The arrow buttons light (`yaji` `chara_light_01/02`) | The vehicle name grows; the arrows don't move | **Missing** |
 | Driver on a character pick | Stands on the character page; the vehicle page puts it on the kart | Standing until picked, then on the kart (pose 2), picked (pose 3) | **Same** calls |
 | Kart turntable | `MenuKartModel::Update` | Same | **Same** |
@@ -199,7 +199,7 @@ First the ones the user would notice most at an event. Sizes: small (under a day
 | 4 | **The roulette's turning gold** (`gold_loop`, a turn every 49 frames) and the game's slowing (`stop_position`) | The vote's big moment; ours is a still border | Small | `common_w058_vote_gold_loop`, `stop_position`, `select_gold_parts` |
 | 5 | **The vehicle arrows light on a press** | Every vehicle change, every player | Small | `yaji` arrows' `chara_light_01` / `02` (the game's arrow buttons) |
 | 6 | **One stray B shouldn't send 12 players back**: on the character step, B by one player could need a second B, or only the picker | A stray B undoes everyone's place on the page | Small | (behaviour, ours) |
-| 7 | **The focus frame's scrolling check** (`fuchi_pattern`) | Small constant motion: part of the "soul" (doc 102 8.1) | Small | `fuchi_check_loop`'s RLTS track: 5 tiles over 200 frames |
+| 7 | (Rules' options done Dec 28; OK, Go and Join's buttons not) **The focus frame's scrolling check** (`fuchi_pattern`) | Small constant motion: part of the "soul" (doc 102 8.1) | Small | `fuchi_check_loop`'s RLTS track: 5 tiles over 200 frames |
 | 8 | **Unfocused buttons at 0.9 and darkened; `select_to_free` when focus leaves** | The game's depth between the focused and the rest | Small, but a look change | `free`, `select_to_free` (`color_down` 100, 5 frames). Needs the user's eye: doc 102 kept our look on purpose |
 | 9 | Check the title text's change against the game's band, and whether the lobby rows wrap in the game | Small details | Small | A capture of the game's pages |
 
@@ -233,12 +233,12 @@ game's numbers come from its code (the USA addresses, in the translated sources)
 | Button select (grow + light) | 0.9 to 1 in 3 frames, light gone at 25-30 (`w004 free_to_select`) | The same keys | **Same** |
 | Button OK animation and the delay to the page change | 31 (`text_light_01_ok`; the button's delay to `LoadNextPageWithDelayById`) | 31 (`kOkDelayFrames`) | **Same** (doc 108 fix 1) |
 | Page out / gap / in | about 11 / 3 / 11 (measured, every 3rd frame) | 11 / 3 / 11 | **Same** (fix 2) |
-| Input ready after a page change | When the new page is in | 25 (`kPageChangeHold`) | **Same** |
+| Input ready after a page change | When the new page is in | 39 (`page_change::kChangeFrames`; 25 as a page first opens) | **Same** (Dec 28) |
 | Arrow press | 31, light gone at 28 (`w134/w135 ..._ok`) | The same keys | **Same** (fix 5) |
 | Join box fill | `entry_light`: white flash 255 to 0 over 8 | 8 | **Same** |
 | Join stripes | A tile per 25 frames, loop 24 (`borderline_loop`) | Same | **Same** (`9f6b538`) |
 | Reconnect window open / close | Its BRLAN keys | Same, 60 Hz clock | **Same** (`5cad0e0`) |
-| Title change | Fades with the page | Fades with the page out (11) | **Please playtest**: the game's title text, not timed |
+| Title change | The old one fades out in 10, the new one in, in 10 | Same | **Same** (Dec 28, measured) |
 | Panel and kart arrival on Characters & Vehicles | The game's page shows one player's models | None of our own; the model as it loads | **Please playtest**: no game page with the same layout |
 | The drawn row's flash | `decision_color`, 50 | 50 | **Same** |
 
@@ -248,7 +248,7 @@ change), so **please playtest** and say which press feels too quick.
 
 ## Not checked
 
-- **The page change's exact numbers in the game** (the slide's distance and timing, the OK delay in frames): from the
+- (Measured since: "The page change, a row at a time" below.) **The page change's exact numbers in the game** (the slide's distance and timing, the OK delay in frames): from the
   layouts and our hooks, not timed in a run. SNDREF's log has the page order but no times.
 - **SNDREF and FEDEMO don't finish on today's build.** SNDREF stays on the character page (its scripted moves log no
   7, its A and B alternate 8 and 6); FEDEMO stays on Characters & Vehicles after player 4 lands on the Mii card and takes
@@ -258,3 +258,45 @@ change), so **please playtest** and say which press feels too quick.
 - Whether the game's Rules rows wrap top to bottom; whether the title animates; a Mii's voice on its pick.
 - The two-display page (Screens) has no game page to compare.
 - Nothing was heard: sounds are by id from the logs and code, not by ear.
+
+## The page change, a row at a time (Dec 28, 2026)
+
+Every frame of the original's Characters to Vehicles change was looked at. Its rows leave and arrive one after another; ours
+moved the whole page as one, and showed the new title before the old page left. Now, in `page_change.h` (the numbers, with a
+test) and `front_end_page_change.part.h` (the RmlUi side):
+
+- An item moves one page width in 10 frames at an even speed, after its row's delay: 0, 1, 2, 4, 6, 9 for up to six rows,
+  the original's. Pages with more rows share the nine frames.
+- Forward the top row goes first, both ways. Back is the mirror, the bottom row first (from the game's code; not in the
+  recording).
+- The new page starts when the old one's last row has gone, so a moment with only the backdrop is right.
+- The old title and the band's words fade out in 10 frames, then the new ones in. Back stays; where a page has none it goes
+  between the two.
+- Join to Rules and back is a page change like the others. Two TVs change together (TV 2 used to cut).
+- Which row an item is in comes from where it is on the page (`RowsOf`), so a page's new parts need nothing here.
+- A change takes 21 to 39 frames, by the rows (it was 25). Presses are dropped until the page says it is done
+  (`page_change::g_done`), 39 at most.
+- A press that changes the page is the last one read in its poll: another player's B with it no longer takes them out of Join
+  (FEMUSIC has it, both orders, from Characters and from Screens).
+
+`MKW_FRONT_END_PAGE_ROWS=0`: as before. The log has a line for every change: the rows, the frames and the longest time
+between two drawn frames.
+
+## What a control's groups play (Dec 28, 2026)
+
+A `.brlan` has keys for panes its control never animates: the `.brctr` binds each animation to a **group** of the layout, and
+only the group's panes move. Reading the `.brlan` alone gave three wrong rows above. For our buttons:
+
+| Control | Loop | SelectIn | OK |
+|---|---|---|---|
+| `VSSettingRadioOption` (`w024_rule_icon`) | `fuchi_pattern` | `text_light_02` | `text_light_01` |
+| `VSSetting`, the OK buttons (`w004_menu`) | `fuchi_pattern` | `text` (the words pulse) | `text_light_01` |
+| `CharacterSelect4_0` (`w006_chara`) | `fuchi_pattern`, `ok_fuchi_pattern` | `chara_light_02` | `chara_light_01` |
+
+Our options and buttons play the small light (`text_light_02`: the words in white, 1.06 their size, fading over 30 frames)
+when moved onto, and OK's wide one (`text_light_01`) when A is pressed on them. Still different: the game's buttons have no
+light on a select, only their words' pulse.
+
+**Open: Screens to Characters skips 3 to 4 frames with 12 players (Dec 28, 2026; 1.1 with 8).** About 6 frames in, one draw pass on aurora's render worker takes 61 ms and the game waits 34 to 44 ms for it.
+Ruled out by timers: the archives (now read ahead), page code, layout, FitText, texture conversion and our model step. Shaders compiling isn't the whole of it: a run with none queued still skipped 3.4 frames.
+Next: time inside that pass (pipeline wait, texture upload, the driver's first draw). The timers: `notes/front-end-3/worker-timers.patch` (beside the repo, for aurora).

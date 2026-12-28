@@ -18,7 +18,7 @@ Already have an older version? Close the game and run the new setup. Your settin
 
 ## New since 0.9.7
 
-- **Cup nights:** 4-race cups with a card for every player between races, a podium after each cup and a winner of the night. The final cup counts double, and a tie goes to sudden death.
+- **Cup nights:** 4-race cups with a card for every player between races, a podium after each cup and a winner of the night. A tie goes to sudden death.
 - **Coins and cup twists:** coins count as cup points, and a cup can have a twist such as Bounty, Revenge or Giant killer. You can turn twists off.
 - **Names and ratings:** pick a name and it keeps your rating (VR), races and wins. See them on the new Players page.
 - **Two TVs:** split the players over two screens, each laid out for the people on it.

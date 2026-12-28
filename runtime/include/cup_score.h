@@ -30,6 +30,8 @@ struct Result {
     int points = 0, coins = 0;
     int team = 0;  // 0 red, 1 blue
     int cpu = -1;  // a CPU: its character (`id` then is CpuId's)
+    int vr = -1, vrChange = 0; // their VR after it (-1: a guest, a CPU, a battle) and what it moved it by
+    bool vrMoved = false;      // (it counted for VR)
 };
 // A CPU in a cup, by its racer's place in the race (0-11): it keeps it, and its character, from race to race.
 constexpr uint32_t kCpuId = 0x80000000u;
@@ -49,6 +51,8 @@ struct Row {
     bool here = true;                  // in the last race (false: left)
     std::vector<Past> races{};         // the cup's, one each (as many as Cup::race)
     int cpu = -1;                      // a CPU's: its character, as last raced
+    int vr = -1, vrChange = 0;         // the last race's (Result)
+    bool vrMoved = false;
     int Total() const { return points + coins; }
     int LastTotal() const { return lastPoints + lastCoins; } // (what the last race added)
 };
@@ -69,20 +73,31 @@ struct Player { // the night's
     uint32_t id = 0;
     std::string tag; // empty: a guest
     uint32_t port = 0, card = 0; // their colour and face, as last raced
-    int cups = 0, points = 0;    // (the last cup counts twice)
+    int cups = 0, points = 0;
     bool renamedOver = false;    // someone else took this (deleted) name: not who the name brings back
+};
+struct Finish { // a player's in one cup of the night
+    uint32_t id = 0;
+    int place = 0, points = 0; // (among the people, each winner 1st; a team cup's by team. 0: they left before its end)
 };
 struct Won {
     int number = 0;
-    bool last = false;
     std::vector<uint32_t> winners; // (a team's: each of them)
     int team = -1; // 0, 1; kBothTeams: they ended level; -1: no teams
+    std::vector<Finish> finishes = {}; // everyone's who was in it
+    Finish Of(uint32_t id) const {
+        for (const Finish& f : finishes) {
+            if (f.id == id) return f;
+        }
+        return {};
+    }
+    bool WonBy(uint32_t id) const { return std::find(winners.begin(), winners.end(), id) != winners.end(); }
 };
 constexpr int kBothTeams = 2;
 
 struct Cup {
     int number = 0, length = 4, race = 0; // races done
-    bool teams = false, battle = false, coins = false, last = false;
+    bool teams = false, battle = false, coins = false;
     std::vector<Row> rows; // the players', best first
     std::vector<Row> cpus; // the CPUs' in the race, the same
     std::vector<int> courses; // of the races done (-1: not known)
@@ -121,7 +136,7 @@ public:
     Cup cup;
     std::vector<Player> players;
     std::vector<Won> won;
-    bool over = false; // its last cup is done
+    bool over = false; // ended (EndNightNow)
     // Sudden death (the user, Dec 23): level on cups at the end, the leaders who are still here race each other once, and
     // the first over the line wins the night. A record of its own: neither cups nor points come from it. Its rows best
     // first; with only one leader still here, that one alone and no race.
@@ -130,7 +145,7 @@ public:
     bool tie = false; // ended early and level on cups, and they chose to leave it at that: no sudden death
 
     // Ending early (doc 119, the user, Dec 25). `here`: who is in now; someone who left on Join since the last race isn't.
-    // A cup with a race done ends as it stands, for as many races as it had: its leader wins it, a final one counts double.
+    // A cup with a race done ends as it stands, for as many races as it had: its leader wins it.
     bool EndCupNow(const std::vector<uint32_t>& here) {
         if (!UnderWay()) return false;
         OnlyHere(here);
@@ -138,14 +153,13 @@ public:
         End();
         return true;
     }
-    // The night ends as it stands, between two cups: no final cup, nothing doubled. A cup nobody has raced in is dropped.
+    // The night ends between two cups, by hand: as many cups as people like, each counts once. A cup nobody has raced in is dropped.
     bool CanEndNight() const { return !over && !won.empty() && !UnderWay(); }
     bool EndNightNow(const std::vector<uint32_t>& here) {
         if (!CanEndNight()) return false;
         if (cup.race == 0) cup = m_lastCup;
         OnlyHere(here);
         over = true;
-        m_nextIsLast = false;
         Settle();
         return true;
     }
@@ -222,11 +236,8 @@ public:
         cup.teams = teams;
         cup.battle = battle;
         cup.coins = coins;
-        cup.last = m_nextIsLast;
         return true;
     }
-    void NextIsLast(bool last) { m_nextIsLast = last; }
-    bool IsNextLast() const { return m_nextIsLast; }
 
     void Record(const std::vector<Result>& results, int course = -1) {
         if (!cup.Running()) return;
@@ -236,6 +247,7 @@ public:
             for (Row& r : *list) {
                 r.here = false;
                 r.place = r.lastPoints = r.lastCoins = 0;
+                r.vr = -1;
                 r.races.resize(static_cast<size_t>(cup.race));
             }
         }
@@ -259,6 +271,9 @@ public:
             row->team = x.team & 1;
             row->lastPoints = x.points;
             row->lastCoins = cup.coins && x.cpu < 0 ? std::clamp(x.coins, 0, kRaceCoins) : 0;
+            row->vr = x.vr;
+            row->vrChange = x.vrChange;
+            row->vrMoved = x.vrMoved;
             row->points += row->lastPoints;
             row->coins += row->lastCoins;
             row->races.back() = {true, row->place, row->lastPoints, row->lastCoins};
@@ -299,7 +314,7 @@ public:
         }
         return most;
     }
-    // The night so far, best first: cups won (the last one twice), then the sudden death race, then points, then the last
+    // The night so far, best first: cups won, then the sudden death race, then points, then the last
     // cup's order. (Points order the table only: level on cups is settled by the race.)
     std::vector<Player> Standing() const {
         std::vector<Player> all = players;
@@ -358,12 +373,11 @@ public:
         for (Player& p : players) p.cups = p.points = 0;
         won.clear();
         cup = sudden = m_lastCup = {};
-        over = tie = m_nextIsLast = false;
+        over = tie = false;
     }
 
 private:
     uint32_t m_lastId = 0;
-    bool m_nextIsLast = false;
     Cup m_lastCup; // the last one that ended (the next one may have begun)
 
     void OnlyHere(const std::vector<uint32_t>& here) {
@@ -382,19 +396,20 @@ private:
     void End() {
         Won w;
         w.number = cup.number;
-        w.last = cup.last;
         WinnersForTheNight(w);
+        for (size_t i = 0; i < cup.rows.size(); ++i) {
+            const Row& r = cup.rows[i];
+            const int place = w.WonBy(r.id) ? 1 : !cup.teams ? static_cast<int>(i) + 1 : r.team == w.team || w.team == kBothTeams ? 0 : 2;
+            w.finishes.push_back({r.id, place, r.Total()});
+        }
         for (Player& p : players) {
             for (const Row& r : cup.rows) {
                 if (r.id == p.id) p.points += r.Total();
             }
-            if (std::find(w.winners.begin(), w.winners.end(), p.id) != w.winners.end()) p.cups += cup.last ? 2 : 1;
+            if (std::find(w.winners.begin(), w.winners.end(), p.id) != w.winners.end()) ++p.cups;
         }
         won.push_back(std::move(w));
-        over = cup.last;
-        m_nextIsLast = false;
         m_lastCup = cup;
-        Settle();
     }
 };
 

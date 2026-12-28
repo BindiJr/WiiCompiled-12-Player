@@ -413,8 +413,8 @@ void DropMiiModel(CpuContext* ctx, uint32_t p) {
 
 // Test switch MKW_TEST_FRONT_END_SETS=<n> (with MKW_TEST_FRONT_END and MKW_TEST_FRONT_END_BACK=end): the test plays on
 // after its first race, through the page's own presses: everyone votes on Courses / Arenas, and at a cup's end player 1
-// goes on: Last cup before the n-th; before that B after the first (to Join, Go, everyone picks: TVs, character, vehicle,
-// drift, teams), else Next cup; until n cups are done. With MKW_CAPTURE_DIR a
+// goes on: with more than two cups B after the first (to Join, Go, everyone picks: TVs, character, vehicle, drift, teams),
+// else Next cup; after the n-th End the night, its question answered. With MKW_CAPTURE_DIR a
 // picture of each return (fe-return-NN).
 // Test switch MKW_TEST_LEAVE=<player> (with the sets test, two sets or more): that player leaves at Join before the second;
 // two of them as 100 * one + the other (307: players 3 and 7; with MKW_TEST_NIGHT_LEVEL=68 and three sets a tied night).
@@ -452,6 +452,67 @@ bool CupRulesTest() {
     }
     return !s_done;
 }
+// Test switch MKW_TEST_CARD_PAGES=1 (2: a guest among them; 3: up to 12, the table's; 4: players 1, 10, 11 and 12): with everyone's picks in, the cards of 2 to 4 players in one state after
+// another from made-up results, no races run, a picture of each (cards-1 ...): the standings early and late in a cup, a long
+// cup, level, Cup is over, the night's end.
+bool CardPagesTest() {
+    static const uint32_t s_on = EnvU("MKW_TEST_CARD_PAGES", 0);
+    static uint32_t s_frame = 0;
+    if (s_on == 0 || g_fe.testStart == 0 || g_fe.visits != 1 || (s_frame == 0 && g_fe.screen != kScreenCourses)) return false;
+    struct State {
+        int length, races, cups; // (cups: won before this one)
+        bool level, over, end;
+        bool sudden = false; // (its leaders have raced in sudden death)
+    };
+    static constexpr State kStates[] = {{4, 1, 0, false, false, false}, {4, 3, 0, false, false, false}, {8, 7, 0, false, false, false}, {2, 1, 0, true, false, false},
+                                        {4, 4, 0, false, true, false},  {8, 8, 0, false, true, false},  {16, 12, 0, false, false, false}, {2, 2, 1, true, true, true},
+                                        {4, 4, 0, false, true, true},   {4, 4, 2, false, true, true},   {4, 4, 3, false, true, true},     {4, 4, 4, false, true, true},
+                                        {4, 4, 7, false, true, true},   {4, 4, 8, false, true, true},   {4, 4, 11, false, true, true},   {4, 4, 19, false, true, true},    {4, 4, 4, false, true, true, true}};
+    constexpr uint32_t kStay = 220;
+    const uint32_t at = s_frame / kStay, in = s_frame % kStay;
+    if (at >= std::size(kStates)) return true;
+    ++s_frame;
+    if (in == 0) {
+        static constexpr const char* kNames[12] = {"Alex", "Morgan", "WWWWWWWWWW", "Sam", "Robin", "Charlie", "Jamie", "Taylor", "Casey", "Riley", "Quinn", "Drew"};
+        static constexpr int kPoints[12] = {15, 12, 10, 8, 7, 6, 5, 4, 3, 2, 1, 0}, kShift[12] = {0, 1, 0, 2, 1, 0, 3, 0, 2, 1, 0, 0}, kLight[4] = {0, 9, 10, 11}, kCourses[8] = {8, 0x12, 0, 0x1D, 9, 0x0D, 0x12, 0x19};
+        const State& s = kStates[at];
+        const uint32_t n = std::min(JoinedCount(), s_on == 3 ? 12u : 4u);
+        {
+            const std::lock_guard<std::mutex> lock(g_nightMutex);
+            g_night = {};
+            const auto port = [&](uint32_t p) { return s_on == 4 ? static_cast<uint32_t>(kLight[p]) : p; };
+            std::array<uint32_t, 12> id{};
+            for (uint32_t p = 0; p < n; ++p) id[p] = g_night.Enter(0, s_on == 2 && p == n - 1 ? "" : kNames[p], port(p), g_fe.card[port(p)]);
+            for (int c = 0; c <= s.cups; ++c) {
+                g_night.Start(s.length, false, false, true);
+                for (int r = 0; r < (c == s.cups ? s.races : s.length); ++r) {
+                    std::vector<cup_score::Result> results;
+                    for (uint32_t p = 0; p < n; ++p) {
+                        const uint32_t from = (p + static_cast<uint32_t>(kShift[c % 12])) % n, place = r % 4 == 1 ? n - 1 - from : r % 4 == 3 && n > 2 ? (from + 1) % n : from;
+                        cup_score::Result x{id[p], static_cast<int>(place) + 1, s.level ? 12 : kPoints[place], s.level ? 2 : static_cast<int>((from + static_cast<uint32_t>(r) * 2) % 6)};
+                        if (s_on != 2 || p != n - 1) x.vr = 5130 - static_cast<int>(place) * 97, x.vrChange = 130 - static_cast<int>(place) * 97, x.vrMoved = true;
+                        results.push_back(x);
+                    }
+                    g_night.Record(results, kCourses[r % 8]);
+                }
+            }
+            if (s.end) {
+                g_night.EndNightNow({id.begin(), id.begin() + n});
+                if (const std::vector<uint32_t> raced = g_night.SuddenDeath(); s.sudden && !raced.empty()) {
+                    std::vector<cup_score::Result> results;
+                    for (const uint32_t r : raced) results.push_back({r, static_cast<int>(results.size()) + 1, 0, 0, 0});
+                    g_night.RecordSudden(results);
+                } else g_night.EndAsTie();
+            }
+        }
+        ToCupScreen(s.over ? kScreenCupOver : kScreenStandings);
+    } else if (in == kStay - 20) {
+        const std::string name = "cards-" + std::to_string(at + 1);
+        if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed(name.c_str());
+        if (at + 1 == std::size(kStates)) RT_LOGF("eight-view", "front end: test: the card pages are done%c", 10);
+    }
+    return true;
+}
 void FrontEndSetsTest() {
     // N sets as the rules have them, or NRR: N sets of 1 << RR races (201: two sets of 2; 103: one of 8).
     static const uint32_t s_value = EnvU("MKW_TEST_FRONT_END_SETS", 0), s_sets = s_value >= 100 ? s_value / 100 : s_value;
@@ -474,7 +535,13 @@ void FrontEndSetsTest() {
                     params.RaceLimit().Get(), 10);
             if (g_fe.screen == kScreenCupOver) params.BattleWins(0).Set(2), params.BattleWins(1).Set(1);
         }
-        if (g_fe.screen == kScreenCupOver && s_set >= s_sets) RT_LOGF("eight-view", "front end: test: all %u sets done%c", s_sets, 10);
+    }
+    static uint32_t s_over = 0; // (counted here: the page's own count stands still under the reconnect window)
+    s_over = g_fe.screen == kScreenCupOver && g_night.over ? s_over + 1 : 0;
+    if (static bool s_done = false; !s_done && s_over >= 120) { // (the night's end)
+        s_done = true;
+        if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed("fe-night-over");
+        RT_LOGF("eight-view", "front end: test: all %u sets done%c", s_sets, 10);
     }
     static const bool s_joins = EnvU("MKW_TEST_LEAVE", 0) > 20;
     static uint32_t s_chars = 0; // (frames there: screenFrames goes on from the page before)
@@ -507,11 +574,26 @@ void FrontEndSetsTest() {
         return;
     }
     if (g_fe.screen == kScreenCupOver) {
-        if (s_set >= s_sets) return;
+        if (g_night.over) return;
+        if (AskOpen()) { // (End the night's question: a picture, then End the night; level: sudden death if the case is about that, else a tie)
+            static uint32_t s_ask = 0;
+            if (++s_ask == 1 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed("fe-end-night");
+            if (s_ask == 2) {
+                AskPress(Picker(), PAD_BUTTON_DOWN);
+                if (g_ask.sudden && EnvU("MKW_TEST_NIGHT_LEVEL", 0) == 0 && EnvU("MKW_TEST_CUP_COINS", 0) < 2) AskPress(Picker(), PAD_BUTTON_DOWN);
+                AskPress(Picker(), PAD_BUTTON_A);
+            }
+            return;
+        }
+        if (s_set >= s_sets) {
+            RT_LOGF("eight-view", "front end: test: after set %u: End the night%c", s_set, 10);
+            CupPagePress(Picker(), PAD_BUTTON_DOWN);
+            CupPagePress(Picker(), PAD_BUTTON_A);
+            return;
+        }
         ++s_set;
-        const uint16_t press = s_set == s_sets ? PAD_BUTTON_A : s_set == 2 ? PAD_BUTTON_B : PAD_BUTTON_A;
-        if (s_set == s_sets) CupPagePress(Picker(), PAD_BUTTON_DOWN);
-        RT_LOGF("eight-view", "front end: test: set %u: %s%c", s_set, s_set == s_sets ? "Last cup" : press == PAD_BUTTON_B ? "B, Join first" : "Next cup", 10);
+        const uint16_t press = s_set == 2 && s_sets > 2 ? PAD_BUTTON_B : PAD_BUTTON_A;
+        RT_LOGF("eight-view", "front end: test: set %u: %s%c", s_set, press == PAD_BUTTON_B ? "B, Join first" : "Next cup", 10);
         CupPagePress(Picker(), press);
         return;
     }
@@ -526,7 +608,7 @@ void FrontEndSetsTest() {
 // Each frame on our page: each joined player's model is their card's character (MenuDriverModel::SetPlayerCharacter,
 // what MenuModelMgr::RequestDriverModel ends in; players 5-12's in their bank's slots, as PutEarlierPicks does).
 void FrontEndModelsStep(CpuContext* ctx) {
-    if (!NightTestStep(ctx)) FrontEndSetsTest();
+    if (!CardPagesTest() && !NightTestStep(ctx)) FrontEndSetsTest();
     if (!FrontEndModels() || ctx == nullptr) return;
     const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
     const uint32_t drivers = IsGuestPointer(mgr) ? Memory::Read32(mgr + 20) : 0u;

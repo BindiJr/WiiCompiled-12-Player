@@ -767,7 +767,7 @@ static void BuildAndPublishRuntimeFst(size_t vanillaEntryCount) {
 
 extern "C" const char* DVDResolveHostPathForTest(const char* dvdPath)
 {
-    static std::string resolved;
+    static thread_local std::string resolved; // (the front end resolves on its own threads too)
     resolved.clear();
 
     if (!dvdPath || dvdPath[0] == '\0') {

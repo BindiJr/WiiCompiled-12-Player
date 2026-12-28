@@ -750,7 +750,7 @@ void SetTwistText(CpuContext* ctx, uint32_t ctrl, uint32_t pane, const char* pan
     Memory::Write32(pane + kTextBoxFont, g_twistDigitFont);
 }
 } // namespace
-// Before a control draws (results_music.part.h's ResultsVrBeforeDraw, from wipe.part.h's draw hook): the cup twist's
+// Before a control draws (results_music.part.h's ResultsScoreBeforeDraw, from wipe.part.h's draw hook): the cup twist's
 // count and pop-up shown in the lap counter's finish (twist_digits), their own text kept but drawn clear; the coin
 // stack over the count.
 void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl) {

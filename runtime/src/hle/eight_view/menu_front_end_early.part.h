@@ -1,8 +1,8 @@
 // Part of our front end (menu_front_end.part.h includes it): ending early (doc 119, the user, Dec 25, 2026). Player 1's, and asked
 // once, with going on selected first (front_end_page.cpp DrawAsk says what happens, from the night as it would be):
 //   - Join, a cup under way: End cup. It counts as it stands (cup_score.h EndCupNow), then as after a cup's last race: the
-//     ceremony, and Cup is over, or the night's end if it was the final one;
-//   - Cup is over, and Join between two cups: End the night, as it stands, no final cup (its cups have had their ceremonies).
+//     ceremony, and Cup is over;
+//   - Cup is over, and Join between two cups: End the night, as it stands (its cups have had their ceremonies).
 // A night that would end level on cups: sudden death, or a tie.
 
 struct Ask {
@@ -17,6 +17,12 @@ bool AskOpen() { return g_ask.open; }
 // What Join's fourth button ends: 0 nothing (it isn't there), 1 the cup, 2 the night.
 uint32_t JoinEnds() { return g_night.UnderWay() ? 1u : g_night.CanEndNight() ? 2u : 0u; }
 
+// MKW_TEST_NIGHT_LEVEL (menu_front_end_cups.part.h).
+void TestNightLevel(cup_score::Night& n) {
+    static const uint32_t s_level = EnvU("MKW_TEST_NIGHT_LEVEL", 0);
+    if (s_level == 0) return;
+    for (cup_score::Player& p : n.players) p.cups = (s_level >> (p.id - 1) & 1u) != 0 ? 3 : std::min(p.cups, 2);
+}
 std::vector<uint32_t> IdsHere() {
     SeatCupPlayers();
     std::vector<uint32_t> ids;
@@ -32,7 +38,7 @@ void OpenAsk(uint32_t port) {
     g_ask = {};
     g_ask.night = JoinEnds() == 2;
     g_ask.then = g_night;
-    if (g_ask.night) g_ask.then.EndNightNow(here);
+    if (g_ask.night) TestNightLevel(g_ask.then), g_ask.then.EndNightNow(here);
     else g_ask.then.EndCupNow(here);
     g_ask.sudden = !g_ask.then.SuddenDeath().empty();
     g_ask.open = true;
@@ -76,16 +82,23 @@ void EndEarly(bool night, bool tie) {
     {
         const std::lock_guard<std::mutex> lock(g_nightMutex);
         g_ask.open = false;
+        if (night) TestNightLevel(g_night);
         if (!(night ? g_night.EndNightNow(here) : g_night.EndCupNow(here))) return;
         if (tie) g_night.EndAsTie();
     }
     std::string winners;
+    if (night) {
+        const int leaders = g_night.NightLeaders();
+        const std::vector<cup_score::Player> standing = g_night.Standing();
+        for (int i = 0; i < leaders; ++i) winners += " " + std::to_string(standing[static_cast<size_t>(i)].id);
+        RT_LOGF("eight-view", "front end: the night ends after cup %d: %s%s%s%c", g_night.cup.number, leaders > 1 ? "it is level on cups:" : "won by", winners.c_str(),
+                leaders < 2 ? g_night.sudden.Over() ? " (the only leader still here)" : "" : tie ? "; a tie" : !g_night.SuddenDeath().empty() ? "; sudden death" : "; none of them is here, a tie", 10);
+        return EarlyOver(true);
+    }
     for (const uint32_t id : g_night.won.back().winners) winners += " " + std::to_string(id);
-    if (night) RT_LOGF("eight-view", "front end: the night ends early, after cup %d: %d ahead%s%c", g_night.cup.number, g_night.NightLeaders(), tie ? ", a tie" : "", 10);
-    else RT_LOGF("eight-view", "front end: cup %d ends early, after %d of %d: won by%s%s%s%c", g_night.cup.number, race, length, winners.c_str(), g_night.over ? "; the night is over" : "", tie ? ", a tie" : "", 10);
-    if (!night) g_cup.before = g_cup.twist;
-    if (night) EarlyOver(true);
-    else g_early.wanted = true;
+    RT_LOGF("eight-view", "front end: cup %d ends early, after %d of %d: won by%s%c", g_night.cup.number, race, length, winners.c_str(), 10);
+    g_cup.before = g_cup.twist;
+    g_early.wanted = true;
 }
 void AnswerAsk(uint32_t port, uint32_t answer) {
     const bool night = g_ask.night;

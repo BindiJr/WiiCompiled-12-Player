@@ -127,12 +127,16 @@ void PickIdleStep() {
             g_mii[p].slot = -1;
         }
     }
+    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS && g_fe.screen == kScreenCourses && s_frames == 0; ++p) {
+        if (TestPile(p) < Picks()) g_fe.cursor[p] = TestPile(p); // (they stay there)
+    }
     if (CountdownUp()) return;
     uint32_t place = 0;
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
         if ((g_fe.joined >> p & 1u) == 0 || (s_idle >> p & 1u) != 0) continue;
         const uint32_t from = 60 + 90 * place++; // (12 players: the last from about 17 s on)
         if (HasPicked(p) || s_frames % 20 != p % 20) continue;
+        if (g_fe.screen == kScreenCourses && TestPile(p) < Picks() && s_frames < from) continue;
         const uint16_t press = s_frames < from ? static_cast<uint16_t>(s_frames / 20 % 2 != 0 ? PAD_BUTTON_RIGHT : PAD_BUTTON_LEFT) : PAD_BUTTON_A;
         if (g_fe.screen == kScreenChars) CharsStep(p, press);
         else if (g_fe.screen == kScreenCourses) CoursesStep(p, press);

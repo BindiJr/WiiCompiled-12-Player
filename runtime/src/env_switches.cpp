@@ -38,6 +38,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_CAPTURE_FRAMES", Tier::Diagnostic},
     {"MKW_CAPTURE_STEPS", Tier::Diagnostic},
     {"MKW_CORE_PLACEMENT", Tier::Setting},
+    {"MKW_CUP_COLORS", Tier::Kill}, // (2 by default: 1 the cups' banners alone, 0 none, doc 110)
     {"MKW_CUP_TWIST", Tier::Test},
     {"MKW_CUP_TWIST_PROBE", Tier::Diagnostic},
     {"MKW_CUP_TWIST_STACK", Tier::Kill},
@@ -115,6 +116,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_FRONT_END_MODEL_COPIES", Tier::Kill}, // (on by default: 0 players on one character share its model)
     {"MKW_FRONT_END_MODEL_LAYOUT", Tier::OptIn},
     {"MKW_FRONT_END_PADWAIT", Tier::OptIn},
+    {"MKW_FRONT_END_PAGE_ROWS", Tier::Kill}, // (on by default: 0 a page slides as one, not a row at a time, doc 108)
     {"MKW_FRONT_END_PLAYERS", Tier::OptIn},
     {"MKW_FRONT_END_PODIUM", Tier::Kill}, // (on by default: 0 no award ceremony after a cup, doc 116)
     {"MKW_FRONT_END_TEAMS", Tier::OptIn},
@@ -148,6 +150,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_MIRROR_WINDOW", Tier::OptIn},
     {"MKW_MODS_DIR", Tier::OptIn},
     {"MKW_NIGHT_RACER_LIGHTING", Tier::Test},
+    {"MKW_NIGHT_TABLE_SQUARES", Tier::Kill},
     {"MKW_PACE_TRACE", Tier::Diagnostic},
     {"MKW_PAD_HEALTH", Tier::Diagnostic},
     {"MKW_PAD_WIRELESS_FRIENDLY", Tier::OptIn},
@@ -178,6 +181,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_SOLO_TESTING", Tier::Setting},
     {"MKW_SYNC_LOADS", Tier::Kill},
     {"MKW_TEST_ALERT_MEASURE", Tier::Diagnostic},
+    {"MKW_TEST_CARD_PAGES", Tier::Test},
     {"MKW_TEST_CLOUD", Tier::Test},
     {"MKW_TEST_CPU_CLASH", Tier::Test},
     {"MKW_TEST_CUP_COINS", Tier::Test},
@@ -235,6 +239,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_TEST_RESOLUTION", Tier::Test},
     {"MKW_TEST_RESTART", Tier::Test},
     {"MKW_TEST_RESULTS_PAGES", Tier::Test},
+    {"MKW_TEST_RESULTS_STRIP", Tier::Test},
     {"MKW_TEST_ROUND_FROM_CHARS", Tier::Test},
     {"MKW_TEST_SCREEN_CHOICE", Tier::Test},
     {"MKW_TEST_SCREEN_COUNT", Tier::Test},
