@@ -35,7 +35,7 @@ struct CupFlow {
     std::array<uint32_t, mkw::kRacerCount> cpuKart{};
     uint32_t pick = 0;                              // Cup is over: 0 Next cup, 1 End the night
     int night = cup_night::kOff;                    // Cup is over's second half: its frame (cup_night.h)
-    int nightLands = 0;                             // (when it lands, and how many places come before)
+    int nightLands = 0;                             // (when it lands)
 };
 CupFlow g_cup;
 // The cup's pages that show models: the night's winner, and the cards of 2 to 4 players (doc 119).
@@ -191,9 +191,11 @@ bool CupNightFinish() {
 }
 void CupNightStep() {
     if (g_cup.night < 0 || g_cup.night >= cup_night::kDone) return;
+    const bool before = CupNightRuns();
     ++g_cup.night;
+    g_cup.nightLands = cup_night::RevealOf(g_night).Landed(); // (someone who leaves here may take their row with them)
     const int up = g_cup.night - cup_night::kFirst;
-    if (g_cup.night == g_cup.nightLands) CupNightSound(kSndDecide);
+    if (before && !CupNightRuns()) CupNightSound(kSndDecide);
     else if (up >= 0 && g_cup.night < g_cup.nightLands && up % cup_night::kStep == 0) CupNightSound(kSndHop);
     if (g_cup.night >= g_cup.nightLands + 90) g_cup.night = cup_night::kDone; // (the light has gone by)
 }
