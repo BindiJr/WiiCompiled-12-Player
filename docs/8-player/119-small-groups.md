@@ -119,7 +119,9 @@ for the line, `#shade` in `front_end_art.cpp`). `front_end_layout.h` `StatRowFor
   player's id, so through a rename and a leave and return (`cup_score_tests.cpp`).
 - **Night is over:** a row a cup: its place among the people and its points (`cup_score::Won::finishes`; a team cup by team), or squares.
   Under them the night's points and VR, small. As many lit places as cups won (the check). The winner has the plate alone.
-- **A try-out, off** (`MKW_NIGHT_TABLE_SQUARES`): the same squares, small, in the night's table for 5 or more. Courses show their names on Cup is over, from the race's own course.
+- **The night's table for 5 or more** (the user, Dec 28) has a square a cup in the rows in place of the VR, the place's number in each
+  (`NightSquaresFor`), up to 12 cups at 16:9 without sudden death. More than fit at a readable size: the cups won alone, lit, side by side, a
+  tally, narrower as they need. `MKW_NIGHT_TABLE_SQUARES=0`: the VR, as before. Courses show their names on Cup is over, from the race's own course.
 - **No `machine_para.bin`:** no bars, one log line.
 - **Only the standard kart and bike allowed** (battle): the two share the vehicles' whole place.
 - **The gap on narrow cards** (Cup is over with 4) is on two lines: "15" over "behind".

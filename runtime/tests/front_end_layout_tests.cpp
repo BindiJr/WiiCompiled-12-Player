@@ -220,6 +220,20 @@ int main() {
                 const Rect night{c.change, c.vr, c.points, c.cups};
                 if (c.change - kVrChangeW < 272 + 190 || (c.vr != 0 && c.vr - kVrW < c.change - 2) || c.vrUnit + kVrUnitW > c.points - 60 || (c.vr != 0 && c.right - c.words < 160) || c.right > c.cups - NightColumns::kCupsW) Fail("the night with VR", width, 0, night);
             }
+            for (const bool words : {false, true}) { // (the night's squares in the table: between the names and the points or words)
+                for (int cups = 1; cups <= 40; ++cups) {
+                    for (const int low : {38, 46, 56}) {
+                        const NightColumns c = NightSquareColumnsFor(at.tableW);
+                        const NightSquares q = NightSquaresFor(at.tableW, low, cups, cups, words);
+                        const Rect what{q.x, q.w, q.count, cups};
+                        const int end = q.x + q.count * (q.w + q.gap) - q.gap;
+                        if (q.count != std::min(cups, kTableSquares) || q.x < c.name + 60 || end > (words ? c.words : c.points - NightColumns::kPointsW)) Fail("the night's squares: their room", width, cups, what);
+                        if (!q.tally && (q.w < kNightSquareLeast || q.text < 21.0f)) Fail("the night's squares: too small for a place", width, cups, what);
+                        if (at.tableW == 1190 && !words && q.tally != (cups > 12)) Fail("the night's squares: 12 with places at 16:9", width, cups, what);
+                        if (c.points - 60 < c.name || c.right > c.cups - NightColumns::kCupsW || q.w < 1) Fail("the night's squares: the columns", width, cups, what);
+                    }
+                }
+            }
             for (const bool over : {false, true}) {
                 for (const int k : {0, 1, 2, 3, 4, 6}) { // (4: the night's)
                     for (const int rows : {1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 16, 32}) {

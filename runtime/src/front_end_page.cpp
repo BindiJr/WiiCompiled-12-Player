@@ -889,7 +889,7 @@ std::string PadWindowRml() {
 namespace players {
 std::string Markup(); // (below: the Players screen)
 }
-constexpr int kTableSquares = 16, kTableSquaresW = 280; // (the night's table with squares, a try-out: DrawTable)
+using front_end_layout::kTableSquares;
 std::string PageRml() {
     front_end::g_join = {}; // (the page is written as at 16:9; PlaceJoin moves it)
     std::string css = kStyle;
@@ -3653,7 +3653,7 @@ void PutSquare(const std::string& id, const front_end_layout::Squares& q, int i,
     SetClasses(id, win ? "csq win p" + std::to_string(port + 1) + " t-lit" : std::string("csq t-dim"));
     SetProp(id, "line-height", std::to_string(q.h - (win ? 6 : 4)) + "dp");
     SetText(id, place <= 0 ? "" : q.number ? std::to_string(place) : Ordinal(place));
-    FitText(id, q.w - 10, q.text);
+    if (q.text > 0.0f) FitText(id, q.w - (q.number ? 6 : 10), q.text);
 }
 // 2 to 4 players: a card each in place of the table (doc 119). Between races and at the cup's end the cup's races, at the
 // night's its cups.
@@ -3845,7 +3845,7 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
     }
 }
 
-// (A try-out, off: the night's table with every cup as a small square in the rows, in place of the last race's VR.)
+// (The night's table with its cups as squares in the rows, in place of the last race's VR; MKW_NIGHT_TABLE_SQUARES=0: the VR.)
 bool g_nightTable = false; // (it shows them now)
 
 // The table: the standings (over: false; each race's gains and the gaps), or the cup's or the night's end.
@@ -3939,11 +3939,17 @@ void DrawTable(bool over) {
     const int w = over ? at.tableW : at.w;
     int top = kCupTop;
     const bool showCoins = cup.coins && !nightEnd;
-    static const bool s_squares = EnvSwitches::Get("MKW_NIGHT_TABLE_SQUARES") != nullptr;
+    static const bool s_squares = [] { const char* v = EnvSwitches::Get("MKW_NIGHT_TABLE_SQUARES"); return v == nullptr || *v != '0'; }();
     const int nightCups = static_cast<int>(night.won.size());
-    g_nightTable = s_squares && nightEnd && !cards && nightCups <= kTableSquares;
+    g_nightTable = s_squares && nightEnd && !cards;
     const bool vr = !g_nightTable && std::any_of(rows.begin(), rows.begin() + count, [&](const TableRow& t) { return VrRowOf(night, t) != nullptr; });
-    const NightColumns nc = NightColumnsFor(at.tableW, vr);
+    const NightColumns nc = g_nightTable ? NightSquareColumnsFor(at.tableW) : NightColumnsFor(at.tableW, vr);
+    int mostWon = 0;
+    bool anyWords = false;
+    for (int i = 0; i < count && g_nightTable; ++i) mostWon = std::max(mostWon, rows[static_cast<size_t>(i)].coins), anyWords = anyWords || rows[static_cast<size_t>(i)].words != nullptr;
+    const NightSquares ns = g_nightTable ? NightSquaresFor(at.tableW, size.low, nightCups, mostWon, anyWords) : NightSquares{};
+    int unlit = 0; // (the check: a row with another number of lit squares than cups)
+    static std::array<int, kCupRowsMost> s_shown{}; // (how many squares each row shows)
     const EndColumns ec = EndColumnsFor(at.tableW, vr);
     const TableColumns tc = TableColumnsFor(at, size.low, vr); // (between races the rows are all one height)
     for (int i = 0; i < kCupRowsMost; ++i) {
@@ -3951,7 +3957,6 @@ void DrawTable(bool over) {
         SetClass("cuR" + n, "hide", i >= count || cards);
         if (i >= count || cards) continue;
         const TableRow& t = rows[static_cast<size_t>(i)];
-        for (int c = 0; c < kTableSquares; ++c) SetClass("cuz" + std::to_string(i * kTableSquares + c), "hide", !g_nightTable || t.player == nullptr || c >= nightCups);
         // (`out`: a larger row is wider, its pieces stay where the others' are; `grown`: how far its last column's words start sooner, to
         // end where the others' do. What ordered them, before the cups, stays small.)
         const int h = over && t.live ? size.win : nightEnd && t.coins > 0 ? size.cup : size.low;
@@ -3967,7 +3972,7 @@ void DrawTable(bool over) {
         const std::string right = "cr ", leftText = "cl ";
         // (Across: the places of the mockup, squeezed or spread with the page past the names.)
         const auto x = [&](int x16) { return over ? x16 * w / 1190 + out : at.At(x16); };
-        const int name = (t.team >= 0 ? 124 : 272) + out, coinsEnd = ec.coins + out, first = nightEnd ? (vr && (nc.vr != 0 || t.words == nullptr) ? nc.change - kVrChangeW : t.words != nullptr ? nc.words : nc.points - NightColumns::kPointsW) - 8 + out - (g_nightTable ? kTableSquaresW * at.tableW / 1190 + 16 : 0)
+        const int name = (t.team >= 0 ? 124 : 272) + out, coinsEnd = ec.coins + out, first = nightEnd ? (vr && (nc.vr != 0 || t.words == nullptr) ? nc.change - kVrChangeW : t.words != nullptr ? nc.words : nc.points - NightColumns::kPointsW) - 8 + out
                                                                        : over ? (showCoins ? coinsEnd - 80 : ec.total + out - 120) : vr ? tc.coin - 8 : x(800);
         // The last race's VR, one size in every row: the change, the new number, its unit.
         const cup_score::Row* const rated = g_nightTable ? nullptr : VrRowOf(night, t);
@@ -3993,25 +3998,29 @@ void DrawTable(bool over) {
             SetProp("cuT" + n, "line-height", std::to_string(th - 4) + "dp");
             SetText("cuT" + n, "P" + std::to_string(port + 1));
         }
-        PlaceText("cuN" + n, name, first - name, h, 56 * k, (leftText + (t.team == 0 ? "t-red" : t.team == 1 ? "t-blue" : st)).c_str(),
+        PlaceText("cuN" + n, name, (ns.count > 0 ? ns.x - 8 + out : first) - name, h, 56 * k, (leftText + (t.team == 0 ? "t-red" : t.team == 1 ? "t-blue" : st)).c_str(),
                   t.team >= 0 ? (t.team == 0 ? "Red Team" : "Blue Team") : RowName(t.row, t.player, t.playing));
+        int shown = 0, lit = 0;
         if (g_nightTable && t.player != nullptr) {
-            const int wide = kTableSquaresW * at.tableW / 1190, from = nc.points - NightColumns::kPointsW - 16 - wide + out;
-            // (One line of them; the place's number alone, larger than "1st" would be.)
-            Squares q{nightCups, std::min((wide - 4 * (nightCups - 1)) / nightCups, h + 4), h - 8, 4};
-            q.number = true;
-            q.text = static_cast<float>(std::min(q.w * 62 / 100, q.h * 74 / 100));
-            for (int c = 0; c < nightCups; ++c) {
+            const Squares q{kTableSquares, ns.w, h - 8, ns.gap, 0, 0, ns.text, true};
+            for (int c = 0; c < nightCups && shown < ns.count; ++c) { // (longer than there is room for with places: the cups won alone)
                 const cup_score::Won& cupWon = night.won[static_cast<size_t>(c)];
-                PutSquare("cuz" + std::to_string(i * kTableSquares + c), q, c, from, 2, cupWon.Of(t.player->id).place, cupWon.WonBy(t.player->id), t.player->port);
+                const bool win = cupWon.WonBy(t.player->id);
+                if (ns.tally && !win) continue;
+                lit += win ? 1 : 0;
+                PutSquare("cuz" + std::to_string(i * kTableSquares + shown), q, shown, ns.x + out, 2, ns.tally ? 0 : cupWon.Of(t.player->id).place, win, t.player->port);
+                ++shown;
             }
+            unlit += lit != t.coins ? 1 : 0;
         }
+        for (int c = shown; c < s_shown[static_cast<size_t>(i)]; ++c) SetClass("cuz" + std::to_string(i * kTableSquares + c), "hide", true);
+        s_shown[static_cast<size_t>(i)] = shown;
         if (nightEnd) { // (cups decide the night: big, at the right. What ordered those level on them: small, before it)
             SetClass("cuA" + n, "hide", t.words != nullptr);
             if (t.words == nullptr) PlaceText("cuA" + n, nc.points - NightColumns::kPointsW + out, NightColumns::kPointsW, h, 46 * small, "cr sub t-white", std::to_string(t.total));
             if (t.words == nullptr) PlaceText("cuC" + n, nc.unit + out, NightColumns::kUnitW, h, 32 * small, "cl sub t-white", t.total == 1 ? "pt" : "pts");
             else { // (the winner's words are longer: the room their name leaves)
-                const int room = std::max(nc.right - nc.words, t.live ? nc.right + out - name - TextWidth("cuN" + n) - 16 : 0);
+                const int room = std::max(nc.right - nc.words, t.live && !g_nightTable ? nc.right + out - name - TextWidth("cuN" + n) - 16 : 0);
                 PlaceText("cuC" + n, nc.right + out - room, room, h, 40 * small, t.live ? "cr t-lit" : "cr sub t-white", t.words);
             }
             SetClass("cuI" + n, "hide", true);
@@ -4047,6 +4056,11 @@ void DrawTable(bool over) {
     NoteVrCounted(night, rows, over);
     // The line under the last one who can still win (when someone can't).
     const bool line = !over && canWin > 0 && canWin < count;
+    static int s_table = 0; // (the check, once for each number of cups)
+    if (const int now = g_nightTable ? nightCups * 100 + count : 0; now != s_table) {
+        s_table = now;
+        if (now != 0) RT_LOGF("front-end", "front end: the night's table: %d cups as %s, %s%c", nightCups, ns.tally ? "a tally" : "places", unlit == 0 ? "every row lights as many as it won" : "WRONG: a row lights another number than it won", 10);
+    }
     SetClass("cuLine", "hide", !line || cards);
     if (line && !cards) SetBox("cuLine", at.x, kCupTop + canWin * (size.low + 6) - 5, w, 5);
     for (const char* id : {"cuS", "cubtn0", "cubtn1"}) SetClass(id, "hide", !over || (id[2] == 'b' && id[5] != '0' && night.over));

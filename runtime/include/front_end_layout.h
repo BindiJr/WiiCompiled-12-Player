@@ -1099,5 +1099,40 @@ constexpr NightColumns NightColumnsFor(int tableW, bool withVr = false) {
     if (c.vr != 0) c.words = std::max(c.words, c.vrUnit + kVrUnitW + 10);
     return c;
 }
+// The same with every cup of the night as a square in the rows (the user, Dec 28), in place of the last race's VR: the points (or
+// words) move next to the cups, the squares have the width between them and the names. While a square can stay kNightSquareLeast
+// wide, one a cup with its place; more cups than that: only the cups won, lit, side by side from the left, a tally.
+constexpr int kNightSquareLeast = 34; // ("12" at 24 px of 1080 lines)
+constexpr int kTableSquares = 32;     // (a row's: that many cups won by one player)
+constexpr NightColumns NightSquareColumnsFor(int tableW) {
+    NightColumns c = NightColumnsFor(tableW);
+    c.right = c.cups - NightColumns::kCupsW - 10;
+    c.unit = c.right - 34;
+    c.points = c.unit - 7;
+    c.words = c.right - std::min(250, (c.right - c.name) * 47 / 100);
+    return c;
+}
+struct NightSquares {
+    bool tally = false; // the cups won alone, without places
+    int count = 0;      // a row's most
+    int x = 0, w = 0, gap = 3; // the first one's left edge
+    float text = 0;
+};
+// `low`: the lowest rows' height; `most`: the most cups one player has; `words`: a row has words in place of its points.
+constexpr NightSquares NightSquaresFor(int tableW, int low, int cups, int most, bool words) {
+    const NightColumns c = NightSquareColumnsFor(tableW);
+    const int end = (words ? c.words : c.points - NightColumns::kPointsW) - 12;
+    const int room = end - c.name - std::min(156, (end - c.name) / 2); // (the names keep that much)
+    NightSquares s;
+    s.tally = (room + s.gap) / std::max(cups, 1) - s.gap < kNightSquareLeast;
+    s.count = std::clamp(s.tally ? most : cups, 0, kTableSquares);
+    if (s.count == 0) return s;
+    const int pitch = (room + s.gap) / s.count;
+    if (pitch < 12) s.gap = pitch < 6 ? 1 : 2;
+    s.w = std::max(std::min(pitch - s.gap, low + 4), 1);
+    s.x = end - s.count * (s.w + s.gap) + s.gap;
+    s.text = s.tally ? 0.0f : static_cast<float>(std::min(s.w * 72 / 100, (low - 8) * 74 / 100));
+    return s;
+}
 
 } // namespace front_end_layout
