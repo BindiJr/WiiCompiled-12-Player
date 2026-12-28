@@ -150,7 +150,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_MIRROR_WINDOW", Tier::OptIn},
     {"MKW_MODS_DIR", Tier::OptIn},
     {"MKW_NIGHT_RACER_LIGHTING", Tier::Test},
-    {"MKW_NIGHT_TABLE_SQUARES", Tier::OptIn},
+    {"MKW_NIGHT_TABLE_SQUARES", Tier::Kill},
     {"MKW_PACE_TRACE", Tier::Diagnostic},
     {"MKW_PAD_HEALTH", Tier::Diagnostic},
     {"MKW_PAD_WIRELESS_FRIENDLY", Tier::OptIn},

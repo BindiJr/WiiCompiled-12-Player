@@ -462,11 +462,12 @@ bool CardPagesTest() {
     struct State {
         int length, races, cups; // (cups: won before this one)
         bool level, over, end;
+        bool sudden = false; // (its leaders have raced in sudden death)
     };
     static constexpr State kStates[] = {{4, 1, 0, false, false, false}, {4, 3, 0, false, false, false}, {8, 7, 0, false, false, false}, {2, 1, 0, true, false, false},
                                         {4, 4, 0, false, true, false},  {8, 8, 0, false, true, false},  {16, 12, 0, false, false, false}, {2, 2, 1, true, true, true},
                                         {4, 4, 0, false, true, true},   {4, 4, 2, false, true, true},   {4, 4, 3, false, true, true},     {4, 4, 4, false, true, true},
-                                        {4, 4, 7, false, true, true},   {4, 4, 8, false, true, true},   {4, 4, 11, false, true, true}};
+                                        {4, 4, 7, false, true, true},   {4, 4, 8, false, true, true},   {4, 4, 11, false, true, true},   {4, 4, 19, false, true, true},    {4, 4, 4, false, true, true, true}};
     constexpr uint32_t kStay = 220;
     const uint32_t at = s_frame / kStay, in = s_frame % kStay;
     if (at >= std::size(kStates)) return true;
@@ -495,7 +496,14 @@ bool CardPagesTest() {
                     g_night.Record(results, kCourses[r % 8]);
                 }
             }
-            if (s.end) g_night.EndNightNow({id.begin(), id.begin() + n}), g_night.EndAsTie();
+            if (s.end) {
+                g_night.EndNightNow({id.begin(), id.begin() + n});
+                if (const std::vector<uint32_t> raced = g_night.SuddenDeath(); s.sudden && !raced.empty()) {
+                    std::vector<cup_score::Result> results;
+                    for (const uint32_t r : raced) results.push_back({r, static_cast<int>(results.size()) + 1, 0, 0, 0});
+                    g_night.RecordSudden(results);
+                } else g_night.EndAsTie();
+            }
         }
         ToCupScreen(s.over ? kScreenCupOver : kScreenStandings);
     } else if (in == kStay - 20) {

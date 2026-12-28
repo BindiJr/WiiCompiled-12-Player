@@ -983,7 +983,7 @@ constexpr CupCards CupCardsFor(int wide, int players, bool withCoins, bool withV
     if (!c.side) { // (the total under the vehicle, and how far behind beside it with room for "28 behind")
         c.unitText = tight ? 42.0f : 45.0f;
         c.unitW = tight ? 66 : 86;
-        c.totalText = static_cast<float>(fits(right - c.inset - c.unitW - 6, 84));
+        c.totalText = static_cast<float>(fits(right - c.inset - c.unitW - 6, !night ? 84 : c.w >= 440 ? 124 : 100)); // (the night's cups: as large as the points between races)
         c.behindX = c.inset + digits * static_cast<int>(c.totalText) * 58 / 100 + 12 + c.unitW + 8;
         c.under = right - c.behindX < 176;
     }
@@ -996,7 +996,8 @@ constexpr CupCards CupCardsFor(int wide, int players, bool withCoins, bool withV
     c.nameLine = c.two ? c.rowH / 2 : 0;
     c.rowY = c.h - 4 - 2 - tail - c.rows * c.pitch;
     c.kartY = head;
-    c.kartH = c.rowY - foot - 6 - head;
+    const int taller = night && !c.side ? std::max(static_cast<int>(c.totalText) - 84, 0) : 0; // (from the vehicle's area, not the rows)
+    c.kartH = c.rowY - foot - taller - 6 - head;
     // The total, how far behind, the VR.
     if (c.side) {
         c.totalX = c.kartX + c.kartW + 8;
@@ -1008,16 +1009,16 @@ constexpr CupCards CupCardsFor(int wide, int players, bool withCoins, bool withV
         c.vrText = big ? 50.0f : 42.0f;
         c.vrTwo = withVr && c.totalW < 290;
         c.vrH = !withVr ? 0 : c.vrTwo ? 84 : 52;
-        const int text = std::min({fits(c.totalW - c.unitW - 8, big ? 200 : 150), c.kartH * 48 / 100, c.kartH - c.behindH - c.vrH - 6});
+        const int text = std::min({fits(c.totalW - c.unitW - 8, big ? 200 : 150), c.kartH * (night ? 62 : 48) / 100, c.kartH - (night ? 0 : c.behindH + c.vrH) - 6});
         c.totalText = static_cast<float>(text);
         c.totalH = text;
         c.totalY = head + (c.kartH - c.totalH - c.behindH - c.vrH) / 2;
         c.behindX = c.totalX, c.behindW = c.totalW, c.behindY = c.totalY + c.totalH;
         c.vrY = withVr ? c.behindY + c.behindH + 2 : 0;
     } else {
-        const int from = c.rowY - foot;
+        const int from = c.rowY - foot - taller;
         c.totalX = c.inset, c.totalW = right - c.inset;
-        c.totalY = from, c.totalH = 80;
+        c.totalY = from, c.totalH = 80 + taller;
         c.behindText = c.under ? 42.0f : 45.0f;
         if (c.under) c.behindX = c.inset;
         c.behindY = c.under ? from + 80 : from + 2;
@@ -1098,6 +1099,41 @@ constexpr NightColumns NightColumnsFor(int tableW, bool withVr = false) {
     c.words = c.right - std::min(250, (c.right - c.name) * 47 / 100);
     if (c.vr != 0) c.words = std::max(c.words, c.vrUnit + kVrUnitW + 10);
     return c;
+}
+// The same with every cup of the night as a square in the rows (the user, Dec 28), in place of the last race's VR: the points (or
+// words) move next to the cups, the squares have the width between them and the names. While a square can stay kNightSquareLeast
+// wide, one a cup with its place; more cups than that: only the cups won, lit, side by side from the left, a tally.
+constexpr int kNightSquareLeast = 33; // ("12" at 23 px of 1080 lines)
+constexpr int kTableSquares = 32;     // (a row's: that many cups won by one player)
+constexpr NightColumns NightSquareColumnsFor(int tableW) {
+    NightColumns c = NightColumnsFor(tableW);
+    c.right = c.cups - NightColumns::kCupsW - 24; // (clear of a larger row's "10")
+    c.unit = c.right - 34;
+    c.points = c.unit - 7;
+    c.words = c.right - std::min(250, (c.right - c.name) * 47 / 100);
+    return c;
+}
+struct NightSquares {
+    bool tally = false; // the cups won alone, without places
+    int count = 0;      // a row's most
+    int x = 0, w = 0, gap = 3; // the first one's left edge
+    float text = 0;
+};
+// `low`: the lowest rows' height; `most`: the most cups one player has; `words`: a row has words in place of its points.
+constexpr NightSquares NightSquaresFor(int tableW, int low, int cups, int most, bool words) {
+    const NightColumns c = NightSquareColumnsFor(tableW);
+    const int end = (words ? c.words : c.points - NightColumns::kPointsW) - 12;
+    const int room = end - c.name - std::min(156, (end - c.name) / 2); // (the names keep that much)
+    NightSquares s;
+    s.tally = (room + s.gap) / std::max(cups, 1) - s.gap < kNightSquareLeast;
+    s.count = std::clamp(s.tally ? most : cups, 0, kTableSquares);
+    if (s.count == 0) return s;
+    const int pitch = (room + s.gap) / s.count;
+    if (pitch < 12) s.gap = pitch < 6 ? 1 : 2;
+    s.w = std::max(std::min(pitch - s.gap, low + 4), 1);
+    s.x = end - s.count * (s.w + s.gap) + s.gap;
+    s.text = s.tally ? 0.0f : static_cast<float>(std::min(s.w * 72 / 100, (low - 8) * 74 / 100));
+    return s;
 }
 
 } // namespace front_end_layout
