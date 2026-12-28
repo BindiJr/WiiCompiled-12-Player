@@ -3573,6 +3573,18 @@ void DrawSudden() {
     FitBand(at.w + 60);
 }
 
+// "N64 DK's Jungle Parkway" without its console, if no other course has the name that is left.
+std::string WithoutConsole(const std::string& name) {
+    const size_t space = name.find(' ');
+    if (space == std::string::npos) return name;
+    const std::string first = name.substr(0, space), bare = name.substr(space + 1);
+    if (first != "SNES" && first != "N64" && first != "GBA" && first != "GCN" && first != "DS") return name;
+    for (uint32_t c = 0; c < 32; ++c) {
+        if (CourseName(c) == bare) return name;
+    }
+    return bare;
+}
+
 std::string RowFace(const cup_score::Row* row, const cup_score::Player* player, bool here) {
     if (row == nullptr || row->cpu < 0) return NightFace(*player, here);
     return std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOfCharacter(static_cast<uint32_t>(row->cpu))].code + "_64x64.tpl";
@@ -3728,7 +3740,11 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
             SetText("cdc" + m, label);
             if (Rml::Element* e = Find("cdc" + m); e != nullptr && e->IsVisible(true)) { // (as FitText measures)
                 const float now = e->GetComputedValues().font_size();
-                const int width = Rml::ElementUtilities::GetStringWidth(e, label);
+                int width = Rml::ElementUtilities::GetStringWidth(e, label);
+                if (const std::string bare = WithoutConsole(label); !nightEnd && width > 0 && bare != label && now * static_cast<float>(nameW) * 0.95f < c.vrText * static_cast<float>(width)) {
+                    SetText("cdc" + m, bare); // (too long for the card at the size of the lines above it)
+                    width = Rml::ElementUtilities::GetStringWidth(e, bare);
+                }
                 if (width > 0 && now > 0.0f) names = std::min(names, now * static_cast<float>(nameW) * 0.95f / static_cast<float>(width));
             }
             const int low = two ? y + c.nameLine - 1 : y, lowH = two ? c.rowH - c.nameLine : c.rowH;

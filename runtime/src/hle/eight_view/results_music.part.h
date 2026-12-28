@@ -111,19 +111,23 @@ void EightViewResultsCaptureTick() {
         static int s_race = 0;
         if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed(("results-score-" + std::to_string(++s_race)).c_str());
     }
-    // Test switch MKW_TEST_RESULTS_STRIP=N: with a capture folder, the count of race N, a picture every 6 frames
-    // (results-count-00 ...).
+    // Test switch MKW_TEST_RESULTS_STRIP=N: with a capture folder, the count of race N, a picture every tenth of a second
+    // (results-count-00 ...). 100 + N: the totals shown 100 higher too, for the widest ones.
     static const char* const s_value = EnvSwitches::Get("MKW_TEST_RESULTS_STRIP");
     static const uint32_t s_strip = s_value != nullptr ? static_cast<uint32_t>(std::atoi(s_value)) : 0u;
-    static uint32_t s_races = 0, s_at = 0;
+    static uint32_t s_races = 0;
+    static int s_taken = -1;
+    static std::chrono::steady_clock::time_point s_from{};
     if (s_strip != 0 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
-        if (g_scoreCounting && s_at == 0) ++s_races;
-        s_at = g_scoreCounting ? s_at + 1 : 0;
-        if (s_races == s_strip && s_at % 6 == 1 && s_at < 180) {
+        if (!g_scoreCounting) s_taken = -1;
+        else if (s_taken < 0) ++s_races, s_from = std::chrono::steady_clock::now();
+        const int at = g_scoreCounting ? static_cast<int>(std::chrono::duration<float>(std::chrono::steady_clock::now() - s_from).count() * 10.0f) : -1;
+        if (at > s_taken && at < 30 && s_races == s_strip % 100) {
             char name[32];
-            std::snprintf(name, sizeof(name), "results-count-%02u", s_at / 6);
+            std::snprintf(name, sizeof(name), "results-count-%02d", at);
             FrameCaptureNamed(name);
         }
+        s_taken = std::max(s_taken, at);
     }
     ResultsCapture& rc = g_resultsCapture;
     const int wanted = ResultsPagesWanted();
@@ -191,7 +195,8 @@ bool ScoreResultsOn() {
 // (ResultsScoreBeforeDraw, from wipe.part.h's draw hook), by the game's own SetTextBoxMessage.
 struct ScoreRow {
     uint32_t row = 0, serial = 0, section = 0, position = 0; // (the section it is in: the memory is another's after it)
-    uint32_t racer = 0, coinPane = 0; // (our text for the coins; 0 none)
+    uint32_t racer = 0, coinPane = 0, coinHandler = 0; // (our text for the coins; 0 none)
+    bool coinsTried = false;
     std::array<std::array<char, 8>, 3> text{}; // get_point, total_score, total_point (the "pts" after it: the game's own stays)
     int32_t total = -1, gained = 0, coins = 0; // total_score counts from the total before the race to `total` (vr_count.h); -1: blank
     std::chrono::steady_clock::time_point from{}; // when it began to
@@ -204,7 +209,7 @@ constexpr std::array<const char*, 3> kScorePanes{{"get_point", "total_score", "t
 // With coins in the cup the points go left and the total right, for "[coin]+5" between them at a three-digit total.
 constexpr float kPointsX = 135.0f, kTotalX = 146.0f, kUnitX = 220.8f, kPointsLeft = 27.0f, kTotalRight = 20.0f;
 constexpr uint32_t kCoinsBeat = 15, kCoinsComeIn = 14; // frames
-constexpr float kCoinsRight = 173.0f, kCoinsScale = 0.85f; // (the coins' right edge)
+constexpr float kCoinsRight = 173.0f, kCoinsScale = 1.05f; // (the coins' right edge)
 uint32_t RowPane(uint32_t row, const char* name) { return FindPaneDeep(UIControl(row).RootPanePointer().Get(), name); }
 void MakeRoomForCoins(uint32_t row) {
     const auto move = [&](const char* name, float from, float by) {
@@ -215,11 +220,14 @@ void MakeRoomForCoins(uint32_t row) {
     move("total_score", kTotalX, kTotalRight);
     move("total_point", kUnitX, kTotalRight);
 }
-// The row's text for its coins: a copy of `get_point` beside it, drawn as it is (0: not made).
+// The row's text for its coins: a copy of `get_point` beside it, drawn as it is (0: not made). The layout doesn't draw a text
+// box itself: each has a Text::PaneHandler (its pane, its glyphs +4 and how many fit +8, the kind with their own style +0xC and
+// +0x10, the counts +0x14 and +0x18), which the draw list's entry points at and SetTextBoxMessage finds by the pane's name in
+// the layout's array (+0x6C, count +0x70). Ours has its own, put in that array's place while its text is set (ResultsScoreBeforeDraw).
 constexpr const char* kCoinsPane = "cup_coins";
-uint32_t MakeCoinsPane(CpuContext* ctx, uint32_t row) {
+constexpr uint32_t kHandlers = 0x6C, kHandlerCount = 0x70, kHandlerSize = 28, kGlyphSize = 24, kCoinGlyphs = 8;
+uint32_t MakeCoinsPane(CpuContext* ctx, uint32_t row, uint32_t& handler) {
     using namespace twist_coins;
-    if (const uint32_t made = RowPane(row, kCoinsPane); made != 0) return made;
     const uint32_t source = RowPane(row, "get_point");
     if (source == 0 || KindOf(source) != PaneKind::Text) return 0;
     const uint32_t srcMat = Memory::Read32(source + 0x28), parent = Memory::Read32(source + 0x0C), srcBuffer = Memory::Read32(source + kTextBoxBuffer);
@@ -228,14 +236,17 @@ uint32_t MakeCoinsPane(CpuContext* ctx, uint32_t row) {
     // Its entry in the layout's draw list (MakePicture, cup_twist_coins.part.h).
     const uint32_t layout = row + kCtrlMainLayout;
     uint32_t entry = Memory::Read32(layout + kHolderHead);
-    for (int i = 0; i < 64 && IsGuestPointer(entry) && Memory::Read32(entry + 8) != source; ++i) entry = Memory::Read32(entry + 4);
-    if (!IsGuestPointer(entry) || Memory::Read32(entry + 8) != source || !IsGuestPointer(parent) || !IsGuestPointer(srcBuffer) || size < 0x104 || size > 0x140 ||
+    for (int i = 0; i < 64 && IsGuestPointer(entry) && Memory::Read32(Memory::Read32(entry + 8)) != source; ++i) entry = Memory::Read32(entry + 4);
+    const uint32_t srcHandler = IsGuestPointer(entry) ? Memory::Read32(entry + 8) : 0u, srcGlyphs = srcHandler != 0 ? Memory::Read32(srcHandler + 4) : 0u;
+    if (srcHandler == 0 || Memory::Read32(srcHandler) != source || !IsGuestPointer(srcGlyphs) || !IsGuestPointer(parent) || !IsGuestPointer(srcBuffer) || size < 0x104 || size > 0x140 ||
         !IsGuestPointer(srcMat) || (srcGx != 0 && (gxSize == 0 || gxSize > 0x400)) || bytes == 0) { // (a text's material may have no GX block)
-        RT_LOGF("eight-view", "results row: no text for the coins (pane size %u, material %u, text %u)%c", size, gxSize, bytes, 10);
+        RT_LOGF("eight-view", "results row: WRONG, no text for the coins (pane size %u, material %u, text %u, handler %08X)%c", size, gxSize, bytes, srcHandler, 10);
         return 0;
     }
-    const uint32_t text = LytAlloc(ctx, size), mat = LytAlloc(ctx, kMaterialSize), gx = srcGx != 0 ? LytAlloc(ctx, gxSize) : 0u, buffer = LytAlloc(ctx, bytes), draw = LytAlloc(ctx, 12);
-    if (text == 0 || mat == 0 || (srcGx != 0 && gx == 0) || buffer == 0 || draw == 0) return 0; // (what was made is freed with the layout's heap)
+    const uint32_t text = LytAlloc(ctx, size), mat = LytAlloc(ctx, kMaterialSize), gx = srcGx != 0 ? LytAlloc(ctx, gxSize) : 0u, buffer = LytAlloc(ctx, bytes), draw = LytAlloc(ctx, 12),
+                   glyphs = LytAlloc(ctx, kGlyphSize * kCoinGlyphs);
+    handler = LytAlloc(ctx, kHandlerSize);
+    if (glyphs == 0 || handler == 0 || text == 0 || mat == 0 || (srcGx != 0 && gx == 0) || buffer == 0 || draw == 0) return 0; // (what was made is freed with the layout's heap)
     Copy(text, source, size & ~3u);
     Copy(mat, srcMat, kMaterialSize);
     if (gx != 0) Copy(gx, srcGx, gxSize & ~3u);
@@ -259,9 +270,15 @@ uint32_t MakeCoinsPane(CpuContext* ctx, uint32_t row) {
     ctx->gpr[4] = text;
     MKW_GUEST_FUNC(80078C00)(ctx); // nw4r::lyt::Pane::AppendChild
     *ctx = saved;
+    Copy(handler, srcHandler, kHandlerSize);
+    for (uint32_t i = 0; i < kCoinGlyphs; ++i) Copy(glyphs + i * kGlyphSize, srcGlyphs, kGlyphSize);
+    Memory::Write32(handler, text);
+    Memory::Write32(handler + 4, glyphs);
+    Memory::Write32(handler + 8, kCoinGlyphs);
+    for (const uint32_t at : {0x0Cu, 0x10u, 0x14u, 0x18u}) Memory::Write32(handler + at, 0);
     Memory::Write32(draw, Memory::Read32(entry));
     Memory::Write32(draw + 4, 0);
-    Memory::Write32(draw + 8, text);
+    Memory::Write32(draw + 8, handler);
     Memory::Write32(Memory::Read32(layout + kHolderTail) + 4, draw);
     Memory::Write32(layout + kHolderTail, draw);
     Pane(text).TransX().Set(kCoinsRight);
@@ -269,6 +286,10 @@ uint32_t MakeCoinsPane(CpuContext* ctx, uint32_t row) {
 }
 
 void ShowRowScore(uint32_t row, uint32_t position, uint32_t racer) {
+    ScoreRow r;
+    for (const ScoreRow& was : g_scoreRows) { // (filled again: its coins' text is still there)
+        if (was.row == row && was.serial == cup_twist::RaceSerial() && was.section == mkw::SectionMgr::Get().Section().Address()) r.coinPane = was.coinPane, r.coinHandler = was.coinHandler, r.coinsTried = was.coinsTried;
+    }
     g_scoreRows.erase(std::remove_if(g_scoreRows.begin(), g_scoreRows.end(), [&](const ScoreRow& r) { return r.row == row; }),
                       g_scoreRows.end());
     const uint32_t scenario = RaceScenario();
@@ -279,7 +300,6 @@ void ShowRowScore(uint32_t row, uint32_t position, uint32_t racer) {
     bool withCoins = false;
     const int score = EightViewResultsScore(racer, gained, coins, total, withCoins); // (0 once the race is recorded: not the standings after it)
     if (score == 0) return;
-    ScoreRow r;
     r.row = row;
     r.position = position;
     r.racer = racer;
@@ -337,7 +357,11 @@ void ResultsScoreBeforeDraw(CpuContext* ctx, uint32_t ctrl) {
         end = it->coins > 0 ? coinsAt + std::max(vr_count::Frames(it->coins), kCoinsComeIn) : vr_count::Frames(it->gained);
         coinsIn = std::min(1.0f, static_cast<float>(since) / static_cast<float>(kCoinsComeIn));
         const int32_t shown = since == 0 ? vr_count::Shown(it->total - it->coins, it->gained - it->coins, frames) : vr_count::Shown(it->total, it->coins, since);
-        std::snprintf(it->text[1].data(), it->text[1].size(), "%d", shown);
+        static const int s_more = [] {
+            const char* v = EnvSwitches::Get("MKW_TEST_RESULTS_STRIP");
+            return v != nullptr && std::atoi(v) >= 100 ? 100 : 0;
+        }();
+        std::snprintf(it->text[1].data(), it->text[1].size(), "%d", shown + s_more);
         if (it->counts && !it->counted && frames >= end && shown == it->total) {
             it->counted = true;
             EightViewResultsCounted(it->racer, shown);
@@ -347,7 +371,10 @@ void ResultsScoreBeforeDraw(CpuContext* ctx, uint32_t ctrl) {
         }
     }
     const CpuContext saved = *ctx;
-    if (it->coins > 0 && it->coinPane == 0) it->coinPane = MakeCoinsPane(ctx, ctrl);
+    if (it->coins > 0 && it->coinPane == 0 && !it->coinsTried) {
+        it->coinsTried = true;
+        it->coinPane = MakeCoinsPane(ctx, ctrl, it->coinHandler);
+    }
     if (it->coinPane != 0) { // (in with a small swell, and there to stay)
         Pane p(it->coinPane);
         const float scale = kCoinsScale * (1.0f + 0.35f * std::sin(3.14159f * coinsIn));
@@ -375,7 +402,11 @@ void ResultsScoreBeforeDraw(CpuContext* ctx, uint32_t ctrl) {
         ctx->gpr[4] = name;
         ctx->gpr[5] = message;
         ctx->gpr[6] = info;
+        const uint32_t array = ctrl + twist_coins::kCtrlMainLayout + kHandlers, count = ctrl + twist_coins::kCtrlMainLayout + kHandlerCount;
+        const uint32_t wasArray = Memory::Read32(array), wasCount = Memory::Read32(count);
+        if (f == 3) Memory::Write32(array, it->coinHandler), Memory::Write32(count, 1);
         MKW_GUEST_FUNC(8063DCBC)(ctx); // LayoutUIControl::SetTextBoxMessage
+        if (f == 3) Memory::Write32(array, wasArray), Memory::Write32(count, wasCount);
         *ctx = saved;
     }
 }

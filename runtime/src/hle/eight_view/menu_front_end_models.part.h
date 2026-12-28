@@ -492,7 +492,7 @@ bool CardPagesTest() {
                     g_night.Record(results, kCourses[r % 8]);
                 }
             }
-            if (s.end) g_night.EndNightNow({id.begin(), id.begin() + n});
+            if (s.end) g_night.EndNightNow({id.begin(), id.begin() + n}), g_night.EndAsTie();
         }
         ToCupScreen(s.over ? kScreenCupOver : kScreenStandings);
     } else if (in == kStay - 20) {
