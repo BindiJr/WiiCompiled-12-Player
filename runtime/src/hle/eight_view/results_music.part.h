@@ -85,6 +85,7 @@ struct ResultsCapture {
     std::chrono::steady_clock::time_point last{}, pressAt{};
 };
 ResultsCapture g_resultsCapture;
+int g_scorePicture = -1; // (test pictures: frames since a row last counted to its end)
 int ResultsPagesWanted() {
     static const int s_pages = [] {
         const char* v = EnvSwitches::Get("MKW_TEST_RESULTS_PAGES");
@@ -101,6 +102,12 @@ void ResultsCaptureNoteRow() {
 }
 } // namespace
 void EightViewResultsCaptureTick() {
+    // With a capture folder: the page once all its rows have counted, a picture a race (results-score-1.bmp ...).
+    if (g_scorePicture >= 0 && ++g_scorePicture == 60) {
+        g_scorePicture = -1;
+        static int s_race = 0;
+        if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed(("results-score-" + std::to_string(++s_race)).c_str());
+    }
     ResultsCapture& rc = g_resultsCapture;
     const int wanted = ResultsPagesWanted();
     if (wanted <= 0 || rc.taken >= wanted) {
@@ -222,6 +229,7 @@ void ResultsScoreBeforeDraw(CpuContext* ctx, uint32_t ctrl) {
         std::snprintf(it->text[1].data(), it->text[1].size(), "%d", shown);
         if (it->counts && shown == it->total) {
             it->counted = true;
+            g_scorePicture = 0;
             RT_LOGF("eight-view", "results row %u: counted from %d to %d in %u frames%c", it->position, it->total - it->gained, it->total, frames, 10);
         }
     }
