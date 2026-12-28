@@ -20,6 +20,7 @@
 #include "guest_function_imports.h"
 #include "memory.h"
 #include "mkw/guest_types.h"
+#include "music_log.h"
 #include "runtime_log.h"
 
 #include <aurora/gfx.h>

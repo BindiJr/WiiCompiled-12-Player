@@ -245,8 +245,6 @@ constexpr uint32_t kSndHop = 69;     // SE_UI_CRS_ROULETTE: the online vote's li
 constexpr uint32_t kSndDecide = 70;  // SE_UI_CRS_ROULETTE_DECIDE: the light stops on the drawn vote
 constexpr uint32_t kSndCount = 65, kSndCountLast = 66, kSndCountZero = 67; // the online pages' countdown: a second gone (to 3),
                                      // the last three, zero (CountDownTimerControl::OnUpdate, USA 0x805BB114)
-constexpr uint32_t kSndCharsIn = 86; // STRM_O_CRS_IN_FAN: the game starts it as its character page (107) opens
-                                     // (SNDREF log, doc 108 fix 3)
 constexpr uint32_t kVoice = 0x10000; // | kind: the character's voice (PlayPickVoice: 0 character, 1 vehicle)
 // The minimum frames between two plays of one sound, and between two voices: with 12 players moving at once one
 // click stands for the frame's moves, and the voices don't pile up.
@@ -733,7 +731,6 @@ void ToCharacters() {
     TagsStartPicks();
     g_fe.allDone = 0;
     g_fe.mousePort = static_cast<uint32_t>(std::countr_zero(g_fe.joined | (1u << 31)));
-    Sfx(kSndCharsIn, g_fe.mousePort % PAD_MAX_CONTROLLERS); // (as the game's character page opening)
     RT_LOGF("eight-view", "front end: characters and vehicles (%u players)%c", static_cast<uint32_t>(std::popcount(g_fe.joined)), 10);
 }
 void ArrowPressed(uint32_t port, bool right) {
@@ -1642,6 +1639,7 @@ void StartRace(CpuContext* ctx) {
     g_fe.racing = true;
     g_fe.leaving = true;
     g_fe.onPage = false;
+    g_fe.sounds.clear(); // (a sound still waiting would play on our page after the race)
     g_fe.raceFrames = 0;
     g_fe.endFrames = 0;
     g_fe.quitDone = false;
@@ -2237,10 +2235,12 @@ void TagParty(PADStatus* statuses, uint32_t at) {
         if (p == 0) for (uint32_t k = 0; k < 5; ++k) hold(300 + k * 40, kStart);
     }
 }
+#include "menu_front_end_music.part.h"
 void DemoPads(PADStatus* statuses) {
     static const bool s_on = EnvSwitches::Get("MKW_TEST_FRONT_END_DEMO") != nullptr;
     static uint32_t s_screen = 0xFFFFFFFFu, s_from = 0;
     if (PlayersTest() != nullptr) return PlayersTestPads(statuses);
+    if (MusicTest()) return MusicTestPads(statuses);
     if (!s_on || g_fe.visits != 1) {
         return;
     }
@@ -2705,13 +2705,14 @@ void Step(CpuContext* ctx, uint32_t section); // title_hand_off.cpp
 // The pad read (menu_texts.part.h EightViewRouteRead, last): our page's input, taken from the game's pages.
 void EightViewFrontEndRead(PADStatus* statuses) {
     LogSectionTimes(CurrentSection());
+    music_log::Step(CurrentSection(), MusicLogMenus());
     if (!FrontEndOn()) {
         return;
     }
     const uint32_t section = CurrentSection();
     CpuContext* ctx = TryGetCpuContext();
     title_hand_off::Step(ctx, section); // the title's A: our page, not the license select (title_hand_off.cpp)
-    if (g_fe.testStart > 0 && !PAD_HLE_TestPadsUnplug()) {
+    if ((g_fe.testStart > 0 || MusicTest()) && !PAD_HLE_TestPadsUnplug()) {
         // Test: ports 1-N (up to 4) read as connected, as the menu boot's port 1 (headless has no pads there). (Not when
         // MKW_TEST_PADS unplugs one, case FERACEDROP: its virtual pads are all there but that one.)
         for (uint32_t p = 0; p < std::min<uint32_t>(g_fe.players, kNativeLocals); ++p) {

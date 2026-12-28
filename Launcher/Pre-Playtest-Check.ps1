@@ -474,7 +474,15 @@ $cases = @(
                   'front end: sound 68 for player', 'front end: sound 6 for player 1', 'front end: characters and vehicles \(6 players\)',
                   'front end: vote: P5 ', 'front end: sound 69 for player', 'front end: sound 70 for player', 'front end: the vote draws P\d+''s [0-9A-F]{2} \(6 votes, \d+ hops\)',
                   'front end: player 1''s A dropped: the page is changing \([1-9]\d* frames to the change', 'front end: player 1''s A dropped: the page is changing \(0 frames to the change, \d+ held\)',
-                  'front end: sound 86 for player 1', 'test: sound start 86 \(started\)') }
+                  '\[music\] .* page characters ', '\[music\] .* music 85 \(menus\) playing')
+       Forbid = @('front end: sound 86 for player', 'test: sound start 86 ') } # (86 is a Grand Prix's opening fanfare: our pages never play it)
+    # The music through our pages (MKW_TEST_FRONT_END_DEMO=music): Characters & Vehicles, B, in again, two TVs to one,
+    # Team VS, the race, back. The menus' music (85) plays alone on every page; the music log says what plays when.
+    @{ Name = 'FEMUSIC'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '4'; MKW_TEST_FRONT_END_DEMO = 'music'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_SOUNDLOG = '1' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 4; Timeout = 300; Until = 'front end: music test: back from the race, done'
+       Expect = @('front end: music test: B on Characters & Vehicles again', 'page rules .* 2 TVs, VS', 'page rules .* 1 TV, Team VS', 'front end: start: 4 players, 1 TV, teams',
+                  'front end: music test: back from the race, done: [1-9]\d* frames right, 0 wrong')
+       Forbid = @('music test: FAIL', 'front end: sound 86 for player', 'test: sound start 86 ') }
     # Name tags (doc 112): FETAGMAKE makes one on Join (and the same name twice: refused; Go waits for whoever is still
     # naming), races, and leaves the file; FETAGFIND, another run of the game on that file, gets the tag and its picks back.
     # FETAGFIND needs a FETAGMAKE before it: run -Only FETAGMAKE, then -Only FETAGFIND. (FETAGMAKE starts from no file.)
