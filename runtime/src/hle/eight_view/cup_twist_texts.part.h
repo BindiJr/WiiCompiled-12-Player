@@ -47,11 +47,11 @@ uint32_t EightViewTwistCoinMessage(uint32_t styleMessage) {
     return kCustomMessageBase + static_cast<uint32_t>(s_entry) + kPositiveIdFlag;
 }
 
-// A text of the results page's VR fields (results_music.part.h): entry `key` (0 the change, 1 the VR, 2 its "VR" label), set to `text`
-// (ASCII) in the style of message `styleMessage`. Its own entry per key, replaced in place.
+// A text of the results page's VR fields (results_music.part.h): entry `key` (0 the place's points, 1 the total, 2 its "pts", 3 the coins), set to `text`
+// (ASCII; '*' is the font's coin, U+F068) in the style of message `styleMessage`. Its own entry per key, replaced in place.
 uint32_t EightViewVrMessage(uint32_t key, const char* text, uint32_t styleMessage) {
-    static std::array<int32_t, 3> s_entry = [] {
-        std::array<int32_t, 3> none{};
+    static std::array<int32_t, 4> s_entry = [] {
+        std::array<int32_t, 4> none{};
         none.fill(-1);
         return none;
     }();
@@ -61,7 +61,7 @@ uint32_t EightViewVrMessage(uint32_t key, const char* text, uint32_t styleMessag
         s_entry[key] = static_cast<int32_t>(g_customCount++);
     }
     std::array<uint16_t, 120> t{};
-    for (size_t i = 0; text[i] != 0 && i + 1 < t.size(); ++i) t[i] = static_cast<uint8_t>(text[i]);
+    for (size_t i = 0; text[i] != 0 && i + 1 < t.size(); ++i) t[i] = text[i] == '*' ? 0xF068 : static_cast<uint8_t>(text[i]);
     g_customTexts[static_cast<size_t>(s_entry[key])] = {styleMessage, t};
     return kCustomMessageBase + static_cast<uint32_t>(s_entry[key]) + kPositiveIdFlag;
 }

@@ -192,6 +192,8 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_TEST_PAD_START` | test |  | `runtime/src/hle/eight_view/race_input.part.h:280` |
 | `MKW_TEST_RACE_REPLAY_FAIL` | test |  | `runtime/src/hle/race_recorder.cpp` (`memory`, `size`, `space` or `write` goes wrong: the recording must be dropped and the race and its log must not notice; doc 125) |
 | `MKW_TEST_RESTART` | test |  | `runtime/src/hle/eight_view/menu_front_end.part.h` (ten seconds into Join the game starts itself again, once) |
+| `MKW_TEST_RESULTS_STRIP` | test |  | `runtime/src/hle/eight_view/results_music.part.h` (N: with a capture folder, a picture every 6 frames of the results page's count after race N) |
+| `MKW_TEST_CARD_PAGES` | test |  | `runtime/src/hle/eight_view/menu_front_end_models.part.h` (1: the cards of 2 to 4 players in one state after another from made-up results, no races, a picture of each; 2: the last player a guest) |
 | `MKW_TEST_ROUND_FROM_CHARS` | test |  | `runtime/src/hle/eight_view_picks.cpp:316` |
 | `MKW_TEST_SKIP_INTRO` | test | yes | `runtime/src/hle/boot_race.cpp:493` (1 = with --race=, the opening pan / menu flyover skipped the game's own way; Pre-Playtest-Check race cases) |
 | `MKW_TEST_SOUNDLOG` | diagnostic |  | `runtime/src/hle/eight_view/menu_team_select.part.h:591` |

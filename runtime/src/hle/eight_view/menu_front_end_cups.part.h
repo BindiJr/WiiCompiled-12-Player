@@ -354,11 +354,15 @@ uint32_t RacerOf(const std::vector<cup_score::Result>& results, size_t i) {
 // their total after it, as the standings page will have them: the cup as it would be, from the same RaceResults.
 struct ShownScore {
     bool shown = false;
-    int gained = 0, total = 0;
+    int gained = 0, coins = 0, total = 0; // (gained: the place's points and the coins)
+    int counted = -1;                     // the total the row counted up to (-1: left before it had)
 };
 std::array<ShownScore, mkw::kRacerCount> g_shownScore; // (this race's; compared as it is recorded)
 }
-int EightViewResultsScore(uint32_t racer, int& gained, int& total) { // 0: not our cup's race; 1: the score; 2: a race without one
+void EightViewResultsCounted(uint32_t racer, int total) {
+    if (racer < mkw::kRacerCount) g_shownScore[racer].counted = total;
+}
+int EightViewResultsScore(uint32_t racer, int& gained, int& coins, int& total, bool& withCoins) { // 0: not our cup's race; 1: the score; 2: a race without one
     if (!FrontEndOn() || !g_fe.racing || !RaceCup().Running() || !mkw::Racedata::Get().Valid() || racer >= mkw::kRacerCount) return 0;
     if (SuddenOn()) return 2;
     if (g_cup.recorded) return 0;
@@ -373,8 +377,10 @@ int EightViewResultsScore(uint32_t racer, int& gained, int& total) { // 0: not o
             for (const cup_score::Row& row : *list) {
                 if (row.id != results[i].id) continue;
                 gained = row.LastTotal();
+                coins = row.lastCoins;
                 total = row.Total();
-                g_shownScore[racer] = {true, gained, total};
+                withCoins = g_cup.twist != 0;
+                g_shownScore[racer] = {true, gained, coins, total, -1};
                 return 1;
             }
         }
@@ -386,7 +392,7 @@ namespace {
 void CompareShownScore(const std::vector<cup_score::Result>& results) {
     const char* on = EnvSwitches::Get("MKW_VR_RESULTS");
     if (on != nullptr && on[0] == '0') return; // (the game's own points: results_music.part.h)
-    int rows = 0;
+    int rows = 0, counted = 0;
     std::string wrong;
     for (size_t i = 0; i < results.size(); ++i) {
         const uint32_t racer = RacerOf(results, i);
@@ -396,7 +402,9 @@ void CompareShownScore(const std::vector<cup_score::Result>& results) {
                 const ShownScore& s = g_shownScore[racer];
                 if (row.id != results[i].id || !s.shown) continue;
                 ++rows;
-                if (s.gained != row.LastTotal() || s.total != row.Total()) {
+                counted += s.counted >= 0 ? 1 : 0;
+                if (s.gained != row.LastTotal() || s.coins != row.lastCoins || s.gained - s.coins != row.lastPoints || s.total != row.Total() ||
+                    (s.counted >= 0 && s.counted != row.Total())) {
                     wrong += " racer " + std::to_string(racer + 1) + " +" + std::to_string(s.gained) + "/" + std::to_string(s.total) + " is +" +
                              std::to_string(row.LastTotal()) + "/" + std::to_string(row.Total());
                 }
@@ -405,8 +413,8 @@ void CompareShownScore(const std::vector<cup_score::Result>& results) {
         if (rows == before) wrong += " racer " + std::to_string(racer + 1) + " not shown";
     }
     g_shownScore = {};
-    RT_LOGF("eight-view", "front end: the results page and our standings %s (%d of %zu racers shown)%s%c", wrong.empty() ? "agree" : "DISAGREE:",
-            rows, results.size(), wrong.c_str(), 10);
+    RT_LOGF("eight-view", "front end: the results page and our standings %s (%d of %zu racers shown, %d counted)%s%c", wrong.empty() ? "agree" : "DISAGREE:",
+            rows, results.size(), counted, wrong.c_str(), 10);
 }
 
 // The race's way out (SectionMgr::SetNextSection's hook, the results done): its points and coins into the cup.
