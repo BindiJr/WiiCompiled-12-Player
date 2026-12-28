@@ -413,8 +413,8 @@ void DropMiiModel(CpuContext* ctx, uint32_t p) {
 
 // Test switch MKW_TEST_FRONT_END_SETS=<n> (with MKW_TEST_FRONT_END and MKW_TEST_FRONT_END_BACK=end): the test plays on
 // after its first race, through the page's own presses: everyone votes on Courses / Arenas, and at a cup's end player 1
-// goes on: Last cup before the n-th; before that B after the first (to Join, Go, everyone picks: TVs, character, vehicle,
-// drift, teams), else Next cup; until n cups are done. With MKW_CAPTURE_DIR a
+// goes on: with more than two cups B after the first (to Join, Go, everyone picks: TVs, character, vehicle, drift, teams),
+// else Next cup; after the n-th End the night, its question answered. With MKW_CAPTURE_DIR a
 // picture of each return (fe-return-NN).
 // Test switch MKW_TEST_LEAVE=<player> (with the sets test, two sets or more): that player leaves at Join before the second;
 // two of them as 100 * one + the other (307: players 3 and 7; with MKW_TEST_NIGHT_LEVEL=68 and three sets a tied night).
@@ -480,7 +480,6 @@ bool CardPagesTest() {
             std::array<uint32_t, 4> id{};
             for (uint32_t p = 0; p < n; ++p) id[p] = g_night.Enter(0, s_on == 2 && p == n - 1 ? "" : kNames[p], p, g_fe.card[p]);
             for (int c = 0; c <= s.cups; ++c) {
-                g_night.NextIsLast(s.end && c == s.cups);
                 g_night.Start(s.length, false, false, true);
                 for (int r = 0; r < (c == s.cups ? s.races : s.length); ++r) {
                     std::vector<cup_score::Result> results;
@@ -493,6 +492,7 @@ bool CardPagesTest() {
                     g_night.Record(results, kCourses[r % 8]);
                 }
             }
+            if (s.end) g_night.EndNightNow({id.begin(), id.begin() + n});
         }
         ToCupScreen(s.over ? kScreenCupOver : kScreenStandings);
     } else if (in == kStay - 20) {
@@ -524,7 +524,11 @@ void FrontEndSetsTest() {
                     params.RaceLimit().Get(), 10);
             if (g_fe.screen == kScreenCupOver) params.BattleWins(0).Set(2), params.BattleWins(1).Set(1);
         }
-        if (g_fe.screen == kScreenCupOver && s_set >= s_sets) RT_LOGF("eight-view", "front end: test: all %u sets done%c", s_sets, 10);
+    }
+    if (static bool s_done = false; !s_done && g_fe.screen == kScreenCupOver && g_night.over && g_fe.screenFrames >= 120) { // (the night's end)
+        s_done = true;
+        if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed("fe-night-over");
+        RT_LOGF("eight-view", "front end: test: all %u sets done%c", s_sets, 10);
     }
     static const bool s_joins = EnvU("MKW_TEST_LEAVE", 0) > 20;
     static uint32_t s_chars = 0; // (frames there: screenFrames goes on from the page before)
@@ -557,11 +561,26 @@ void FrontEndSetsTest() {
         return;
     }
     if (g_fe.screen == kScreenCupOver) {
-        if (s_set >= s_sets) return;
+        if (g_night.over) return;
+        if (AskOpen()) { // (End the night's question: a picture, then End the night; level: sudden death if the case is about that, else a tie)
+            static uint32_t s_ask = 0;
+            if (++s_ask == 1 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed("fe-end-night");
+            if (s_ask == 2) {
+                AskPress(Picker(), PAD_BUTTON_DOWN);
+                if (g_ask.sudden && EnvU("MKW_TEST_NIGHT_LEVEL", 0) == 0 && EnvU("MKW_TEST_CUP_COINS", 0) < 2) AskPress(Picker(), PAD_BUTTON_DOWN);
+                AskPress(Picker(), PAD_BUTTON_A);
+            }
+            return;
+        }
+        if (s_set >= s_sets) {
+            RT_LOGF("eight-view", "front end: test: after set %u: End the night%c", s_set, 10);
+            CupPagePress(Picker(), PAD_BUTTON_DOWN);
+            CupPagePress(Picker(), PAD_BUTTON_A);
+            return;
+        }
         ++s_set;
-        const uint16_t press = s_set == s_sets ? PAD_BUTTON_A : s_set == 2 ? PAD_BUTTON_B : PAD_BUTTON_A;
-        if (s_set == s_sets) CupPagePress(Picker(), PAD_BUTTON_DOWN);
-        RT_LOGF("eight-view", "front end: test: set %u: %s%c", s_set, s_set == s_sets ? "Last cup" : press == PAD_BUTTON_B ? "B, Join first" : "Next cup", 10);
+        const uint16_t press = s_set == 2 && s_sets > 2 ? PAD_BUTTON_B : PAD_BUTTON_A;
+        RT_LOGF("eight-view", "front end: test: set %u: %s%c", s_set, press == PAD_BUTTON_B ? "B, Join first" : "Next cup", 10);
         CupPagePress(Picker(), press);
         return;
     }

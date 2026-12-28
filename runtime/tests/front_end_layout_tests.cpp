@@ -114,7 +114,7 @@ int main() {
         }
         if (r.pitch - r.optW < r.grow) Fail("rules: the grown pick", width, 0, {});
         const CupPage cp = CupFor(s);
-        std::vector<Rect> twist{{cp.x, 460, cp.w, 420}}, over{{cp.sideX, 148, cp.sideW, 492}, {cp.sideX, 656, cp.sideW, 110}, {cp.sideX, 776, cp.sideW, 110}};
+        std::vector<Rect> twist{{cp.x, 460, cp.w, 420}}, over{{cp.sideX, 148, cp.sideW, 492}, {cp.sideX, 656, cp.sideW, 130}, {cp.sideX, 802, cp.sideW, 90}};
         for (int k = 0; k < 5; ++k) twist.push_back({cp.x + k * cp.cardPitch, 170, cp.cardW, 250});
         const CupRows rows = CupRowsFor(kCupRowsMost);
         for (int k = 0; k < kCupRowsMost; ++k) over.push_back({cp.x, kCupTop + k * rows.pitch, cp.tableW, rows.h});

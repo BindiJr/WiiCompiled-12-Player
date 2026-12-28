@@ -1,7 +1,7 @@
 // Part of our front end (menu_front_end_models.part.h includes it): test switch MKW_TEST_NIGHT=1 (with MKW_TEST_FRONT_END,
 // MKW_TEST_FRONT_END_BACK=end, 8 players): a messy night in one run, through the pages' own presses (doc 115). Twelve races
-// with quits, leavers, new people, a character changed, every mode, rules changed and put back, a last cup and a new
-// night. At each return the cup, its race, everyone's points and cups and who is in are checked against the return before;
+// with quits, leavers, new people, a character changed, every mode, rules changed and put back, the night ended and a new
+// one. At each return the cup, its race, everyone's points and cups and who is in are checked against the return before;
 // in each race the racers, teams, mode and twist against the picks. "night: FAIL ..." for each that is wrong, "night: all
 // 12 returns done, N wrong" at the end; "night: memory" at each return. Pictures fe-night-NN and fe-night-race-NN.
 
@@ -47,7 +47,7 @@ constexpr NightReturn kNightReturns[] = {
     {kScreenStandings, 5, 1, 4, 9, false, "cup 5, VS again, player 5 left"},
     {kScreenLobby, 5, 1, 4, 9, true, "cup 5 quit"},
     {kScreenCupOver, 5, 1, 5, 9, false, "cup 5 started over as Team VS"},
-    {kScreenCupOver, 6, 1, 6, 9, false, "the last cup, VS"},
+    {kScreenCupOver, 6, 1, 6, 9, false, "cup 6, VS"},
     {kScreenCupOver, 1, 1, 1, 9, false, "a new night"},
 };
 constexpr uint32_t kNightCount = static_cast<uint32_t>(std::size(kNightReturns));
@@ -65,9 +65,6 @@ NightTest g_nightTest;
 bool NightTestOn() {
     static const bool s_on = EnvU("MKW_TEST_NIGHT", 0) != 0;
     return s_on && g_fe.testStart > 0;
-}
-void NightTestSettle() { // (a night level on cups: settled without the race, which would be a return more)
-    if (const std::vector<uint32_t> ids = NightTestOn() ? g_night.SuddenDeath() : std::vector<uint32_t>{}; !ids.empty()) g_night.RecordSudden({{ids[0], 1, 0, 0, 0}});
 }
 void NightCheck(bool right, const std::string& what) {
     if (right) return;
@@ -144,7 +141,7 @@ void NightCheckReturn(const NightReturn& want) {
         const bool ended = c.Over();
         const bool winner = ended && std::find(now.won.back().winners.begin(), now.won.back().winners.end(), p.id) != now.won.back().winners.end();
         const int points = (old != nullptr && (sameNight || want.quit || !ended) ? old->points : 0) + (ended ? NightTotal(now, p.id) : 0);
-        const int cups = (old != nullptr && (sameNight || want.quit || !ended) ? old->cups : 0) + (winner ? (c.last ? 2 : 1) : 0);
+        const int cups = (old != nullptr && (sameNight || want.quit || !ended) ? old->cups : 0) + (winner ? 1 : 0);
         NightCheck(p.points == points && p.cups == cups, "player id " + n(static_cast<int>(p.id)) + " has " + n(p.cups) + " cups and " + n(p.points) + " points, not " + n(cups) + " and " + n(points));
     }
     std::string who;
@@ -182,14 +179,13 @@ void NightPlan(uint32_t visit) {
     };
     const auto close = [&] { add([=] { lobby(Picker(), PAD_BUTTON_B); }); };
     const auto go = [&] { add([=] { PointerPlace(Picker(), front_end::kPointGo); lobby(Picker(), PAD_BUTTON_A); }); };
-    const auto over = [&](int down, bool join) { // (Cup is over: down to an option, 1 the final cup; then A, or B to Join)
+    const auto over = [&](int down, bool join) { // (Cup is over: down to an option, 1 End the night; then A, or B to Join)
         for (int i = 0; i < down; ++i) add([] { CupPagePress(Picker(), PAD_BUTTON_DOWN); });
         add([=] { CupPagePress(Picker(), join ? PAD_BUTTON_B : PAD_BUTTON_A); });
         add([] {}); // (the page's OK, then the slide)
         add([] {});
-        if (join) add([=] { NightCheck(g_fe.screen == kScreenLobby && !g_night.IsNextLast(), "B with option " + std::to_string(down) + " lit made the next cup the last"); });
+        if (join) add([=] { NightCheck(g_fe.screen == kScreenLobby && !g_night.over && !AskOpen(), "B with option " + std::to_string(down) + " lit did more than go to Join"); });
     };
-    NightCheck(g_night.cup.last == (visit == 11), "the cup counts " + std::string(g_night.cup.last ? "double" : "once")); // (visit 11: the one chosen by A)
     const auto change = [&](uint32_t want) { add([=] { NightCheck(RulesChange() == want, "the cup under way: " + std::to_string(RulesChange()) + ", not " + std::to_string(want)); }); };
     if (visit == 2 && NightRenames()) {
         add([] { OpenPlayers(Picker()); });
@@ -242,7 +238,7 @@ void NightPlan(uint32_t visit) {
             for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) at = g_tags[p].name == "Ann" && (g_fe.joined >> p & 1u) != 0 ? p : at;
             NightCheck(at < PAD_MAX_CONTROLLERS && g_cup.id[at] == g_nightTest.ann, "Ann came back as someone else");
         });
-        over(2, true);
+        over(1, true);
         rules(), pick(kRowMode, 2), close(), go();
     } else if (visit == 7) { // back to VS, two races; player 5 leaves and nobody comes: the others move down at Go
         over(1, true);
@@ -250,25 +246,33 @@ void NightPlan(uint32_t visit) {
         rules(), pick(kRowMode, 0), pick(kRowRaces, 1), close(), go();
     } else if (visit == 9) { // the mode changed for real in the middle of cup 5: over again, one race
         rules(), pick(kRowMode, 1), change(kRulesCupOver), pick(kRowRaces, 0), close(), go();
-    } else if (visit == 10) { // the last cup, by A; then as VS, from Join by B on Courses
-        over(1, false);
+    } else if (visit == 10) { // Next cup, by A; then as VS, from Join by B on Courses
+        over(0, false);
         add([] { if (g_fe.screen == kScreenTwist) CupPagePress(Picker(), PAD_BUTTON_A); });
         add([] {});
         add([] {});
         add([] {
-            NightCheck(g_fe.screen == kScreenCourses && g_night.cup.last, "A on the final cup didn't start it");
+            NightCheck(g_fe.screen == kScreenCourses && g_night.cup.number == 6, "A on Next cup didn't start it");
             HopToJoin(Picker());
         });
         add([] {});
         add([] {});
         rules(), pick(kRowMode, 0), close(), go();
     } else if (visit == 11) { // the night ends; a new one
-        add([] { NightCheck(g_night.over && g_night.won.back().last, "the night isn't over"); });
+        over(1, false); // (End the night's question; level on cups: a tie, a race would be a return more)
+        add([] { NightCheck(AskOpen() && !g_night.over, "End the night didn't ask"); });
+        add([] {
+            for (int i = g_ask.sudden ? 2 : 1; i > 0; --i) AskPress(Picker(), PAD_BUTTON_DOWN);
+            AskPress(Picker(), PAD_BUTTON_A);
+        });
+        add([] {});
+        add([] {});
+        add([] { NightCheck(g_night.over && g_fe.screen == kScreenCupOver && g_night.won.size() == 6, "the night isn't over"); });
         over(0, false);
         add([] {
             int left = 0;
             for (const cup_score::Player& p : g_night.players) left += p.cups + p.points;
-            NightCheck(left == 0 && g_night.won.empty() && g_night.cup.number == 0 && !g_night.over && !g_night.IsNextLast(), "the new night has something of the last one");
+            NightCheck(left == 0 && g_night.won.empty() && g_night.cup.number == 0 && !g_night.over, "the new night has something of the last one");
         });
         go();
     }
