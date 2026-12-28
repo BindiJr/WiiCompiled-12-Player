@@ -945,8 +945,8 @@ constexpr bool NarrowTable(int tableW) { return tableW < 1170; }
 constexpr EndColumns EndColumnsFor(int tableW, bool withVr) {
     const auto at = [&](int x) { return x * tableW / 1190; };
     if (!withVr) return {at(860), at(1080), 0, 0, 0};
-    if (NarrowTable(tableW)) return {596 * tableW / 930, 694 * tableW / 930, 862 * tableW / 930, 0, 862 * tableW / 930 + 7};
-    return {at(690), at(806), at(988), at(1112), at(1112) + 7};
+    if (NarrowTable(tableW)) return {580 * tableW / 930, 706 * tableW / 930, 869 * tableW / 930, 0, 869 * tableW / 930 + 7};
+    return {at(682), at(810), at(988), at(1112), at(1112) + 7};
 }
 // The night is over: across a row past the name, what ordered those level on cups (points, or words), then the cups, big.
 constexpr int kNightGap = 16; // (between those who won a cup and those who didn't)

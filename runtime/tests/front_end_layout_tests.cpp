@@ -215,7 +215,7 @@ int main() {
             {
                 const EndColumns e = EndColumnsFor(at.tableW, true);
                 const Rect what{e.coins, e.total, e.change, e.vr};
-                if (e.coins - 104 < 272 + 200 || e.total - 90 < e.coins || e.change - kVrChangeW < e.total + 62 || (e.vr != 0 && e.vr - kVrW < e.change - 2) || e.unit + kVrUnitW > at.tableW) Fail("Cup is over with VR", width, 0, what);
+                if (e.coins - 104 < 272 + 200 || e.total - 116 < e.coins || e.change - kVrChangeW < e.total + 62 || (e.vr != 0 && e.vr - kVrW < e.change - 2) || e.unit + kVrUnitW > at.tableW) Fail("Cup is over with VR", width, 0, what);
                 const NightColumns c = NightColumnsFor(at.tableW, true);
                 const Rect night{c.change, c.vr, c.points, c.cups};
                 if (c.change - kVrChangeW < 272 + 190 || (c.vr != 0 && c.vr - kVrW < c.change - 2) || c.vrUnit + kVrUnitW > c.points - 60 || (c.vr != 0 && c.right - c.words < 160) || c.right > c.cups - NightColumns::kCupsW) Fail("the night with VR", width, 0, night);
