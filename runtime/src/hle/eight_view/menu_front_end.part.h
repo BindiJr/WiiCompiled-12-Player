@@ -38,6 +38,7 @@
 #include "page_change.h"
 #include "../../front_end_profiles.h"
 #include "../cup_twist.h"
+#include "cup_night.h"
 #include "cup_score.h"
 #include "group_lead.h"
 #include "pick_countdown.h"
@@ -3202,6 +3203,7 @@ uint32_t CupTwist() { return g_cup.twist; }
 uint32_t CupTwistLit() { return TwistLit(); }
 bool CupTwistPicked() { return !TwistRuns() || g_fe.screenFrames >= HopFrame(kTwistHops); }
 uint32_t CupOverPick() { return g_cup.pick; }
+int CupNight() { return g_cup.night; }
 bool SuddenDeath() { return SuddenOn(); }
 uint32_t SuddenSeat(uint32_t port) { return SuddenSeatOf(port); }
 uint32_t OwnNumber(uint32_t seat) { return SuddenPortOf(seat); }

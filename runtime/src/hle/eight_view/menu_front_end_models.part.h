@@ -506,10 +506,91 @@ bool CardPagesTest() {
             }
         }
         ToCupScreen(s.over ? kScreenCupOver : kScreenStandings);
+        if (g_cup.night >= 0) g_cup.night = -cup_night::kDone; // (its first half: MKW_TEST_CUP_NIGHT has the second)
     } else if (in == kStay - 20) {
         const std::string name = "cards-" + std::to_string(at + 1);
         if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed(name.c_str());
         if (at + 1 == std::size(kStates)) RT_LOGF("eight-view", "front end: test: the card pages are done%c", 10);
+    }
+    return true;
+}
+// Test switch MKW_TEST_CUP_NIGHT=1: Cup is over's second half (cup_night.h) from made-up results, no races run, in one case
+// after another, a picture at each of its steps (night-<case>-<step>), the last with player 1's A in the middle of it. 2: every
+// frame of the cases in MKW_TEST_CUP_NIGHT_CASES (bits; all by default) as a picture (night-<case>-f<frame>), for a recording.
+bool CupNightTest() {
+    static const uint32_t s_on = EnvU("MKW_TEST_CUP_NIGHT", 0), s_cases = EnvU("MKW_TEST_CUP_NIGHT_CASES", ~0u);
+    static uint32_t s_frame = 0, s_case = 0;
+    static bool s_begun = false;
+    if (s_on == 0 || g_fe.testStart == 0 || g_fe.visits != 1 || (!s_begun && g_fe.screen != kScreenCourses)) return false;
+    s_begun = true;
+    struct Case {
+        const char* name;
+        const char* winners; // (each cup's: a letter a player, r and b the teams, = both)
+    };
+    // (the winner far down the night's rows; the first cup; a team's; both teams'; the tally; A)
+    static constexpr Case kCases[] = {{"low", "AABCH"}, {"first", "C"}, {"team", "Ab"}, {"level", "A="}, {"tally", "ABACDAEABC"}, {"press", "ABA"}};
+    while (s_case < std::size(kCases) && (s_cases >> s_case & 1u) == 0) ++s_case;
+    if (s_case >= std::size(kCases)) return true;
+    const Case& c = kCases[s_case];
+    const uint32_t f = s_frame++, n = std::min(JoinedCount(), 12u);
+    if (f == 0) {
+        static constexpr const char* kNames[12] = {"Alex", "Morgan", "Jo", "Sam", "Robin", "Charlie", "Jamie", "Taylor", "Casey", "Riley", "Quinn", "Drew"};
+        static constexpr int kPoints[12] = {15, 12, 10, 8, 7, 6, 5, 4, 3, 2, 1, 0};
+        {
+            const std::lock_guard<std::mutex> lock(g_nightMutex);
+            g_night = {};
+            std::array<uint32_t, 12> id{};
+            for (uint32_t p = 0; p < n; ++p) id[p] = g_night.Enter(0, kNames[p], p, g_fe.card[p]);
+            for (const char* w = c.winners; *w != 0; ++w) {
+                const bool teams = *w == 'r' || *w == 'b' || *w == '=';
+                g_night.Start(4, teams, false, !teams);
+                for (int r = 0; r < 4; ++r) {
+                    std::vector<cup_score::Result> results;
+                    for (uint32_t p = 0; p < n; ++p) {
+                        const uint32_t first = teams ? 0u : static_cast<uint32_t>(*w - 'A') % n, place = p == first ? 0u : p < first ? p + 1 : p;
+                        cup_score::Result x{id[p], static_cast<int>(place) + 1, *w == '=' ? 5 : teams ? ((p % 2 == 1) == (*w == 'b') ? 12 : 4) : kPoints[place], 0};
+                        x.team = static_cast<int>(p % 2);
+                        results.push_back(x);
+                    }
+                    g_night.Record(results, 8 + r);
+                }
+            }
+        }
+        g_cup.pick = 0;
+        ToCupScreen(kScreenCupOver);
+    }
+    const cup_night::Reveal reveal = cup_night::RevealOf(g_night);
+    const int at = g_cup.night, landed = reveal.Landed();
+    const auto picture = [&](const std::string& what) {
+        if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed(("night-" + std::string(c.name) + "-" + what).c_str());
+    };
+    const bool press = s_case + 1 == std::size(kCases);
+    if (s_on == 2) {
+        char name[16];
+        std::snprintf(name, sizeof(name), "f%04u", f);
+        if (f > 0) picture(name);
+    } else {
+        const std::pair<int, const char*> kSteps[] = {{100, "1-cup"}, {cup_night::kStill + 8, "2-out"}, {cup_night::kIn + 12, "3-in"}, {cup_night::kFirst - 5, "4-still"},
+                                                      {cup_night::kFirst + 1, "5-first"}, {landed - 3, "6-last"}, {landed + 2, "7-lands"}, {landed + 8, "8-light"}};
+        for (const auto& [when, what] : kSteps) {
+            if (at == when && f > 1) picture(what);
+        }
+        if (f == 440) picture("9-done");
+    }
+    if (press && at == cup_night::kFirst + 1) {
+        CupPagePress(Picker(), PAD_BUTTON_A);
+        const bool stays = g_cup.night == cup_night::kDone && g_fe.screen == kScreenCupOver && !PageChanging() && !CupNightRuns();
+        RT_LOGF("eight-view", "front end: test: A in the middle of it: %s%c", stays ? "finished, the page stays" : "WRONG", 10);
+    }
+    if (f >= 450) {
+        if (press) {
+            CupPagePress(Picker(), PAD_BUTTON_A);
+            RT_LOGF("eight-view", "front end: test: the next A: %s%c", PageChanging() ? "on to the next cup" : "WRONG", 10);
+        }
+        ++s_case;
+        while (s_case < std::size(kCases) && (s_cases >> s_case & 1u) == 0) ++s_case;
+        if (s_case >= std::size(kCases)) RT_LOGF("eight-view", "front end: test: the cups' nights are done%c", 10);
+        s_frame = 0;
     }
     return true;
 }
@@ -588,12 +669,14 @@ void FrontEndSetsTest() {
         if (s_set >= s_sets) {
             RT_LOGF("eight-view", "front end: test: after set %u: End the night%c", s_set, 10);
             CupPagePress(Picker(), PAD_BUTTON_DOWN);
+            CupNightFinish();
             CupPagePress(Picker(), PAD_BUTTON_A);
             return;
         }
         ++s_set;
         const uint16_t press = s_set == 2 && s_sets > 2 ? PAD_BUTTON_B : PAD_BUTTON_A;
         RT_LOGF("eight-view", "front end: test: set %u: %s%c", s_set, press == PAD_BUTTON_B ? "B, Join first" : "Next cup", 10);
+        CupNightFinish();
         CupPagePress(Picker(), press);
         return;
     }
@@ -608,7 +691,7 @@ void FrontEndSetsTest() {
 // Each frame on our page: each joined player's model is their card's character (MenuDriverModel::SetPlayerCharacter,
 // what MenuModelMgr::RequestDriverModel ends in; players 5-12's in their bank's slots, as PutEarlierPicks does).
 void FrontEndModelsStep(CpuContext* ctx) {
-    if (!CardPagesTest() && !NightTestStep(ctx)) FrontEndSetsTest();
+    if (!CardPagesTest() && !CupNightTest() && !NightTestStep(ctx)) FrontEndSetsTest();
     if (!FrontEndModels() || ctx == nullptr) return;
     const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
     const uint32_t drivers = IsGuestPointer(mgr) ? Memory::Read32(mgr + 20) : 0u;

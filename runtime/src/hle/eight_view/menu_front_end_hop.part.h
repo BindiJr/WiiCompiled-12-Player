@@ -234,7 +234,7 @@ bool HopTest() {
         RT_LOGF("eight-view", "front end: test: player %u's B: %s%c", last + 1, g_fe.screen == kScreenLobby ? "WRONG, on Join" : "the group stays", 10);
         break;
     case 'E': PointerPlace(Picker(), front_end::kPointEnd), (void)LobbyPress(Picker(), PAD_BUTTON_A); break;
-    case 'N': CupPagePress(Picker(), PAD_BUTTON_UP), CupPagePress(Picker(), PAD_BUTTON_A); break;
+    case 'N': CupNightFinish(), CupPagePress(Picker(), PAD_BUTTON_UP), CupPagePress(Picker(), PAD_BUTTON_A); break;
     case '0': AskPress(Picker(), PAD_BUTTON_B); break;
     case '1': case '2':
         for (char k = '0'; k < step; ++k) AskPress(Picker(), PAD_BUTTON_DOWN);
