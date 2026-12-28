@@ -220,18 +220,21 @@ int main() {
                 const Rect night{c.change, c.vr, c.points, c.cups};
                 if (c.change - kVrChangeW < 272 + 190 || (c.vr != 0 && c.vr - kVrW < c.change - 2) || c.vrUnit + kVrUnitW > c.points - 60 || (c.vr != 0 && c.right - c.words < 160) || c.right > c.cups - NightColumns::kCupsW) Fail("the night with VR", width, 0, night);
             }
-            for (const int wide : {at.w, at.tableW}) {
+            for (const bool over : {false, true}) {
                 for (const int k : {0, 1, 2, 3}) {
                     for (int rows = 1; rows <= 8; ++rows) {
                         for (int digits = 1; digits <= 3; ++digits) {
                             const bool coins = (k & 1) != 0, vr = (k & 2) != 0;
+                            const CupPage page = over ? CardsPage(at, n) : at;
+                            const int wide = over ? page.tableW : page.w;
+                            if (over && (page.x + wide + 20 > page.sideX || page.sideX + page.sideW > at.x + at.w)) Fail("cup cards: the plate beside them", width, n, {});
                             const CupCards c = CupCardsFor(wide, n, coins, vr, rows, digits);
                             const int in = c.w - 4, right = in - c.inset;
                             const Rect what{c.w, c.kartH, c.pitch, rows * 100 + digits * 10 + k};
-                            if (n * c.w + (n - 1) * c.step > wide || c.rows != std::min(rows, kCupCardRaces)) Fail("cup cards: the cards", width, n, what);
+                            if (n * c.w + (n - 1) * c.step > wide || c.rows != std::min(rows, c.w >= 600 ? kCupCardRaces : kCupCardRaces - 1)) Fail("cup cards: the cards", width, n, what);
                             // (The pieces, none over another: place, tag, name, vehicle, total, how far behind, VR, rows.)
                             const bool own = c.nameY >= 40;
-                            const std::vector<Rect> pieces{{c.inset, 0, own ? in - 130 : 134, own ? 60 : 80}, {in - 96, 20, 90, 36}, {c.nameX, c.nameY, c.nameW, c.nameH}, {c.kartX, c.kartY, c.kartW, c.kartH},
+                            const std::vector<Rect> pieces{{c.inset, 0, own ? in - 130 : c.nameX - c.inset - 8, own ? 58 : 88}, {in - 96, 20, 90, 36}, {c.nameX, c.nameY, c.nameW, c.nameH}, {c.kartX, c.kartY, c.kartW, c.kartH},
                                                            {c.side ? right - c.unitW - 8 - c.numberW : c.inset, c.totalY, c.numberW + 8 + c.unitW, c.totalH}, {c.behindX, c.behindY, c.behindW, c.behindH},
                                                            {c.side ? c.totalX : c.inset, c.vrY, c.totalW, c.vrH}, {6, c.rowY, in - 12, c.rows * c.pitch - 6}};
                             for (size_t i = 0; i < pieces.size(); ++i) {
@@ -241,11 +244,10 @@ int main() {
                                     if (pieces[j].h != 0 && pieces[i].x < pieces[j].Right() && pieces[j].x < pieces[i].Right() && pieces[i].y < pieces[j].Bottom() && pieces[j].y < pieces[i].Bottom()) Fail("cup cards: pieces over each other", width, static_cast<int>(i * 10 + j), what);
                                 }
                             }
-                            if (c.kartH < 118 || c.rowH < 41 || (c.two && c.rowH / 2 < 26) || c.totalText < 59.0f || c.behindW < (c.side ? 150 : 76)) Fail("cup cards: too small", width, n, what);
-                            if (c.courseW < 110 || c.points != right || c.place > c.points) Fail("cup cards: the columns", width, n, what);
-                            // (The coin's number nearer its coin than the points are, at two digits too.)
-                            if (coins && c.coins != 0 && (c.points - 50 - (c.coins + c.coinW) < 12 || c.inset + c.courseW > c.coins || (!c.two && c.place > c.coins - 12))) Fail("cup cards: the coins", width, n, what);
-                            if (coins && c.w >= 272 && c.coins == 0) Fail("cup cards: no coins", width, n, what);
+                            if (c.kartH < 118 || c.rowH < 41 || (c.two && (c.nameLine < 33 || c.rowH - c.nameLine < 33)) || c.totalText < 54.0f || c.behindW < 150) Fail("cup cards: too small", width, n, what);
+                            if (c.courseW < (c.two ? right - c.inset : 380) || c.points != right || c.place > c.points) Fail("cup cards: the columns", width, n, what);
+                            // (The coin and its number between the place and the points.)
+                            if (coins && (c.coins < c.place || c.coins + c.coinW > c.points - c.pointsW + (c.two ? 1 : 20) || (!c.two && c.inset + c.courseW > c.place - 80))) Fail("cup cards: the coins", width, n, what);
                         }
                     }
                 }
