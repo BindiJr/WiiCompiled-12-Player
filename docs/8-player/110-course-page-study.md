@@ -84,7 +84,8 @@ Shell, Flower, Banana, Star, Leaf, Special, Lightning. Picture: `mock-B2.png`. T
 - Each cup has its own color (the user's idea), `MKW_CUP_COLORS` 2: the checkered banner, and, dimmer, the edges and rails of its
   courses while nobody is on them. The dim over a resting course is neutral at the olive one's darkness (the user: no color over
   the courses, too busy). 1 is the banners alone, 0 the blue banners and the olive courses. Arenas are left alone.
-- A vote doesn't cover the course: a band along the tile's foot in the voters' colors, under the name.
+- A vote doesn't cover the course: one frame in the colors of everyone on it, as thick on all four sides, at the tile's own edge
+  (whole pixels, so it closes at any window size). Who has voted: the white edge of their number, and their lit row.
 - A player's row keeps its place, by player number, and names the course they are on, dim until they vote.
 - The tabs on a tile: this TV's players still choosing, its others, then the other TV's.
 - Every vote for one course: no draw, that course at once. A vote the pick countdown made isn't in the draw unless the

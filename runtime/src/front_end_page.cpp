@@ -521,8 +521,8 @@ img.model { width: 116dp; height: 116dp; }
 .fill { display: none; border: 2dp #ffffff; }
 .wash { left: 0dp; top: 0dp; width: 100%; height: 100%; background-color: #ffffff; pointer-events: none; }
 #chars .card.who { border-color: #00000000; } /* (its edge clear while the who frame is on it: one line, not two) */
-/* A course's votes: a band along its foot in the voters' colours, clear of the picture's middle and the name. */
-.ctile .fill { border: 0dp; border-top: 2dp #ffffff; }
+/* A course's votes: the white edge of the voters' tabs (their rows are lit too), the picture and the name clear. */
+#courses .tag.tab.locked { border: 3dp #ffffff; line-height: 20dp; }
 /* Arenas (battle's course page): the battle cups (Wii, Retro) as two columns, each its icon and its 5 arenas down it,
    each tile its arena's strip of the cup's movie (thp/battle: a 336 x 250 picture an arena), as the game's course
    buttons show a band; the names the course tiles' size. */
@@ -1122,9 +1122,9 @@ std::string PageRml() {
     for (uint32_t i = 0; i < 10; ++i) {
         std::snprintf(buf, sizeof(buf),
                       "<div class=\"ctile atile glass\" id=\"arena%u\" style=\"left: %ddp; top: %ddp;\">"
-                      "<img class=\"mv\" src=\"movie://%s\" rect=\"%s\"/><div class=\"dim\"></div><div class=\"fill\" id=\"afl%u\"></div>"
+                      "<img class=\"mv\" src=\"movie://%s\" rect=\"%s\"/><div class=\"dim\"></div>"
                       "<div class=\"cname t-white\" id=\"an%u\">%s</div></div>\n",
-                      i, ArenaX(i), ArenaY(i), kMovies[8 + i / 5], ArenaRect(i, 70).c_str(), i, i, ArenaName(i));
+                      i, ArenaX(i), ArenaY(i), kMovies[8 + i / 5], ArenaRect(i, 70).c_str(), i, ArenaName(i));
         courses += buf;
     }
     courses += "</div><div id=\"cgrid\">";
@@ -1141,9 +1141,9 @@ std::string PageRml() {
             std::snprintf(buf, sizeof(buf),
                           "<div class=\"ctile glass\" id=\"course%d\" style=\"left: %ddp; top: %ddp;\">"
                           "<img class=\"mv\" src=\"movie://%s\" rect=\"0 %u 400 %u\"/><div class=\"dim\"></div>"
-                          "<div class=\"rail\"></div><div class=\"rail b\"></div><div class=\"fill\" id=\"tfl%d\"></div>"
+                          "<div class=\"rail\"></div><div class=\"rail b\"></div>"
                           "<div class=\"cname t-white\" id=\"cn%d\">%s</div></div>\n",
-                          i, TileX(c), TileY(r), kMovies[c], r * front_end_movie::kBandHeight, front_end_movie::kBandHeight, i, i,
+                          i, TileX(c), TileY(r), kMovies[c], r * front_end_movie::kBandHeight, front_end_movie::kBandHeight, i,
                           CourseName(front_end::CupCourse(static_cast<uint32_t>(c), static_cast<uint32_t>(r))));
             courses += buf;
         }
@@ -1852,31 +1852,46 @@ std::string Markup(const char* frame, int items, const char* more) {
 // tags are the caller's to hide). The players' tags are the .tag elements <tag><p>. `mores`: the "+N" tabs used so far
 // this frame (EndMores hides the rest). The tabs go by player number, those in `first` before the others and `last` after.
 void Draw(const char* frame, uint32_t item, const Box4& cell, uint32_t on, uint32_t locked, bool shown, const char* tag,
-          const char* more, int cap, int& mores, uint32_t first = 0, uint32_t last = 0) {
+          const char* more, int cap, int& mores, uint32_t first = 0, uint32_t last = 0, int tabUp = 14) {
     const std::string base = frame + N(item) + "_";
     for (int side = 0; side < 4; ++side) SetClass(base + std::to_string(side), "hide", !shown);
     if (!shown) return;
     std::array<uint32_t, 12> who{};
     int n = 0;
     for (uint32_t p = 0; p < 12; ++p) if ((on >> p & 1u) != 0) who[n++] = p;
-    const int ox = cell.x - 3, oy = cell.y - 3, ow = cell.w + 6, oh = cell.h + 6;
-    const double per = 2.0 * (ow + oh);
-    struct Side { int x, y, w, h, angle; double start, len; };
-    const Side sides[4] = {{ox, oy, ow, 4, 90, 0.0, static_cast<double>(ow)},
-                           {ox + ow - 4, oy + 4, 4, oh - 8, 180, ow + 4.0, oh - 8.0},
-                           {ox, oy + oh - 4, ow, 4, 270, static_cast<double>(ow + oh), static_cast<double>(ow)},
-                           {ox, oy + 4, 4, oh - 8, 0, 2.0 * ow + oh + 4.0, oh - 8.0}};
+    // The frame in whole pixels, so its sides meet and are as thick as each other at any window size; a colour's end near a
+    // corner goes to the corner.
+    const float dp = Dp();
+    const auto px = [&](int v) { return static_cast<int>(std::lround(static_cast<float>(v) * dp)); };
+    const int ox = px(cell.x - 3), oy = px(cell.y - 3), ow = px(cell.x + cell.w + 3) - ox, oh = px(cell.y + cell.h + 3) - oy;
+    const int thick = std::max(px(4), 1), per = 2 * (ow + oh), near = px(10);
+    const int corners[5] = {0, ow, ow + oh, 2 * ow + oh, per};
+    std::array<int, 13> ends{};
+    for (int k = 0; k <= n; ++k) {
+        ends[k] = per * k / n;
+        for (const int corner : corners) {
+            if (std::abs(ends[k] - corner) <= near && per / n > 2 * near) ends[k] = corner;
+        }
+    }
+    struct Side { int x, y, w, h, angle, start, len; };
+    const Side sides[4] = {{ox, oy, ow, thick, 90, 0, ow},
+                           {ox + ow - thick, oy + thick, thick, oh - 2 * thick, 180, ow + thick, oh - 2 * thick},
+                           {ox, oy + oh - thick, ow, thick, 270, ow + oh, ow},
+                           {ox, oy + thick, thick, oh - 2 * thick, 0, 2 * ow + oh + thick, oh - 2 * thick}};
     for (int side = 0; side < 4; ++side) {
         const Side& sd = sides[side];
         const std::string id = base + std::to_string(side);
-        SetBox(id, sd.x, sd.y, sd.w, sd.h);
+        SetProp(id, "left", std::to_string(sd.x) + "px");
+        SetProp(id, "top", std::to_string(sd.y) + "px");
+        SetProp(id, "width", std::to_string(sd.w) + "px");
+        SetProp(id, "height", std::to_string(sd.h) + "px");
         std::string g = "linear-gradient(" + std::to_string(sd.angle) + "deg";
         char t[64];
         for (int k = 0; k < n; ++k) {
-            const double a = std::max(per * k / n - sd.start, 0.0), b = std::min(per * (k + 1) / n - sd.start, sd.len);
+            const int a = std::max(ends[k] - sd.start, 0), b = std::min(ends[k + 1] - sd.start, sd.len);
             if (b <= a) continue;
             const uint8_t* c = kColours[who[k]];
-            std::snprintf(t, sizeof(t), ", #%02x%02x%02x %.1fdp, #%02x%02x%02x %.1fdp", c[0], c[1], c[2], a, c[0], c[1], c[2], b);
+            std::snprintf(t, sizeof(t), ", #%02x%02x%02x %dpx, #%02x%02x%02x %dpx", c[0], c[1], c[2], a, c[0], c[1], c[2], b);
             g += t;
         }
         SetProp(id, "decorator", g + ")");
@@ -1886,7 +1901,7 @@ void Draw(const char* frame, uint32_t item, const Box4& cell, uint32_t on, uint3
         return group(a) < group(b);
     });
     const int tabs = n <= cap ? n : 3, width = tabs * kTab + (n > cap ? kMore : 0);
-    const int x0 = cell.x + (cell.w - width) / 2, y = cell.y - 14;
+    const int x0 = cell.x + (cell.w - width) / 2, y = cell.y - tabUp;
     for (int k = 0; k < n; ++k) {
         const uint32_t p = who[k];
         const std::string id = tag + N(p);
@@ -1902,13 +1917,12 @@ void Draw(const char* frame, uint32_t item, const Box4& cell, uint32_t on, uint3
         SetBox(id, x0 + 3 * kTab, y);
     }
 }
-// The fill of a picked item (.fill, the whole of it, w x h inside its border, or only its lowest `band`): the colours of `picked` side by side in equal parts,
+// The fill of a picked item (.fill, w x h of the item inside its border): the colours of `picked` side by side in equal parts,
 // darker towards the bottom under the game's stripes; none: hidden. `alpha`: how much of the picture under it is left.
-void Fill(const std::string& id, int w, int h, uint32_t picked, const char* alpha, int band = 0) {
+void Fill(const std::string& id, int w, int h, uint32_t picked, const char* alpha) {
     SetProp(id, "display", picked != 0 ? "block" : "none");
     if (picked == 0) return;
-    if (band > 0) SetBox(id, 0, h - band, w, band); // (as wide as the item's frame)
-    else SetBox(id, 4, 4, w - 8, h - 8);
+    SetBox(id, 4, 4, w - 8, h - 8);
     std::string g = "repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp), vertical-gradient(#00000000 #00000048), linear-gradient(90deg";
     const int n = std::popcount(picked);
     char at[48];
@@ -4223,17 +4237,15 @@ void DrawCourses(uint32_t joined, bool two) {
     }
     for (uint32_t i = 0; i < 32; ++i) {
         const bool here = i < picks && on[i] != 0 && !covered;
-        // (the frame, 3 dp off `cell` and 4 wide, lands on the tile's 2 dp border and 2 dp in: inset `cell` 5)
+        // (the frame, 3 dp off `cell` and 4 wide, starts at the tile's own edge, as the resting ones do; the tabs 2 lower)
         const front_end_layout::Rect t = i < picks ? tile(i) : front_end_layout::Rect{};
-        const Box4 cell{t.x + 5, t.y + 5, t.w - 10, t.h - 10};
-        who::Draw("tf", i, cell, on[i], voted[i], here, "cur", "tm", 4, mores, choosing, otherTv);
+        const Box4 cell{t.x + 3, t.y + 3, t.w - 6, t.h - 6};
+        who::Draw("tf", i, cell, on[i], voted[i], here, "cur", "tm", 4, mores, choosing, otherTv, 12);
         if (i >= picks) continue;
         const bool lit = in && i == sh && !covered;
-        // (Voted: its picture bright until the race, over a band of the voters' colours; the one under the vote's light gold.)
+        // (Voted for: its picture stays bright through the vote; the one under the vote's light gold.)
         const bool filled = here && voted[i] != 0 && !lit;
         SetClasses(tileId(i), lit ? tileClass + " gold live" : here && (!in || filled) ? tileClass + " glass lit live who" : tileClass + " glass" + (bt ? "" : " cup" + N(i / 4)));
-        who::Fill((bt ? "afl" : "tfl") + N(i), t.w - 4, t.h - 4 - (bt ? 0 : layout.c.nameH), filled ? voted[i] : 0u, "ff", bt ? 7 : layout.c.rows ? 9 : 14);
-        if (filled && (bt || !layout.c.under)) SetClass("tf" + N(i) + "_2", "hide", true); // (the band is its lower edge)
         // (Every name white, someone on it or not, so all 32 can be read; only the vote's light dims the others.)
         if (!bt) SetClasses("cn" + N(i), filled && in ? "cname t-white" : lit || (here && !in) ? "cname t-lit" : in ? "cname t-dim" : "cname t-white");
     }
