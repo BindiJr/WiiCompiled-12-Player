@@ -78,3 +78,15 @@ Shell, Flower, Banana, Star, Leaf, Special, Lightning. Picture: `mock-B2.png`. T
   - busy ms a frame on the course page: median 0.67-0.71, against 0.64-0.70 for the old page.
 - Pictures (`D:\mariokart_8_player\notes\front-end-3\courses\`): `B-w12.png` (12 players), `B-w2.png` (2),
   `B-p12.png` (11 on one course, "+8"), `B-p4.png` (3 on one course).
+
+## 6. Cup colors and votes (Dec 28, 2026, `w/teams-courses`)
+
+- Each cup has its own color (the user's idea), `MKW_CUP_COLORS` 2: the checkered banner, and, dimmer, the edges and rails of its
+  courses while nobody is on them. The dim over a resting course is neutral at the olive one's darkness (the user: no color over
+  the courses, too busy). 1 is the banners alone, 0 the blue banners and the olive courses. Arenas are left alone.
+- A vote doesn't cover the course: a band along the tile's foot in the voters' colors, under the name.
+- A player's row keeps its place, by player number, and names the course they are on, dim until they vote.
+- The tabs on a tile: this TV's players still choosing, its others, then the other TV's.
+- Every vote for one course: no draw, that course at once. A vote the pick countdown made isn't in the draw unless the
+  countdown made them all.
+- Four courses of a cup stand 10 apart, the cups 14 (they were 14 and 12). At 4:3 (a cup a row) 6 and 10.

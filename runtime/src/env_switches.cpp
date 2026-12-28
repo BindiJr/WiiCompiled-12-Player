@@ -38,6 +38,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_CAPTURE_FRAMES", Tier::Diagnostic},
     {"MKW_CAPTURE_STEPS", Tier::Diagnostic},
     {"MKW_CORE_PLACEMENT", Tier::Setting},
+    {"MKW_CUP_COLORS", Tier::Kill}, // (2 by default: 1 the cups' banners alone, 0 none, doc 110)
     {"MKW_CUP_TWIST", Tier::Test},
     {"MKW_CUP_TWIST_PROBE", Tier::Diagnostic},
     {"MKW_CUP_TWIST_STACK", Tier::Kill},

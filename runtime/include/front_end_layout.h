@@ -444,7 +444,8 @@ struct Courses {
     bool rows = false;       // 4:3: a cup a row, its four courses across
     bool under = false;      // the names under the pictures
     bool ownPanels = false;  // 32:9: each player's vote in their own panel; no preview until the winner's
-    int gridX = 38, gridY = 191, tileW = 220, tileH = 86, stepX = 232, stepY = 100, nameH = 0;
+    // (A cup's courses closer to each other than to the next cup's.)
+    int gridX = 39, gridY = 195, tileW = 218, tileH = 86, stepX = 232, stepY = 96, nameH = 0;
     int cupY = 99;
     Rect preview{38, 604, 400, 150};
     int previewNameY = 760;
@@ -487,8 +488,8 @@ constexpr Courses CoursesFor(const Shape& s, int players) {
         if (in == 1920) return c;
         const int l = 960 - in / 2 + 16, room = in - 32;
         c.gridX = l;
-        c.stepX = (room + 12) / 8;
-        c.tileW = c.stepX - 12;
+        c.stepX = (room + 14) / 8;
+        c.tileW = c.stepX - 14;
         c.preview = {l, 604, 380, 143};
         c.voteX = l + 396;
         c.voteStepX = (room - 396 + 16) / 2;
@@ -500,10 +501,10 @@ constexpr Courses CoursesFor(const Shape& s, int players) {
         const int in = s.width - 36, l = 960 - in / 2;
         c.rows = true;
         c.gridX = l + 184; // (the cup's icon and name before its row)
-        c.stepX = (in - 184 + 8) / 4;
-        c.tileW = c.stepX - 8;
-        c.gridY = 150;
-        c.tileH = 62;
+        c.stepX = (in - 184 + 6) / 4;
+        c.tileW = c.stepX - 6;
+        c.gridY = 151;
+        c.tileH = 60;
         c.stepY = 70;
         c.cupY = c.gridY;
         c.previewShown = false;

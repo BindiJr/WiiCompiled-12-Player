@@ -843,6 +843,18 @@ std::string ArenaRect(uint32_t i, uint32_t height) {
            std::to_string(front_end_movie::kArenaW) + " " + std::to_string(height);
 }
 constexpr int kTileW = 220, kTileH = 86, kColumnW = kTileW, kColumnStep = 232, kColumnsX = (1920 - (8 * kColumnStep - (kColumnStep - kColumnW))) / 2;
+// The cups' own colours (the user's idea, Dec 28), in kCupArt's order: Mushroom red, Flower orange, Star teal, Special purple,
+// Shell green, Banana yellow, Leaf brown, Lightning blue.
+constexpr uint8_t kCupColours[8][3] = {{214, 44, 40}, {236, 122, 28}, {24, 168, 186}, {142, 80, 216}, {44, 158, 62}, {206, 184, 16}, {158, 98, 48}, {44, 104, 226}};
+// MKW_CUP_COLORS: 0 the blue banners and the olive courses as before, 1 the banners alone (and the neutral dim), 2 (the
+// default) the resting courses' edges too.
+int CupColors() {
+    static const int s_level = [] {
+        const char* v = EnvSwitches::Get("MKW_CUP_COLORS");
+        return v == nullptr ? 2 : std::clamp(std::atoi(v), 0, 2);
+    }();
+    return s_level;
+}
 std::string TeamFlag(uint32_t team) { return std::string("game://Scene/UI/MenuMulti.szs/button/timg/fm_team_color_flag_") + (team == 0 ? "red" : "blue") + "_00.tpl"; }
 int CupX(int c) { return kColumnsX + static_cast<int>(front_end::CupColumn(static_cast<uint32_t>(c))) * kColumnStep; }
 int TileX(int c) { return CupX(c); }
@@ -948,6 +960,20 @@ std::string PageRml() {
                       p + 1, Hex(c, 0.9, "").c_str(), p + 1, Hex(c, 0.95, "ff").c_str(), Hex(c, 0.68, "ff").c_str());
         css += buf;
     }
+    // Courses, each cup its own colour (MKW_CUP_COLORS): the game's checkered banner over it in place of the blue, and, dimmer
+    // than any player's colour, the edge and rails of its courses while nobody is on them, over a neutral dim.
+    for (int c = 0; c < 8 && CupColors() > 0; ++c) {
+        const uint8_t* k = kCupColours[c];
+        std::snprintf(buf, sizeof(buf),
+                      ".cban.cup%d { decorator: image(game://Scene/UI/MenuMulti.szs/button/timg/tt_pattern_chek_alpha_nasi_32x32.tpl#ink repeat), "
+                      "linear-gradient(90deg, %s, %s 22%%, %s 78%%, %s); }\n",
+                      c, Hex(k, 0.9, "00").c_str(), Hex(k, 0.9, "f0").c_str(), Hex(k, 1.0, "f0").c_str(), Hex(k, 1.0, "00").c_str());
+        css += buf;
+        if (CupColors() < 2) continue;
+        std::snprintf(buf, sizeof(buf), ".ctile.glass.cup%d { border-color: %s; }\n.ctile.cup%d .rail { background-color: %s; }\n", c, Hex(k, 0.5, "").c_str(), c, Hex(k, 0.42, "").c_str());
+        css += buf;
+    }
+    if (CupColors() > 0) css += "#cgrid .ctile .dim { background-color: #323232a8; }\n#cgrid .ctile.live .dim { display: none; }\n";
     for (int d = 0; d < 11; ++d) { // (the countdown's digits, and its dots)
         char name[8];
         std::snprintf(name, sizeof(name), d < 10 ? "%02d" : "coron", d);
@@ -1107,7 +1133,7 @@ std::string PageRml() {
     }
     courses += "</div><div id=\"cgrid\">";
     for (int c = 0; c < 8; ++c) {
-        std::snprintf(buf, sizeof(buf), "<div class=\"cban t-lit\" id=\"cban%d\" style=\"left: %ddp;\">%s Cup</div>\n", c, CupX(c), kCupArt[c].name);
+        std::snprintf(buf, sizeof(buf), "<div class=\"cban t-lit cup%d\" id=\"cban%d\" style=\"left: %ddp;\">%s Cup</div>\n", c, c, CupX(c), kCupArt[c].name);
         courses += buf;
         std::snprintf(buf, sizeof(buf),
                       "<img class=\"cup\" id=\"cup%d\" style=\"left: %ddp; top: %ddp;\" "
@@ -4199,7 +4225,7 @@ void DrawCourses(uint32_t joined, bool two) {
         const bool lit = in && i == sh && !covered;
         // (Voted: its picture bright until the race, over a band of the voters' colours; the one under the vote's light gold.)
         const bool filled = here && voted[i] != 0 && !lit;
-        SetClasses(tileId(i), lit ? tileClass + " gold live" : here && (!in || filled) ? tileClass + " glass lit live who" : tileClass + " glass");
+        SetClasses(tileId(i), lit ? tileClass + " gold live" : here && (!in || filled) ? tileClass + " glass lit live who" : tileClass + " glass" + (bt ? "" : " cup" + N(i / 4)));
         who::Fill((bt ? "afl" : "tfl") + N(i), t.w - 4, t.h - 4 - (bt ? 0 : layout.c.nameH), filled ? voted[i] : 0u, "ff", bt ? 7 : layout.c.rows ? 9 : 14);
         // (Every name white, someone on it or not, so all 32 can be read; only the vote's light dims the others.)
         if (!bt) SetClasses("cn" + N(i), filled && in ? "cname t-white" : lit || (here && !in) ? "cname t-lit" : in ? "cname t-dim" : "cname t-white");
