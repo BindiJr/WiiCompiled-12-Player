@@ -521,6 +521,8 @@ img.model { width: 116dp; height: 116dp; }
 .fill { display: none; border: 2dp #ffffff; }
 .wash { left: 0dp; top: 0dp; width: 100%; height: 100%; background-color: #ffffff; pointer-events: none; }
 #chars .card.who { border-color: #00000000; } /* (its edge clear while the who frame is on it: one line, not two) */
+/* A course's votes: a band along its foot in the voters' colours, clear of the picture's middle and the name. */
+.ctile .fill { border: 0dp; border-top: 2dp #ffffff; }
 /* Arenas (battle's course page): the battle cups (Wii, Retro) as two columns, each its icon and its 5 arenas down it,
    each tile its arena's strip of the cup's movie (thp/battle: a 336 x 250 picture an arena), as the game's course
    buttons show a band; the names the course tiles' size. */
@@ -1826,9 +1828,9 @@ std::string Markup(const char* frame, int items, const char* more) {
 }
 // One item: `on` its players (bit p), those of them in `locked` white-edged; `shown` false hides its frame (its players'
 // tags are the caller's to hide). The players' tags are the .tag elements <tag><p>. `mores`: the "+N" tabs used so far
-// this frame (EndMores hides the rest).
+// this frame (EndMores hides the rest). The tabs go by player number, those in `first` before the others and `last` after.
 void Draw(const char* frame, uint32_t item, const Box4& cell, uint32_t on, uint32_t locked, bool shown, const char* tag,
-          const char* more, int cap, int& mores) {
+          const char* more, int cap, int& mores, uint32_t first = 0, uint32_t last = 0) {
     const std::string base = frame + N(item) + "_";
     for (int side = 0; side < 4; ++side) SetClass(base + std::to_string(side), "hide", !shown);
     if (!shown) return;
@@ -1857,6 +1859,10 @@ void Draw(const char* frame, uint32_t item, const Box4& cell, uint32_t on, uint3
         }
         SetProp(id, "decorator", g + ")");
     }
+    std::stable_sort(who.begin(), who.begin() + n, [&](uint32_t a, uint32_t b) {
+        const auto group = [&](uint32_t p) { return (first >> p & 1u) != 0 ? 0 : (last >> p & 1u) != 0 ? 2 : 1; };
+        return group(a) < group(b);
+    });
     const int tabs = n <= cap ? n : 3, width = tabs * kTab + (n > cap ? kMore : 0);
     const int x0 = cell.x + (cell.w - width) / 2, y = cell.y - 14;
     for (int k = 0; k < n; ++k) {
@@ -1874,12 +1880,13 @@ void Draw(const char* frame, uint32_t item, const Box4& cell, uint32_t on, uint3
         SetBox(id, x0 + 3 * kTab, y);
     }
 }
-// The fill of a picked item (.fill, w x h of the item inside its border): the colours of `picked` side by side in equal parts,
+// The fill of a picked item (.fill, the whole of it, w x h inside its border, or only its lowest `band`): the colours of `picked` side by side in equal parts,
 // darker towards the bottom under the game's stripes; none: hidden. `alpha`: how much of the picture under it is left.
-void Fill(const std::string& id, int w, int h, uint32_t picked, const char* alpha) {
+void Fill(const std::string& id, int w, int h, uint32_t picked, const char* alpha, int band = 0) {
     SetProp(id, "display", picked != 0 ? "block" : "none");
     if (picked == 0) return;
-    SetBox(id, 4, 4, w - 8, h - 8);
+    if (band > 0) SetBox(id, 0, h - band, w, band);
+    else SetBox(id, 4, 4, w - 8, h - 8);
     std::string g = "repeating-linear-gradient(180deg, #00000048 0dp, #00000048 2dp, #00000000 2dp, #00000000 4dp), vertical-gradient(#00000000 #00000048), linear-gradient(90deg";
     const int n = std::popcount(picked);
     char at[48];
@@ -4169,6 +4176,13 @@ void DrawCourses(uint32_t joined, bool two) {
         if (front_end::VoteOf(p) >= 0) voted[i] |= 1u << p;
         want |= in && !own ? 0u : 1u << (bt ? 8 + i / 5 : i / 4);
     }
+    // The tabs on a tile: this TV's players who are still choosing, its others, then the other TV's.
+    uint32_t choosing = 0, otherTv = 0;
+    for (uint32_t p = 0; p < 12; ++p) {
+        if (at[p] < 0) continue;
+        if (g_perTv && front_end::Tv(p) != g_tv) otherTv |= 1u << p;
+        else if (front_end::VoteOf(p) < 0) choosing |= 1u << p;
+    }
     const std::string tileClass = bt ? "ctile atile" : "ctile";
     int mores = 0;
     const bool covered = !layout.c.previewShown && decided; // (the drawn course's picture is over the tiles)
@@ -4180,15 +4194,15 @@ void DrawCourses(uint32_t joined, bool two) {
         // (the frame, 3 dp off `cell` and 4 wide, lands on the tile's 2 dp border and 2 dp in: inset `cell` 5)
         const front_end_layout::Rect t = i < picks ? tile(i) : front_end_layout::Rect{};
         const Box4 cell{t.x + 5, t.y + 5, t.w - 10, t.h - 10};
-        who::Draw("tf", i, cell, on[i], voted[i], here, "cur", "tm", 4, mores);
+        who::Draw("tf", i, cell, on[i], voted[i], here, "cur", "tm", 4, mores, choosing, otherTv);
         if (i >= picks) continue;
         const bool lit = in && i == sh && !covered;
-        SetClasses(tileId(i), lit ? tileClass + " gold live" : here && !in ? tileClass + " glass lit live who" : tileClass + " glass");
-        // (Voted: filled, but for the one under the vote's light, whose picture shows.)
+        // (Voted: its picture bright until the race, over a band of the voters' colours; the one under the vote's light gold.)
         const bool filled = here && voted[i] != 0 && !lit;
-        who::Fill((bt ? "afl" : "tfl") + N(i), t.w - 4, t.h - 4, filled ? voted[i] : 0u, "ec"); // (a trace of the picture: any more, and P9's brown and P12's grey look unpicked)
+        SetClasses(tileId(i), lit ? tileClass + " gold live" : here && (!in || filled) ? tileClass + " glass lit live who" : tileClass + " glass");
+        who::Fill((bt ? "afl" : "tfl") + N(i), t.w - 4, t.h - 4 - (bt ? 0 : layout.c.nameH), filled ? voted[i] : 0u, "ff", bt ? 7 : layout.c.rows ? 9 : 14);
         // (Every name white, someone on it or not, so all 32 can be read; only the vote's light dims the others.)
-        if (!bt) SetClasses("cn" + N(i), filled ? "cname t-white" : lit || (here && !in) ? "cname t-lit" : in ? "cname t-dim" : "cname t-white");
+        if (!bt) SetClasses("cn" + N(i), filled && in ? "cname t-white" : lit || (here && !in) ? "cname t-lit" : in ? "cname t-dim" : "cname t-white");
     }
     who::EndMores("tm", mores);
     front_end_movie::Want(want);
@@ -4219,9 +4233,10 @@ void DrawCourses(uint32_t joined, bool two) {
     for (uint32_t k = 0; k < 12; ++k) {
         SetClass("vote" + N(k), "hide", k >= n || own);
         if (k >= n || own) continue;
-        const front_end_layout::Rect row = front_end_layout::VoteRect(layout.c, static_cast<int>(k));
-        SetBox("vote" + N(k), row.x, row.y, row.w, row.h);
+        // (Each player's row keeps its place, by player number; which element it is goes by the votes' order, as the draw.)
         const uint32_t p = order[k];
+        const front_end_layout::Rect row = front_end_layout::VoteRect(layout.c, std::popcount(joined & ((1u << p) - 1u)));
+        SetBox("vote" + N(k), row.x, row.y, row.w, row.h);
         const int32_t v = front_end::VoteOf(p);
         const bool lit = static_cast<int32_t>(k) == gold;
         SetClasses("vote" + N(k), (v < 0 ? std::string("vrow glass") : lit ? std::string("vrow gold") : "vrow pl p" + N(p + 1)) + far(p));
@@ -4238,26 +4253,26 @@ void DrawCourses(uint32_t joined, bool two) {
         SetText("vote-tag" + N(k), "P" + N(p + 1));
         // (Their name tag between the P tag and the course; without one the course starts there, as before.)
         const std::string tag = front_end::TagOf(p);
-        // Other shapes: the same by the row's own width. A row too short for both (4:3) shows the player's name until they
-        // vote, then their course.
-        const int at = g_shape.exact ? 134 : row.h - 6 + 100, room = g_shape.exact ? (bt ? 340 : 550) : row.w - at - 6;
+        // Other shapes: the same by the row's own width. A row too short for both (4:3) has the course alone.
+        const int32_t where = at[p];
+        const int nameX = g_shape.exact ? 134 : row.h - 6 + 100, room = g_shape.exact ? (bt ? 340 : 550) : row.w - nameX - 6;
         const int whoW = bt ? 116 : 170, both = g_shape.exact ? room - (bt ? 124 : 180) : room - whoW - 8;
         const bool swap = !g_shape.exact && both < (bt ? 200 : 290);
-        const bool who = !tag.empty() && !(swap && v >= 0), name2 = !(who && swap);
+        const bool who = !tag.empty() && !swap;
         SetClass("vote-who" + N(k), "hide", !who);
         const float nameSize = g_shape.exact ? 42.0f : std::min(52.0f, 42.0f * static_cast<float>(row.h) / 40.0f);
         if (who) {
             if (!g_shape.exact) {
-                SetBox("vote-who" + N(k), at, 0, swap ? room : whoW + 2, row.h - 4);
+                SetBox("vote-who" + N(k), nameX, 0, whoW + 2, row.h - 4);
                 SetProp("vote-who" + N(k), "line-height", std::to_string(row.h - 4) + "dp");
             }
             SetText("vote-who" + N(k), tag);
-            FitText("vote-who" + N(k), swap ? room : whoW, swap ? nameSize : 38.0f);
+            FitText("vote-who" + N(k), whoW, 38.0f);
         }
-        const int left = !who ? at : g_shape.exact ? (bt ? 256 : 312) : at + whoW + 8, wide = who && !swap ? (g_shape.exact ? (bt ? 216 : 370) : both) : room;
+        const int left = !who ? nameX : g_shape.exact ? (bt ? 256 : 312) : nameX + whoW + 8, wide = who ? (g_shape.exact ? (bt ? 216 : 370) : both) : room;
         SetProp("vote-name" + N(k), "left", std::to_string(left) + "dp");
         SetProp("vote-name" + N(k), "width", std::to_string(wide) + "dp");
-        SetText("vote-name" + N(k), v >= 0 ? name(static_cast<uint32_t>(v) % picks) : name2 ? "..." : "");
+        SetText("vote-name" + N(k), name(static_cast<uint32_t>(where) % picks)); // (dim: where they are, not voted yet)
         SetClasses("vote-name" + N(k), v >= 0 ? (static_cast<int32_t>(k) == gold ? "vname t-lit" : "vname t-white") : "vname t-dim");
         FitText("vote-name" + N(k), g_shape.exact && tag.empty() ? 10000 : wide, nameSize);
     }
