@@ -180,6 +180,7 @@ struct FrontEnd {
     std::array<uint32_t, PAD_MAX_CONTROLLERS> cursor{};
     std::array<int32_t, PAD_MAX_CONTROLLERS> vote{};
     std::array<uint32_t, PAD_MAX_CONTROLLERS> voteOrder{};
+    std::array<bool, PAD_MAX_CONTROLLERS> clockVote{}; // the vote was the pick countdown's, not theirs (as good as its vote)
     uint32_t votes = 0;
     int32_t drawn = -1;
     std::array<uint32_t, PAD_MAX_CONTROLLERS> voteRows{}; // the players in the order the roulette goes round them
@@ -1153,11 +1154,19 @@ void PanelsTest() {
     }
 }
 
-// The players who voted, in the order they voted (the vote list's rows, front_end_page.cpp DrawCourses).
+// The votes in the draw, in the order they were cast (the way the roulette's light goes round them): everyone's own; the
+// countdown's (menu_front_end_countdown.part.h) only when it made them all.
 uint32_t VoteRows(uint32_t* rows) {
-    uint32_t n = 0;
+    uint32_t n = 0, clocks = 0;
+    std::string who;
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-        if ((g_fe.joined >> p & 1u) != 0 && g_fe.vote[p] >= 0) rows[n++] = p;
+        if ((g_fe.joined >> p & 1u) == 0 || g_fe.vote[p] < 0) continue;
+        rows[n++] = p;
+        if (g_fe.clockVote[p]) ++clocks, who += " P" + std::to_string(p + 1);
+    }
+    if (clocks != 0) {
+        RT_LOGF("eight-view", "front end: the clock's votes:%s: %s%c", who.c_str(), clocks < n ? "not in the draw" : "everyone's, all in the draw", 10);
+        if (clocks < n) n = static_cast<uint32_t>(std::remove_if(rows, rows + n, [](uint32_t p) { return g_fe.clockVote[p]; }) - rows);
     }
     if (!front_end::g_votesByPort) std::sort(rows, rows + n, [](uint32_t a, uint32_t b) { return g_fe.voteOrder[a] < g_fe.voteOrder[b]; });
     return n;
@@ -1174,11 +1183,13 @@ constexpr uint32_t kRouletteToRace = 180;
 // A vote (cursor index); once everyone joined has voted, one vote is drawn (each a ticket, as the game's online
 // vote) and the roulette shows it: the light runs down the vote list twice and slows onto the drawn row.
 void DrawWhenAllIn();
+bool CountdownUp(); // menu_front_end_countdown.part.h
 void CastVote(uint32_t port, uint32_t index) {
     g_fe.vote[port] = static_cast<int32_t>(index % Picks());
     g_fe.voteOrder[port] = ++g_fe.votes;
+    g_fe.clockVote[port] = CountdownUp(); // (at zero nobody's own presses count)
     Sfx(kSndVote, port);
-    RT_LOGF("eight-view", "front end: vote: P%u %02X%c", port + 1, CourseAt(index % Picks()), 10);
+    RT_LOGF("eight-view", "front end: vote: P%u %02X%s%c", port + 1, CourseAt(index % Picks()), g_fe.clockVote[port] ? " (the clock's)" : "", 10);
     DrawWhenAllIn();
 }
 void DrawWhenAllIn() {
@@ -1209,6 +1220,19 @@ void DrawWhenAllIn() {
     g_fe.rSpeed = kRouletteSpeed;
     g_fe.hopIn = 40; // (a moment on the full list first)
     Sfx(kSndHop, static_cast<uint32_t>(g_fe.drawn));
+}
+
+// Test switch MKW_TEST_FRONT_END_PILE=<course 0-31>, or one a player (4,4,12,...): the cursors start there (pictures of a full
+// tile, votes for one course).
+uint32_t TestPile(uint32_t p) {
+    static const std::vector<uint32_t> s_at = [] {
+        std::vector<uint32_t> at;
+        const char* v = EnvSwitches::Get("MKW_TEST_FRONT_END_PILE");
+        uint32_t c = 0;
+        for (int used = 0; v != nullptr && std::sscanf(v, "%u%n", &c, &used) == 1; v += used + (v[used] == ',')) at.push_back(c);
+        return at;
+    }();
+    return s_at.empty() ? 99u : s_at.size() == 1 ? s_at[0] : p < s_at.size() ? s_at[p] : 99u;
 }
 
 // Each frame on Courses: the roulette's hops (a sound each), the stop (the decide sound), then the race.
@@ -2997,11 +3021,9 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         // Test: the course page (Choose), a picture, then the test's course.
         if (g_fe.testStart > 0 && g_fe.screen == 2 && g_fe.seriesRaces == 0 && !NightTestOn() && !PickIdleTest()) {
             if (g_fe.screenFrames == 1) {
-                // MKW_TEST_FRONT_END_PILE=<course 0-31>: every cursor on that course (for a picture of a full tile).
-                static const int32_t s_pile = static_cast<int32_t>(EnvU("MKW_TEST_FRONT_END_PILE", 99));
                 for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) { // cursors about, a mix of votes (players 1, 2 not:
                     g_fe.cursor[p] = (p * 11 + 5) % Picks() / (p % 4 == 1 ? 2 : 1); // player 2 votes with the test's presses)
-                    if (s_pile >= 0 && static_cast<uint32_t>(s_pile) < Picks()) g_fe.cursor[p] = static_cast<uint32_t>(s_pile);
+                    if (TestPile(p) < Picks()) g_fe.cursor[p] = TestPile(p);
                     g_fe.vote[p] = p % 3 != 0 && p != 1 ? static_cast<int32_t>(g_fe.cursor[p]) : -1;
                     g_fe.voteOrder[p] = g_fe.vote[p] >= 0 ? ++g_fe.votes : 0;
                 }
