@@ -116,7 +116,7 @@ PlayersView PlayersNow(uint32_t tv);
 bool PlayersShown();
 void SetPlayersColumns(uint32_t columns); // (the page's, at this window's shape)
 std::string PlayerNameOf(const std::string& id);
-bool Capitals(); // the Shift everyone shares
+bool Capitals(uint32_t port); // (each player's own Shift)
 uint32_t KeyPresses(int key); // how often a key has been pressed (each starts its flash)
 uint32_t Naming();        // the players whose panel is open (bits): Go waits for them
 bool NamingRefused();     // Go was just pressed while it waits

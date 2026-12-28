@@ -172,9 +172,9 @@ https://www.nintendo.com/eu/media/downloads/support_1/wii_21/Wii_Channels_Settin
 - The keys as the game's: checker edge (its own texture, still, not scrolling), the grow over 3 frames, the lime flash
   over 30. The wide keys grow less, to stay off their neighbours.
 - Twelve different first keys (`kFirstKeys`), so players opening it together don't start in a pile.
-- One Shift for everyone (the user: "then everyone on screen would be fighting over it, it seems beautifully absurd"):
-  it, or Y, flips capitals for all who are typing, every key's letter changes, and Shift stays lit while they are on.
-  They are on when the keyboard comes up. Nothing else changes them (no small letters by themselves after the first).
+- Each player has their own Shift (Dec 28; it was one for everyone until then): it, or Y, flips capitals for their letters
+  only, and they are on when a player's letters open. A key under someone's pointer shows as they would type it, the others as
+  everyone typing would (capitals where they differ). Nothing else changes them (no small letters by themselves after the first).
 - The pointers are drawn over the keys, the grown one too (the user's correction).
 - The D-pad goes key to key, round at the edges; up and down take the nearest key.
 - It covers Go and Change rules while anyone types. Player 1's Start then says who is still naming, and a pointer that

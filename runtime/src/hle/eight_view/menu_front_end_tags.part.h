@@ -166,7 +166,7 @@ int FirstKey(uint32_t port) {
     return static_cast<int>(keys.find(kFirstKeys[port % 12]));
 }
 std::array<uint32_t, front_end::kKeys> g_keyPresses{};
-bool g_capitals = true; // the one Shift everyone shares: on as the keyboard comes up, then as it was last left
+std::array<bool, PAD_MAX_CONTROLLERS> g_capitals{}; // each player's own Shift: on as their letters open, then as they leave it
 // The Players screen's rename (menu_front_end_players.part.h): this keyboard, for its one player.
 int PlayersRenaming(); // the port, -1 nobody
 void PlayersKeyPressed(uint32_t port);
@@ -180,14 +180,14 @@ bool KeyboardUp() {
 }
 void PointersOffKeyboard();
 void ShiftPress(uint32_t port) {
-    g_capitals = !g_capitals;
+    g_capitals[port] = !g_capitals[port];
     ++g_keyPresses[front_end::kKeyShift];
     Sfx(kSndMove, port);
-    RT_LOGF("eight-view", "front end: player %u turned capitals %s for everyone%c", port + 1, g_capitals ? "on" : "off", 10);
+    RT_LOGF("eight-view", "front end: player %u turned capitals %s for their own letters%c", port + 1, g_capitals[port] ? "on" : "off", 10);
 }
 void LettersOpen(uint32_t port) {
     TagState& t = g_tags[port];
-    if (!KeyboardUp()) g_capitals = true;
+    g_capitals[port] = true;
     t.list = false;
     t.letters = true;
     t.text.clear();
@@ -257,7 +257,7 @@ void LettersKey(int key, uint32_t port) {
     if (key != front_end::kKeyShift) ++g_keyPresses[static_cast<size_t>(key)];
     if (key < front_end::kKeyLetters) {
         const char c = front_end::kKeyChars[key];
-        LettersType(!g_capitals && c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c, port);
+        LettersType(!g_capitals[port] && c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c, port);
     } else if (key == front_end::kKeyShift) {
         ShiftPress(port);
     } else if (key == front_end::kKeyBack) {

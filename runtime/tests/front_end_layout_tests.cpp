@@ -244,7 +244,7 @@ int main() {
         const Rect outfit = CardRect(c, 25);
         Expect(CardRect(c, 7).x == 736 && CardRect(c, 7).y == 341 && outfit.x == 964 && outfit.y == 713 && outfit.w == 334, "16:9 cards");
         const Courses v = CoursesFor(s, 12);
-        Expect(TileRect(v, 7, 3).x == 38 + 7 * 232 && TileRect(v, 7, 3).y == 491 && VoteRect(v, 11).x == 1182 && VoteRect(v, 11).y == 804, "16:9 courses");
+        Expect(TileRect(v, 7, 3).x == 39 + 7 * 232 && TileRect(v, 7, 3).y == 195 + 3 * 96 && VoteRect(v, 11).x == 1182 && VoteRect(v, 11).y == 804, "16:9 courses");
     }
     Expect(ShapeFor(1440, 1080).kind == Kind::Narrow && ShapeFor(1920, 1200).kind == Kind::Normal && ShapeFor(2560, 1080).kind == Kind::Wide &&
                ShapeFor(3440, 1440).kind == Kind::Wide && ShapeFor(5120, 1440).kind == Kind::Ultra, "the usual shapes");

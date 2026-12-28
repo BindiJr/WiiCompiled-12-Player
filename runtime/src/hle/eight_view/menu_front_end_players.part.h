@@ -151,7 +151,7 @@ void PlayersDo(uint32_t port, players_page::Do what) {
         const std::string name = g_players.NameAt(port)->name;
         LettersOpen(port);
         g_tags[port].text = name;
-        g_capitals = false; // (after the letters there: the next is a small one)
+        g_capitals[port] = false; // (after the letters there: the next is a small one)
         RT_LOGF("eight-view", "front end: players: player %u is renaming %s%c", port + 1, name.c_str(), 10);
         break;
     }

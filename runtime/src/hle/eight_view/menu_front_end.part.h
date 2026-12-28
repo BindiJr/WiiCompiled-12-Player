@@ -98,7 +98,7 @@ uint32_t CardPlace(uint32_t card, uint32_t columns) {
 // The course page a cup a row (4:3, doc 113) on each TV: left and right then go along the cup, up and down to the next.
 std::array<bool, 2> g_courseRows{};
 void SetCourseRows(uint32_t tv, bool rows) { g_courseRows[tv % 2] = rows; }
-// The votes in the players' order, not the order cast (32:9's panels): the way the roulette's light goes round.
+// The votes in the players' order, not the order cast (32:9's panels, the cards), for the draw's number. (The light goes round in the players' order everywhere.)
 bool g_votesByPort = false;
 void SetVotesByPort(bool on) { g_votesByPort = on; }
 } // namespace front_end
@@ -180,10 +180,12 @@ struct FrontEnd {
     std::array<uint32_t, PAD_MAX_CONTROLLERS> cursor{};
     std::array<int32_t, PAD_MAX_CONTROLLERS> vote{};
     std::array<uint32_t, PAD_MAX_CONTROLLERS> voteOrder{};
+    std::array<bool, PAD_MAX_CONTROLLERS> clockVote{}; // the vote was the pick countdown's, not theirs (as good as its vote)
     uint32_t votes = 0;
     int32_t drawn = -1;
     std::array<uint32_t, PAD_MAX_CONTROLLERS> voteRows{}; // the players in the order the roulette goes round them
     bool roulette = false, decided = false;
+    bool oneCourse = false; // every vote for the same course: no draw, that course at once (voters 0: no light)
     uint32_t voters = 0, hop = 0, hops = 0, hopIn = 0, decideIn = 0;
     float rPos = 0.0f, rSpeed = 0.0f; // the roulette's light: its place down the list (rows) and speed (rows a frame)
     uint32_t screenFrames = 0;
@@ -860,7 +862,7 @@ void ToCourses() {
     g_fe.tookBack.fill(0);
     g_fe.votes = 0;
     g_fe.drawn = -1;
-    g_fe.roulette = g_fe.decided = false;
+    g_fe.roulette = g_fe.decided = g_fe.oneCourse = false;
     g_fe.hop = g_fe.hops = g_fe.hopIn = g_fe.decideIn = 0;
     RT_LOGF("eight-view", "front end: %s (race %u of %u)%c", Battle() ? "arenas" : "courses", g_fe.seriesRaces + 1, SeriesLength(), 10);
     HopVotesBack();
@@ -1152,11 +1154,19 @@ void PanelsTest() {
     }
 }
 
-// The players who voted, in the order they voted (the vote list's rows, front_end_page.cpp DrawCourses).
+// The votes in the draw, in the order they were cast (the draw's number counts along it): everyone's own; the
+// countdown's (menu_front_end_countdown.part.h) only when it made them all.
 uint32_t VoteRows(uint32_t* rows) {
-    uint32_t n = 0;
+    uint32_t n = 0, clocks = 0;
+    std::string who;
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-        if ((g_fe.joined >> p & 1u) != 0 && g_fe.vote[p] >= 0) rows[n++] = p;
+        if ((g_fe.joined >> p & 1u) == 0 || g_fe.vote[p] < 0) continue;
+        rows[n++] = p;
+        if (g_fe.clockVote[p]) ++clocks, who += " P" + std::to_string(p + 1);
+    }
+    if (clocks != 0) {
+        RT_LOGF("eight-view", "front end: the clock's votes:%s: %s%c", who.c_str(), clocks < n ? "not in the draw" : "everyone's, all in the draw", 10);
+        if (clocks < n) n = static_cast<uint32_t>(std::remove_if(rows, rows + n, [](uint32_t p) { return g_fe.clockVote[p]; }) - rows);
     }
     if (!front_end::g_votesByPort) std::sort(rows, rows + n, [](uint32_t a, uint32_t b) { return g_fe.voteOrder[a] < g_fe.voteOrder[b]; });
     return n;
@@ -1173,11 +1183,13 @@ constexpr uint32_t kRouletteToRace = 180;
 // A vote (cursor index); once everyone joined has voted, one vote is drawn (each a ticket, as the game's online
 // vote) and the roulette shows it: the light runs down the vote list twice and slows onto the drawn row.
 void DrawWhenAllIn();
+bool CountdownUp(); // menu_front_end_countdown.part.h
 void CastVote(uint32_t port, uint32_t index) {
     g_fe.vote[port] = static_cast<int32_t>(index % Picks());
     g_fe.voteOrder[port] = ++g_fe.votes;
+    g_fe.clockVote[port] = CountdownUp(); // (at zero nobody's own presses count)
     Sfx(kSndVote, port);
-    RT_LOGF("eight-view", "front end: vote: P%u %02X%c", port + 1, CourseAt(index % Picks()), 10);
+    RT_LOGF("eight-view", "front end: vote: P%u %02X%s%c", port + 1, CourseAt(index % Picks()), g_fe.clockVote[port] ? " (the clock's)" : "", 10);
     DrawWhenAllIn();
 }
 void DrawWhenAllIn() {
@@ -1189,17 +1201,39 @@ void DrawWhenAllIn() {
     }
     uint32_t rows[PAD_MAX_CONTROLLERS];
     const uint32_t n = VoteRows(rows);
+    g_fe.oneCourse = std::all_of(rows, rows + n, [&](uint32_t p) { return g_fe.vote[p] == g_fe.vote[rows[0]]; });
+    if (g_fe.oneCourse) {
+        g_fe.drawn = static_cast<int32_t>(rows[0]);
+        g_fe.voters = 0;
+        g_fe.roulette = true; // (the votes are in: nobody takes theirs back)
+        g_fe.hopIn = 20;      // (the last vote's own light first)
+        return;
+    }
     const uint32_t win = static_cast<uint32_t>(SDL_GetTicks() * 2654435761ull >> 9) % n;
     g_fe.drawn = static_cast<int32_t>(rows[win]);
     g_fe.voters = n;
+    std::sort(rows, rows + n); // (who is drawn is settled: the light goes down the rows as shown, by player number)
     std::copy(rows, rows + n, g_fe.voteRows.begin());
     g_fe.roulette = true;
     g_fe.hop = 0;
-    g_fe.hops = win;  // (the drawn row's place in the list)
+    g_fe.hops = static_cast<uint32_t>(std::find(rows, rows + n, static_cast<uint32_t>(g_fe.drawn)) - rows); // (the drawn row's place in the list)
     g_fe.rPos = 0.0f; // (the light starts on the first row)
     g_fe.rSpeed = kRouletteSpeed;
     g_fe.hopIn = 40; // (a moment on the full list first)
     Sfx(kSndHop, static_cast<uint32_t>(g_fe.drawn));
+}
+
+// Test switch MKW_TEST_FRONT_END_PILE=<course 0-31>, or one a player (4,4,12,...): the cursors start there (pictures of a full
+// tile, votes for one course).
+uint32_t TestPile(uint32_t p) {
+    static const std::vector<uint32_t> s_at = [] {
+        std::vector<uint32_t> at;
+        const char* v = EnvSwitches::Get("MKW_TEST_FRONT_END_PILE");
+        uint32_t c = 0;
+        for (int used = 0; v != nullptr && std::sscanf(v, "%u%n", &c, &used) == 1; v += used + (v[used] == ',')) at.push_back(c);
+        return at;
+    }();
+    return s_at.empty() ? 99u : s_at.size() == 1 ? s_at[0] : p < s_at.size() ? s_at[p] : 99u;
 }
 
 // Each frame on Courses: the roulette's hops (a sound each), the stop (the decide sound), then the race.
@@ -1216,6 +1250,14 @@ void DecideStep() {
     }
     if (g_fe.hopIn > 0) {
         --g_fe.hopIn;
+        return;
+    }
+    if (g_fe.oneCourse) {
+        g_fe.course = CourseAt(static_cast<uint32_t>(g_fe.vote[static_cast<uint32_t>(g_fe.drawn)]));
+        g_fe.decided = true;
+        g_fe.decideIn = kRouletteToRace;
+        Sfx(kSndDecide, static_cast<uint32_t>(g_fe.drawn));
+        RT_LOGF("eight-view", "front end: every vote is for %02X: no draw%c", g_fe.course, 10);
         return;
     }
     // (Test pictures, with MKW_CAPTURE_DIR: the roulette every 20 frames, for a strip.)
@@ -1246,8 +1288,8 @@ void DecideStep() {
     g_fe.decided = true;
     g_fe.decideIn = kRouletteToRace; // (the row flashes, the preview shows the course)
     Sfx(kSndDecide, static_cast<uint32_t>(g_fe.drawn));
-    RT_LOGF("eight-view", "front end: the vote draws P%u's %02X (%u votes, %u hops)%c", g_fe.drawn + 1, g_fe.course, g_fe.voters,
-            g_fe.hop, 10);
+    RT_LOGF("eight-view", "front end: the vote draws P%u's %02X (%u votes, %u hops), the light on P%u%c", g_fe.drawn + 1, g_fe.course, g_fe.voters,
+            g_fe.hop, g_fe.voteRows[g_fe.hop % g_fe.voters] + 1, 10);
 }
 
 // The course page's cup columns (doc 110, the user's pick): Nitro and Retro by turns, each Nitro cup beside the Retro
@@ -2208,12 +2250,13 @@ constexpr DemoHold kDemo[] = {
     {2, 75, 5, 4, kDown}, {2, 95, 5, 4, kRight}, {2, 110, 5, 4, kA}, {2, 130, 1, 4, kB}, {2, 150, 1, 4, kRight},
     {2, 170, 1, 4, kA}, {2, 200, 0, 4, kA}};
 // With MKW_TEST_FRONT_END_TAGS=<file> too: Join's part is the name tags' instead. 2 players, no tag in the file (FETAGMAKE):
-// player 1 names themself with the D-pad, player 2 tries the same name (refused), backs out to No tag; Go waits for
+// player 1 names themself with the D-pad, player 2 tries the same name (refused; player 1's
+// Shift, off meanwhile, isn't theirs), backs out to No tag; Go waits for
 // them meanwhile; player 1 cycles and opens the list. The next run on that file (FETAGFIND): player 1's controller has its tag
 // and last picks back, player 2 finds it taken. 12 players: everyone naming at once, for a picture.
 constexpr DemoHold kTagMake[] = {
     {0, 40, 0, 4, kA}, {0, 52, 1, 4, kA}, {0, 66, 0, 4, kA}, {0, 80, 0, 4, kA}, {0, 90, 0, 4, kRight}, {0, 98, 0, 4, kA}, {0, 103, 0, 2, kY}, {0, 106, 0, 4, kDown}, {0, 114, 0, 4, kA},
-    {0, 122, 0, 4, kStart}, {0, 124, 1, 4, kY}, {0, 78, 1, 4, kA}, {0, 90, 1, 4, kLeft}, {0, 130, 1, 4, kA}, {0, 140, 1, 4, kRight}, {0, 148, 1, 4, kA}, {0, 153, 1, 2, kY}, {0, 156, 1, 4, kDown}, {0, 164, 1, 4, kA},
+    {0, 122, 0, 4, kStart}, {0, 78, 1, 4, kA}, {0, 90, 1, 4, kLeft}, {0, 130, 1, 4, kA}, {0, 140, 1, 4, kRight}, {0, 148, 1, 4, kA}, {0, 153, 1, 2, kY}, {0, 156, 1, 4, kDown}, {0, 164, 1, 4, kA},
     {0, 172, 1, 4, kStart}, {0, 180, 0, 4, kStart}, {0, 188, 1, 4, kB}, {0, 196, 1, 4, kB}, {0, 204, 1, 4, kB}, {0, 212, 1, 4, kB}, {0, 240, 1, 4, kA},
     {0, 250, 0, 4, kRight}, {0, 262, 0, 4, kLeft}, {0, 275, 0, 4, kY}, {0, 300, 0, 4, kA}, {0, 320, 0, 4, kStart}};
 constexpr DemoHold kTagFind[] = {{0, 40, 0, 4, kA}, {0, 52, 1, 4, kA}, {0, 80, 1, 4, kUp}, {0, 88, 1, 4, kA}, {0, 96, 1, 4, kUp}, {0, 104, 1, 4, kA}, {0, 150, 0, 4, kStart}};
@@ -2222,7 +2265,7 @@ void TagParty(PADStatus* statuses, uint32_t at) {
         statuses[p].err = PAD_ERR_NONE;
         const auto hold = [&](uint32_t from, uint16_t button) { if (at >= from && at < from + 4) statuses[p].button |= button; };
         hold(36 + p * 3, kA);
-        if (p % 3 == 0) { // the letters (player 7 hits the shared Shift now and then)
+        if (p % 3 == 0) { // the letters (player 7 hits their Shift now and then)
             if (p == 6) hold(130, kY), hold(178, kY);
             hold(100, kA);
             for (uint32_t k = 0; k < p / 2 + 1; ++k) hold(116 + k * 16, kA), hold(124 + k * 16, k % 2 == 0 ? kRight : kUp);
@@ -2981,11 +3024,9 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         // Test: the course page (Choose), a picture, then the test's course.
         if (g_fe.testStart > 0 && g_fe.screen == 2 && g_fe.seriesRaces == 0 && !NightTestOn() && !PickIdleTest()) {
             if (g_fe.screenFrames == 1) {
-                // MKW_TEST_FRONT_END_PILE=<course 0-31>: every cursor on that course (for a picture of a full tile).
-                static const int32_t s_pile = static_cast<int32_t>(EnvU("MKW_TEST_FRONT_END_PILE", 99));
                 for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) { // cursors about, a mix of votes (players 1, 2 not:
                     g_fe.cursor[p] = (p * 11 + 5) % Picks() / (p % 4 == 1 ? 2 : 1); // player 2 votes with the test's presses)
-                    if (s_pile >= 0 && static_cast<uint32_t>(s_pile) < Picks()) g_fe.cursor[p] = static_cast<uint32_t>(s_pile);
+                    if (TestPile(p) < Picks()) g_fe.cursor[p] = TestPile(p);
                     g_fe.vote[p] = p % 3 != 0 && p != 1 ? static_cast<int32_t>(g_fe.cursor[p]) : -1;
                     g_fe.voteOrder[p] = g_fe.vote[p] >= 0 ? ++g_fe.votes : 0;
                 }
@@ -3236,6 +3277,7 @@ uint32_t VoteOrderOf(uint32_t port) { return g_fe.voteOrder[port]; }
 bool VoteIn() { return g_fe.roulette; }
 int32_t Drawn() { return g_fe.drawn; }
 bool Decided() { return g_fe.decided; }
+bool OneCourse() { return g_fe.roulette && g_fe.oneCourse; }
 int32_t RoulettePlayer() { // the player whose vote is under the light (-1 none)
     return g_fe.roulette && g_fe.voters > 0 ? static_cast<int32_t>(g_fe.voteRows[g_fe.hop % g_fe.voters]) : -1;
 }
@@ -3310,7 +3352,7 @@ KeyboardView KeyboardOf(uint32_t port) {
     const TagState& t = g_tags[port];
     return {true, t.text, t.refused > 0};
 }
-bool Capitals() { return g_capitals; }
+bool Capitals(uint32_t port) { return port < PAD_MAX_CONTROLLERS && g_capitals[port]; }
 uint32_t KeyPresses(int key) { return key >= 0 && key < kKeys ? g_keyPresses[static_cast<size_t>(key)] : 0u; }
 uint32_t Naming() { return PointersUp() ? NamingPorts() : 0u; }
 bool NamingRefused() { return g_namingRefused > 0; }
