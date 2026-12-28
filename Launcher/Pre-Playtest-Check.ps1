@@ -456,8 +456,8 @@ $cases = @(
        Expect = @('front end: port 6 joined', 'front end: sound 9 for player 1', 'front end: sound: voice 0', 'front end: sound: voice 1',
                   'front end: sound 68 for player', 'front end: sound 6 for player 1', 'front end: characters and vehicles \(6 players\)',
                   'front end: vote: P5 ', 'front end: sound 69 for player', 'front end: sound 70 for player', 'front end: the vote draws P\d+''s [0-9A-F]{2} \(6 votes, \d+ hops\)',
-                  'front end: player 1''s A dropped: the page is changing \([1-9]\d* frames to the change', 'front end: player 1''s A dropped: the page is changing \(0 frames to the change, \d+ held\)',
-                  'front end: sound 86 for player 1', 'test: sound start 86 \(started\)') }
+                  'front end: player 1''s A dropped: the page is changing \([1-9]\d* frames to the change', 'front end: player 1''s A dropped: the page is changing \(0 frames to the change, \d+ held\)')
+       Forbid = @('front end: sound 86 for player', 'test: sound start 86 ') } # (86 is a Grand Prix's opening fanfare: our pages never play it)
     # Name tags (doc 112): FETAGMAKE makes one on Join (and the same name twice: refused; Go waits for whoever is still
     # naming), races, and leaves the file; FETAGFIND, another run of the game on that file, gets the tag and its picks back.
     # FETAGFIND needs a FETAGMAKE before it: run -Only FETAGMAKE, then -Only FETAGFIND. (FETAGMAKE starts from no file.)

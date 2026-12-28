@@ -281,7 +281,9 @@ symbol table), matched to what the game's own pages play (`menu_*_select.part.h`
 - **Music:** section 0x54 starts the game's menu music itself (85, `SEQ_O_SELECT`, logged when the section comes up,
   with ours as with the game's). It keeps playing across our three pages, as nothing changes section. The start-up
   mute (`AudioBackend::SetStartupHold`) lifts when the start-up cover goes, whatever the section, so it doesn't swallow
-  it. The game also starts 86 (`STRM_O_CRS_IN_FAN`) on its way to the character page; ours never passes there.
+  it. The game's character page also prepares 86 (`STRM_O_CRS_IN_FAN`, the
+  opening fanfare of a Grand Prix or time trial, 14 s) without a sound, so that race can start it at once (`Pages::CharacterSelect::OnActivate`,
+  `SinglePlayer::PrepareSound`). Our pages don't play it (they did from Dec 22 to Dec 27, 2026, by mistake: doc 108 fix 3).
 - `MKW_TEST_SOUNDLOG=1` logs every sound start ("test: sound start N") and ours ("front end: sound N for player P").
 
 ### Animations
