@@ -425,7 +425,7 @@ twist is set. The rules as built:
     3 px (at 1600x900) higher over the digits, since the lift is the game's 4-screen one. Twist Off: nothing loaded or
     drawn. `MKW_CUP_TWIST_STACK=0` turns the stack off.
 - **The cup's score on the results page** (doc 115 section 13): after a VS race of a cup each row shows what the race gave
-  the racer in `get_point`, coins included, and the cup's total in `total_score`, before the game's own "pts". Until Dec 28
+  the racer in `get_point` (the place's points; then the coins, a copy of that field with the game font's coin, `MakeCoinsPane`), and the cup's total in `total_score`, before the game's own "pts". Until Dec 28
   these two fields had the VR; that is on our standings now. The game counts its points up in those fields
   (CtrlRaceResult::OnUpdate), so the texts are set again with `SetTextBoxMessage` just before each row draws (the
   draw hook in wipe.part.h), for rows filled by `CtrlRaceResult::Fill` while the race scene is live: not the TV

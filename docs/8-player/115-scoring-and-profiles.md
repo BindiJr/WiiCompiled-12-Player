@@ -8,7 +8,7 @@ there should be a screen to look at players and delete them.
 
 **Recommendation in short:** your split. The game's results page shows the VR change. The points move to our pages: a
 **cup of 4 races**, its standings on Courses while people vote. A "cup is over" page ends each cup and starts the next.
-The night's winner is whoever won the most cups, and the last cup counts double. VR is the all-time number. A Players screen opens from Join.
+The night's winner is whoever won the most cups; every cup counts once (no final cup since Dec 28). VR is the all-time number. A Players screen opens from Join.
 
 **Decided by the user, Dec 23, 2026:** all six picks in section 9 as recommended. New, the user's own idea: every cup has
 a **twist** that pays coins (section 10), and a standings page of ours after every race. That page is now the cup's main
@@ -110,7 +110,8 @@ race (section 10) covers those settings too.
 | Most cups won | 64% | 15% | 20% |
 | **Most cups won, last cup counts double** | **93%** | **27%** | 21% |
 
-**Pick: most cups won, last cup double**, ties split by points over the night. Counting cups alone, a third of nights are
+**Pick: most cups won, last cup double**, ties split by points over the night. (Gone since Dec 28: the user, "we really never actually do
+those". Every cup counts once and the night lasts until it is ended.) Counting cups alone, a third of nights are
 over before the last cup starts. The double needs someone to say which cup is the last, so player 1 picks **Next cup** or
 **Last cup** on the Cup is over page.
 
@@ -439,16 +440,16 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
 - **Quit from pause:** that race doesn't count. Join shows, and Go carries on with the same race of the same cup ("A: join. Go: cup 2,
   race 3 of 4."). The game's own totals on its results pages are rewritten to match, since people may sit in other slots.
 - **Join between races, End cup, End the night** (Dec 25): doc 119, section 6.
-- **Back to Join between cups:** B (or the Back button) on Cup is over. The next cup is then a normal one, whatever was lit: only A on
-  "Final cup" makes it the last (Dec 28). To change people or rules for a final cup: A on it, then B on Courses. Everyone then goes through Characters & Vehicles again.
-- **After a last cup** the page shows the night: cups won, points, the winner. A goes to Join and a new night starts at cup 1.
+- **Back to Join between cups:** B (or the Back button) on Cup is over. Everyone then goes through Characters & Vehicles again.
+- **Every cup counts once, and nothing says which is the last** (the user, Dec 28). Cup is over has Next cup and End the night; that one asks
+  once and is the only way to the night's end (doc 119, section 6). There the page shows the night: cups won, points, the winner. A goes to Join and a new night starts at cup 1.
   "Cups won" on Cup is over says "Everyone 1" or "6 players: 1" when more are level than it has lines. "Most coins" names two who are level if both names are short ("Rio, Juno: 5"), else says how many ("3 players: 5").
 - **The night's page reads: who won, why, everyone else** (the user, Dec 24). Cups decide the night, so they have the big spot at the
   right, the winner's in gold; "0 cups" is faded, and a small gap parts those with a cup from those without. Points only order people level on
   cups, so they are small and greyer, before the cups. Leaders ordered by the sudden death race say "sudden death" there instead of points,
   and a leader who had left before it says "left"; the winner's says "won sudden death", in gold. The plate says how they won and under it, smaller, the
-  detail: "Won sudden death / Tied on 3 cups", "Last leader here / Tied on 3 cups", "3 cups / Last cup counted double", a tie "3 cups each / They left before sudden death". "Last cup" stays
-  on the plate, smaller and dimmer than the winner. `NightColumnsFor` and `CupRowsFor` (`front_end_layout.h`), `DrawTable`. The other tables
+  detail: "Won sudden death / Tied on 3 cups", "Last leader here / Tied on 3 cups", a tie "3 cups each / They left before sudden death". The last three cups and who won
+  them stay on the plate, smaller and dimmer than the winner. `NightColumnsFor` and `CupRowsFor` (`front_end_layout.h`), `DrawTable`. The other tables
   (after each race, Cup is over) are as they were: points do decide those.
 - **Winners' rows are larger too** (the user, Dec 24: "not just highlighted but also bigger", and "everyone who has won a cup"). On The night
   is over a winner's row is 25% higher than the lowest, anyone else's with a cup 12%, wider with it; everyone with a cup: one size, only the
@@ -456,7 +457,7 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
   none goes under 38 px: past that the differences shrink evenly for all. The points or "sudden death" before the cups stay small. The
   table after each race is as it was.
 - **Sudden death** (the user, Dec 23: "the night shouldn't end til there's a sudden death race between those two people"): a night level on
-  **cups** isn't over. After the last cup's ceremony the "Sudden death" page shows the leaders for 5 seconds (the first of them can skip it
+  **cups** can be raced for. End the night's question offers it, or a tie; then the "Sudden death" page shows the leaders for 5 seconds (the first of them can skip it
   with A), they race each other once, that race has its ceremony, and The night is over names its winner ("Won sudden death").
   Points no longer decide a night; they only order the rows under its leaders.
   Everyone still playing has a row in The night is over, with no points and no cups too; someone who left only if they scored (Dec 24).
@@ -479,12 +480,9 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
   - The rule is `Night::SuddenDeath`, `Settle` and `RecordSudden` (`cup_score.h`). Test: `MKW_TEST_NIGHT_LEVEL=<bits>` puts those players (bit 0:
     the first who joined) level in front as the night ends; `MKW_TEST_LEAVE=<player>`: they leave at Join before the second cup. Cases
     SUDDEN2, SUDDEN3, SUDDENTEAM, SUDDENLEFT, CUPTIE6 and BNOITEM8.
-- **Everyone knows it's the last cup** (the user, Dec 23). Before its first race a last cup shows the twist's page with a big "The last cup
-  counts double" between the cards and the twist. With the twist Off, and in battle, the page has that line alone: the same 4 seconds, and
-  player 1's A skips it.
-- **In files:** cups aren't written to any file. The log says "(a tie: both teams)" for a level cup and "the night is level on cups:" with who.
+- **In files:** cups aren't written to any file. The log says "(a tie: both teams)" for a level cup and "it is level on cups:" with who.
 - **Teams:** a row for each team and its players under it, sorted by the team's total. The cup goes to everyone on the winning team;
-  level at the end, both teams win it (the user, Dec 23: a 0-0 battle had gone to player 1's team). Both rows then say 1st, and Tonight just "Tie" (the user, Dec 23: a tie is shown and logged as a tie). A tied last cup counts twice for everyone; a night level on cups goes to sudden death.
+  level at the end, both teams win it (the user, Dec 23: a 0-0 battle had gone to player 1's team). Both rows then say 1st, and Tonight just "Tie" (the user, Dec 23: a tie is shown and logged as a tie). A night level on cups goes to sudden death.
   Someone who changes teams takes no old points along. Who can still win isn't worked out for teams or battles.
 - **The game's own last-race button:** the game compares two counters in SectionParams (+96 races done, +100 the set's length), which only its
   own menus set. Battle compares a team's wins with +100 instead. `MarkLastRace` sets them, twice: before the race is asked for (the
@@ -520,7 +518,7 @@ The code: `runtime/include/cup_score.h` (the cup and night maths, tests in `test
   - In a race, nothing of ours: case FERACEDROP drops player 2's controller, then player 6's, in a race started from our pages
     (`MKW_TEST_PADS` with OFF: the front end's test mode then no longer has ports 1-4 read as connected).
 - **A messy night in one run:** `MKW_TEST_NIGHT=1` (Pre-Playtest-Check's NIGHT10, `menu_front_end_night_test.part.h`): 12 races with two
-  quits, people leaving, joining and coming back, a character changed, VS, Team VS and Balloon Battle, a last cup and a new night. At each return
+  quits, people leaving, joining and coming back, a character changed, VS, Team VS and Balloon Battle, the night ended and a new one. At each return
   it checks the cup, its race, everyone's points, cups and controller; in each race the racers, teams, mode and twist; and logs the free memory.
 - A new player takes the first empty place (their controller goes there); an empty place nobody takes closes up at Go.
 - Someone who left keeps their name, cups and points on the tables, but no P-tag and no player colour: their number may be another's by
@@ -578,7 +576,10 @@ filled up and scores aren't averaged.
 
 People cared far more about their score than their VR, so the two swapped places.
 
-- **The game's results page:** "+17" is what the race gave, coins included, and the number after it the cup's total, counting up.
+- **The game's results page:** first "+15", the place's points, and the cup's total counts up by them. When every row has, the coins
+  come in on all rows together ("+4" beside the game's coin) and the total counts up by those (the user, Dec 28: the "+15" first, then the coins).
+  No coins: nothing there. Pressing on early changes no score. All twists pay coins only, so points are always the place's.
+  `MKW_TEST_RESULTS_STRIP=<race>`: a picture every 6 frames of that race's count.
   In finishing order, everyone with their own, guests and CPUs too. In teams each person has their own; the team totals stay on our page.
 - **Our standings:** for a name, this race's VR change and the new VR, which counts to it. Guests and CPUs have none. A narrow page
   (4:3) leaves out the race's "+points" to make room (`TableColumnsFor`). The cards for 2 to 4 have it under the name.

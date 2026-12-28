@@ -101,11 +101,14 @@ for the line, `#shade` in `front_end_art.cpp`). `front_end_layout.h` `StatRowFor
   edge, the largest. They count the coins (2nd with 2 coins: +14), so the column adds up to the total under it
   (`cup_score.h` `CardLines`, drawn and tested). A narrow card has the place over the other two.
 - **The newest race is the top row** (the user, Dec 25), down to race 1; races still to come have no row.
-- **After more than five races** the newest five show and older ones don't (as the night's cups); the total counts them all.
+- **After more than five races** the newest five show (four on narrow cards) and older ones don't (as the night's cups); the total counts them all.
 - **Lists of cups are newest first** (the user, Dec 25): the night's cards (the last five cups; older ones aren't shown) and
-  "Tonight" on Cup is over (the last three). So are a cup's races. The last cup is called the
-  **Final cup** wherever a player reads it (log lines and code still say last).
-- **The narrowest cards** (4 players at 4:3): how far behind goes under a smaller total (`CupFootUnder`).
+  "Tonight" on Cup is over (the last three). So are a cup's races.
+- **The cards fill the page** (the user, Dec 28: "this current screen space usage" sucks). `CupCardsFor` lays out one card from its
+  width: wide ones (2 players) have the kart at half the card, the total beside it and a race on one line; narrower ones the name
+  above, the total beside or under the kart. Races to come are a faint strip. Cup is over gives the cards more room, Tonight less (`CardsPage`).
+- **A course's name never breaks** (the user, Dec 28). On all but the widest cards every race has the same two lines: the name alone, one size
+  for the whole page, and under it the place, the coin and the points. Never a mix on one page.
 - **The table for 5 to 12** (and team cups) reads the same way between races: the coin and its number, the race's points with
   the coins, the cup's total (`TableColumnsFor`). Without the twist: no coins, the place's points.
 - **A race someone missed** shows nothing on their card, not a zero (`cup_score::Past::in`). The history goes with the
@@ -114,7 +117,7 @@ for the line, `#shade` in `front_end_art.cpp`). `front_end_layout.h` `StatRowFor
 - **No `machine_para.bin`:** no bars, one log line.
 - **Only the standard kart and bike allowed** (battle): the two share the vehicles' whole place.
 - **The gap on narrow cards** (Cup is over with 4) is on two lines: "15" over "behind".
-- Checks: `CARDS2`, `CARDS4` (two cups of two, to the night's end) and `CARDS3` (a cup of eight).
+- Checks: `CARDS2`, `CARDS4` (two cups of two, to the night's end) and `CARDS3` (a cup of eight). `CARDPAGES2`, `CARDPAGES3`, `CARDPAGES4` show eight made-up states each without a race (`MKW_TEST_CARD_PAGES`).
 
 ## 5. Words on these pages
 
@@ -144,9 +147,9 @@ and Courses say it leads to joining and leaving (section 6).
 **Ending early** (`menu_front_end_early.part.h`, `cup_score.h` `EndCupNow`, `EndNightNow`). The leader's, asked once with "Go on"
 selected first:
 
-- Join, a cup under way: **End cup**. It counts as it stands, its leader wins it (also one who has left), a final cup counts
-  double and ends the night.
-- Cup is over, and Join between two cups: **End the night**, as it stands: no final cup, nothing doubled; a cup nobody has raced
+- Join, a cup under way: **End cup**. It counts as it stands, its leader wins it (also one who has left), and the
+  night goes on.
+- Cup is over, and Join between two cups: **End the night**, as it stands, the only way to its end (Dec 28: there is no final cup); a cup nobody has raced
   in is dropped.
 - A night that would end level on cups: the question offers sudden death or a tie.
 - After End cup the award ceremony, as after a cup's last race, for those still in (`PodiumFromPage`, `EarlyOver`); not if the
