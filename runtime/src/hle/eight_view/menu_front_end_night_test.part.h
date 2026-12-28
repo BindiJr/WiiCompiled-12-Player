@@ -181,7 +181,7 @@ void NightPlan(uint32_t visit) {
     const auto go = [&] { add([=] { PointerPlace(Picker(), front_end::kPointGo); lobby(Picker(), PAD_BUTTON_A); }); };
     const auto over = [&](int down, bool join) { // (Cup is over: down to an option, 1 End the night; then A, or B to Join)
         for (int i = 0; i < down; ++i) add([] { CupPagePress(Picker(), PAD_BUTTON_DOWN); });
-        add([=] { CupPagePress(Picker(), join ? PAD_BUTTON_B : PAD_BUTTON_A); });
+        add([=] { CupNightFinish(), CupPagePress(Picker(), join ? PAD_BUTTON_B : PAD_BUTTON_A); });
         add([] {}); // (the page's OK, then the slide)
         add([] {});
         if (join) add([=] { NightCheck(g_fe.screen == kScreenLobby && !g_night.over && !AskOpen(), "B with option " + std::to_string(down) + " lit did more than go to Join"); });

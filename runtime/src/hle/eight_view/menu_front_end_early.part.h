@@ -33,6 +33,7 @@ std::vector<uint32_t> IdsHere() {
 }
 void OpenAsk(uint32_t port) {
     if (JoinEnds() == 0) return;
+    CupNightFinish();
     const std::vector<uint32_t> here = IdsHere();
     const std::lock_guard<std::mutex> lock(g_nightMutex);
     g_ask = {};

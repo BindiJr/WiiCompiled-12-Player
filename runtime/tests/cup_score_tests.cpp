@@ -1,5 +1,6 @@
 // The cup maths (cup_score.h, doc 115).
 #include "cup_score.h"
+#include "cup_night.h"
 
 #include <cstdio>
 
@@ -17,6 +18,62 @@ using Results = std::vector<Result>;
 } // namespace
 
 int main() {
+    { // Cup is over's second half (cup_night.h): the light climbs from the bottom to the top row and never comes down, its gold
+      // stays on the winners, the rows above it wait their turn, and at every frame each player's lit squares are the cups their row says.
+        using namespace cup_night;
+        for (const int kind : {0, 1, 2}) { // (VS, a team's cup, level teams)
+            Night n;
+            std::vector<uint32_t> id;
+            for (uint32_t p = 0; p < 6; ++p) id.push_back(n.Enter(0, std::string(1, static_cast<char>('a' + p)), p, p));
+            for (const uint32_t first : {0u, 0u, 1u, 3u}) { // (player 6 only in the first cup, 4 wins the last)
+                const bool last = first == 3u, teams = last && kind != 0;
+                n.Start(1, teams, false, false);
+                Results results;
+                for (uint32_t p = 0; p < (n.won.empty() ? 6u : 5u); ++p) {
+                    Result r{id[p], p == first ? 1 : static_cast<int>(p) + 2, teams ? (kind == 2 ? (p % 2 == 0 ? 2 : 3) : p % 2 == 1 ? 9 : 1) : p == first ? 15 : 9 - static_cast<int>(p)};
+                    r.team = static_cast<int>(p % 2);
+                    results.push_back(r);
+                }
+                n.Record(results);
+            }
+            const Reveal r = RevealOf(n);
+            const std::vector<Player> all = n.Standing();
+            Expect(r.winners.size() == (kind == 0 ? 1u : kind == 1 ? 2u : 5u) && r.climb.size() == 5, "the cup's reveal: everyone in it once, not who has left");
+            Expect(r.At(id[5]) == 0 && r.Last() == kFirst + 4 * kStep && r.At(all[0].id) == r.Last(), "the cup's reveal: who wasn't in it has nothing to wait for");
+            Expect(kind != 0 || (all[0].id == id[0] && r.Won(id[3])), "the cup's reveal: the winner isn't always on top");
+            size_t top = 0;
+            while (!r.Won(all[top].id)) ++top;
+            Expect(kind != 0 || top > 0, "the cup's reveal: someone is above the winner");
+            Expect(r.Landed() == r.At(all[top].id), "the cup's reveal: it lands on the highest winner");
+            size_t was = all.size(); // (the light's row: the highest whose place is there)
+            for (int f = kIn; f <= r.Last() + 60; ++f) {
+                int gold = 0;
+                size_t light = all.size();
+                for (size_t i = all.size(); i-- > 0;) {
+                    if (r.At(all[i].id) > 0 && r.Shown(all[i].id, f)) light = i;
+                }
+                Expect(light <= was && was - light <= 2, "the cup's reveal: the light never comes down, nor jumps"); // (2: over who wasn't in it)
+                Expect(light == all.size() || r.Gold(all[light].id, f) == (f < r.Last() + kStep || r.Won(all[light].id)), "the cup's reveal: the light is on the row it has come to");
+                for (size_t i = 0; i < light; ++i) Expect(r.At(all[i].id) == 0 || (!r.Shown(all[i].id, f) && !r.Gold(all[i].id, f)), "the cup's reveal: the rows above it wait");
+                was = light;
+                for (const Player& p : all) {
+                    int lit = 0;
+                    for (size_t c = 0; c < n.won.size(); ++c) lit += n.won[c].WonBy(p.id) && (c + 1 < n.won.size() || r.Shown(p.id, f)) ? 1 : 0;
+                    Expect(lit == r.Cups(p, f), "the cup's reveal: as many lit squares as cups");
+                    gold += r.Gold(p.id, f) ? 1 : 0;
+                }
+                int stay = 0; // (the winners it has been to)
+                for (const uint32_t w : r.winners) {
+                    Expect(r.Gold(w, f) == (f >= r.At(w)), "the cup's reveal: a winner's gold stays");
+                    stay += f >= r.At(w) ? 1 : 0;
+                }
+                const bool by = f >= kFirst && f < r.Last() + kStep && !r.Won(all[light].id);
+                Expect(gold == stay + (by ? 1 : 0), "the cup's reveal: one other row lit at a time");
+            }
+            for (const Player& p : all) Expect(r.Shown(p.id, r.Last()) && r.Shown(p.id, kDone) && r.Cups(p, kDone) == p.cups, "the cup's reveal: finished");
+        }
+        Expect(RevealOf(Night{}).climb.empty() && RevealOf(Night{}).winners.empty(), "the cup's reveal: no cup");
+    }
     {
         // Renamed in the middle of a night: the same player, with their cups and points.
         Night n;

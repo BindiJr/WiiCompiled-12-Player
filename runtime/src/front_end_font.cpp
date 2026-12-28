@@ -389,7 +389,7 @@ struct Style {
     const char* family;
     Rml::Colourb top, bottom, outline;
 };
-const std::array<Style, 10> kStyles{{
+const std::array<Style, 11> kStyles{{
     {"kartlit", {255, 255, 246}, {250, 214, 120}, {58, 38, 8}},     // a lit button: cream to gold, brown outline
     {"kartdim", {168, 158, 138}, {138, 128, 108}, {28, 24, 16}},    // an unlit one
     {"kartwhite", {255, 255, 255}, {236, 236, 236}, {16, 16, 16}},  // names, tags, the band's message
@@ -399,7 +399,8 @@ const std::array<Style, 10> kStyles{{
     {"kartok", {255, 255, 255}, {250, 250, 248}, {140, 105, 20}},  // its lit OK: white, a gold outline (measured)
     {"kartrevise", {156, 156, 156}, {150, 150, 148}, {85, 64, 12}}, // its unlit OK, Revise: grey, a bronze outline
     {"kartred", {255, 76, 74}, {244, 66, 64}, {44, 10, 8}},        // the team page's "Red Team" (measured)
-    {"kartblue", {106, 192, 255}, {96, 172, 248}, {8, 22, 44}}     // its "Blue Team" (measured)
+    {"kartblue", {106, 192, 255}, {96, 172, 248}, {8, 22, 44}},    // its "Blue Team" (measured)
+    {"kartlight", {255, 255, 246}, {255, 255, 246}, {0, 0, 0, 0}}  // a light on the words: their fill alone, no outline
 }};
 int StyleOf(const Rml::String& family) {
     Rml::String lower = family;
@@ -537,7 +538,7 @@ public:
                         hiName = "h" + std::to_string(fine) + "." + std::to_string(where[0]);
                     }
                     // layer 0: the plain text (or a style's outline), 1: a style's fill
-                    for (int layer = 0; layer < (style != nullptr ? 2 : 1); ++layer) {
+                    for (int layer = style != nullptr && style->outline.alpha == 0 ? 1 : 0; layer < (style != nullptr ? 2 : 1); ++layer) {
                         Rml::TexturedMeshList& list = layer == 0 ? meshes : fills;
                         const auto key = std::make_tuple(fi, texture, layer);
                         auto found = meshFor.find(key);

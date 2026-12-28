@@ -19,11 +19,6 @@ constexpr uint32_t kTwistHops = 11, kTwistFirstHop = 28;
 
 std::mutex g_nightMutex; // (the page copies the night: front_end::NightNow)
 cup_score::Night g_night;
-// The cup's pages that show models: the night's winner, and the cards of 2 to 4 players (doc 119).
-bool CupPageModels() {
-    if (g_fe.screen == kScreenCupOver) return g_night.over || g_night.AsCards();
-    return g_fe.screen == kScreenStandings && g_night.AsCards();
-}
 struct CupFlow {
     std::array<uint32_t, PAD_MAX_CONTROLLERS> id{}; // the player on each port in the night's list (0 none yet)
     uint32_t twist = 0, twistRule = 0;              // this cup's (0 off, 1-5), and the row it was picked by
@@ -39,8 +34,15 @@ struct CupFlow {
     std::array<int, mkw::kRacerCount> cpuCharacter = [] { std::array<int, mkw::kRacerCount> a{}; a.fill(-1); return a; }();
     std::array<uint32_t, mkw::kRacerCount> cpuKart{};
     uint32_t pick = 0;                              // Cup is over: 0 Next cup, 1 End the night
+    int night = cup_night::kOff;                    // Cup is over's second half: its frame (cup_night.h)
+    int nightLands = 0, nightLast = 0;              // (the winner's row, the top row)
 };
 CupFlow g_cup;
+// The cup's pages that show models: the night's winner, and the cards of 2 to 4 players (doc 119).
+bool CupPageModels() {
+    if (g_fe.screen == kScreenCupOver) return g_night.over || g_night.AsCards() || g_cup.night != cup_night::kOff; // (its winner's model)
+    return g_fe.screen == kScreenStandings && g_night.AsCards();
+}
 
 void SwapCupIds(uint32_t a, uint32_t b) { std::swap(g_cup.id[a], g_cup.id[b]); }
 // The night's players on their ports: their numbers, colours and faces on the cup pages. With everyone's picks in, and
@@ -169,7 +171,38 @@ void OpenAsk(uint32_t port); // menu_front_end_early.part.h
 bool PanelScreen() { return g_fe.screen == kScreenTeams || g_fe.screen == kScreenTvs; }
 bool CupScreen() { return g_fe.screen >= kScreenTwist; }
 
+// Cup is over's second half (cup_night.h; MKW_CUP_OVER_NIGHT=0: the page without it): from here each time a cup has ended.
+void CupNightBegin(uint32_t screen) {
+    static const bool s_on = EnvU("MKW_CUP_OVER_NIGHT", 1) != 0;
+    const bool on = s_on && screen == kScreenCupOver && !g_night.over && !g_night.won.empty();
+    g_cup.night = on ? 0 : cup_night::kOff;
+    const cup_night::Reveal reveal = on ? cup_night::RevealOf(g_night) : cup_night::Reveal{};
+    g_cup.nightLands = reveal.Landed(), g_cup.nightLast = reveal.Last();
+}
+void CupNightSound(uint32_t sound) { // (the course draw's; MKW_CUP_OVER_NIGHT_SOUND=0: none)
+    static const bool s_on = EnvU("MKW_CUP_OVER_NIGHT_SOUND", 1) != 0;
+    if (s_on) Sfx(sound, Picker() % PAD_MAX_CONTROLLERS);
+}
+bool CupNightRuns() { return g_fe.screen == kScreenCupOver && g_cup.night >= 0 && g_cup.night < g_cup.nightLast; }
+// Everything there at once: A, Next cup, or the page's question. False: it was there already.
+bool CupNightFinish() {
+    if (!CupNightRuns()) return false;
+    g_cup.night = cup_night::kDone;
+    return true;
+}
+void CupNightStep() {
+    if (g_cup.night < 0 || g_cup.night >= cup_night::kDone) return;
+    ++g_cup.night;
+    const cup_night::Reveal reveal = cup_night::RevealOf(g_night);
+    g_cup.nightLands = reveal.Landed(), g_cup.nightLast = reveal.Last(); // (someone who leaves here may take their row with them)
+    const int up = g_cup.night - cup_night::kFirst;
+    if (g_cup.night == g_cup.nightLands) CupNightSound(kSndDecide);
+    else if (up >= 0 && g_cup.night <= g_cup.nightLast && up % cup_night::kStep == 0) CupNightSound(kSndHop);
+    if (g_cup.night >= g_cup.nightLast + 90) g_cup.night = cup_night::kDone; // (the light has gone by)
+}
+
 void ToCupScreen(uint32_t screen) {
+    CupNightBegin(screen);
     g_fe.screen = screen;
     g_fe.screenFrames = 0;
     g_fe.allDone = 0;
@@ -616,6 +649,8 @@ void CupPagePress(uint32_t port, uint16_t now) {
     } else if ((now & (PAD_BUTTON_UP | PAD_BUTTON_DOWN)) != 0 && !g_night.over) {
         g_cup.pick ^= 1u;
         Sfx(kSndMove, port);
+    } else if (a && CupNightFinish()) { // (that press does nothing else)
+        CupNightSound(kSndDecide);
     } else if (a && g_cup.pick == 1 && !g_night.over) {
         OpenAsk(port);
     } else if (a || ((now & PAD_BUTTON_B) != 0 && !g_night.over)) {
@@ -631,6 +666,7 @@ void CupClick(uint32_t button) { // (the mouse: 0 Next cup or the night's OK, 1 
         return OpenAsk(Picker() % PAD_MAX_CONTROLLERS);
     }
     if (button == 0) g_cup.pick = 0;
+    if (button == 0 && CupNightFinish()) return CupNightSound(kSndDecide);
     Sfx(kSndOk, Picker() % PAD_MAX_CONTROLLERS);
     LeaveCupOver(button == 2);
 }
@@ -645,6 +681,8 @@ void CupPagesStep() {
     } else if (g_fe.screen == kScreenSudden) {
         if (g_fe.testStart > 0 && g_fe.screenFrames == 120 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed("fe-sudden");
         if (g_fe.screenFrames >= kSuddenFrames) CupPageDone();
+    } else if (g_fe.screen == kScreenCupOver) {
+        CupNightStep();
     } else if (g_fe.screen == kScreenStandings && g_fe.screenFrames >= kStandingsFrames) {
         CupPageDone();
     }
