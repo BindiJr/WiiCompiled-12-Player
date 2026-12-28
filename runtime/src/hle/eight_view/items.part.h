@@ -374,6 +374,62 @@ TestSwitchSteps g_testSwitchSteps;
 void FrameCaptureBurst(const char* tag, uint32_t steps, uint32_t every); // frame_capture.cpp (file scope there)
 // Test switch: MKW_EXP_POW_FRAME=<n> deploys a POW from racer 1 at PowMgr update n, then every 600
 // updates (PowMgr::DeployPow, USA 0x807D9808), to check the POW blocks without waiting for one.
+// Test switch MKW_TEST_CLOUD (USA disc): racer 1 gets a thundercloud, as from an item box (the game's own spawn, USA
+// 0x807913AC), again when it is gone. 1 logs who has it, 2 also has the other racers
+// bump its holder in turn, one a second, through the game's own answer to a bump (Item::ObjKumo, USA 0x807D85A0: r3 the
+// cloud, r4 the racer). The cloud: +0x1A0 its holder's Item::Player (+24 the racer), +0x1D4 steps until it can pass again.
+void CloudTest(CpuContext* ctx) {
+    static const uint32_t s_test = [] {
+        const char* v = EnvSwitches::Get("MKW_TEST_CLOUD");
+        return v != nullptr ? static_cast<uint32_t>(std::strtoul(v, nullptr, 10)) : 0u;
+    }();
+    const mkw::item::Manager items = mkw::item::Manager::Get();
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    if (s_test == 0 || !items.Valid() || !racedata.Valid() || GuestRegion::Current() != GuestRegion::Id::NtscU) return;
+    constexpr uint32_t kSpawn = 0x807913ACu, kHolderCloud = 14, kHolderPlayer = 0x1A0, kPassWait = 0x1D4, kBumped = 0x807D85A0u;
+    static std::array<int, 16> s_had{};
+    static uint32_t s_frames = 0, s_next = 0;
+    ++s_frames;
+    const auto team = [&](uint32_t r) { return racedata.Race().Player(r).Team().Get(); };
+    const auto call = [&](uint32_t fn, uint32_t r3, uint32_t r4) {
+        const SavedRegs regs = SaveRegisters(ctx);
+        const uint32_t self = ctx->gpr[3];
+        ctx->gpr[3] = r3;
+        ctx->gpr[4] = r4;
+        ctx->gpr[12] = ctx->ctr = fn;
+        InvokeIndirectCpu(fn, ctx);
+        RestoreRegisters(ctx, regs);
+        ctx->gpr[3] = self;
+    };
+    const mkw::item::ObjHolder clouds = items.Holder(kHolderCloud);
+    if (s_frames >= 1200 && s_frames % 60 == 30 && clouds.OutCount().Get() == 0) call(kSpawn, items.Address(), 0);
+    for (uint32_t i = 0; i < std::min<uint32_t>(clouds.Count().Get(), s_had.size()); ++i) {
+        const mkw::item::Object cloud = clouds.Get(i);
+        if (!cloud.Valid()) continue;
+        const auto holder = [&] {
+            const uint32_t player = i < clouds.OutCount().Get() ? Memory::Read32(cloud.Address() + kHolderPlayer) : 0u;
+            return mkw::IsGuestPointer(player) ? static_cast<int>(Memory::Read8(player + 24)) : -1;
+        };
+        const auto log = [&](const char* how) {
+            const int now = holder();
+            if (now == s_had[i] - 1) return;
+            if (now >= 0 && now < 12 && s_had[i] > 0) {
+                RT_LOGF("eight-view", "cloud %u: passed from racer %d (team %u) to racer %d (team %u)%s%c", i, s_had[i], team(s_had[i] - 1), now + 1, team(now), how, 10);
+            } else if (now >= 0 && now < 12) {
+                RT_LOGF("eight-view", "cloud %u: racer %d (team %u) has it%c", i, now + 1, team(now), 10);
+            }
+            s_had[i] = now + 1;
+        };
+        log("");
+        const int has = holder();
+        if (s_test < 2 || has < 0 || has >= 12 || s_frames % 60 != 0 || static_cast<int32_t>(Memory::Read32(cloud.Address() + kPassWait)) > 0) continue;
+        const uint32_t by = (static_cast<uint32_t>(has) + 1 + s_next++ % 11) % 12;
+        call(kBumped, cloud.Address(), by);
+        if (holder() == has) RT_LOGF("eight-view", "cloud %u: racer %d (team %u) keeps it, bumped by racer %u (team %u)%c", i, has + 1, team(has), by + 1, team(by), 10);
+        log(", bumped");
+        if (s_next == 14) RT_LOGF("eight-view", "cloud test: done%c", 10);
+    }
+}
 extern "C" void PowMgr_Update_807b22f8(CpuContext* ctx) {
     static const long at = [] {
         const char* v = EnvSwitches::Get("MKW_EXP_POW_FRAME");
@@ -523,6 +579,7 @@ extern "C" void PowMgr_Update_807b22f8(CpuContext* ctx) {
             }
         }
     }
+    CloudTest(ctx);
     MKW_GUEST_NEXT(807B22F8)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807B22F8, PowMgr_Update_807b22f8, "PowMgr_Update_807b22f8");

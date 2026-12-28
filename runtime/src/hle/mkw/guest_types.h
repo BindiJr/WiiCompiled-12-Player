@@ -269,6 +269,9 @@ private:
 
 constexpr uint32_t kRacerCount = 12; // racers in a scenario (eight_view_mode.cpp kPlayerCount)
 
+// Racers' team in a race without teams. (Test: MKW_TEST_VS_TEAM=0, everyone on red, as until Dec 27, 2026.)
+uint32_t NoTeamInVs(); // boot_race.cpp
+
 // RacedataPlayer, 0xF0 bytes, 12 per scenario.
 class ScenarioPlayer : public GuestObject {
 public:
@@ -293,10 +296,12 @@ public:
     GuestRef<uint32_t> CharacterId() const noexcept { return Field<uint32_t>(0xC); }
     // u32 player type, see Type (docs/8-player/08 step 4).
     GuestRef<uint32_t> PlayerType() const noexcept { return Field<uint32_t>(0x10); }
-    // u32 team, 0 or 1 (RacedataPlayer::GetTeam USA 0x805291D0 reads +0xCC; written by
+    // u32 team, 0 or 1, 2 (kNoTeam) with teams off: the game's items ask "the same team, and not 2?" without asking whether
+    // teams are on, so with 0 for everyone nobody could pass a thundercloud on (Dec 27) (RacedataPlayer::GetTeam USA 0x805291D0 reads +0xCC; written by
     // MultiTeamSelect::OnButtonClick / AssignCPUTeams USA 0x80856EFC / 0x80857600; 2 = none picked
     // yet). 0 = blue, 1 = red: the page's even buttons are "ButtonBlue" (CreateExternalControl USA
     // 0x808569A8) and write 0. docs/8-player/24-battle-mode.md.
+    static constexpr uint32_t kNoTeam = 2;
     GuestRef<uint32_t> Team() const noexcept { return Field<uint32_t>(0xCC); }
 
     bool IsLocal() const { return PlayerType().Get() == kTypeLocal; }

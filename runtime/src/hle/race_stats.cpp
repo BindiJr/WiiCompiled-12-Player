@@ -401,6 +401,7 @@ struct Snapshot {
 constexpr uint32_t kByTiming = 0x80000000u; // event extra: the attacker was matched by timing, not by an item touch
 constexpr uint32_t kDamageLightning = 10, kDamagePow = 11; // SetDamage types seen with no touch (Dec 23 probe)
 constexpr uint32_t kDamageKart = 3;
+constexpr uint32_t kDamageCloud = 17; // the thundercloud's strike on whoever has it at the end (Dec 27)
 
 // Area items hit with no item touch: give the hit to the racer who used the item (lightning: the same step +-3;
 // POW: the last POW used in the 4 s before, it shakes first). Then counts hits by item and by attacker.
@@ -438,6 +439,7 @@ void Tally(Snapshot& s) {
             // the rest, not named yet; doc 114).
             if (e.item < kObjs.size()) ++s.hitBy[e.racer][kObjs[e.item]];
             else if (e.value == kDamageKart) ++s.hitBy[e.racer]["kart"];
+            else if (e.value == kDamageCloud) ++s.hitBy[e.racer]["cloud"];
             else {
                 ++s.hitBy[e.racer]["other"];
                 ++s.otherTypes[e.racer][std::to_string(e.value)];

@@ -153,6 +153,11 @@ $cases = @(
     @{ Name = 'M12';  Env = $short + $pads + @{ MKW_BOOT_SECTION = '23'; MKW_TWELVE_VIEW = '1' }; Args = $raceArgs; Screens = 12
        Expect = @('twelve-screen: cameras 9-12 built for racers', 'culling screens 5-12 from cameras 5-12',
                   'pads: racer 12 \(screen 12\) driven by extra pad 8') }
+    # Thunderclouds (the user, Dec 27): in VS whoever is bumped takes it; in Team VS a rival, never a teammate.
+    @{ Name = 'CLOUD12'; Env = $short + @{ MKW_BOOT_SECTION = '23'; MKW_TWELVE_VIEW = '1'; MKW_TEST_CLOUD = '2' }; Args = $raceArgs; Screens = 12; Timeout = 300; Until = 'cloud test: done'
+       Expect = @('cloud \d+: racer \d+ .team 2. has it', 'passed from racer \d+ .team 2. to racer \d+ .team 2., bumped'); Forbid = @('keeps it') }
+    @{ Name = 'CLOUDTEAM12'; Env = $short + @{ MKW_BOOT_SECTION = '27'; MKW_TWELVE_VIEW = '1'; MKW_TEST_CLOUD = '2' }; Args = $raceArgs; Screens = 12; Timeout = 300; Until = 'cloud test: done'
+       Expect = @('passed from racer \d+ .team 0. to racer \d+ .team 1.|passed from racer \d+ .team 1. to racer \d+ .team 0.', 'team 0. keeps it, bumped by racer \d+ .team 0.|team 1. keeps it, bumped by racer \d+ .team 1.'); Forbid = @('team 0. to racer \d+ .team 0.', 'team 1. to racer \d+ .team 1.') }
     # The in-race reconnect window for players 5-12 (Dec 11, 2026): a 12-player race whose players 5-12 are on pads, not
     # CPU-driven (MKW_EIGHT_VIEW_PADS_CPU makes the race leave their pads alone, so a drop can't show there). The dropped
     # pad (MKW_TEST_PAD_DROP=3,P; P = 5-12, default 9 here) reads as there until 3 s after GO, then gone for 8 s; the

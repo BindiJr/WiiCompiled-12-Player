@@ -1389,7 +1389,7 @@ void WriteScenario() {
         racer.PlayerType().Set(r < locals                                  ? mkw::ScenarioPlayer::kTypeLocal
                                : r >= g_fe.players && CpusOff()          ? mkw::ScenarioPlayer::kTypeNone
                                                                            : mkw::ScenarioPlayer::kTypeCpu);
-        racer.Team().Set(!g_fe.teams ? 0u : player ? g_fe.team[port] : CpuTeam());
+        racer.Team().Set(!g_fe.teams ? mkw::NoTeamInVs() : player ? g_fe.team[port] : CpuTeam());
     }
     const mkw::Settings settings = menu.Settings();
     const bool battle = g_fe.mode >= 2;

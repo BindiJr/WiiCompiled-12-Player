@@ -204,7 +204,7 @@ void SetUpMenuScenario(uint32_t course) {
         player.PlayerType().Set(i < g_localPlayers ? kPlayerRealLocal : kPlayerCpu);
         // Battle is always a team battle (team VS too when booted into a team VS section): alternate
         // blue/red, as the team menu's CPU balance does.
-        player.Team().Set(BootTeams() ? i % 2 : 0);
+        player.Team().Set(BootTeams() ? i % 2 : mkw::NoTeamInVs());
     }
     const mkw::Settings settings = scenario.Settings();
     settings.CourseId().Set(course);
@@ -262,6 +262,14 @@ void AttachFirstGcnController(CpuContext* ctx) {
 }
 
 } // namespace
+
+uint32_t mkw::NoTeamInVs() {
+    static const bool s_red = [] {
+        const char* v = EnvSwitches::Get("MKW_TEST_VS_TEAM");
+        return v != nullptr && v[0] == '0';
+    }();
+    return s_red ? 0u : ScenarioPlayer::kNoTeam;
+}
 
 namespace BootRace {
 

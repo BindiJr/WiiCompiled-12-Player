@@ -332,7 +332,7 @@ void NightTestRace() {
         if (r < g_fe.players) {
             NightCheck(!racer.IsCpu() && racer.CharacterId().Get() == PortCharacter(r), "racer " + n(r + 1) + " isn't player " + n(r + 1) + "'s character");
             NightCheck(racer.KartId().Get() == PortVehicle(r), "racer " + n(r + 1) + " isn't on player " + n(r + 1) + "'s vehicle");
-            NightCheck(team == (g_fe.mode != 0 ? g_fe.team[r] % 2 : 0u), "racer " + n(r + 1) + "'s team is " + n(team));
+            NightCheck(team == (g_fe.mode != 0 ? g_fe.team[r] % 2 : mkw::ScenarioPlayer::kNoTeam), "racer " + n(r + 1) + "'s team is " + n(team));
         } else if (g_fe.mode == 0) {
             NightCheck(team == 0, "CPU racer " + n(r + 1) + " has a team in VS");
         }
