@@ -3,7 +3,9 @@
 // the game closes.
 //
 // A cup is as many races as the Races row says. A player is a name tag, or a guest from joining to leaving (`Entrant`
-// ids). Only players are in the tables: CPU racers take places and points in the race, as in the game, and that's all.
+// ids). CPU racers have rows of their own (`Cup::cpus`): their points count for their team and they are listed with everyone
+// else (`Cup::Table`). What only people have: coins, the night's cups and points, sudden death. Who gets a cup for the night
+// when a CPU is ahead is WinnersForTheNight's, the one place for it.
 // Teams (team VS, battle): the team's total is the sum of its members' in each race, so changing teams between races
 // moves nobody's old points; the cup goes to every member of the winning team.
 #pragma once
@@ -27,7 +29,11 @@ struct Result {
     int place = 0; // 1 first
     int points = 0, coins = 0;
     int team = 0;  // 0 red, 1 blue
+    int cpu = -1;  // a CPU: its character (`id` then is CpuId's)
 };
+// A CPU in a cup, by its racer's place in the race (0-11): it keeps it, and its character, from race to race.
+constexpr uint32_t kCpuId = 0x80000000u;
+constexpr uint32_t CpuId(uint32_t racer) { return kCpuId | racer; }
 // One race of the cup in a player's row. `in` false: they weren't in it (joined later, or left), which is not a zero.
 struct Past {
     bool in = false;
@@ -42,6 +48,7 @@ struct Row {
     int team = 0;
     bool here = true;                  // in the last race (false: left)
     std::vector<Past> races{};         // the cup's, one each (as many as Cup::race)
+    int cpu = -1;                      // a CPU's: its character, as last raced
     int Total() const { return points + coins; }
     int LastTotal() const { return lastPoints + lastCoins; } // (what the last race added)
 };
@@ -76,11 +83,25 @@ constexpr int kBothTeams = 2;
 struct Cup {
     int number = 0, length = 4, race = 0; // races done
     bool teams = false, battle = false, coins = false, last = false;
-    std::vector<Row> rows; // best first
+    std::vector<Row> rows; // the players', best first
+    std::vector<Row> cpus; // the CPUs' in the race, the same
     std::vector<int> courses; // of the races done (-1: not known)
     std::array<int, 2> teamPoints{}, teamCoins{}, teamLastPoints{}, teamLastCoins{};
     int leadTeam = 0;       // (level: the one listed first)
     bool teamsLevel = false; // both have players here and the same total
+    // Everyone, best first (level: who was ahead in the last race; someone who wasn't in it comes after).
+    std::vector<const Row*> Table() const {
+        std::vector<const Row*> all;
+        for (const std::vector<Row>* list : {&rows, &cpus}) {
+            for (const Row& r : *list) all.push_back(&r);
+        }
+        std::stable_sort(all.begin(), all.end(), [](const Row* a, const Row* b) { return Ahead(*a, *b); });
+        return all;
+    }
+    static bool Ahead(const Row& a, const Row& b) {
+        if (a.Total() != b.Total()) return a.Total() > b.Total();
+        return (a.place == 0 ? 99 : a.place) < (b.place == 0 ? 99 : b.place);
+    }
     bool Running() const { return number > 0 && race < length; }
     bool Over() const { return number > 0 && race >= length; }
     int TeamLastTotal(int t) const { return teamLastPoints[static_cast<size_t>(t)] + teamLastCoins[static_cast<size_t>(t)]; }
@@ -177,11 +198,11 @@ public:
     // In the night's table: everyone still playing, with nothing scored too; someone who left only with points or a cup.
     bool Listed(const Player& p) const { return p.points != 0 || p.cups != 0 || Playing(p.id); }
     // The standings and the ends as a card each (doc 119): up to four players, nobody who left past them, no teams (their
-    // totals are the table's).
+    // totals are the table's), no CPUs (they are in the table too).
     static constexpr size_t kCards = 4;
     bool AsCards() const {
         if (over) return static_cast<size_t>(std::count_if(players.begin(), players.end(), [&](const Player& p) { return Listed(p); })) <= kCards;
-        return !cup.teams && !cup.rows.empty() && cup.rows.size() <= kCards;
+        return !cup.teams && cup.cpus.empty() && !cup.rows.empty() && cup.rows.size() <= kCards;
     }
     // A cup with a race done goes on under these rules; if not, it starts over (its points are lost: Join and the Rules
     // page say so while the picks stand).
@@ -211,29 +232,33 @@ public:
         if (!cup.Running()) return;
         ++cup.race;
         cup.courses.push_back(course);
-        for (Row& r : cup.rows) {
-            r.here = false;
-            r.place = r.lastPoints = r.lastCoins = 0;
-            r.races.resize(static_cast<size_t>(cup.race));
+        for (std::vector<Row>* list : {&cup.rows, &cup.cpus}) {
+            for (Row& r : *list) {
+                r.here = false;
+                r.place = r.lastPoints = r.lastCoins = 0;
+                r.races.resize(static_cast<size_t>(cup.race));
+            }
         }
         cup.teamLastPoints = cup.teamLastCoins = {};
         int best[2] = {99, 99};
         for (const Result& x : results) {
             Row* row = nullptr;
-            for (Row& r : cup.rows) {
+            std::vector<Row>& list = x.cpu >= 0 ? cup.cpus : cup.rows;
+            for (Row& r : list) {
                 if (r.id == x.id) row = &r;
             }
             if (row == nullptr) {
-                cup.rows.push_back({});
-                row = &cup.rows.back();
+                list.push_back({});
+                row = &list.back();
                 row->id = x.id;
                 row->races.resize(static_cast<size_t>(cup.race)); // (the races before they joined: not in them)
             }
             row->here = true;
+            row->cpu = x.cpu;
             row->place = x.place;
             row->team = x.team & 1;
             row->lastPoints = x.points;
-            row->lastCoins = cup.coins ? std::clamp(x.coins, 0, kRaceCoins) : 0;
+            row->lastCoins = cup.coins && x.cpu < 0 ? std::clamp(x.coins, 0, kRaceCoins) : 0;
             row->points += row->lastPoints;
             row->coins += row->lastCoins;
             row->races.back() = {true, row->place, row->lastPoints, row->lastCoins};
@@ -248,23 +273,20 @@ public:
         }
         cup.leadTeam = cup.TeamTotal(1) != cup.TeamTotal(0) ? (cup.TeamTotal(1) > cup.TeamTotal(0) ? 1 : 0) : (best[1] < best[0] ? 1 : 0);
         cup.teamsLevel = cup.teams && best[0] < 99 && best[1] < 99 && cup.TeamTotal(0) == cup.TeamTotal(1);
-        // (Level: who was ahead in the last race; someone who wasn't in it comes after.)
-        std::stable_sort(cup.rows.begin(), cup.rows.end(), [](const Row& a, const Row& b) {
-            if (a.Total() != b.Total()) return a.Total() > b.Total();
-            return (a.place == 0 ? 99 : a.place) < (b.place == 0 ? 99 : b.place);
-        });
+        for (std::vector<Row>* list : {&cup.rows, &cup.cpus}) std::stable_sort(list->begin(), list->end(), Cup::Ahead);
         if (cup.race >= cup.length) End();
     }
 
     int RacesLeft() const { return std::max(cup.length - cup.race, 0); }
-    // A row can still win: everything from here on, the leader nothing more. (Players only; teams aren't worked out.)
+    // A row of the table can still win: everything from here on, the leader nothing more. (Teams aren't worked out.)
     bool CanWin(size_t row) const {
-        if (row >= cup.rows.size() || cup.teams || cup.battle || !cup.rows[row].here) return false;
-        return cup.rows[0].Total() - cup.rows[row].Total() <= RacesLeft() * (kWinPoints + (cup.coins ? kRaceCoins : 0));
+        const std::vector<const Row*> all = cup.Table();
+        if (row >= all.size() || cup.teams || cup.battle || !all[row]->here) return false;
+        return all[0]->Total() - all[row]->Total() <= RacesLeft() * (kWinPoints + (cup.coins ? kRaceCoins : 0));
     }
     int CanWinCount() const {
         int n = 0;
-        for (size_t i = 0; i < cup.rows.size(); ++i) n += CanWin(i) ? 1 : 0;
+        for (size_t i = 0; i < cup.rows.size() + cup.cpus.size(); ++i) n += CanWin(i) ? 1 : 0;
         return n;
     }
     // The rows with the most coins of the cup, all that are level, in the cup's order (none when nobody has any).
@@ -347,14 +369,21 @@ private:
     void OnlyHere(const std::vector<uint32_t>& here) {
         for (Row& r : cup.rows) r.here = !r.races.empty() && r.races.back().in && std::find(here.begin(), here.end(), r.id) != here.end();
     }
+    // THE NIGHT IS BETWEEN PEOPLE: only they collect cups. A CPU ahead in a plain VS cup: the best person gets it. A team of
+    // CPUs alone ahead: the other team, where the people are. (Level teams both win it; the user, Dec 23.)
+    void WinnersForTheNight(Won& w) const {
+        const auto people = [&](int team) { return std::any_of(cup.rows.begin(), cup.rows.end(), [&](const Row& r) { return r.team == team; }); };
+        const int team = cup.cpus.empty() || people(cup.leadTeam) ? cup.leadTeam : 1 - cup.leadTeam;
+        for (const Row& r : cup.rows) {
+            if (cup.teams ? r.here && (cup.teamsLevel || r.team == team) : &r == cup.rows.data()) w.winners.push_back(r.id);
+        }
+        w.team = !cup.teams ? -1 : cup.teamsLevel ? kBothTeams : team;
+    }
     void End() {
         Won w;
         w.number = cup.number;
         w.last = cup.last;
-        for (const Row& r : cup.rows) {
-            if (cup.teams ? r.here && (cup.teamsLevel || r.team == cup.leadTeam) : &r == cup.rows.data()) w.winners.push_back(r.id);
-        }
-        w.team = !cup.teams ? -1 : cup.teamsLevel ? kBothTeams : cup.leadTeam; // (level: both win it; the user, Dec 23)
+        WinnersForTheNight(w);
         for (Player& p : players) {
             for (const Row& r : cup.rows) {
                 if (r.id == p.id) p.points += r.Total();

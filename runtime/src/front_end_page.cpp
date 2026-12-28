@@ -116,6 +116,7 @@ uint32_t TeamOf(uint32_t port);
 uint32_t TvOf(uint32_t port);
 bool Picked(uint32_t port);
 uint32_t PanelCap();
+uint32_t CardOfCharacter(uint32_t character); // (a CPU's)
 bool CpuPlaces();         // CPUs take the free places
 bool OneTeamOnly();      // Teams with no CPUs and everyone on one side: the last pick waits
 // Cups (doc 115, menu_front_end_cups.part.h).
@@ -3586,6 +3587,13 @@ void DrawSudden() {
     FitBand(at.w + 60);
 }
 
+std::string RowFace(const cup_score::Row* row, const cup_score::Player* player, bool here) {
+    if (row == nullptr || row->cpu < 0) return NightFace(*player, here);
+    return std::string("game://Scene/UI/MenuMulti.szs/button/timg/tt_") + kCardArt[front_end::CardOfCharacter(static_cast<uint32_t>(row->cpu))].code + "_64x64.tpl";
+}
+std::string RowName(const cup_score::Row* row, const cup_score::Player* player, bool here) {
+    return row == nullptr || row->cpu < 0 ? NightName(*player, here) : std::string(kCardArt[front_end::CardOfCharacter(static_cast<uint32_t>(row->cpu))].name);
+}
 struct TableRow {
     int team = -1;                            // a team's own row
     const cup_score::Row* row = nullptr;      // a player's
@@ -3594,6 +3602,7 @@ struct TableRow {
     int gained = 0, coins = 0, total = 0, gap = 0;
     bool live = false, lit = false, here = true;
     const char* words = nullptr; // (the night: what ordered them among those level on cups, when it wasn't points)
+    bool Cpu() const { return row != nullptr && row->cpu >= 0; } // (no player: its character's name and icon, no P-tag)
     bool playing = true; // (false: left. No P-tag and no player colour: the number may be another's now)
 };
 // 2 to 4 players: a card each in place of the table (doc 119). Between races and at the cup's end the cup's races, at the
@@ -3741,6 +3750,7 @@ void DrawTable(bool over) {
     const cup_score::Cup& cup = night.cup;
     PlaceFrame(at.w + 60);
     std::vector<TableRow> rows;
+    const std::vector<const cup_score::Row*> table = cup.Table(); // (the CPUs too)
     const std::vector<cup_score::Player> standing = night.Standing();
     const int canWin = night.CanWinCount();
     const int nightLeaders = night.over ? night.NightLeaders() : 0; // (more than one: the night is a tie)
@@ -3781,7 +3791,7 @@ void DrawTable(bool over) {
             t.here = x.here;
             t.live = live;
             t.lit = rank == 1;
-            if (t.player != nullptr) rows.push_back(t);
+            if (t.player != nullptr || t.Cpu()) rows.push_back(t);
         };
         if (cup.teams) { // each team, the leading one first, then its players
             for (int k = 0; k < 2; ++k) {
@@ -3796,12 +3806,12 @@ void DrawTable(bool over) {
                 t.gap = cup.TeamTotal(cup.leadTeam) - t.total;
                 t.live = t.lit = t.rank == 1;
                 rows.push_back(t);
-                for (const cup_score::Row& x : cup.rows) {
-                    if (x.team == team) add(x, 0, 0, false);
+                for (const cup_score::Row* x : table) {
+                    if (x->team == team) add(*x, 0, 0, false);
                 }
             }
         } else {
-            for (size_t i = 0; i < cup.rows.size(); ++i) add(cup.rows[i], static_cast<int>(i) + 1, cup.rows[0].Total(), over ? i == 0 : night.CanWin(i));
+            for (size_t i = 0; i < table.size(); ++i) add(*table[i], static_cast<int>(i) + 1, table[0]->Total(), over ? i == 0 : night.CanWin(i));
         }
     }
     // More rows than fit: whoever left goes first, from the bottom, never someone playing (or a team's row).
@@ -3810,7 +3820,7 @@ void DrawTable(bool over) {
     if (cards) DrawCupCards(over, night, rows, at);
     for (int k = 0; k < 4 && !cards; ++k) SetClass("cdR" + std::to_string(k), "hide", true);
     const int count = std::min(static_cast<int>(rows.size()), kCupRowsMost);
-    const bool levelTop = cup.teams ? cup.TeamTotal(0) == cup.TeamTotal(1) : cup.rows.size() > 1 && cup.rows[0].Total() == cup.rows[1].Total();
+    const bool levelTop = cup.teams ? cup.TeamTotal(0) == cup.TeamTotal(1) : table.size() > 1 && table[0]->Total() == table[1]->Total();
     // The night: a small gap between those who won a cup and those who didn't.
     const bool nightEnd = over && night.over;
     const int withCups = nightEnd ? static_cast<int>(std::count_if(rows.begin(), rows.begin() + count, [](const TableRow& t) { return t.coins > 0; })) : 0;
@@ -3838,7 +3848,7 @@ void DrawTable(bool over) {
         if (gapped && i == withCups) top += kNightGap;
         SetBox("cuR" + n, at.x - out, top, w + 2 * out, h);
         top += h + 6;
-        SetClasses("cuR" + n, t.team >= 0 ? std::string(t.team == 0 ? "crow glass tred" : "crow glass tblue") : (t.playing ? "crow pl p" + std::to_string(t.player->port + 1) + (t.lit ? " lit" : "") : std::string("crow glass")) + (t.here ? "" : " left"));
+        SetClasses("cuR" + n, t.team >= 0 ? std::string(t.team == 0 ? "crow glass tred" : "crow glass tblue") : (t.playing && !t.Cpu() ? "crow pl p" + std::to_string(t.player->port + 1) + (t.lit ? " lit" : "") : std::string("crow glass")) + (t.here ? "" : " left"));
         const char* const st = t.live ? "t-lit" : "t-white";
         const std::string right = "cr ", leftText = "cl ";
         // (Across: the places of the mockup, squeezed or spread with the page past the names.)
@@ -3846,19 +3856,20 @@ void DrawTable(bool over) {
         const int name = (t.team >= 0 ? 124 : 272) + out, first = nightEnd ? (t.words != nullptr ? nc.words : nc.points - NightColumns::kPointsW) - 8 + out : over ? (showCoins ? x(780) : x(960)) : x(800);
         PlaceText("cuP" + n, 0, 104 + out - more * 4 / 25, h, 52 * k, (right + st).c_str(), t.rank > 0 ? Ordinal(t.rank) : "");
         SetClass("cuF" + n, "hide", t.team >= 0);
-        SetClass("cuT" + n, "hide", t.team >= 0 || !t.playing);
+        SetClass("cuT" + n, "hide", t.team >= 0 || !t.playing || t.Cpu());
         if (t.team < 0) {
             const int face = std::min(h * 52 / 56, 60), th = std::min(34 + more * 6 / 25, h - 8), tw = 78 + more * 12 / 25;
             SetBox("cuF" + n, 146 + out - face / 2 - more * 2 / 25, (h - face) / 2 - 2, face, face);
-            SetSrc("cuF" + n, NightFace(*t.player, t.playing));
-            SetClasses("cuT" + n, "tag p" + std::to_string(t.player->port + 1) + (t.playing ? "" : " hide"));
+            SetSrc("cuF" + n, RowFace(t.row, t.player, t.playing));
+            const uint32_t port = t.Cpu() ? 0u : t.player->port;
+            SetClasses("cuT" + n, "tag p" + std::to_string(port + 1) + (t.playing && !t.Cpu() ? "" : " hide"));
             SetBox("cuT" + n, 180 + out - more * 6 / 25, (h - th) / 2 - 2, tw, th);
             SetProp("cuT" + n, "font-size", std::to_string(36 + more * 6 / 25) + "dp");
             SetProp("cuT" + n, "line-height", std::to_string(th - 4) + "dp");
-            SetText("cuT" + n, "P" + std::to_string(t.player->port + 1));
+            SetText("cuT" + n, "P" + std::to_string(port + 1));
         }
         PlaceText("cuN" + n, name, first - name, h, 56 * k, (leftText + (t.team == 0 ? "t-red" : t.team == 1 ? "t-blue" : st)).c_str(),
-                  t.team >= 0 ? (t.team == 0 ? "Red Team" : "Blue Team") : NightName(*t.player, t.playing));
+                  t.team >= 0 ? (t.team == 0 ? "Red Team" : "Blue Team") : RowName(t.row, t.player, t.playing));
         if (nightEnd) { // (cups decide the night: big, at the right. What ordered those level on them: small, before it)
             SetClass("cuA" + n, "hide", t.words != nullptr);
             if (t.words == nullptr) PlaceText("cuA" + n, nc.points - NightColumns::kPointsW + out, NightColumns::kPointsW, h, 46 * small, "cr sub t-white", std::to_string(t.total));
@@ -3878,7 +3889,7 @@ void DrawTable(bool over) {
         SetClass("cuA" + n, "hide", over);
         const TableColumns tc = TableColumnsFor(at, h);
         if (!over) PlaceText("cuA" + n, tc.points - tc.pointsW, tc.pointsW, h, 55 * k, "cr t-white", t.here ? "+" + std::to_string(t.gained) : "");
-        const bool coins = showCoins && (over || t.here);
+        const bool coins = showCoins && (over || t.here) && !t.Cpu(); // (CPUs' coins don't count)
         SetClass("cuC" + n, "hide", !coins);
         SetClass("cuI" + n, "hide", !coins);
         if (coins && !over) {
@@ -3913,7 +3924,7 @@ void DrawTable(bool over) {
         if (line) {
             if (!band.empty()) band += ".  ";
             band += (left == 1 ? std::string("One") : std::to_string(left)) + " " + race + (left == 1 ? "" : "s") + " left";
-            if (canWin == 1) band += ": " + NightName(*night.Find(cup.rows[0].id), cup.rows[0].here) + " can't be caught.";
+            if (canWin == 1) band += ": " + RowName(table[0], night.Find(table[0]->id), table[0]->here) + " can't be caught.";
             else band += ": the top " + std::to_string(canWin) + " can still win the cup.";
         }
         SetText("band", band + (band.empty() ? "" : band.back() == '.' ? "  " : ".  ") + "P" + N(front_end::PickerPort() + 1) + "'s B: join or leave.");

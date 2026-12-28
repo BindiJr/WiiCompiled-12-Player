@@ -712,6 +712,7 @@ bool PodiumStep(CpuContext* ctx, uint32_t section, PADStatus* statuses); // (the
 bool PodiumFromPage(CpuContext* ctx);                                     // (and after one ended on Join)
 void WriteCupTotals(const mkw::RaceScenario& menu);
 void WriteStartOrder(const mkw::RaceScenario& menu);
+void CupCpu(uint32_t r, const mkw::ScenarioPlayer& racer);
 uint32_t CupTwist();
 bool RaceEnded();
 bool HopOn(); // menu_front_end_hop.part.h, as the next six
@@ -1380,8 +1381,8 @@ void WriteScenario() {
             racer.CharacterId().Set(RaceCharacter(port, r));
             racer.KartId().Set(RaceVehicle(port));
         } else {
-            racer.CharacterId().Set(kPicks[r].character);
-            racer.KartId().Set(kPicks[r].kart);
+            // (In a cup under way: who they were in its last race, unless a player has that character now.)
+            CupCpu(r, racer);
         }
         // Players 1-4 local; players 5-N race as CPU entries their pads take over (as the pick pages leave them);
         // the CPUs after them none with CPU: None (as the game's rules page leaves them).
@@ -3246,6 +3247,12 @@ uint32_t TvOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS ? g_fe.tvOf[por
 bool Picked(uint32_t port) { return port < PAD_MAX_CONTROLLERS && (g_fe.ready >> port & 1u) != 0; }
 uint32_t PanelCap() { return FePanelCap(); }
 bool CpuPlaces() { return !CpusOff(); }
+uint32_t CardOfCharacter(uint32_t character) {
+    for (uint32_t c = 0; c < kMiiCard; ++c) {
+        if (kCards[c].character == character) return c;
+    }
+    return 0;
+}
 bool OneTeamOnly() { return OneTeam(); }
 // The name tags (menu_front_end_tags.part.h).
 std::string TagOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS && (g_fe.joined >> port & 1u) != 0 ? g_tags[port].name : std::string(); }
