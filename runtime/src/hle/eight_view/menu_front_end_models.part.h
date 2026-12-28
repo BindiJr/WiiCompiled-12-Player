@@ -471,7 +471,7 @@ bool CardPagesTest() {
     ++s_frame;
     if (in == 0) {
         static constexpr const char* kNames[4] = {"Alex", "Morgan", "WWWWWWWWWW", "Sam"};
-        static constexpr int kPoints[4] = {15, 12, 10, 8}, kCourses[8] = {8, 0x0B, 0, 0x14, 9, 0x0D, 2, 0x19};
+        static constexpr int kPoints[4] = {15, 12, 10, 8}, kCourses[8] = {8, 0x12, 0, 0x1D, 9, 0x0D, 0x12, 0x19};
         const State& s = kStates[at];
         const uint32_t n = std::min(JoinedCount(), 4u);
         {

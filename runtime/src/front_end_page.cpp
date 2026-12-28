@@ -3733,7 +3733,8 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
             }
             const int low = two ? y + c.nameLine - 1 : y, lowH = two ? c.rowH - c.nameLine : c.rowH;
             const int placeRight = nightEnd ? right : c.place, placeW = nightEnd ? c.placeW + 14 : c.placeW;
-            put("cdq" + m, placeRight - placeW, low, placeW, lowH, nightEnd ? c.pointsText : c.racePlaceText, best ? "cr t-focus" : "cr t-white", place);
+            put("cdq" + m, two ? c.inset : placeRight - placeW, low, placeW, lowH, nightEnd ? c.pointsText : c.racePlaceText,
+                (std::string(two ? "cl" : "cr") + (best ? " t-focus" : " t-white")).c_str(), place); // (on a line of its own: under the name's start)
             SetClass("cdg" + m, "hide", nightEnd);
             if (!nightEnd) put("cdg" + m, c.points - c.pointsW, low, c.pointsW, lowH, c.pointsText, "cr t-white", points);
             const bool coin = c.coins != 0 && !coins.empty();
@@ -3747,9 +3748,13 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
         // The total, and how far behind; the night's end: the cups, and the points (or what else ordered them).
         const int big = nightEnd ? t.coins : t.total;
         const std::string unit = nightEnd ? (big == 1 ? "cup" : "cups") : big == 1 ? "pt" : "pts";
-        const int unitAt = c.side ? right - c.unitW : c.inset + (c.totalText > 0 ? static_cast<int>(std::to_string(big).size()) * static_cast<int>(c.totalText) * 58 / 100 + 12 : 0);
+        int unitAt = c.side ? right - c.unitW : c.inset + (c.totalText > 0 ? static_cast<int>(std::to_string(big).size()) * static_cast<int>(c.totalText) * 58 / 100 + 12 : 0);
         const int drop = static_cast<int>(c.totalText - c.unitText) * 30 / 100; // (both on one line at their feet)
-        put("cdO" + n, c.side ? unitAt - 8 - c.numberW : c.inset, c.totalY, c.side ? c.numberW : unitAt - 6 - c.inset, c.totalH, c.totalText, ("cr " + how).c_str(), std::to_string(big));
+        put("cdO" + n, c.side ? unitAt - 8 - c.numberW : c.inset, c.totalY, c.side ? c.numberW : unitAt - 6 - c.inset, c.totalH, c.totalText, ((c.side ? "cr " : "cl ") + how).c_str(), std::to_string(big));
+        if (Rml::Element* e = Find("cdO" + n); !c.side && e != nullptr && e->IsVisible(true)) { // (from the card's left edge, the unit right after it)
+            const int width = Rml::ElementUtilities::GetStringWidth(e, std::to_string(big));
+            if (width > 0) unitAt = std::min(unitAt, c.inset + width + 10);
+        }
         put("cdU" + n, unitAt, c.totalY + drop, c.unitW, c.totalH, c.unitText, ("cl " + how).c_str(), unit);
         const std::string behind = nightEnd ? (t.words != nullptr ? std::string(t.words) : std::to_string(t.total) + (t.total == 1 ? " pt" : " pts"))
                                    : !t.here ? "left" : t.gap > 0 ? std::to_string(t.gap) + " behind" : t.rank > 1 ? "level" : "";
@@ -3969,7 +3974,7 @@ void DrawTable(bool over) {
     SetText("title", night.over ? "The night is over" : cupName + " is over");
     SetText("band", night.over ? "" : "B: join or change characters.");
     FitBand(at.w + 60);
-    SetBox("cuS", at.sideX, 148, at.sideW, 492);
+    SetBox("cuS", at.sideX, 148, at.sideW, night.over ? 598 : 492); // (the night's end has one button)
     const int leaders = nightLeaders;
     for (int i = 0; i < 12; ++i) SetClass("cuW" + std::to_string(i), "hide", i >= leaders);
     SetClass("cuWN", "hide", !night.over);
@@ -4043,10 +4048,12 @@ void DrawTable(bool over) {
             FitText("cuWD", at.sideW - 40, 42.0f);
             FitText("cuWC", at.sideW - 40, 54.0f);
         }
-        if (!night.won.empty()) {
+        const int cupsShown = static_cast<int>(std::min<size_t>(night.won.size(), 3)); // (the last ones, the newest first)
+        for (int i = 0; i < cupsShown; ++i) {
+            const cup_score::Won& cupWon = night.won[night.won.size() - 1 - static_cast<size_t>(i)];
             std::string face;
-            const std::string who = wonBy(night.won.back(), face);
-            put(used++, 460, "Cup " + std::to_string(night.won.back().number), face, who, "t-dim", 44.0f); // (always said, but under the winner)
+            const std::string who = wonBy(cupWon, face);
+            put(used++, 516 + (2 * i - cupsShown + 1) * 26, "Cup " + std::to_string(cupWon.number), face, who, "t-dim", 44.0f);
         }
     } else {
         SetText("cuH", "Tonight");
@@ -4087,7 +4094,7 @@ void DrawTable(bool over) {
     for (uint32_t b = 0; b < (night.over ? 1u : 2u); ++b) {
         const int h = b == 0 ? 130 : 90; // (the two reach down to the cards' and the table's foot)
         SetClasses("cubtn" + N(b), pick == b ? "cbtn opt picked t-lit" : "cbtn opt t-dim");
-        SetBox("cubtn" + N(b), at.sideX, b == 0 ? 656 : 802, at.sideW, h);
+        SetBox("cubtn" + N(b), at.sideX, night.over ? 762 : b == 0 ? 656 : 802, at.sideW, h);
         SetProp("cubtn" + N(b), "line-height", std::to_string(h - (pick == b ? 8 : 6)) + "dp");
         FitText("cubtn" + N(b), at.sideW - 40, b == 0 ? 87.0f : 64.0f);
     }
