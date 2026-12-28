@@ -85,7 +85,7 @@ struct ResultsCapture {
     std::chrono::steady_clock::time_point last{}, pressAt{};
 };
 ResultsCapture g_resultsCapture;
-int g_scorePicture = -1; // (test pictures: frames since a row last counted to its end)
+int g_scorePicture = -1; // (test pictures: layouts drawn since the last row counted to its end)
 int ResultsPagesWanted() {
     static const int s_pages = [] {
         const char* v = EnvSwitches::Get("MKW_TEST_RESULTS_PAGES");
@@ -229,7 +229,7 @@ void ResultsScoreBeforeDraw(CpuContext* ctx, uint32_t ctrl) {
         std::snprintf(it->text[1].data(), it->text[1].size(), "%d", shown);
         if (it->counts && shown == it->total) {
             it->counted = true;
-            g_scorePicture = 0;
+            if (std::all_of(g_scoreRows.begin(), g_scoreRows.end(), [](const ScoreRow& r) { return r.counted || r.total < 0; })) g_scorePicture = 0;
             RT_LOGF("eight-view", "results row %u: counted from %d to %d in %u frames%c", it->position, it->total - it->gained, it->total, frames, 10);
         }
     }
