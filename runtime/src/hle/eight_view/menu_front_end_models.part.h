@@ -527,8 +527,8 @@ bool CupNightTest() {
         const char* name;
         const char* winners; // (each cup's: a letter a player, r and b the teams, = both)
     };
-    // (the winner far down the night's rows; the first cup; a team's; both teams'; the tally; A)
-    static constexpr Case kCases[] = {{"low", "AABCH"}, {"first", "C"}, {"team", "Ab"}, {"level", "A="}, {"tally", "ABACDAEABC"}, {"press", "ABA"}};
+    // (the winner far down the night's rows; the first cup; a team's; both teams'; the tally; 2nd of the night; A)
+    static constexpr Case kCases[] = {{"low", "AABCH"}, {"first", "C"}, {"team", "Ab"}, {"level", "A="}, {"tally", "ABACDAEABC"}, {"mid", "AABCC"}, {"press", "ABA"}};
     while (s_case < std::size(kCases) && (s_cases >> s_case & 1u) == 0) ++s_case;
     if (s_case >= std::size(kCases) || g_fe.waitPort >= 0) return true; // (the reconnect window: the page's time stands still)
     const Case& c = kCases[s_case];

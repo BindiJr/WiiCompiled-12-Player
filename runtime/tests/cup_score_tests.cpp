@@ -18,8 +18,8 @@ using Results = std::vector<Result>;
 } // namespace
 
 int main() {
-    { // Cup is over's second half (cup_night.h): from the bottom, the winner last wherever they are, and at every frame each
-      // player's lit squares are the cups their row says.
+    { // Cup is over's second half (cup_night.h): the light climbs from the bottom to the highest winner and never comes down,
+      // everyone's place is there as it lands, and at every frame each player's lit squares are the cups their row says.
         using namespace cup_night;
         for (const int kind : {0, 1, 2}) { // (VS, a team's cup, level teams)
             Night n;
@@ -38,26 +38,34 @@ int main() {
             }
             const Reveal r = RevealOf(n);
             const std::vector<Player> all = n.Standing();
-            Expect(r.winners.size() == (kind == 0 ? 1u : kind == 1 ? 2u : 5u) && r.climb.size() + r.winners.size() == 5, "the cup's reveal: everyone in it once, not who has left");
-            Expect(r.At(id[5]) == 0 && r.Landed() == kFirst + static_cast<int>(r.climb.size()) * kStep, "the cup's reveal: who wasn't in it has nothing to wait for");
+            Expect(r.winners.size() == (kind == 0 ? 1u : kind == 1 ? 2u : 5u) && r.climb.size() + r.above.size() == 5 && r.lands && r.Won(r.climb.back()), "the cup's reveal: everyone in it once, not who has left");
+            Expect(r.At(id[5]) == 0 && r.Landed() == kFirst + (static_cast<int>(r.climb.size()) - 1) * kStep, "the cup's reveal: who wasn't in it has nothing to wait for");
             Expect(kind != 0 || (all[0].id == id[0] && r.Won(id[3])), "the cup's reveal: the winner isn't always on top");
-            int before = 1 << 20;
-            for (const Player& p : all) { // (from the top down: each later one's place appears sooner)
-                if (r.Won(p.id) || r.At(p.id) == 0) continue;
-                Expect(r.At(p.id) < before && r.At(p.id) < r.Landed(), "the cup's reveal: from the bottom, the winners after all");
-                before = r.At(p.id);
-            }
+            size_t top = 0;
+            while (!r.Won(all[top].id)) ++top;
+            Expect(kind != 0 || top > 0, "the cup's reveal: someone is above the winner");
+            size_t was = all.size(); // (the light's row: the highest that is gold)
             for (int f = kIn; f <= r.Landed() + 60; ++f) {
                 int gold = 0;
+                size_t light = all.size();
+                for (size_t i = all.size(); i-- > 0;) {
+                    if (r.Gold(all[i].id, f)) light = i;
+                }
+                Expect(light <= was && (light >= top), "the cup's reveal: the light never comes down, nor goes above the winner");
+                Expect((f < r.Landed()) == (light != top), "the cup's reveal: it lands on the highest winner");
+                was = light;
                 for (const Player& p : all) {
                     int lit = 0;
                     for (size_t c = 0; c < n.won.size(); ++c) lit += n.won[c].WonBy(p.id) && (c + 1 < n.won.size() || r.Shown(p.id, f)) ? 1 : 0;
                     Expect(lit == r.Cups(p, f), "the cup's reveal: as many lit squares as cups");
                     gold += r.Gold(p.id, f) ? 1 : 0;
                 }
-                Expect(gold == (f < kFirst ? 0 : f < r.Landed() ? 1 : static_cast<int>(r.winners.size())), "the cup's reveal: one row lit at a time, the winners' to stay");
+                int passed = 0;
+                for (const uint32_t w : r.winners) passed += f >= r.At(w) + kStep ? 1 : 0;
+                Expect(gold == (f < kFirst ? 0 : f < r.Landed() + kStep ? passed + 1 : static_cast<int>(r.winners.size())), "the cup's reveal: one row lit at a time, the winners' to stay");
+                for (size_t i = 0; i < top; ++i) Expect(r.At(all[i].id) == 0 || r.Shown(all[i].id, f) == (f >= r.Landed()), "the cup's reveal: who is above gets theirs as it lands");
             }
-            for (const Player& p : all) Expect(r.Shown(p.id, kDone) && r.Cups(p, kDone) == p.cups, "the cup's reveal: finished");
+            for (const Player& p : all) Expect(r.Shown(p.id, r.Landed()) && r.Shown(p.id, kDone) && r.Cups(p, kDone) == p.cups, "the cup's reveal: finished");
         }
         Expect(RevealOf(Night{}).climb.empty() && RevealOf(Night{}).winners.empty(), "the cup's reveal: no cup");
     }

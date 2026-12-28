@@ -4972,7 +4972,7 @@ void StepAnims() {
 // A count that has just gone up (Cup is over's winners, cup_night.h): OK's light once, on its number and word together, kept
 // inside its row or card.
 void PlaceCountLight(const std::string& light, const std::string& number, const std::string& word, uint32_t player) {
-    const float f = g_half.at - static_cast<float>(g_half.reveal.Landed());
+    const float f = g_half.at - static_cast<float>(g_half.reveal.At(player));
     const bool shown = g_half.night && g_half.frame < cup_night::kDone && f >= 0.0f && f < 25.0f && g_half.reveal.Won(player);
     SetClass(light, "hide", !shown);
     if (!shown) return;
