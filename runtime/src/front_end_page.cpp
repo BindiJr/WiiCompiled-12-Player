@@ -522,7 +522,7 @@ img.model { width: 116dp; height: 116dp; }
 .wash { left: 0dp; top: 0dp; width: 100%; height: 100%; background-color: #ffffff; pointer-events: none; }
 #chars .card.who { border-color: #00000000; } /* (its edge clear while the who frame is on it: one line, not two) */
 /* A course's votes: the white edge of the voters' tabs (their rows are lit too), the picture and the name clear. */
-#courses .tag.tab.locked { border: 3dp #ffffff; line-height: 20dp; }
+#courses .tag.tab.locked { width: 30dp; height: 28dp; margin: -1dp 0dp 0dp -1dp; border: 3dp #ffffff; }
 /* Arenas (battle's course page): the battle cups (Wii, Retro) as two columns, each its icon and its 5 arenas down it,
    each tile its arena's strip of the cup's movie (thp/battle: a 336 x 250 picture an arena), as the game's course
    buttons show a band; the names the course tiles' size. */
@@ -4243,6 +4243,7 @@ void DrawCourses(uint32_t joined, bool two) {
         who::Draw("tf", i, cell, on[i], voted[i], here, "cur", "tm", 4, mores, choosing, otherTv, 12);
         if (i >= picks) continue;
         const bool lit = in && i == sh && !covered;
+        for (uint32_t side = 0; lit && side < 4; ++side) SetClass("tf" + N(i) + "_" + N(side), "hide", true); // (its own gold edge)
         // (Voted for: its picture stays bright through the vote; the one under the vote's light gold.)
         const bool filled = here && voted[i] != 0 && !lit;
         SetClasses(tileId(i), lit ? tileClass + " gold live" : here && (!in || filled) ? tileClass + " glass lit live who" : tileClass + " glass" + (bt ? "" : " cup" + N(i / 4)));
