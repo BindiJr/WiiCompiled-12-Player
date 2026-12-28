@@ -3896,7 +3896,7 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
         const int drop = static_cast<int>(c.totalText - c.unitText) * 30 / 100; // (both on one line at their feet)
         put("cdO" + n, c.side ? unitAt - 8 - c.numberW : c.inset, c.totalY, c.side ? c.numberW : unitAt - 6 - c.inset, c.totalH, c.totalText, ((c.side ? "cr " : "cl ") + how).c_str(), std::to_string(big));
         if (Rml::Element* e = Find("cdO" + n); !c.side && e != nullptr && e->IsVisible(true)) { // (from the card's left edge, the unit right after it)
-            const int width = Rml::ElementUtilities::GetStringWidth(e, std::to_string(big));
+            const int width = static_cast<int>(static_cast<float>(Rml::ElementUtilities::GetStringWidth(e, std::to_string(big))) / Dp());
             if (width > 0) unitAt = std::min(unitAt, c.inset + width + 10);
         }
         put("cdU" + n, unitAt, c.totalY + drop, c.unitW, c.totalH, c.unitText, ("cl " + how).c_str(), unit);
