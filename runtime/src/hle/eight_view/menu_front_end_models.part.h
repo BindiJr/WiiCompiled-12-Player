@@ -487,8 +487,8 @@ bool CardPagesTest() {
                 for (int r = 0; r < (c == s.cups ? s.races : s.length); ++r) {
                     std::vector<cup_score::Result> results;
                     for (uint32_t p = 0; p < n; ++p) {
-                        const uint32_t from = (p + static_cast<uint32_t>(kShift[c % 12])) % n, place = r % 4 == 1 ? n - 1 - from : r % 4 == 3 ? (from + 1) % n : from;
-                        cup_score::Result x{id[p], static_cast<int>(place) + 1, s.level ? 12 : kPoints[place], s.level ? 2 : static_cast<int>((p + static_cast<uint32_t>(r) * 2) % 6)};
+                        const uint32_t from = (p + static_cast<uint32_t>(kShift[c % 12])) % n, place = r % 4 == 1 ? n - 1 - from : r % 4 == 3 && n > 2 ? (from + 1) % n : from;
+                        cup_score::Result x{id[p], static_cast<int>(place) + 1, s.level ? 12 : kPoints[place], s.level ? 2 : static_cast<int>((from + static_cast<uint32_t>(r) * 2) % 6)};
                         if (s_on != 2 || p != n - 1) x.vr = 5130 - static_cast<int>(place) * 97, x.vrChange = 130 - static_cast<int>(place) * 97, x.vrMoved = true;
                         results.push_back(x);
                     }

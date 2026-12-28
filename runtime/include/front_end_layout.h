@@ -874,12 +874,13 @@ struct Squares {
 constexpr Squares SquaresFor(int wide, int high, int count) {
     Squares best;
     if (count < 1) return best;
-    int most = 0;
+    int most = 0, empty = 0;
     for (int across = 1; across <= count; ++across) {
         const int down = (count + across - 1) / across, gap = across > 5 || down > 5 ? 4 : 6;
-        const int w = (wide - (across - 1) * gap) / across, h = (high - (down - 1) * gap) / down, side = std::min(w, h);
-        if (side < most) continue; // (as large: the one with more to a row)
+        const int w = (wide - (across - 1) * gap) / across, h = (high - (down - 1) * gap) / down, side = std::min(w * 43, h * 62) / 100; // (the letters' size)
+        if (side < most || (side == most && across * down - count > empty)) continue; // (as large letters: the fullest last row, then more to a row)
         most = side;
+        empty = across * down - count;
         best = {across, std::min(w, h * 17 / 10), std::min(h, w * 3 / 2), gap, 0, 0, 0.0f, false};
         best.x = (wide - across * best.w - (across - 1) * gap) / 2;
         best.y = (high - down * best.h - (down - 1) * gap) / 2;
