@@ -118,8 +118,8 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_EIGHT_VIEW_TV_DIRECTOR` | kill |  | `runtime/src/hle/eight_view/tv_director.part.h:23` |
 | `MKW_FRAME_INTERPOLATION` | setting |  | `runtime/src/settings_overlay.cpp:117` |
 | `MKW_FRAMERATE_SWITCH_AT_FRAME_END` | kill |  | `runtime/src/hle/split_screen_experiment.cpp` (0 = a 60 <-> 30 switch is made right after the race step again, B36) |
-| `MKW_GLITCH_DARK_FRAMES` | kill |  | `runtime/src/glitch_recorder.cpp` (0 = no dark-frame detection: a short black flash is logged as "[glitch] dark frame" and the recorder dumps itself) |
-| `MKW_GLITCH_RECORDER` | kill |  | `runtime/src/glitch_recorder.cpp:86` (0 = no flight recorder; F7 dumps the last 1800 frames to `UserData\Logs\glitch-<date>-<time>.csv`) |
+| `MKW_GLITCH_DARK_FRAMES` | kill |  | `runtime/src/glitch_recorder.cpp` (0 = no dark-frame detection. On: a player's screen or a whole window going black for a few pictures saves `UserData\Logs\flicker-<date>-<time>-<window1, window2 or screen>.csv` and `.png`, the PNG with small pictures from before, during and after. Start-up, fades, blanked moments and the fall wipe are only counted. 3 saves of a kind, then one after 5, 10, 20 and every 40 minutes; 200 MB in all. aurora: `AURORA_WINDOW_PROBE=0` = the windows' final pictures aren't measured; `AURORA_TEST_BLACK=<picture, x0,y0,x1,y1, window or second>@<ms>[;...]` = one black present, for tests) |
+| `MKW_GLITCH_RECORDER` | kill |  | `runtime/src/glitch_recorder.cpp:86` (0 = no flight recorder; F7 dumps the last 1800 frames to `UserData\Logs\glitch-<date>-<time>.csv` and `.png`, and logs that the player saw something now) |
 | `MKW_GLOW` | test |  | `runtime/include/runtime_config.h` (off, original, soft, clean, or game = original without the racer mask: the F10 Glow choice for the run, not saved; doc 77) |
 | `MKW_GX_FIFO_FAST` | kill |  | `runtime/src/hle/gx/gx_stubs.cpp:34` |
 | `MKW_GX_LAYOUT_HASH` | kill |  | `runtime/src/hle/gx/gx_dl.cpp:554` |
