@@ -4989,7 +4989,7 @@ void PlaceCountLight(const std::string& light, const std::string& number, const 
     const float to = left(w) + static_cast<float>(TextWidth(word)), wide = kLightW[2].value, room = Find(light)->GetClientWidth() / Dp() - 6.0f;
     const float middle = std::min(std::max((from + to) / 2.0f, (to * wide - room) / (wide - 1.0f)), std::max((from * wide - 6.0f) / (wide - 1.0f), 0.0f));
     char buf[64];
-    std::snprintf(buf, sizeof(buf), "%.1fdp 50%%", middle);
+    std::snprintf(buf, sizeof(buf), "%.1fdp %.1fdp", middle, (n->GetOffsetTop() + n->GetClientHeight() / 2.0f) / Dp());
     SetProp(light + "s", "transform-origin", buf);
     std::snprintf(buf, sizeof(buf), "scale(%.4f, %.4f)", Curve(kLightW, f), Curve(kLightH, f));
     SetProp(light + "s", "transform", buf);
