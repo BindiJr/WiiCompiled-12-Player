@@ -4,6 +4,8 @@ Nothing here is built. The user's question: the game's score screen shows the El
 system of our own that keeps the pressure up; people need something to win every few races and something all-time; and
 there should be a screen to look at players and delete them.
 
+**Changed Dec 28 (section 13):** the score is on the game's results page and the VR on ours, the other way round from this recommendation.
+
 **Recommendation in short:** your split. The game's results page shows the VR change. The points move to our pages: a
 **cup of 4 races**, its standings on Courses while people vote. A "cup is over" page ends each cup and starts the next.
 The night's winner is whoever won the most cups, and the last cup counts double. VR is the all-time number. A Players screen opens from Join.
@@ -571,3 +573,19 @@ filled up and scores aren't averaged.
   `Night::WinnersForTheNight`.
 - With CPUs in the cup, two to four players get the table, not a card each.
 - The podium has them too (doc 116). Checks: `CPUTEAM7`, `CPUTEAM7TV2`, `CPUVS5`.
+
+## 13. The score on the game's page, the VR on ours (the user, Dec 28)
+
+People cared far more about their score than their VR, so the two swapped places.
+
+- **The game's results page:** "+17" is what the race gave, coins included, and the number after it the cup's total, counting up.
+  In finishing order, everyone with their own, guests and CPUs too. In teams each person has their own; the team totals stay on our page.
+- **Our standings:** for a name, this race's VR change and the new VR, which counts to it. Guests and CPUs have none. A narrow page
+  (4:3) leaves out the race's "+points" to make room (`TableColumnsFor`). The cards for 2 to 4 have it under the name.
+- **The last race of a cup:** the same VR is in the table and on the cards of Cup is over, and on the night's last page. At 4:3
+  Cup is over has the change alone.
+- **Same source:** the results page asks what the cup would be (`RaceResults`, then `Night::Record` on a copy); the race is recorded
+  from `RaceResults` too, and what each row showed is compared with it: "the results page and our standings agree", or "DISAGREE",
+  which fails the cup checks. Checks: `SCORE12`, `SCORE12TV2`, `SCORETEAM7`, `SCORE2`.
+- **As before:** battles (no VR on the pages), sudden death (no VR, no points: the fields are blank), and the front end off (the
+  game's own points; its fields used to be blanked there). With the front end on every race is in a cup; one race is a cup of one.

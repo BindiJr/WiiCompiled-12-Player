@@ -454,6 +454,18 @@ int main() {
         Expect(n.EndCupNow({a, b}) && n.over && n.Find(b)->cups == 2 && n.SuddenDeath().size() == 2, "early: the final cup counts double");
         Expect(gone.EndCupNow({a}) && gone.NightLeaders() == 1 && gone.Standing()[0].id == a, "early: level, one of them gone: the other's night");
     }
+    { // The last race's VR is on the row, and not kept for someone who sat a race out.
+        Night n;
+        const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 1, 0);
+        n.Start(4, false, false, false);
+        Result x{a, 1, 15, 0};
+        x.vr = 5130, x.vrChange = 130, x.vrMoved = true;
+        n.Record({x, Result{b, 2, 12, 0}});
+        const auto row = [&](uint32_t id) { return *std::find_if(n.cup.rows.begin(), n.cup.rows.end(), [&](const Row& r) { return r.id == id; }); };
+        Expect(row(a).vr == 5130 && row(a).vrChange == 130 && row(a).vrMoved && row(b).vr < 0, "vr: a name's on its row, a guest has none");
+        n.Record({Result{b, 1, 15, 0}});
+        Expect(row(a).vr < 0, "vr: none for a race they weren't in");
+    }
     for (uint32_t before = 0; before <= 5; ++before) {
         uint32_t seen = 0;
         for (uint32_t r = 0; r < 40; ++r) seen |= 1u << PickTwist(r, before);

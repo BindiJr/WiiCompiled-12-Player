@@ -811,7 +811,7 @@ constexpr int kVrW = 112, kVrChangeW = 100, kVrUnitW = 44;
 constexpr TableColumns TableColumnsFor(const CupPage& c, int h, bool vr = false) {
     TableColumns t{};
     if (vr) {
-        t.gains = c.w >= 1600;
+        t.gains = c.w >= 1700;
         const auto at = [&](int wide, int narrow) { return t.gains ? wide * c.w / 1800 : narrow * c.w / 1404; };
         t.coin = at(744, 588);
         t.icon = h * 46 / 56;
@@ -941,7 +941,7 @@ constexpr EndRows EndRowsFor(int winners, int cups, int rest, int gap) {
 struct EndColumns {
     int coins, total, change, vr, unit; // right edges, but the unit's left; vr 0: not shown
 };
-constexpr bool NarrowTable(int tableW) { return tableW < 1050; }
+constexpr bool NarrowTable(int tableW) { return tableW < 1170; }
 constexpr EndColumns EndColumnsFor(int tableW, bool withVr) {
     const auto at = [&](int x) { return x * tableW / 1190; };
     if (!withVr) return {at(860), at(1080), 0, 0, 0};
@@ -960,13 +960,13 @@ constexpr NightColumns NightColumnsFor(int tableW, bool withVr = false) {
     c.cups = std::min(1080 * tableW / 1190, tableW - NightColumns::kCupsUnitW - 18);
     c.cupsUnit = c.cups + 9;
     c.right = std::max(850 * tableW / 1190, std::min(850, c.cups - NightColumns::kCupsW - 10));
-    if (withVr && NarrowTable(tableW)) c.change = 572 * tableW / 930, c.vrUnit = c.change + 7;
     if (withVr && !NarrowTable(tableW)) {
         c.right = c.cups - NightColumns::kCupsW - 12;
         c.change = 640 * tableW / 1190, c.vr = 758 * tableW / 1190, c.vrUnit = c.vr + 7;
     }
     c.unit = c.right - 34; // ("pts" ends where the words do; its box has some to spare)
     c.points = c.unit - 7;
+    if (withVr && NarrowTable(tableW)) c.vrUnit = c.points - 60 - kVrUnitW, c.change = c.vrUnit - 7;
     c.words = c.right - std::min(250, (c.right - c.name) * 47 / 100);
     if (c.vr != 0) c.words = std::max(c.words, c.vrUnit + kVrUnitW + 10);
     return c;
