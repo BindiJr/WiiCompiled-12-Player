@@ -35,7 +35,7 @@ struct CupFlow {
     std::array<uint32_t, mkw::kRacerCount> cpuKart{};
     uint32_t pick = 0;                              // Cup is over: 0 Next cup, 1 End the night
     int night = cup_night::kOff;                    // Cup is over's second half: its frame (cup_night.h)
-    int nightLands = 0;                             // (when it lands)
+    int nightLands = 0, nightLast = 0;              // (the winner's row, the top row)
 };
 CupFlow g_cup;
 // The cup's pages that show models: the night's winner, and the cards of 2 to 4 players (doc 119).
@@ -176,13 +176,14 @@ void CupNightBegin(uint32_t screen) {
     static const bool s_on = EnvU("MKW_CUP_OVER_NIGHT", 1) != 0;
     const bool on = s_on && screen == kScreenCupOver && !g_night.over && !g_night.won.empty();
     g_cup.night = on ? 0 : cup_night::kOff;
-    g_cup.nightLands = on ? cup_night::RevealOf(g_night).Landed() : 0;
+    const cup_night::Reveal reveal = on ? cup_night::RevealOf(g_night) : cup_night::Reveal{};
+    g_cup.nightLands = reveal.Landed(), g_cup.nightLast = reveal.Last();
 }
 void CupNightSound(uint32_t sound) { // (the course draw's; MKW_CUP_OVER_NIGHT_SOUND=0: none)
     static const bool s_on = EnvU("MKW_CUP_OVER_NIGHT_SOUND", 1) != 0;
     if (s_on) Sfx(sound, Picker() % PAD_MAX_CONTROLLERS);
 }
-bool CupNightRuns() { return g_fe.screen == kScreenCupOver && g_cup.night >= 0 && g_cup.night < g_cup.nightLands; }
+bool CupNightRuns() { return g_fe.screen == kScreenCupOver && g_cup.night >= 0 && g_cup.night < g_cup.nightLast; }
 // Everything there at once: A, Next cup, or the page's question. False: it was there already.
 bool CupNightFinish() {
     if (!CupNightRuns()) return false;
@@ -191,13 +192,13 @@ bool CupNightFinish() {
 }
 void CupNightStep() {
     if (g_cup.night < 0 || g_cup.night >= cup_night::kDone) return;
-    const bool before = CupNightRuns();
     ++g_cup.night;
-    g_cup.nightLands = cup_night::RevealOf(g_night).Landed(); // (someone who leaves here may take their row with them)
+    const cup_night::Reveal reveal = cup_night::RevealOf(g_night);
+    g_cup.nightLands = reveal.Landed(), g_cup.nightLast = reveal.Last(); // (someone who leaves here may take their row with them)
     const int up = g_cup.night - cup_night::kFirst;
-    if (before && !CupNightRuns()) CupNightSound(kSndDecide);
-    else if (up >= 0 && g_cup.night < g_cup.nightLands && up % cup_night::kStep == 0) CupNightSound(kSndHop);
-    if (g_cup.night >= g_cup.nightLands + 90) g_cup.night = cup_night::kDone; // (the light has gone by)
+    if (g_cup.night == g_cup.nightLands) CupNightSound(kSndDecide);
+    else if (up >= 0 && g_cup.night <= g_cup.nightLast && up % cup_night::kStep == 0) CupNightSound(kSndHop);
+    if (g_cup.night >= g_cup.nightLast + 90) g_cup.night = cup_night::kDone; // (the light has gone by)
 }
 
 void ToCupScreen(uint32_t screen) {

@@ -3812,8 +3812,9 @@ void PlaceHalfRow(const std::string& id, int row, int rows, uint32_t player) {
     }
     const bool gold = g_half.night && player != 0 && g_half.reveal.Gold(player, g_half.frame);
     if (gold) {
-        e->SetProperty("decorator", GoldShine());
-        e->SetProperty("border-color", g_half.reveal.Won(player) ? "#fff0a0" : "#ecc046");
+        const bool won = g_half.reveal.Won(player); // (the shine and the bright frame are theirs, the light going by is plain)
+        e->SetProperty("decorator", won ? GoldShine() : "linear-gradient(90deg, #b08a24f0, #b08a24f0)");
+        e->SetProperty("border-color", won ? "#fff0a0" : "#c89c30");
     } else if (e->GetLocalProperty("decorator") != nullptr) {
         e->RemoveProperty("decorator");
         for (const char* side : {"border-top-color", "border-right-color", "border-bottom-color", "border-left-color"}) e->RemoveProperty(side);
@@ -4233,7 +4234,7 @@ void DrawTable(bool over) {
     static int s_table = 0; // (the check, once for each number of cups)
     static int s_wrong = 0; // (a cup's reveal: the rows wrong in any of its frames, said once it has landed)
     s_wrong = !g_half.night || g_half.frame == cup_night::kIn ? 0 : s_wrong + unlit;
-    const bool steps = g_half.night && g_half.frame < g_half.reveal.Landed();
+    const bool steps = g_half.night && g_half.frame < g_half.reveal.Last();
     if (g_half.night) unlit = s_wrong;
     if (const int now = steps ? s_table : g_nightTable ? nightCups * 100 + count : 0; now != s_table) {
         s_table = now;

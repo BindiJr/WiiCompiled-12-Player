@@ -571,7 +571,7 @@ bool CupNightTest() {
         if (at > cup_night::kStill - 60 && at < cup_night::kDone && f < 440) picture(name);
     } else {
         const std::pair<int, const char*> kSteps[] = {{100, "1-cup"}, {cup_night::kStill + 8, "2-out"}, {cup_night::kIn + 12, "3-in"}, {cup_night::kFirst - 5, "4-still"},
-                                                      {cup_night::kFirst + 1, "5-first"}, {landed - 3, "6-last"}, {landed + 2, "7-lands"}, {landed + 8, "8-light"}};
+                                                      {cup_night::kFirst + 1, "5-first"}, {landed - 3, "6-last"}, {landed + 2, "7-lands"}, {landed + 8, "8-light"}, {reveal.Last() + 2, "8-top"}};
         for (const auto& [when, what] : kSteps) {
             if (at == when && f > 1) picture(what);
         }

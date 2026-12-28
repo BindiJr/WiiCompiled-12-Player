@@ -197,15 +197,15 @@ what)`, which every press that moves everyone asks; a refused one makes the dull
 - The cup's rows stay 2 seconds, leave to the left, and the night's come in from the right as a page's rows do
   (`page_change.h`), already in the new order. The title, the plate, the buttons and the B line stay; the rows pass behind the plate.
 - This cup's square is empty and the counts are the old ones. From the bottom, 5 frames a row, the places appear, the row in
-  the course draw's gold. The light only climbs (the user, Dec 28: past the winner and back down was awkward) and lands on the cup's
-  winner: the gold stays, the square lights, the count goes up and has OK's light once, inside its row. The rows above get their
-  places as it lands, plainly. A team, or level teams: it lands on the highest of them, the others stay gold as it goes by.
+  the course draw's gold. The light only climbs (the user, Dec 28: past the winner and back down was awkward). On the cup's
+  winner it leaves its gold, with the bright frame and the turning shine: the square lights, the count goes up and has OK's light
+  once, inside its row. Then it goes on up, plain, to the top row and out. A team, or level teams: the gold stays on each of them.
 - 9 cups and more (the tally): the others get no square, the light still climbs. Who wasn't in the cup, or left it, is
   passed over. CPUs aren't in the night's rows.
 - The plate: Tonight, the cup's winner on their vehicle, their name, and their cups once the light lands.
 - 2 to 4 players: the same on the cards, the last card first.
-- The leader's A or Next cup at any time before the light lands shows everything at once and does nothing else; the next A counts.
+- The leader's A or Next cup at any time before the top row has its place shows everything at once and does nothing else; the next A counts.
   B still goes to Join. The question End the night asks finishes it too. The reconnect window stops its time.
-- Sounds: the draw's light moving (69) a row, its stop (70) at the winner. `MKW_CUP_OVER_NIGHT_SOUND=0`: none.
+- Sounds: the draw's light moving (69) a row, its stop (70) at the winner (of several, the highest). `MKW_CUP_OVER_NIGHT_SOUND=0`: none.
   `MKW_CUP_OVER_NIGHT=0`: the page as before.
 - Checks: `CUPNIGHT4`, `CUPNIGHT12` (`MKW_TEST_CUP_NIGHT=1`: seven made-up nights, a picture a step; 2: every frame, for a recording).
