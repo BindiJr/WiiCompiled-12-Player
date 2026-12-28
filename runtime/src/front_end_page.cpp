@@ -4549,7 +4549,10 @@ void Animate(const std::string& id, AnimKind kind, float slide = 0, float wait =
         Rml::ElementPtr copy = target->Clone();
         copy->SetId("");
         copy->SetProperty("decorator", "none");
-        CopyPlace(*target, *copy); // (its id is gone, and with it what the style sheet gives that id)
+        // (Its id is gone, and with it what the style sheet gives that id. Only for those: a box whose class has just changed its
+        // size, as Teams' and Screens', still answers with the old one here.)
+        static constexpr const char* kById[] = {"go", "rulesbtn", "playersbtn", "endbtn", "races", "twistv"};
+        if (std::find(std::begin(kById), std::end(kById), id) != std::end(kById)) CopyPlace(*target, *copy);
         copy->SetProperty("border-color", "#00000000"); // (as wide as the button's: the words lie where its do)
         copy->SetProperty("background-color", "#00000000");
         copy->SetProperty("font-family", "KartWhite");
