@@ -519,7 +519,7 @@ img.model { width: 116dp; height: 116dp; }
    picked boxes of Teams and Screens; choosing on it is the frame alone. .wash: the OK's light on a course, over the whole tile. */
 .fill { display: none; border: 2dp #ffffff; }
 .wash { left: 0dp; top: 0dp; width: 100%; height: 100%; background-color: #ffffff; pointer-events: none; }
-.lclip { left: 0dp; top: 0dp; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
+.lclip { left: 0dp; top: 0dp; width: 100%; height: 100%; overflow: hidden; clip: always; pointer-events: none; }
 #chars .card.who { border-color: #00000000; } /* (its edge clear while the who frame is on it: one line, not two) */
 /* A course's votes: the white edge of the voters' tabs (their rows are lit too), the picture and the name clear. */
 #courses .tag.tab.locked { width: 30dp; height: 28dp; margin: -1dp 0dp 0dp -1dp; border: 3dp #ffffff; }
