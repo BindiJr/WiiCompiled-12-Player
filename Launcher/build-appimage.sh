@@ -248,7 +248,7 @@ cat > "$appdir/AppRun" <<'APPRUN'
 #!/bin/bash
 set -euo pipefail
 HERE="$(dirname "$(readlink -f "$0")")"
-CACHE="${XDG_DATA_HOME:-$HOME/.local/share}/WiiCompiled/workspace"
+CACHE="${XDG_DATA_HOME:-$HOME/.local/share}/WiiCompiled12P/workspace"
 mkdir -p "$CACHE"
 if [ ! -f "$CACHE/.bundle-version" ] || \
    [ "$(cat "$HERE/workspace/.bundle-version")" != "$(cat "$CACHE/.bundle-version")" ]; then
@@ -289,7 +289,7 @@ echo "Writing desktop entry and icon..."
 cat > "$appdir/wiicompiled-setup.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
-Name=WiiCompiled Setup
+Name=WiiCompiled 12-Player Setup
 Comment=Translate, compile, and launch Mario Kart Wii natively on Linux
 Exec=AppRun
 Icon=wiicompiled-setup
@@ -327,6 +327,6 @@ mkdir -p "$output_dir"
 echo "Packaging..."
 # appimagetool detects the target architecture from the first ELF executable it finds in the
 # AppDir; AppRun here is a shell script, not ELF, so ARCH must be set explicitly.
-output_name="WiiCompiled-Setup-$appimagetool_arch.AppImage"
+output_name="WiiCompiled12P-Setup-$appimagetool_arch.AppImage"
 ARCH="$appimagetool_arch" "$appimagetool" "$appdir" "$output_dir/$output_name"
 echo "Built: $output_dir/$output_name"

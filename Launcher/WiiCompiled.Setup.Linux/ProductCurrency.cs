@@ -8,7 +8,7 @@ namespace WiiCompiled.Setup.Linux;
 /// <summary>
 /// The provenance record written after a fully successful Linux install: every input that decides
 /// what the installed products contain, and the content of every file the build published.
-/// Kept at ~/.local/share/WiiCompiled/product-provenance.json.
+/// Kept at ~/.local/share/WiiCompiled12P/product-provenance.json.
 /// </summary>
 internal sealed class ProductProvenanceRecord
 {

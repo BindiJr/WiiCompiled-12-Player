@@ -50,9 +50,12 @@ done
 printf 'previous\n' > "$build_dir/cacert.pem"
 bash "$script_dir/publish-app.command" --build-dir "$build_dir" \
     --product WiiCompiled --output-dir "$output_dir" --architecture "$(uname -m)" > "$test_root/publish.log"
-grep -Fx "MKWCBUILD:APP=$output_dir/WiiCompiled.app" "$test_root/publish.log"
+grep -Fx "MKWCBUILD:APP=$output_dir/WiiCompiled 12-Player.app" "$test_root/publish.log"
+# Its own name and id, so it never replaces upstream's app.
+[[ $(/usr/bin/plutil -extract CFBundleIdentifier raw "$output_dir/WiiCompiled 12-Player.app/Contents/Info.plist") == org.wiicompiled12p.WiiCompiled ]]
+[[ $(/usr/bin/plutil -extract CFBundleName raw "$output_dir/WiiCompiled 12-Player.app/Contents/Info.plist") == 'WiiCompiled 12-Player' ]]
 for name in libA.dylib libB.dylib libC.dylib; do
-    [[ -f "$output_dir/WiiCompiled.app/Contents/Frameworks/$name" ]]
+    [[ -f "$output_dir/WiiCompiled 12-Player.app/Contents/Frameworks/$name" ]]
 done
 
 # Intercept verification and the commit boundary without changing the publisher.
@@ -101,15 +104,15 @@ assert_no_result() {
     fi
 }
 assert_app() {
-    [[ $(cat "$output_dir/WiiCompiled.app/Contents/Resources/cacert.pem") == "$1" ]]
-    [[ $("$output_dir/WiiCompiled.app/Contents/MacOS/WiiCompiled") == 15 ]]
-    "$REAL_CODESIGN" --verify --deep --strict "$output_dir/WiiCompiled.app"
+    [[ $(cat "$output_dir/WiiCompiled 12-Player.app/Contents/Resources/cacert.pem") == "$1" ]]
+    [[ $("$output_dir/WiiCompiled 12-Player.app/Contents/MacOS/WiiCompiled") == 15 ]]
+    "$REAL_CODESIGN" --verify --deep --strict "$output_dir/WiiCompiled 12-Player.app"
     [[ $(cat "$output_dir/local-build.json") == 'shared record sentinel' ]]
-    [[ $(cat "$output_dir/RetroRewind.app/sentinel") == sibling ]]
+    [[ $(cat "$output_dir/RetroRewind 12-Player.app/sentinel") == sibling ]]
 }
 printf 'shared record sentinel\n' > "$output_dir/local-build.json"
-mkdir "$output_dir/RetroRewind.app"
-printf 'sibling\n' > "$output_dir/RetroRewind.app/sentinel"
+mkdir "$output_dir/RetroRewind 12-Player.app"
+printf 'sibling\n' > "$output_dir/RetroRewind 12-Player.app/sentinel"
 printf 'replacement\n' > "$build_dir/cacert.pem"
 for mode in verify-fail verify-kill commit-fail commit-kill-before; do
     if publish "$mode" > "$test_root/publish.log" 2>&1; then
@@ -121,7 +124,7 @@ for mode in verify-fail verify-kill commit-fail commit-kill-before; do
 
     # A failed first publication must not expose a partial app either.
     if publish "$mode" "$test_root/empty output" > "$test_root/publish.log" 2>&1; then exit 1; fi
-    [[ ! -e "$test_root/empty output/WiiCompiled.app" ]]
+    [[ ! -e "$test_root/empty output/WiiCompiled 12-Player.app" ]]
     assert_no_result
 done
 
@@ -143,18 +146,18 @@ stage="$output_dir/.WiiCompiled.publish/stage"
 )
 printf 'retry\n' > "$build_dir/cacert.pem"
 publish normal > "$test_root/publish.log"
-grep -Fx "MKWCBUILD:APP=$output_dir/WiiCompiled.app" "$test_root/publish.log"
+grep -Fx "MKWCBUILD:APP=$output_dir/WiiCompiled 12-Player.app" "$test_root/publish.log"
 assert_app retry
 [[ ! -e "$stage" ]]
 publish normal "$test_root/empty output" > "$test_root/publish.log"
-grep -Fx "MKWCBUILD:APP=$test_root/empty output/WiiCompiled.app" "$test_root/publish.log"
+grep -Fx "MKWCBUILD:APP=$test_root/empty output/WiiCompiled 12-Player.app" "$test_root/publish.log"
 [[ ! -e "$test_root/empty output/.WiiCompiled.publish/stage" ]]
-"$REAL_CODESIGN" --verify --deep --strict "$test_root/empty output/WiiCompiled.app"
-[[ $(cat "$test_root/empty output/WiiCompiled.app/Contents/Resources/cacert.pem") == retry ]]
+"$REAL_CODESIGN" --verify --deep --strict "$test_root/empty output/WiiCompiled 12-Player.app"
+[[ $(cat "$test_root/empty output/WiiCompiled 12-Player.app/Contents/Resources/cacert.pem") == retry ]]
 
 # Remove access to the original paths and relocate the app before executing.
 mv "$build_dir" "$test_root/hidden build"
 mkdir "$test_root/relocated app"
-mv "$output_dir/WiiCompiled.app" "$test_root/relocated app/WiiCompiled.app"
-[[ $("$test_root/relocated app/WiiCompiled.app/Contents/MacOS/WiiCompiled") == 15 ]]
+mv "$output_dir/WiiCompiled 12-Player.app" "$test_root/relocated app/WiiCompiled 12-Player.app"
+[[ $("$test_root/relocated app/WiiCompiled 12-Player.app/Contents/MacOS/WiiCompiled") == 15 ]]
 printf 'publish-app dependency-chain and atomic replacement tests passed\n'

@@ -33,6 +33,12 @@ public static class ProductIdentity
     /// <summary>Shortcut names earlier releases created; setup replaces them and uninstall removes them.</summary>
     public static readonly string[] LegacyShortcutFileNames = ["WiiCompiled 8P.lnk"];
 
+    /// <summary>
+    /// The macOS app's name without ".app", for the product "WiiCompiled" or "RetroRewind". Must equal
+    /// <c>app_name</c> in <c>Launcher/macos/publish-app.command</c>, which makes the app.
+    /// </summary>
+    public static string MacAppName(string product) => product + " 12-Player";
+
     /// <summary>The GitHub repository whose releases carry this setup (owner/name).</summary>
     public const string ReleasesRepository = "BindiJr/Wiicompiled-8player";
 

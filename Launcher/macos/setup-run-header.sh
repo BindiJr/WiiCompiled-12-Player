@@ -1,5 +1,5 @@
 #!/bin/bash
-# Header of WiiCompiled-Setup-macos.run, the self-extracting setup that frontends such as Wheel Wizard
+# Header of WiiCompiled12P-Setup-macos.run, the self-extracting setup that frontends such as Wheel Wizard
 # download like the Linux AppImage. build-setup-pkg.command fills in the version and appends the
 # Setup.app Resources as a gzipped tar after the marker line. The bundle is unpacked once per version
 # into Application Support, then its wiicompiled-setup entry point runs from there.
@@ -9,8 +9,8 @@ if [[ $# -eq 1 && $1 == --version ]]; then printf '%s\n' "$version"; exit 0; fi
 
 # Keep this inode outside Setup and BuildWorkspace; never unlink it. Darwin's
 # flock is shared by inherited descriptors and released when the last user exits.
-mkdir -p "$HOME/Library/Application Support/WiiCompiled"
-exec 9>>"$HOME/Library/Application Support/WiiCompiled/.setup.lock"
+mkdir -p "$HOME/Library/Application Support/WiiCompiled12P"
+exec 9>>"$HOME/Library/Application Support/WiiCompiled12P/.setup.lock"
 /usr/bin/perl -MFcntl=:flock -e '
     open(my $lock, ">&=9") or die "WiiCompiled setup: cannot open lock: $!\n";
     flock($lock, LOCK_EX | LOCK_NB) or do {
@@ -23,7 +23,7 @@ exec 9>>"$HOME/Library/Application Support/WiiCompiled/.setup.lock"
 ' -- "$@"
 
 # Earlier setup versions prune Setup without taking the lock. Keep their cache separate.
-setup_root="$HOME/Library/Application Support/WiiCompiled/FrontendSetup"
+setup_root="$HOME/Library/Application Support/WiiCompiled12P/FrontendSetup"
 bundle="$setup_root/$version"
 mkdir -p "$setup_root"
 # Reap interrupted extractions before allocating another staging directory.
@@ -50,7 +50,7 @@ for cached in "$setup_root"/*; do
     [[ -e "$cached" || -L "$cached" ]] || continue
     [[ "$cached" != "$bundle" ]] || continue
     name=${cached##*/}
-    if [[ "$name" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+    if [[ "$name" =~ ^[0-9]+(\.[0-9]+){0,2}(-[0-9A-Za-z.]+)?$ ]]; then
         rm -rf "$cached"
     fi
 done
