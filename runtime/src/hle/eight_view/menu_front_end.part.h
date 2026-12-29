@@ -57,6 +57,7 @@ bool EightViewResultsStrip();                       // results_music.part.h
 void FrameCaptureNamed(const char* name);           // frame_capture.cpp
 namespace front_end {
 void Start(); // below (the page's Start)
+bool CoverOn();
 // The page's mouse clicks (front_end_page.cpp): what was clicked and its index (an option: row * 8 + option; a
 // row for its arrows; a card; or the player row's port).
 enum : int {
@@ -2775,6 +2776,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
                 statuses[p].button = 0;
             }
+            if (front_end::CoverOn()) HideGamePages(); // (they came through as our page left, doc 108)
             return;
         }
     }
@@ -3182,6 +3184,26 @@ void ChangeSectionTo(CpuContext* ctx, uint32_t section) { ChangeSection(ctx, sec
 void HideGamePagesNow() { HideGamePages(); }
 void JoinOnArrival(uint32_t port) { g_fe.joinOnArrival |= 1u << port; }
 bool Active() { return FrontEndOn() && g_fe.onPage; }
+// Into and out of a race or the ceremony (doc 108): our page goes out and comes in as the original's do, a row at a time under
+// the game's own fade. MKW_FRONT_END_COVER=0: it is gone at once, and comes back bright over the black.
+bool CoverOn() {
+    static const bool s_on = [] {
+        const char* v = EnvSwitches::Get("MKW_FRONT_END_COVER");
+        return v == nullptr || v[0] != '0';
+    }();
+    return s_on;
+}
+// Our page is on its way out: the race is asked for, and the menus' section still up.
+bool Leaving() { return CoverOn() && FrontEndOn() && g_fe.leaving && !g_fe.onPage && CurrentSection() == kSectionMultiMenus; }
+// How far the game's fade covers the picture, 0-1: the alpha EGG::ColorFader::calc leaves for its draw (RKSystem's scene
+// manager, +84; its fader, +36). Our page is drawn over it, so it takes the same.
+float GameFade() {
+    const uint32_t system = Memory::Read32(MKW_GADDR(80386F60));
+    const uint32_t scenes = IsGuestPointer(system) ? Memory::Read32(system + 84) : 0u;
+    const uint32_t fader = IsGuestPointer(scenes) ? Memory::Read32(scenes + 36) : 0u;
+    return IsGuestPointer(fader) ? static_cast<float>(Memory::Read8(fader + 19)) / 255.0f : 0.0f;
+}
+float Cover() { return CoverOn() ? GameFade() : 0.0f; }
 void Start() { g_fe.startWanted = true; }
 uint32_t& Players() { return g_fe.players; }
 uint32_t& Tvs() { return g_fe.tvs; }

@@ -112,6 +112,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_FRONT_END", Tier::Kill}, // (on by default: 0 the game's own menus)
     {"MKW_FRONT_END_CARDS", Tier::OptIn},
     {"MKW_FRONT_END_COURSE", Tier::OptIn},
+    {"MKW_FRONT_END_COVER", Tier::Kill}, // (on by default: 0 our page is cut at a race's start and comes back over the black, doc 108)
     {"MKW_FRONT_END_LOOK", Tier::OptIn},
     {"MKW_FRONT_END_MIIS", Tier::Kill}, // (on by default: 0 no Mii card, doc 104)
     {"MKW_FRONT_END_MODELS", Tier::Kill}, // (on by default: 0 the faces only)
@@ -185,6 +186,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_TEST_ALERT_MEASURE", Tier::Diagnostic},
     {"MKW_TEST_CARD_PAGES", Tier::Test},
     {"MKW_TEST_CLOUD", Tier::Test},
+    {"MKW_TEST_COVER_SHOTS", Tier::Test},
     {"MKW_TEST_CPU_CLASH", Tier::Test},
     {"MKW_TEST_CUP_COINS", Tier::Test},
     {"MKW_TEST_CUP_NIGHT", Tier::Test},
