@@ -8,7 +8,7 @@
 //
 // Here, once the last window has gone: 3-2-1-GO as at the start, the race waiting until GO. RaceHUD::AfterControlUpdate
 // (USA 0x80835A28) starts the start's numbers: number k (0-3) at race timer 60k + 51, message 1201 + k on the slot's
-// count control k & 1 and its fade-in; the sound at 60k + 60, 214 for 3-2-1, 215 for GO. The race's timer stands still
+// count control k & 1 and its fade-in; the sound at 60k + 60, 214 for 3-2-1, 215 for GO (NumberSound). The race's timer stands still
 // meanwhile, so the same calls are made from our own count, on the same controls. The race is held with the section's
 // pause byte (+905, which RacePauseMgr sets for the pause menu) from the window on: the window's own closing doesn't
 // clear it, so no race step runs between the window and GO. The controls of a paused race's HUD are still updated.
@@ -29,7 +29,7 @@ constexpr uint32_t kNumberSteps = 60; // a number's time on screen
 constexpr uint32_t kSoundAfter = 9;   // its sound comes this long after it
 constexpr uint32_t kHudCountControls = 88, kCountControlSize = 408;
 constexpr uint32_t kFadeInSlot = 84, kIsFadingInSlot = 88; // CtrlRaceCount's vtable
-constexpr uint32_t kMsgThree = 1201, kSndNumber = 214, kSndGo = 215;
+constexpr uint32_t kMsgThree = 1201, kSndNumber = 214, kSndGo = 215, kSndBattle = 2;
 
 struct RaceRecount {
     enum class State : uint8_t { Idle, Window, Count };
@@ -83,12 +83,22 @@ void ShowNumber(CpuContext* ctx, uint32_t number) {
 }
 
 void NumberSound(CpuContext* ctx, uint32_t number) {
+    // Not through the race's own player (RaceRSARPlayer::PlaySound, USA 0x8070EB64, as the start does): its GO starts
+    // the race's music state again (RaceMgr::StartRace), which stopped the paused course music and lost the final lap's.
+    // Its other change is kept: the battle arenas (courses 32-41) have their own two sounds.
+    // (The pause stops only the sounds that were playing: these are heard.)
+    const uint32_t player = Memory::Read32(MKW_ADDR(kRaceRsarPlayerInstance));
+    if (!IsGuestPointer(player)) {
+        return;
+    }
+    const uint32_t course = Scenario().Settings().CourseId().Get();
     const CpuContext saved = *ctx;
-    ctx->gpr[3] = g_recount.hud;
-    ctx->gpr[4] = number < 3 ? kSndNumber : kSndGo;
+    ctx->gpr[3] = player;
+    ctx->gpr[4] = (number < 3 ? kSndNumber : kSndGo) + (course >= 32 && course <= 41 ? kSndBattle : 0u);
     ctx->gpr[5] = 0xFFFFFFFFu;
-    MKW_GUEST_FUNC(80602CF8)(ctx); // Page::PlaySound
+    MKW_GUEST_FUNC(8071497C)(ctx); // RSARPlayer::PlaySound
     *ctx = saved;
+    RT_LOGF("pads", "race: count sound %u %s%c", (number < 3 ? kSndNumber : kSndGo), Memory::Read32(kRsarPlayer + 0xC) != 0 ? "playing" : "NOT playing", 10);
 }
 
 // Checks (MKW_CAPTURE_DIR): pictures at the moments themselves, as drawn frames have no fixed place in a race's updates.
