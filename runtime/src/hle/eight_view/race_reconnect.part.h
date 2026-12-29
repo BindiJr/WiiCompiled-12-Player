@@ -14,6 +14,9 @@
 // clear it, so no race step runs between the window and GO. The controls of a paused race's HUD are still updated.
 // - Only in the race itself (stage 2) and when the race was running: a window in the opening, over the start's own
 //   countdown, after the end or over the pause menu goes back to what was there.
+// - Players 1-4 too are back only by their own A. The game asks for it (slot status 3) only once their own window has been
+//   up: until then a seat was fine again as soon as its controller was, so someone lost while another player's window
+//   showed was never waited for (HoldLostSeats).
 // - A controller lost during the count: the window is back, and the count starts over after it.
 // - Races with 5-12 players, and any race started from our own pages. The game's own menus' races are the game's.
 // Kill switch MKW_RACE_RECONNECT_COUNT=0: no count, and players 5-12's window closes as soon as their controller is there.
@@ -119,6 +122,62 @@ void RecountWindowPictures() {
     }
 }
 
+// Players 1-4's seats, lost in a race that counts: until the controller on that port is there and has pressed A since,
+// the slot is given two marks at every update. No new id: a window that opens clears the statuses and then looks for a
+// seat without its controller. And status 3, the game's "waits for A": the open window looks at that (with the empty id
+// alone it closed and opened over and over). The press is a latch: the slot may see a controller an update after it, as
+// with a spare one that has just taken the port.
+struct LostSeats {
+    uint32_t section = 0;
+    std::array<bool, kNativeLocals> lost{}, there{}, pressed{};
+};
+LostSeats g_lostSeats;
+
+void HoldLostSeats(uint32_t sectionPad) {
+    const uint32_t section = mkw::SectionMgr::Get().Valid() ? mkw::SectionMgr::Get().Section().Address() : 0;
+    const mkw::Raceinfo raceinfo = mkw::Raceinfo::Get();
+    if (!IsGuestPointer(section) || !raceinfo.Valid() || section != g_lostSeats.section) {
+        g_lostSeats = {};
+        g_lostSeats.section = section;
+    }
+    if (!IsGuestPointer(section) || !raceinfo.Valid() || !IsGuestPointer(sectionPad)) {
+        return;
+    }
+    const bool counts = g_recount.state != RaceRecount::State::Idle
+                            ? g_recount.count
+                            : (g_state.active || front_end::RaceRunning()) &&
+                                  raceinfo.RaceStage().Get() == mkw::Raceinfo::kStageRace &&
+                                  Memory::Read8(section + kSectionPaused) == 0;
+    const uint32_t mask = Memory::Read32(sectionPad + 0x58);
+    for (uint32_t i = 0; i < kNativeLocals; ++i) {
+        const uint32_t slot = sectionPad + 4 + i * 16; // {current id, new id, status, holder}
+        const uint32_t id = Memory::Read32(slot);
+        const bool there = id != 0 && Memory::Read32(slot + 4) == id;
+        if (!g_lostSeats.lost[i]) {
+            if (!counts || (mask >> i & 1u) == 0 || id == 0 || there) {
+                continue;
+            }
+            g_lostSeats.lost[i] = true;
+            g_lostSeats.there[i] = g_lostSeats.pressed[i] = false;
+            RT_LOGF("pads", "race: player %u's controller is lost%c", i + 1, 10);
+        }
+        if (there && !g_lostSeats.there[i]) {
+            RT_LOGF("pads", "race: player %u's controller is there again%c", i + 1, 10);
+        }
+        g_lostSeats.there[i] = there;
+        const int32_t controller = PAD_HLE_TestPadsActive() ? PAD_HLE_TestPortPad(i) : PADGetIndexForPort(i);
+        g_lostSeats.pressed[i] = g_lostSeats.pressed[i] || (controller >= 0 && EightViewPads::PressedA(static_cast<uint32_t>(controller)));
+        const bool back = there && (g_lostSeats.pressed[i] || controller < 0); // (no controller to ask, the keyboard: as the game has it)
+        Memory::Write32(slot + 8, back ? 0u : 3u);
+        if (!back) {
+            Memory::Write32(slot + 4, 0);
+        } else {
+            g_lostSeats.lost[i] = false;
+            RT_LOGF("pads", "race: player %u is back%c", i + 1, 10);
+        }
+    }
+}
+
 // Every update of the race's section, after SectionPad::Update and before Section::UpdateSystemPages, which opens and
 // closes the window and then works out from the bytes above whether the race steps.
 void RaceRecountTick(CpuContext* ctx) {
@@ -202,6 +261,7 @@ bool RaceRecountShown() {
 void EightViewAfterSectionPadUpdate(CpuContext* ctx, uint32_t sectionPad) {
     LendRaceSlot(sectionPad);
     if (RaceRecountOn()) {
+        HoldLostSeats(sectionPad);
         RaceRecountTick(ctx);
     }
 }

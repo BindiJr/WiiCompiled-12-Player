@@ -181,6 +181,12 @@ $cases = @(
                                                                   MKW_TEST_PADS = '1800:9:OFF,2000:9:ON,2100:9:A,2340:9:OFF,2540:9:ON,2640:9:A' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 400; Until = 'race: GO'
        Expect = @('starts over after the window', 'race: GO'); Forbid = @('music \d+ gone, was paused') }
+    # Player 2 lost while player 9's window is up, and there again before their own could open: they are still waited for
+    # (player 9's and player 5's A do nothing for them), and the count starts only after their own A.
+    @{ Name = 'BACKGAP12'; CapSub = 'backgap12'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '60'; $e }) + @{ MKW_EIGHT_VIEW_PADS = '1'; MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '12'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'
+                                                                  MKW_TEST_PADS = '1800:9:OFF,1900:2:OFF,1960:2:ON,2020:9:ON,2080:9:A,2400:5:A,2460:9:A,2700:2:A' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 400; Until = 'race-back-go.bmp'
+       Expect = @("(?s)player 2's controller is lost.*player 2's controller is there again.*racer 9's pad is back.*reconnect screen: player 2's.*player 2 is back.*counting.*race: GO"); Forbid = @('music \d+ gone, was paused', 'starts over after the window', '(?s)counting.*player 2 is back', '(?s)(controller slot 2 not fine.*){3}') }
     # Three players and no CPUs, from our own pages (the game's own three screens and a TV): the count too.
     @{ Name = 'BACK3'; CapSub = 'back3'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '60'; $e }) + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '3'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_VS_RULES = '30'
                                                                   MKW_TEST_PADS = '1800:2:OFF,2000:2:ON,2100:2:A' }
