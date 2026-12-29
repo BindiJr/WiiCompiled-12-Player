@@ -54,6 +54,12 @@ endif()
 # Upstream #464's TranslatedPgo.cmake (its shipped runtime/pgo/translated.profdata) is not included: LocalBuild
 # passes our own trained profile to every compile, and both would give each translated TU two -fprofile-instr-use
 # (ccache refuses that). U2 notes (upstream-dec10b.md); P13 retrains ours.
+# Mac and Linux builds don't go through LocalBuild, so there it is the only profile and is used as upstream does. It
+# turns itself off when the compiler can't read it.
+if(NOT MKW_PLATFORM_WINDOWS AND NOT MKW_TRANSLATED_PGO_OPTIONS)
+    include("${CMAKE_CURRENT_LIST_DIR}/TranslatedPgo.cmake")
+    set(MKW_TRANSLATED_PGO_OPTIONS ${MKW_TRANSLATED_PGO_COMPILE_OPTIONS})
+endif()
 
 set(MKW_TRANSLATED_VECTOR_OPTIONS -fno-slp-vectorize)
 if(MKW_PLATFORM_WINDOWS AND MKW_HOST_IS_X86_64 AND MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
