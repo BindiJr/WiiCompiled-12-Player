@@ -1,16 +1,18 @@
 # Capture-Strap.ps1: the start of the game with and without the fast strap screen (MKW_FAST_STRAP, upstream #510).
 # Boots the multiplayer menus headless and lets port 1 walk into a race, once each way, with a warm and with a cold
-# shader cache. Fades 1 and 2 are the strap screen's and may be short with the switch on; every later fade must be as
+# shader cache (warm only by default). Fades 1 and 2 are the strap screen's and may be short with the switch on; every later fade must be as
 # long as with it off. Also: the start-up cover goes in every run (the start-up sound is let go by the same check).
 # Pictures come from the game's own frames only and pair up by fade number and update: one sheet per cache, off | on.
 #
 #   .\Launcher\Capture-Strap.ps1 -ExeDir "$env:LOCALAPPDATA\Programs\WiiCompiled\MergePlay" -OutDir D:\caps\strap
 #
+# The race is a 12-player one from the menus with MKW_LOAD_LOG=1, so each run's console.log has the load times too.
+#
 # The sound itself and the look of the cover aren't in a headless run: those two are for the playtest.
 param(
     [Parameter(Mandatory = $true)][string]$ExeDir,
     [Parameter(Mandatory = $true)][string]$OutDir,
-    [ValidateSet('warm', 'cold')][string[]]$Cache = @('warm', 'cold'),
+    [ValidateSet('warm', 'cold')][string[]]$Cache = @('warm'),
     [int]$Fades = 6,                                   # stop once this many are logged (8 is the most the game logs)
     [int]$RunTimeout = 420
 )
@@ -66,7 +68,7 @@ foreach ($c in $Cache) {
             if ($c -eq 'cold') { $copyArgs.ShaderCacheFrom = '' }
             $dir = New-TestCopy @copyArgs
             $vars = @{ MKW_MENU_BOOT = 'race'; MKW_EIGHT_VIEW = '1'; MKW_TEST_MENU_PLAYERS = '12'; MKW_TEST_SKIP_INTRO = '1'
-                       MKW_TEST_END_RACE = '5'; MKW_FADE_LOG = '1'; MKW_CAPTURE_DIR = $caps; MKW_FAST_STRAP = $fast }
+                       MKW_TEST_END_RACE = '5'; MKW_FADE_LOG = '1'; MKW_LOAD_LOG = '1'; MKW_CAPTURE_DIR = $caps; MKW_FAST_STRAP = $fast }
             $t0 = Get-Date
             $proc = Start-TestGame -Dir $dir -Arguments @('--headless', '--race-players=4', '--race=0x08') -Env $vars
             $lines = @(); $done = $false
