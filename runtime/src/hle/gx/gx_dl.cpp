@@ -3,6 +3,7 @@
 #include "gx_stream_common.h"
 #include "gx_cp_decode.h"
 #include "gx_vtx_shadow.h"
+#include "gx_vtx_snapshot.h"
 #include "gx_record.h"
 #include "gx_dl_cache.h"
 #include "isa/big_endian.h"
@@ -343,65 +344,6 @@ static void ApplyAuroraVtxStateForDlBegin(GXVtxFmt fmt) {
 }
 
 
-struct HleGxVertexStateSnapshot {
-    GXAttrType vtxDesc[26];
-    VtxAttrFmt vtxAttrFmt[8][26];
-    HleGxState::VtxArray vtxArray[26];
-    GXVtxFmt currentVtxFmt;
-    uint64_t vtxLayoutHash;
-    bool vtxLayoutHashDirty;
-    // Bit per vtxAttrFmt row carried in this snapshot.
-    uint32_t vtxAttrFmtRows;
-    bool hasVtxDesc;
-    bool hasVtxArray;
-    bool hasCurrentVtxFmt;
-};
-
-constexpr uint32_t kAllVtxAttrFmtRows = 0xFFu;
-
-static HleGxVertexStateSnapshot CaptureGxVertexState() {
-    HleGxVertexStateSnapshot snapshot;
-    std::memcpy(snapshot.vtxDesc, g_hleGxState.vtxDesc, sizeof(snapshot.vtxDesc));
-    std::memcpy(snapshot.vtxAttrFmt, g_hleGxState.vtxAttrFmt, sizeof(snapshot.vtxAttrFmt));
-    std::memcpy(snapshot.vtxArray, g_hleGxState.vtxArray, sizeof(snapshot.vtxArray));
-    snapshot.currentVtxFmt = g_hleGxState.currentVtxFmt;
-    snapshot.vtxLayoutHash = g_hleGxState.vtxLayoutHash;
-    snapshot.vtxLayoutHashDirty = g_hleGxState.vtxLayoutHashDirty;
-    snapshot.vtxAttrFmtRows = kAllVtxAttrFmtRows;
-    snapshot.hasVtxDesc = true;
-    snapshot.hasVtxArray = true;
-    snapshot.hasCurrentVtxFmt = true;
-    return snapshot;
-}
-
-static void RestoreGxVertexState(const HleGxVertexStateSnapshot& snapshot) {
-    if (snapshot.hasVtxDesc) {
-        std::memcpy(g_hleGxState.vtxDesc, snapshot.vtxDesc, sizeof(snapshot.vtxDesc));
-    }
-    if (snapshot.vtxAttrFmtRows == kAllVtxAttrFmtRows) {
-        std::memcpy(g_hleGxState.vtxAttrFmt, snapshot.vtxAttrFmt, sizeof(snapshot.vtxAttrFmt));
-    } else {
-        for (uint32_t fmt = 0; fmt < 8; ++fmt) {
-            if ((snapshot.vtxAttrFmtRows & (1u << fmt)) == 0) {
-                continue;
-            }
-            std::memcpy(g_hleGxState.vtxAttrFmt[fmt], snapshot.vtxAttrFmt[fmt],
-                        sizeof(snapshot.vtxAttrFmt[fmt]));
-        }
-    }
-    if (snapshot.hasVtxArray) {
-        std::memcpy(g_hleGxState.vtxArray, snapshot.vtxArray, sizeof(snapshot.vtxArray));
-    }
-    if (snapshot.hasCurrentVtxFmt) {
-        g_hleGxState.currentVtxFmt = snapshot.currentVtxFmt;
-    }
-    g_hleGxState.vtxLayoutHash = snapshot.vtxLayoutHash;
-    g_hleGxState.vtxLayoutHashDirty = snapshot.vtxLayoutHashDirty;
-    // The wholesale desc/attr-fmt overwrite above bypasses the per-field change
-    // checks that normally bump this, so mirrors must be told to resync.
-    ++g_hleGxState.vtxStateGeneration;
-}
-
 struct ScanAttrStep {
     GXAttr attr = GX_VA_NULL;
     uint32_t offset = 0;
@@ -427,44 +369,6 @@ struct DlCpWrite {
     uint32_t value = 0;
 };
 
-
-static HleGxVertexStateSnapshot CaptureGxVertexStateForCpWrites(const std::vector<DlCpWrite>& writes) {
-    HleGxVertexStateSnapshot snapshot;
-    snapshot.vtxAttrFmtRows = 0;
-    snapshot.hasVtxDesc = false;
-    snapshot.hasVtxArray = false;
-    snapshot.hasCurrentVtxFmt = false;
-    for (const auto& write : writes) {
-        const uint8_t reg = write.reg;
-        if (reg == 0x50 || reg == 0x60) {
-            snapshot.hasVtxDesc = true;
-        } else if (reg >= 0x70 && reg <= 0x77) {
-            snapshot.vtxAttrFmtRows |= 1u << (reg - 0x70);
-        } else if (reg >= 0x80 && reg <= 0x87) {
-            snapshot.vtxAttrFmtRows |= 1u << (reg - 0x80);
-        } else if (reg >= 0x90 && reg <= 0x97) {
-            snapshot.vtxAttrFmtRows |= 1u << (reg - 0x90);
-        } else if (reg >= 0xA0 && reg <= 0xBF) {
-            snapshot.hasVtxArray = true;
-        }
-    }
-    if (snapshot.hasVtxDesc) {
-        std::memcpy(snapshot.vtxDesc, g_hleGxState.vtxDesc, sizeof(snapshot.vtxDesc));
-    }
-    for (uint32_t fmt = 0; fmt < 8; ++fmt) {
-        if ((snapshot.vtxAttrFmtRows & (1u << fmt)) == 0) {
-            continue;
-        }
-        std::memcpy(snapshot.vtxAttrFmt[fmt], g_hleGxState.vtxAttrFmt[fmt],
-                    sizeof(snapshot.vtxAttrFmt[fmt]));
-    }
-    if (snapshot.hasVtxArray) {
-        std::memcpy(snapshot.vtxArray, g_hleGxState.vtxArray, sizeof(snapshot.vtxArray));
-    }
-    snapshot.vtxLayoutHash = g_hleGxState.vtxLayoutHash;
-    snapshot.vtxLayoutHashDirty = g_hleGxState.vtxLayoutHashDirty;
-    return snapshot;
-}
 
 struct DlScanCacheEntry {
     std::array<uint32_t, GX_VA_MAX_ATTR> maxIdx{};
@@ -882,7 +786,8 @@ struct DlInterpretVisitor {
     uint32_t DrawVertexSize(GXVtxFmt vtxfmt) { return CalcDLVertexSize(vtxfmt); }
     bool OnDraw(const uint8_t*, uint8_t opcode, GXVtxFmt vtxfmt, uint16_t vtxCount,
                 const uint8_t* vertices, uint32_t& payloadBytes) {
-        const HleGxVertexStateSnapshot drawGuestState = CaptureGxVertexState();
+        HleGxVertexStateSnapshot drawGuestState;
+        CaptureGxVertexState(drawGuestState);
         ApplyAuroraVtxStateForDlBegin(vtxfmt);
         GXBegin(OpcodeToGXPrimitive(opcode), vtxfmt, vtxCount);
         GXMarkFrameWork();
@@ -1590,9 +1495,10 @@ extern "C" void GX__CallDisplayList_80172f64(uint32_t listAddr, uint32_t nbytes)
         bool dlHasArrayStateWrites = false;
         bool dlHasCpWrites = false;
 
-        // Most calls hit a cached list without CP writes and never take a snapshot, so it is only
-        // built when captured: default-constructing one writes a few KB of format defaults.
-        std::optional<HleGxVertexStateSnapshot> stateBeforeScan;
+        // Most calls hit a cached list without CP writes and never take a snapshot. It is only filled when
+        // taken, and then only the parts it carries.
+        HleGxVertexStateSnapshot stateBeforeScan;
+        bool hasStateBeforeScan = false;
 
         bool scanOk = false;
         bool needsFlatten = false;
@@ -1627,7 +1533,8 @@ extern "C" void GX__CallDisplayList_80172f64(uint32_t listAddr, uint32_t nbytes)
             // embedded in the list. Replaying the recorded writes in stream order
             // lands g_hleGxState exactly where the uncached path would have left it.
             if (dlHasCpWrites) {
-                stateBeforeScan = CaptureGxVertexStateForCpWrites(cached->cpWrites);
+                CaptureGxVertexStateForCpWrites(stateBeforeScan, cached->cpWrites);
+                hasStateBeforeScan = true;
             }
             for (const auto& write : cached->cpWrites) {
                 ApplyCpRegWrite(write.reg, write.value);
@@ -1641,7 +1548,8 @@ extern "C" void GX__CallDisplayList_80172f64(uint32_t listAddr, uint32_t nbytes)
             std::vector<DlCpWrite> cpWrites{};
             // The scan discovers the list's CP writes as it walks, so this path
             // cannot narrow the snapshot the way the cached one does.
-            stateBeforeScan = CaptureGxVertexState();
+            CaptureGxVertexState(stateBeforeScan);
+            hasStateBeforeScan = true;
             scanOk = ScanDisplayListMaxIndices(list, nbytes, maxIdx, sawIdx, maxXfIdx, maxXfBytes, sawXfIdx,
                                                &dlVtxFmt, &dlVtxFmtMixed, &dlHasNestedDl,
                                                &dlHasArrayStateWrites, &dlHasCpWrites, &cpWrites);
@@ -1649,7 +1557,7 @@ extern "C" void GX__CallDisplayList_80172f64(uint32_t listAddr, uint32_t nbytes)
             bool flattenVerbatim = true;
             auto& flattened = FlattenDisplayListScratch();
             if (needsFlatten) {
-                RestoreGxVertexState(*stateBeforeScan);
+                RestoreGxVertexState(stateBeforeScan);
                 flattened.clear();
                 flattenOk = FlattenDisplayListForAurora(list, nbytes, flattened, dlHasArrayStateWrites,
                                                         &flattenVerbatim);
@@ -1734,8 +1642,8 @@ extern "C" void GX__CallDisplayList_80172f64(uint32_t listAddr, uint32_t nbytes)
 
         }
 
-        if (stateBeforeScan) {
-            RestoreGxVertexState(*stateBeforeScan);
+        if (hasStateBeforeScan) {
+            RestoreGxVertexState(stateBeforeScan);
         }
         if (!GxWorker::OnWorker() && !g_auroraFrameActive.load(std::memory_order_acquire)) {
             EnsureAuroraFrameForFifo();
