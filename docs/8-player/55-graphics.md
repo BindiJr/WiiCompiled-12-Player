@@ -306,6 +306,23 @@ fix most of what looks wrong today, at a fraction of the work, and the map desig
 - Full version (8 screens, items, per-course sun table, check modes, captures): about 2-3 weeks.
 - Ray tracing stays out: WebGPU (Dawn) has no ray-tracing API.
 
+## Growing the shipped list (Dec 28, 2026)
+
+`runtime/assets/pipeline/initial_pipeline_cache.db` holds the recipes (GX state, no compiled shaders) every PC builds behind "Preparing
+shaders" at its first start. A recipe it lacks costs a hitch the first time that PC draws it. When characters, vehicles, Mii outfits or
+the way our Characters & Vehicles page draws them change:
+
+    .\Launcher\Grow-PipelineList.ps1 -ExeDir <a test build's folder> -WorkDir <a new folder>
+
+It shows all 24 character cards standing, then on each of the 12 vehicles, the Mii outfits and battle (12 players, headless, about 12
+minutes), and adds what the list lacks. A game's own cache holds most recipes twice, differing only in bits the player's settings decide;
+the script leaves those out (434 of 485 rows on Dec 28; 52 were new). To add what a night of play met, run
+`Launcher\Merge-PipelineList.py` on a folder with a copy of that PC's `UserData\Cache\pipeline_cache.db` (and its `-wal`).
+
+Cost: about 20 ms of first start per recipe on an 8-core PC (4,340 builds in 36 to 51 s with no caches), next to nothing after that.
+A new aurora recipe version (`GXPipelineConfigVersion`) drops the whole list: collect it again.
+The fast build (`Build-Playtest.ps1`) copies only the exe: after a change to the list use `-Full`, or copy the file beside the exe.
+
 ## Per-pixel lighting flicker (B17, Dec 8, 2026)
 
 **Report:** Dec 8 playtest of 1fa0582, 1 player, 8x resolution, 8x MSAA, per-pixel lighting and both bloom options

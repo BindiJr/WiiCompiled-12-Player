@@ -297,6 +297,21 @@ Our options and buttons play the small light (`text_light_02`: the words in whit
 when moved onto, and OK's wide one (`text_light_01`) when A is pressed on them. Still different: the game's buttons have no
 light on a select, only their words' pulse.
 
-**Open: Screens to Characters skips 3 to 4 frames with 12 players (Dec 28, 2026; 1.1 with 8).** About 6 frames in, one draw pass on aurora's render worker takes 61 ms and the game waits 34 to 44 ms for it.
-Ruled out by timers: the archives (now read ahead), page code, layout, FitText, texture conversion and our model step. Shaders compiling isn't the whole of it: a run with none queued still skipped 3.4 frames.
-Next: time inside that pass (pipeline wait, texture upload, the driver's first draw). The timers: `notes/front-end-3/worker-timers.patch` (beside the repo, for aurora).
+**Screens to Characters at 12 players (4o20, Dec 28, 2026).** It skipped 3 to 7 frames the first time a PC showed a model. Timers inside
+the slow pass on aurora's render worker: 78.4 of its 78.7 ms (128.6 of 128.9 in another run) was a wait for one shader pipeline met for
+the first time. The models' small pictures wait on purpose: a draw left out would stay missing (B16). A PC met each model once; its own
+cache had it ready at the next start.
+Fix: the shipped shader list has them (2,172 to 2,224 recipes, about 100 more builds of 4,340 at the first start; doc 55, "Growing the
+shipped list"). Nothing waits on the page any more. Same pictures: the page's game layer and 8 frames of a 12-screen race are identical.
+
+| Longest gap, frames | Runs |
+|---|---|
+| Old list, no caches | 3.9, 4.0, 7.0 |
+| New list, the game's normal priority | 2.0, 2.1, 2.2 |
+| New list, below normal priority, busy PC | 2.1 to 2.8 (one 4.1) |
+
+**Left:** one dropped frame on this page with no pipeline wait (the other pages are at 1.1). A PC that has shown the models before has it
+too (1.9 to 3.6), though three early runs that evening had 1.1. Not named yet; the PC was busy with downloads, so time it on a quiet one.
+One collecting run (everyone's models at once, below normal priority, beside another game) went 211 frames between two drawn ones: the
+render worker's ends of frames took 200 to 300 ms, no pipeline waits. Its log doesn't say more.
+The timers: `notes/front-end-3/pipeline-wait-timers.patch` (beside the repo, for aurora).
