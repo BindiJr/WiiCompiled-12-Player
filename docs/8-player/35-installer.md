@@ -96,10 +96,11 @@ into upstream's `WiiCompiled` folder, where our game never looks, and would have
 | Mac data folder | `~/Library/Application Support/WiiCompiled` | `~/Library/Application Support/WiiCompiled12P` |
 | Linux data and install folder | `~/.local/share/WiiCompiled` | `~/.local/share/WiiCompiled12P` |
 | Linux menu entry | `wiicompiled-base.desktop` | `wiicompiled12p-base.desktop` |
+| Linux window id (`main.cpp`, and `StartupWMClass` in `DesktopEntry.cs`) | `wiicompiled-base` | `wiicompiled12p-base` |
 | Linux setup | `WiiCompiled-Setup-x86_64.AppImage` | `WiiCompiled12P-Setup-x86_64.AppImage` |
 
 The names live in `ProductIdentity.cs` (`MacAppName`), `Launcher/macos/publish-app.command` (`app_name`) and the setup
-scripts beside it. Still shared: the window id Linux desktops group windows by (`wiicompiled-base`, set in `main.cpp`).
+scripts beside it.
 
 ### Updates
 

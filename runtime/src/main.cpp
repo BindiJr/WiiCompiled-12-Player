@@ -1877,8 +1877,8 @@ int RuntimeMain(int argc, char** argv) {
         AuroraConfig auroraConfig = {};
         auroraConfig.appName = RuntimeProduct::Active().displayName.data();
 #if defined(__linux__)
-        SDL_SetHintWithPriority(SDL_HINT_APP_ID, RuntimeProduct::IsRetroRewind() ? "wiicompiled-retro-rewind"
-                                                                               : "wiicompiled-base",
+        SDL_SetHintWithPriority(SDL_HINT_APP_ID, RuntimeProduct::IsRetroRewind() ? "wiicompiled12p-retro-rewind"
+                                                                               : "wiicompiled12p-base",
                                 SDL_HINT_OVERRIDE);
         using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
         Surface icon(nullptr, SDL_DestroySurface);

@@ -30,7 +30,7 @@ internal static class DesktopEntry
             $"Name={displayName}\n" +
             $"Exec={exePath}\n" +
             $"Icon={Path.GetFullPath(iconPath)}\n" +
-            $"StartupWMClass=wiicompiled-{profile}\n" +
+            $"StartupWMClass=wiicompiled12p-{profile}\n" +
             "Categories=Game;\n" +
             "Terminal=false\n";
         File.WriteAllText(PathFor(profile), contents);

@@ -1111,7 +1111,11 @@ void DrawRumbleSettings() {
 // under a millisecond) is compared every few seconds with the joysticks SDL opened, and one SDL
 // didn't open is named in F10 and on the startup screen, pointing at the setting.
 bool g_directInputEnabled = RuntimeConfigFile::DirectInputEnabled();
+#if defined(__APPLE__)
+constexpr bool g_directInputAtLaunch = false; // (there is no DirectInput: the setting isn't shown and does nothing)
+#else
 const bool g_directInputAtLaunch = g_directInputEnabled;
+#endif
 bool g_directInputSaveFailed = false;
 
 std::vector<UnopenedController> g_unopenedControllers;
@@ -1145,10 +1149,15 @@ void UpdateUnopenedControllers() {
         const bool known = std::any_of(g_unopenedControllers.begin(), g_unopenedControllers.end(),
                                        [&](const UnopenedController& o) { return o.vendor == c.vendor && o.product == c.product; });
         if (!known) {
+#if defined(__APPLE__)
+            RT_LOG(RT_TAG_CONFIG) << "controller not opened: " << c.name << " (it may work by cable or Bluetooth instead)"
+                                  << std::endl;
+#else
             RT_LOG(RT_TAG_CONFIG) << "controller not opened: " << c.name << " ("
                                   << (g_directInputAtLaunch ? "DirectInput is on; SDL doesn't support it"
                                                             : "it may need F10 > Controls > Older controllers")
                                   << ")" << std::endl;
+#endif
         }
     }
     g_unopenedControllers = std::move(found);
@@ -1189,6 +1198,17 @@ void DrawWirelessBridgeSetting() {
     }
 }
 
+#if defined(__APPLE__)
+// Only the names: the DirectInput setting below is Windows'.
+void DrawUnopenedControllers() {
+    for (const UnopenedController& c : g_unopenedControllers) {
+        PushMenuTextWrap();
+        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.25f, 1.0f),
+                           "%s is connected but wasn't recognised. Try it by cable or Bluetooth instead.", c.name.c_str());
+        ImGui::PopTextWrapPos();
+    }
+}
+#else
 void DrawDirectInputSetting() {
     if (ImGui::Checkbox("Older controllers (DirectInput)", &g_directInputEnabled)) {
         g_directInputSaveFailed = !RuntimeConfigFile::SetDirectInputEnabled(g_directInputEnabled);
@@ -1218,6 +1238,7 @@ void DrawDirectInputSetting() {
         ImGui::PopTextWrapPos();
     }
 }
+#endif
 
 const char* TrickDirectionLabel(MotionTrick::Direction direction) {
     switch (direction) {
@@ -1559,10 +1580,14 @@ void DrawControllerSettings() {
     DrawWiiRemoteSetup();
     DrawRumbleSettings();
     DrawWirelessBridgeSetting();
+#if defined(__APPLE__)
+    DrawUnopenedControllers();
+#else
     if (ImGui::TreeNode("Advanced##controllers")) {
         DrawDirectInputSetting();
         ImGui::TreePop();
     }
+#endif
 }
 
 // Under "Mute game music while other music plays": what it sees now.

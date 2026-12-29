@@ -55,8 +55,8 @@ Read from code. **None of it is needed to start, play and judge the picture.**
 | | First run | Later |
 |---|---|---|
 | Only one copy | done | |
-| "Controller not opened" | done, but F10 > Controls still says "Turn on Older controllers", which does nothing on a Mac | text, in `settings_overlay.cpp` |
-| Core placement | no; macOS doesn't allow it anyway | maybe thread priorities (below), if 12 players stutter |
+| "Controller not opened" | done; F10 > Controls names the pad and hides the DirectInput setting | |
+| Core placement | no; macOS doesn't allow it anyway | see thread priority below |
 | Pico controller bridge | no; pads connect directly | only if Bluetooth can't hold enough pads |
 | Pacing by the Windows compositor | no; the display's own refresh paces it | look at the frame pacing numbers first |
 | Graphics memory reading | no; on 8 GB watch Activity Monitor instead | the number for the performance display |
@@ -83,7 +83,7 @@ Intel gets nothing extra beyond upstream's own checks.
 
 ### What we looked for in our code
 
-All read, not measured. Nothing found that is clearly wrong, so nothing was changed.
+All read, not measured. Nothing found that is clearly wrong; only the thread priority was changed.
 
 - **Order of writes between threads.** Data handed from one thread to another goes through a lock or a release/acquire
   pair: draw queue (`gx_worker.cpp`), staging buffers (`frame.cpp`), second window (`mirror.cpp`), window probe
@@ -97,8 +97,8 @@ All read, not measured. Nothing found that is clearly wrong, so nothing was chan
 - **Unaligned reads:** ours copy bytes. No packed structures.
 - **Waiting in place:** the draw thread's short spin (`CpuRelax`, `gx_worker.cpp`) has no pause instruction on ARM. Costs a
   little power.
-- **Thread priority:** no thread tells macOS it is urgent, so a busy Mac may move one to a slow core. First thing to try if
-  12 players stutter.
+- **Thread priority** (new): the game thread, GX worker, FIFO processor and render worker now ask macOS for its most urgent
+  class, so they stay on fast cores. Before, aurora's start-up call took the game thread out of those classes. Not measured.
 - **Decimals.** The translated game is built without the shortcuts that change results, on every system. The Mac's own
   sine, cosine and power functions may differ in the last digit, and ours use them for cameras and menus, partly written
   into the game's memory (`screens.part.h`). So a race recorded on a PC is not promised to replay the same on a Mac.
