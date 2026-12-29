@@ -228,16 +228,16 @@ launching. The backend itself is deliberately command-line only, Wheel Wizard is
 
 ### macOS
 
-Download `WiiCompiled-Setup.pkg` from this repository's Releases page and open it. The universal
+Download `WiiCompiled12P-Setup.pkg` from this repository's Releases page and open it. The universal
 package selects the appropriate bundled tools for the host architecture, supporting both Apple Silicon (`arm64`)
-and Intel (`x86_64`) Macs. It installs **WiiCompiled Setup** in Applications; open that app, choose
+and Intel (`x86_64`) Macs. It installs **WiiCompiled 12-Player Setup** in Applications; open that app, choose
 your clean PAL `RMCP01`, NTSC-U `RMCE01`, or NTSC-J `RMCJ01` disc image, and select either the base game or Retro Rewind. For Retro Rewind, choose the `RetroRewind6` folder
 or its parent folder.
 
 Setup verifies and extracts the image locally, then translates and compiles the native app on your
 Mac. On a first run it may ask macOS to install Xcode Command Line Tools; complete Apple's installer,
 then open Setup again. When the build completes, Setup asks for administrator approval once to install
-`WiiCompiled.app` (and, if selected, `RetroRewind.app`) in `/Applications`.
+`WiiCompiled 12-Player.app` (and, if selected, `RetroRewind 12-Player.app`) in `/Applications`.
 
 Setup opens Terminal while it works, so the extraction and build progress—and any error that needs
 reporting—remain visible.

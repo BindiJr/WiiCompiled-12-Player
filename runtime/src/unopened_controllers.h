@@ -1,6 +1,6 @@
 #pragma once
-// HID gamepads and joysticks Windows lists that SDL has no joystick for (F10 > Controls and the startup
-// screen name them). Moved out of settings_overlay.cpp (doc 79 C4); Windows only, empty elsewhere.
+// HID gamepads and joysticks Windows or macOS lists that SDL has no joystick for (F10 > Controls and the startup
+// screen name them). Moved out of settings_overlay.cpp (doc 79 C4); empty on Linux.
 #include <cstdint>
 #include <string>
 #include <vector>

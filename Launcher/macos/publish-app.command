@@ -7,7 +7,8 @@ usage() {
     cat <<'EOF'
 Usage: publish-app.command --build-dir DIR --product {WiiCompiled|RetroRewind} --output-dir DIR [options]
 
-Copies a locally built product and its runtime assets into OUTPUT-DIR/<product>.app.
+Copies a locally built product and its runtime assets into OUTPUT-DIR, as
+'WiiCompiled 12-Player.app' or 'RetroRewind 12-Player.app'.
 It bundles non-system dylibs, rewrites their install names, and ad-hoc signs the
 result. This is suitable for local use; a release must replace ad-hoc signing
 with the project's Developer ID signing and notarization process.
@@ -43,7 +44,10 @@ icon="$script_dir/../../runtime/resources/$product.icns"
 
 [[ -n "$output_dir" ]] || fail '--output-dir is required'
 mkdir -p "$output_dir"
-destination="$output_dir/$product.app"
+# Named and identified apart from upstream's apps, so both can sit in one Applications folder. The
+# executable inside keeps the product's name. Setup.Linux (ProductIdentity.MacAppName) and setup.command use the same names.
+app_name="$product 12-Player"
+destination="$output_dir/$app_name.app"
 publication="$output_dir/.$product.publish"
 [[ ! -L "$publication" ]] || fail "invalid publication directory: $publication"
 mkdir -p "$publication"
@@ -71,7 +75,7 @@ int main(int argc, char **argv) {
 }
 EOF
 
-app="$stage/$product.app"
+app="$stage/$app_name.app"
 macos="$app/Contents/MacOS"
 frameworks="$app/Contents/Frameworks"
 resources="$app/Contents/Resources"
@@ -82,10 +86,10 @@ cat > "$app/Contents/Info.plist" <<EOF
 <plist version="1.0"><dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleExecutable</key><string>$product</string>
-  <key>CFBundleIdentifier</key><string>org.wiicompiled.$product</string>
+  <key>CFBundleIdentifier</key><string>org.wiicompiled12p.$product</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleIconFile</key><string>$product.icns</string>
-  <key>CFBundleName</key><string>$product</string>
+  <key>CFBundleName</key><string>$app_name</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundleVersion</key><string>1</string>

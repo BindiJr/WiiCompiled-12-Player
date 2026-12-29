@@ -346,6 +346,19 @@ struct State {
 };
 State g;
 
+// The processor's own running counter, the cheapest clock there is; Report turns its ticks into ms.
+inline uint64_t ReadCpuTicks() {
+#if defined(__x86_64__)
+    return __builtin_ia32_rdtsc();
+#elif defined(__aarch64__)
+    uint64_t ticks; // (the timer every ARM process may read: 24 MHz on an M2, so one step is about 42 ns)
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(ticks));
+    return ticks;
+#else
+    return static_cast<uint64_t>(Clock::now().time_since_epoch().count());
+#endif
+}
+
 // MKW_DRAW_REPLAY_PROFILE=1: where a replay's time goes, by kind of op (time-stamp counter).
 enum ProfileSlot { kProfFifo, kProfClosure, kProfSetArray, kProfDisplayList, kProfMtxIndx, kProfMtxImm, kProfTexObj,
                    kProfLight, kProfVerbatim, kProfRestore, kProfFog, kProfTexSrt, kProfEnvMtx, kProfSlotCount };
@@ -365,10 +378,10 @@ bool Profiling() {
     return on;
 }
 struct Prof {
-    explicit Prof(ProfileSlot slot) : m_slot(slot), m_start(Profiling() ? __builtin_ia32_rdtsc() : 0) {}
+    explicit Prof(ProfileSlot slot) : m_slot(slot), m_start(Profiling() ? ReadCpuTicks() : 0) {}
     ~Prof() {
         if (m_start != 0) {
-            g_profTicks[m_slot] += __builtin_ia32_rdtsc() - m_start;
+            g_profTicks[m_slot] += ReadCpuTicks() - m_start;
             ++g_profCount[m_slot];
         }
     }
@@ -824,10 +837,10 @@ bool ClassifyBurst(const uint8_t* p, size_t n, std::vector<uint32_t>& spans) {
 // per burst a count, then that many offset/length pairs).
 void CompileBody(Recording& rec);
 void Compile(Recording& rec) {
-    const uint64_t start = __builtin_ia32_rdtsc();
+    const uint64_t start = ReadCpuTicks();
     CompileBody(rec);
     ++g.counts[kCompiles];
-    g.ticks[kCompiles] += __builtin_ia32_rdtsc() - start;
+    g.ticks[kCompiles] += ReadCpuTicks() - start;
 }
 void CompileBody(Recording& rec) {
     rec.compiled = true;
@@ -1393,7 +1406,7 @@ void Original(CpuContext* ctx) { MKW_GUEST_NEXT(80069000)(ctx); }
 
 // The wrapper's own timers read the time-stamp counter (two clock reads per draw cost more than the
 // rest of its bookkeeping).
-uint64_t Ticks() { return __builtin_ia32_rdtsc(); }
+uint64_t Ticks() { return ReadCpuTicks(); }
 void Count(Counter c, uint64_t since) {
     ++g.counts[c];
     g.ticks[c] += Ticks() - since;
@@ -1562,7 +1575,7 @@ void RecordedDraw(CpuContext* ctx, Recording& rec, const Args& now, bool survey)
 void Report() {
     const double f = g.framesWithDraws;
     // Ticks to ms, from the time since the last report (the first one: since the first frame).
-    const uint64_t tsc = __builtin_ia32_rdtsc();
+    const uint64_t tsc = ReadCpuTicks();
     const double msPerTick = g_profStartTsc != 0 ? Ms(g_profStartTime) / static_cast<double>(tsc - g_profStartTsc) : 0.0;
     g_profStartTsc = tsc;
     g_profStartTime = Clock::now();
@@ -1675,7 +1688,7 @@ void DrawReplayEndFrame() {
     g.poolUsed = 0;
     ++g.frameNo;
     if (g_profStartTsc == 0) {
-        g_profStartTsc = __builtin_ia32_rdtsc();
+        g_profStartTsc = ReadCpuTicks();
         g_profStartTime = Clock::now();
     }
     if (!g.drewThisFrame) {

@@ -45,7 +45,8 @@ Table TableFor(GuestRegion::Id region) {
 // DVDInit runs (the game loads StaticR from the disc again later). So REL hooks are hashed from the embedded
 // image the build translated (generate-data-init's blob), and DOL hooks from guest memory. Weak: test
 // executables that link the runtime without the generated data sections still link (the REL rows then read
-// as unreadable).
+// as unreadable). On a Mac the linker wants the symbol all the same; the game always has it, and no test links
+// this file.
 constexpr uint32_t kMaxRelImageBytes = 0x01000000u;
 
 } // namespace

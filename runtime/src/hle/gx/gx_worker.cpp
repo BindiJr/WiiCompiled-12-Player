@@ -25,6 +25,8 @@ void NoteInlineCaller(void* returnAddress);
 
 #if defined(_WIN32)
 #include <windows.h>
+#elif defined(__APPLE__)
+#include <pthread/qos.h>
 #endif
 #if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
@@ -285,6 +287,8 @@ void WorkerMain() {
     AuroraSetGxProducerThread();
 #if defined(_WIN32)
     SetThreadDescription(GetCurrentThread(), L"GX worker");
+#elif defined(__APPLE__)
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0); // a fast core: each frame waits for this
 #endif
     // Start() allocates the ring before creating this thread and never replaces it. Reading it once
     // keeps the worker off the producer's line, which the game thread writes on every FIFO write.

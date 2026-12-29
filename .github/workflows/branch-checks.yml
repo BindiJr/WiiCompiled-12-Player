@@ -6,10 +6,15 @@ name: Branch checks (12-player)
 # build.yml already runs on every pull request (the translator tests, the recompilation job with these platform
 # tests, and the Linux/macOS platform tests), so pull requests are left to it. package.yml builds the installer on
 # these same pushes; that isn't repeated here.
+# The Mac and Linux jobs run for the Mac work's branch, w/mac-build, and when started by hand (docs/8-player/126-mac-version.md).
+# They compile our own code only: the translated game never goes to GitHub, and these jobs keep no artifact and no cache.
+# Pushes use GitHub's Intel Macs: on Dec 29, 2026 no Apple Silicon machine was to be had. A run started by hand also asks
+# for Apple Silicon. annotate-errors.py puts a failed step's errors in the run's annotations, readable without signing in.
 on:
   push:
     branches:
       - eight-player-split-screen
+      - w/mac-build
     paths-ignore:
       - 'docs/**'
       - '**.md'
@@ -58,11 +63,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   # The same tests on Linux (doc 79, A6): the fork is developed on Windows only, so this is how a portability
-  # break shows up. Manual for now (Actions > Branch checks > Run workflow): the fork has never been compiled on
-  # Linux, so the first runs are expected to find missing includes; make it a push check once it is green.
+  # break shows up. The Linux jobs passed on their first run (Dec 29, 2026); the Mac
+  # ones haven't run yet. Make them push checks for the main branch once both are green.
   platform_tests_linux:
-    name: Host platform tests (Linux, manual)
-    if: github.event_name == 'workflow_dispatch'
+    name: Host platform tests (Linux)
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/w/mac-build'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -72,15 +77,198 @@ jobs:
           submodules: recursive  # the GX shadow test includes aurora headers
 
       - name: Configure without graphics dependencies or game assets
+        id: configure
         run: >-
+          python3 .github/scripts/annotate-errors.py
           cmake -S runtime -B build-platform -G Ninja
           -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
           -DMKW_BUILD_PRODUCTS=OFF -DMKW_PLATFORM_TESTS_ONLY=ON
 
-      - name: Build and run host-platform tests
+      # -k 0: every error in one run, and the tests that did build still run.
+      - name: Build host-platform tests
+        run: python3 .github/scripts/annotate-errors.py cmake --build build-platform --parallel 4 -- -k 0
+
+      - name: Run host-platform tests
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        run: python3 .github/scripts/annotate-errors.py ctest --test-dir build-platform --output-on-failure
+
+  platform_tests_macos:
+    name: Host platform tests (${{ matrix.runner }})
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/w/mac-build'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["macos-15-intel", "macos-15"]' || '["macos-15-intel"]') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Configure without graphics dependencies or game assets
+        id: configure
         run: |
-          cmake --build build-platform --parallel 4
-          ctest --test-dir build-platform --output-on-failure
+          python3 .github/scripts/annotate-errors.py \
+            cmake -S runtime -B build-platform -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DMKW_BUILD_PRODUCTS=OFF -DMKW_PLATFORM_TESTS_ONLY=ON
+
+      - name: Build host-platform tests
+        run: python3 .github/scripts/annotate-errors.py cmake --build build-platform --parallel "$(sysctl -n hw.ncpu)" -- -k 0
+
+      - name: Run host-platform tests
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        run: python3 .github/scripts/annotate-errors.py ctest --test-dir build-platform --output-on-failure
+
+  # Everything of ours that goes into the game, compiled as the game compiles it, without the game: the runtime and
+  # aurora with its libraries. What is left out is the translated code and the final link. Always for arm64, on the Intel
+  # machine too: Dawn's download, SDL and the other libraries go by CMAKE_OSX_ARCHITECTURES, only -mcpu=native doesn't.
+  runtime_compile_macos:
+    name: Compile the runtime for Apple Silicon (${{ matrix.runner }})
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/w/mac-build'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["macos-15-intel", "macos-15"]' || '["macos-15-intel"]') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: No game files in the checkout
+        run: |
+          if [[ -n "$(git ls-files generated Assets '*.dol' '*.rel' '*.szs' '*.pul' '*.iso' '*.wbfs' '*.rvz')" ]]; then
+            echo '::error::Game files are in the checkout'
+            exit 1
+          fi
+
+      - name: Configure as local-build-macos.command does, without the game
+        id: configure
+        run: |
+          xcrun clang++ --version
+          python3 .github/scripts/annotate-errors.py \
+            cmake -S runtime -B build-macos -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER="$(xcrun -f clang)" -DCMAKE_CXX_COMPILER="$(xcrun -f clang++)" \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+            -DCMAKE_OSX_SYSROOT="$(xcrun --show-sdk-path)" -DAURORA_SDL3_PROVIDER=vendor \
+            -DMKW_AARCH64_CPU=${{ matrix.runner == 'macos-15-intel' && 'apple-m2' || 'native' }} \
+            -DMKW_BUILD_PRODUCTS=OFF -DMKW_BUILD_PLATFORM_TESTS=OFF
+
+      - name: Compile aurora
+        run: >-
+          python3 .github/scripts/annotate-errors.py cmake --build build-macos --parallel "$(sysctl -n hw.ncpu)" --target
+          aurora_core aurora_gx aurora_pad aurora_si aurora_mtx aurora_vi -- -k 0
+
+      - name: Compile the runtime as the game does
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        run: python3 .github/scripts/annotate-errors.py cmake --build build-macos --parallel "$(sysctl -n hw.ncpu)" --target mkw_native_compile -- -k 0
+
+      # Upstream's own check: each file alone, which also finds includes that only a neighbour brings in.
+      - name: Compile each runtime file alone
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        run: python3 .github/scripts/annotate-errors.py cmake --build build-macos --parallel "$(sysctl -n hw.ncpu)" --target mkw_macos_native_compile -- -k 0
+
+      # (CompilerId*: CMake's own probe files, made for the machine it runs on.)
+      - name: Everything compiled is for arm64
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        run: |
+          total=0; wrong=0
+          while IFS= read -r file; do
+            total=$((total + 1))
+            archs=$(lipo -archs "$file" 2>&1) || true
+            if [[ "${archs%% }" != arm64 ]]; then
+              wrong=$((wrong + 1))
+              if (( wrong <= 9 )); then echo "::error::$file is for '$archs', not arm64"; fi
+            fi
+          done < <(find build-macos -type f -not -path '*/CompilerId*' \( -name '*.o' -o -name 'libwebgpu_dawn*.a' -o -name 'libwebgpu_dawn*.dylib' \))
+          echo "::notice::$total compiled files looked at, $wrong not for arm64"
+          if (( total == 0 )); then echo '::error::Nothing was compiled'; fi
+          (( total > 0 && wrong == 0 ))
+
+  runtime_compile_linux:
+    name: Compile the runtime (Linux)
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/w/mac-build'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: No game files in the checkout
+        run: |
+          if [[ -n "$(git ls-files generated Assets '*.dol' '*.rel' '*.szs' '*.pul' '*.iso' '*.wbfs' '*.rvz')" ]]; then
+            echo '::error::Game files are in the checkout'
+            exit 1
+          fi
+
+      # SDL's own needs, from package.yml's AppImage job.
+      - name: Install SDL's build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config libasound2-dev libpulse-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+            libxkbcommon-dev libdrm-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev libegl1-mesa-dev \
+            libdbus-1-dev libudev-dev libusb-1.0-0-dev libwayland-dev libdecor-0-dev
+
+      - name: Configure without the game
+        id: configure
+        run: >-
+          python3 .github/scripts/annotate-errors.py
+          cmake -S runtime -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DAURORA_SDL3_PROVIDER=vendor
+          -DMKW_BUILD_PRODUCTS=OFF -DMKW_BUILD_PLATFORM_TESTS=OFF
+
+      - name: Compile aurora
+        run: >-
+          python3 .github/scripts/annotate-errors.py cmake --build build-linux --parallel 4 --target
+          aurora_core aurora_gx aurora_pad aurora_si aurora_mtx aurora_vi -- -k 0
+
+      - name: Compile the runtime as the game does
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        run: python3 .github/scripts/annotate-errors.py cmake --build build-linux --parallel 4 --target mkw_native_compile -- -k 0
+
+  # What the MacBook build leans on besides the compiler: disc extraction and turning the program into an app.
+  mac_setup_scripts:
+    name: Mac setup scripts (${{ matrix.runner }})
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/w/mac-build'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["macos-15-intel", "macos-15"]' || '["macos-15-intel"]') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Test Unix disc extraction
+        run: python3 .github/scripts/annotate-errors.py dotnet test translator/tests/Translator.Tests -c Release --filter FullyQualifiedName~DiscExtractionTests
+
+      - name: Test macOS app packaging
+        if: ${{ !cancelled() }}
+        run: python3 .github/scripts/annotate-errors.py bash Launcher/macos/test-publish-app.command
+
+      - name: Test the macOS setup script
+        if: ${{ !cancelled() }}
+        run: python3 .github/scripts/annotate-errors.py python3 Launcher/macos/test-setup-run.py
+
+      # Only that the Mac's own, old bash can read it: a build needs the game, which is never here.
+      - name: Read the first-run script
+        if: ${{ !cancelled() }}
+        run: /bin/bash -n Launcher/macos/first-run.command && /bin/bash Launcher/macos/first-run.command --help
 
   translator:
     name: Translator (build + test)

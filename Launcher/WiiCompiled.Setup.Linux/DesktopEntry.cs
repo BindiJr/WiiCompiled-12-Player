@@ -11,7 +11,7 @@ internal static class DesktopEntry
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "applications");
 
     private static string PathFor(string profile) =>
-        Path.Combine(ApplicationsDirectory, $"wiicompiled-{profile}.desktop");
+        Path.Combine(ApplicationsDirectory, $"wiicompiled12p-{profile}.desktop"); // (not upstream's wiicompiled-*: both can be installed)
 
     public static void Create(string profile, string displayName, string exePath, string iconPath)
     {
@@ -30,7 +30,7 @@ internal static class DesktopEntry
             $"Name={displayName}\n" +
             $"Exec={exePath}\n" +
             $"Icon={Path.GetFullPath(iconPath)}\n" +
-            $"StartupWMClass=wiicompiled-{profile}\n" +
+            $"StartupWMClass=wiicompiled12p-{profile}\n" +
             "Categories=Game;\n" +
             "Terminal=false\n";
         File.WriteAllText(PathFor(profile), contents);
