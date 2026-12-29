@@ -18,6 +18,7 @@
 // - Races with 5-12 players, and any race started from our own pages. The game's own menus' races are the game's.
 // Kill switch MKW_RACE_RECONNECT_COUNT=0: no count, and players 5-12's window closes as soon as their controller is there.
 
+void FrameCaptureNamed(const char* name); // frame_capture.cpp
 namespace front_end {
 bool RaceRunning(); // menu_front_end.part.h: the race was started from our pages
 }
@@ -90,6 +91,24 @@ void NumberSound(CpuContext* ctx, uint32_t number) {
     *ctx = saved;
 }
 
+// Checks (MKW_CAPTURE_DIR): pictures at the moments themselves, as drawn frames have no fixed place in a race's updates.
+void RecountPicture(const char* name) {
+    if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+        FrameCaptureNamed(name);
+    }
+}
+void RecountWindowPictures() {
+    static uint32_t s_back = 0;
+    if (g_recount.waited == 60) {
+        RecountPicture("race-back-lost");
+    }
+    const bool lost = std::any_of(g_extraPads.begin(), g_extraPads.end(), [](const ExtraPad& p) { return p.disconnected; });
+    s_back = lost || g_recount.waited < 60 ? 0 : s_back + 1;
+    if (s_back == 40) {
+        RecountPicture("race-back-there");
+    }
+}
+
 // Every update of the race's section, after SectionPad::Update and before Section::UpdateSystemPages, which opens and
 // closes the window and then works out from the bytes above whether the race steps.
 void RaceRecountTick(CpuContext* ctx) {
@@ -121,6 +140,7 @@ void RaceRecountTick(CpuContext* ctx) {
     }
     if (g_recount.state == State::Window) {
         if (window) {
+            RecountWindowPictures();
             if (g_recount.count) {
                 Memory::Write8(section + kSectionPaused, 1);
             }
@@ -147,6 +167,8 @@ void RaceRecountTick(CpuContext* ctx) {
         RT_LOGF("pads", "race: count %u, race timer %u%c", 3 - number, Memory::Read32(raceinfo.Address() + 0x20), 10);
     } else if (at == kSoundAfter) {
         NumberSound(ctx, number);
+        static constexpr const char* kPictures[] = {"race-back-3", "race-back-2", "race-back-1", "race-back-go"};
+        RecountPicture(kPictures[number]);
         if (number == 3) {
             Memory::Write8(section + kSectionPaused, 0);
             Memory::Write8(section + kSectionNoInput, 0);
