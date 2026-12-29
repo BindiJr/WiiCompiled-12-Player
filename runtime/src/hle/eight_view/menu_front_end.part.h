@@ -3204,6 +3204,7 @@ float GameFade() {
     return IsGuestPointer(fader) ? static_cast<float>(Memory::Read8(fader + 19)) / 255.0f : 0.0f;
 }
 float Cover() { return CoverOn() ? GameFade() : 0.0f; }
+bool RaceRunning() { return FrontEndOn() && g_fe.racing; }
 void Start() { g_fe.startWanted = true; }
 uint32_t& Players() { return g_fe.players; }
 uint32_t& Tvs() { return g_fe.tvs; }

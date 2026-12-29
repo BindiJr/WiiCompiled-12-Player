@@ -264,9 +264,9 @@ void SetReconnectIcon(CpuContext* ctx, uint32_t page) {
         }
         break;
     }
-    static bool s_logged = false;
-    if (!s_logged) {
-        s_logged = true;
+    static uint32_t s_logged = 0; // (once a player)
+    if ((s_logged >> player & 1u) == 0) {
+        s_logged |= 1u << player;
         RT_LOGF("eight-view", "reconnect screen: player %u's grid icon%c", player + 1, 10);
     }
 }

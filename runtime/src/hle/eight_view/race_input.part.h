@@ -413,6 +413,15 @@ bool TestPadThere(uint32_t pad, bool there) {
     return s_on && pad == TestDropPad() ? !TestPadDropped(pad) : there;
 }
 
+// (That pad has no buttons: its A comes 2 s after it is back.)
+namespace {
+std::chrono::steady_clock::time_point g_testDropAt{};
+bool TestDropPadPressesA(uint32_t pad) {
+    return TestPadThere(pad, false) && g_testDropAt != std::chrono::steady_clock::time_point{} &&
+           std::chrono::steady_clock::now() - g_testDropAt > std::chrono::seconds(10);
+}
+} // namespace
+
 // Test switch MKW_TEST_PAD_START=N: pad 5 presses Start N seconds into the race (the pause menu as
 // menu player 5).
 bool TestPadStart(uint32_t pad) {
@@ -434,7 +443,7 @@ bool TestPadDropped(uint32_t pad) {
         const char* v = EnvSwitches::Get("MKW_TEST_PAD_DROP");
         return v != nullptr ? static_cast<uint32_t>(std::strtoul(v, nullptr, 10)) : 0u;
     }();
-    static std::chrono::steady_clock::time_point s_since{};
+    std::chrono::steady_clock::time_point& s_since = g_testDropAt;
     static bool s_started = false;
     if (s_after == 0 || pad != TestDropPad()) {
         return false;
@@ -571,7 +580,7 @@ void InputManagerUpdateBody(CpuContext* ctx) {
         // Only "no controller" counts: other errors (not ready, transfer) are momentary.
         // The one "pad present" rule (eight_view_pads.h: gone after a few updates in a row without it).
         // A race file playing back decides instead (race_determinism.cpp: the recorded racers on a pad).
-        UpdateExtraPadDriver(g_extraPads[i],
+        UpdateExtraPadDriver(g_extraPads[i], i,
                              RaceReplayPadThere(g_extraPads[i].racer, TestPadThere(i, EightViewPads::Present(i))));
         // Start pauses the race, as on pads 1-4 (opened in the HUD's own update, see below).
         const bool start = mkw::input::GcnController(pad.controller).Status().Buttons().Has(

@@ -35,7 +35,8 @@ size_t g_windowMapPanes = 0;
 uint32_t SpotAddress(uint32_t pane, uint8_t kind, uint8_t index) {
     if (kind == 2) {
         const uint32_t vtx = EightViewVtxColourOffset(pane);
-        return vtx != 0 ? pane + vtx + index * 4u : 0u;
+        // (A text pane, +0xDC, has two colours, top and bottom; its font pointer and font size come after them.)
+        return vtx != 0 && (vtx != 0xDC || index < 2) ? pane + vtx + index * 4u : 0u;
     }
     const uint32_t mat = Memory::Read32(pane + kPaneMaterial);
     if (!IsGuestPointer(mat)) {
