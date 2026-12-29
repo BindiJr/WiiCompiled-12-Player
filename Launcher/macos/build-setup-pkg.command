@@ -59,8 +59,10 @@ if [[ "$version_supplied" == false ]]; then
         fi
     fi
 fi
-[[ "$version" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || fail '--version must contain one to three period-separated integers'
-IFS=. read -r version_major version_minor version_patch <<< "$version"
+[[ "$version" =~ ^[0-9]+(\.[0-9]+){0,2}(-[0-9A-Za-z.]+)?$ ]] || fail '--version must contain one to three period-separated integers, with an optional suffix such as -12p.2'
+# Apple's own version fields take numbers only; the suffix stays in the workspace and .run versions.
+numeric_version=${version%%-*}
+IFS=. read -r version_major version_minor version_patch <<< "$numeric_version"
 short_version="$version_major.${version_minor:-0}.${version_patch:-0}"
 for tool in pkgbuild productbuild ditto codesign lipo; do command -v "$tool" >/dev/null || fail "required macOS tool unavailable: $tool"; done
 for tool_path in "$nodtool_arm64" "$nodtool_x86_64" "$translator_arm64" "$translator_x86_64" "$setup_arm64" "$setup_x86_64" "$ninja_arm64" "$ninja_x86_64"; do [[ -x "$tool_path" ]] || fail 'each architecture-specific tool must name an executable'; done
@@ -109,7 +111,7 @@ run_for_arch "$host_arch" '--cmake-root/bin/cmake' "$cmake_root/bin/cmake" --ver
 workspace=$(cd "$workspace" && pwd); output=$(cd "$(dirname "$output")" && pwd)/$(basename "$output")
 stage=$(mktemp -d "${TMPDIR:-/tmp}/wiicompiled-pkg.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
-app="$stage/root/Applications/WiiCompiled Setup.app"
+app="$stage/root/Applications/WiiCompiled 12-Player Setup.app"
 resources="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$resources/tools"
 cat > "$app/Contents/Info.plist" <<EOF
@@ -117,11 +119,11 @@ cat > "$app/Contents/Info.plist" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>WiiCompiledSetup</string>
-<key>CFBundleIdentifier</key><string>org.wiicompiled.setup</string>
-<key>CFBundleName</key><string>WiiCompiled Setup</string>
+<key>CFBundleIdentifier</key><string>org.wiicompiled12p.setup</string>
+<key>CFBundleName</key><string>WiiCompiled 12-Player Setup</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$short_version</string>
-<key>CFBundleVersion</key><string>$version</string>
+<key>CFBundleVersion</key><string>$numeric_version</string>
 <key>LSMinimumSystemVersion</key><string>12.0</string>
 </dict></plist>
 EOF
@@ -229,6 +231,6 @@ if [[ -n "$run_output" ]]; then
     printf 'Created self-extracting setup: %s\n' "$run_output"
 fi
 pkg="$stage/WiiCompiled-Setup-unsigned.pkg"
-DITTONORSRC=1 COPYFILE_DISABLE=1 pkgbuild --root "$stage/root" --identifier org.wiicompiled.setup --version "$version" --install-location / "$pkg"
+DITTONORSRC=1 COPYFILE_DISABLE=1 pkgbuild --root "$stage/root" --identifier org.wiicompiled12p.setup --version "$numeric_version" --install-location / "$pkg"
 if [[ -n "$identity" ]]; then productbuild --sign "$identity" --package "$pkg" "$output"; else ditto "$pkg" "$output"; fi
 printf 'Created game-code-free package: %s\n' "$output"

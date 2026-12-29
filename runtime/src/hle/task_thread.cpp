@@ -6,7 +6,6 @@
 #include "hle/mkw/guest_addresses.h"
 #include "env_switches.h"
 #include "guest_function_imports.h"
-#include "task_queue_idle.h"
 
 #include <chrono>
 
@@ -14,6 +13,8 @@ namespace {
 
 constexpr uint32_t kTaskMessageQueueOffset = 0x0Cu;
 constexpr uint32_t kTaskCurrentJobOffset = 0x48u;
+constexpr uint32_t kTaskJobsOffset = 0x4Cu;
+constexpr uint32_t kTaskJobCountOffset = 0x50u;
 constexpr uint32_t kTaskDoneQueueOffset = 0x54u;
 
 constexpr uint32_t kJobCallbackOffset = 0x00u;
@@ -119,6 +120,21 @@ uint32_t RunMovieManagerPrepareAsync(uint32_t manager, CpuContext* cpu)
     return prepareResult;
 }
 
+void SendTaskDone(uint32_t taskThread, uint32_t token, CpuContext* cpu)
+{
+    if (!Memory::Contains(taskThread + kTaskDoneQueueOffset, 4)) {
+        return;
+    }
+    const uint32_t doneQueue = Memory::Read32(taskThread + kTaskDoneQueueOffset);
+    if (doneQueue != 0) {
+        CpuContextScope scope(cpu);
+        cpu->gpr[3] = doneQueue;
+        cpu->gpr[4] = token;
+        cpu->gpr[5] = 0; // OS_MESSAGE_NOBLOCK
+        InvokeIndirectCpu(MKW_ADDR(kOsSendMessage), cpu);
+    }
+}
+
 void ClearTaskJob(uint32_t taskThread, uint32_t job)
 {
     if (job == 0 || !Memory::Contains(job, kJobSize)) {
@@ -197,16 +213,7 @@ extern "C" void TaskThread_run_HLE_80242d7c(CpuContext* ctx) {
                 InvokeIndirectCpu(onDone, cpu);
             }
 
-            if (Memory::Contains(taskThread + kTaskDoneQueueOffset, 4)) {
-                const uint32_t doneQueue = Memory::Read32(taskThread + kTaskDoneQueueOffset);
-                if (doneQueue != 0) {
-                    CpuContextScope scope(cpu);
-                    cpu->gpr[3] = doneQueue;
-                    cpu->gpr[4] = token;
-                    cpu->gpr[5] = 0; // OS_MESSAGE_NOBLOCK
-                    InvokeIndirectCpu(MKW_ADDR(kOsSendMessage), cpu);
-                }
-            }
+            SendTaskDone(taskThread, token, cpu);
         }
 
         ClearTaskJob(taskThread, job);
@@ -218,10 +225,9 @@ PPC_NATIVE_OVERRIDE_VOID(80242D7C, TaskThread_run_HLE_80242d7c, (CpuContext* ctx
 // The game queues each archive or disc file on a worker thread and draws frames until the queue is empty, so a file
 // that takes under a millisecond still costs a frame (a 12-player VS race loads about 27, one after the other).
 // Doing the load at the request leaves the queue empty, and the caller's wait loop ends at once.
-// From patchzyy/Wiicompiled pull requests #518 (ArchiveMgr::LoadArchiveAsync, 80540038) and #511
-// (System::LoadDvdFile's worker, 8000B53C), both by veygax: one hook for the two of them here. Ours: the switch, the
-// log, the queue is used as before when it holds other work (the order stays the game's), and the thread's done queue,
-// which the archive loader has, gets its message as from the worker.
+// Upstream's version (#511 and #518 as merged, veygax and patchzyy): one hook for System::LoadDvdFile's worker
+// (8000B53C) and ArchiveMgr::LoadArchiveAsync (80540038). A thread with other work keeps the game's order, and its done
+// queue gets the message the worker would send. Ours: the switch and the log.
 // On by default (Dec 27, 2026: 24 kart archives in 10 ms, not 383, at 12 screens); MKW_SYNC_LOADS=0 turns it off. MKW_LOAD_LOG=1 logs every such request, on or off.
 namespace {
 
@@ -249,21 +255,14 @@ double LoadNowMs()
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s_start).count();
 }
 
-bool TaskThreadIdle(uint32_t taskThread)
-{
-    return task_queue::Idle(
-        taskThread, [](uint32_t address) { return Memory::Read32(address); },
-        [](uint32_t address, uint32_t size) { return Memory::Contains(address, size); });
-}
-
 // Why a request was queued, for the log: the done queue, and the first job slot still taken.
 void LogQueued(const char* kind, uint32_t arg, uint32_t taskThread)
 {
-    const uint32_t jobs = Memory::Read32(taskThread + task_queue::kJobsOffset);
-    const uint32_t count = Memory::Read32(taskThread + task_queue::kJobCountOffset);
+    const uint32_t jobs = Memory::Read32(taskThread + kTaskJobsOffset);
+    const uint32_t count = Memory::Read32(taskThread + kTaskJobCountOffset);
     uint32_t taken = 0, first = count, callback = 0;
     for (uint32_t i = 0; i < count && i < 64; ++i) {
-        const uint32_t cb = Memory::Read32(jobs + i * task_queue::kJobSize + task_queue::kJobCallbackOffset);
+        const uint32_t cb = Memory::Read32(jobs + i * kJobSize + kJobCallbackOffset);
         if (cb != 0) {
             if (taken++ == 0) {
                 first = i;
@@ -272,7 +271,7 @@ void LogQueued(const char* kind, uint32_t arg, uint32_t taskThread)
         }
     }
     RT_LOGF(RT_TAG_HLE, "load: %s %u queued at %.2f ms (thread %08X, done queue %08X, %u of %u jobs taken, first %u: %08X)\n",
-            kind, arg, LoadNowMs(), taskThread, Memory::Read32(taskThread + task_queue::kDoneQueueOffset), taken, count,
+            kind, arg, LoadNowMs(), taskThread, Memory::Read32(taskThread + kTaskDoneQueueOffset), taken, count,
             first, callback);
 }
 
@@ -281,45 +280,39 @@ void LogQueued(const char* kind, uint32_t arg, uint32_t taskThread)
 // EGG::TaskThread::Request(taskThread, callback, arg, token): 1 when the job was taken.
 extern "C" void TaskThread_Request_80242c18(CpuContext* ctx)
 {
-    static const uint32_t s_loadArchive = MKW_GADDR(80540038); // ArchiveMgr::LoadArchiveAsync(source)
-    static const uint32_t s_loadDvdFile = MKW_GADDR(8000B53C); // System::LoadDvdFile's worker
     // A mod with a Request of its own keeps it.
     static const bool s_modRequest = GuestFunctions::NextTranslation(MKW_GADDR(80242C18)) !=
                                      GuestFunctions::BaseTranslation(MKW_GADDR(80242C18));
+    const uint32_t thread = ctx->gpr[3];
     const uint32_t callback = ctx->gpr[4];
-    if (callback != s_loadArchive && callback != s_loadDvdFile) {
-        MKW_GUEST_NEXT(80242C18)(ctx);
-        return;
-    }
-    const uint32_t taskThread = ctx->gpr[3];
     const uint32_t arg = ctx->gpr[5];
     const uint32_t token = ctx->gpr[6];
-    const char* const kind = callback == s_loadArchive ? "archive" : "disc file";
-    if (!SyncLoadsOn() || s_modRequest || !TaskThreadIdle(ctx->gpr[3])) {
-        if (LoadLogOn()) {
-            LogQueued(kind, arg, ctx->gpr[3]);
+    const bool isArchive = callback == MKW_GADDR(80540038);
+    const bool isLoad = isArchive || callback == MKW_GADDR(8000B53C);
+    const char* const kind = isArchive ? "archive" : "disc file";
+    if (isLoad && SyncLoadsOn() && !s_modRequest) {
+        InvokeIndirectCpu(MKW_GADDR(80242C98), ctx); // TaskThread::IsTaskExist
+        if (ctx->gpr[3] == 0) {
+            const double startMs = LoadLogOn() ? LoadNowMs() : 0.0;
+            ctx->gpr[3] = arg;
+            InvokeIndirectCpu(callback, ctx); // (through the registry: a mod's version of the loader still runs)
+            SendTaskDone(thread, token, ctx);
+            Audio_HLE_PollDeferred();
+            ctx->gpr[3] = 1;
+            if (LoadLogOn()) {
+                RT_LOGF(RT_TAG_HLE, "load: %s %u done at once at %.2f ms, took %.2f ms\n", kind, arg, startMs,
+                        LoadNowMs() - startMs);
+            }
+            return;
         }
-        MKW_GUEST_NEXT(80242C18)(ctx);
-        return;
+        ctx->gpr[3] = thread;
+        ctx->gpr[4] = callback;
+        ctx->gpr[5] = arg;
+        ctx->gpr[6] = token;
     }
-    const double startMs = LoadLogOn() ? LoadNowMs() : 0.0;
-    {
-        CpuContextScope scope(ctx);
-        ctx->gpr[3] = arg;
-        InvokeIndirectCpu(callback, ctx); // (through the registry: a mod's version of the loader still runs)
+    if (isLoad && LoadLogOn()) {
+        LogQueued(kind, arg, thread);
     }
-    if (const uint32_t doneQueue = Memory::Read32(taskThread + kTaskDoneQueueOffset); doneQueue != 0) {
-        CpuContextScope scope(ctx);
-        ctx->gpr[3] = doneQueue;
-        ctx->gpr[4] = token;
-        ctx->gpr[5] = 0; // OS_MESSAGE_NOBLOCK, as TaskThread_run
-        InvokeIndirectCpu(MKW_ADDR(kOsSendMessage), ctx);
-    }
-    Audio_HLE_PollDeferred();
-    ctx->gpr[3] = 1u;
-    if (LoadLogOn()) {
-        RT_LOGF(RT_TAG_HLE, "load: %s %u done at once at %.2f ms, took %.2f ms\n", kind, arg, startMs,
-                LoadNowMs() - startMs);
-    }
+    MKW_GUEST_NEXT(80242C18)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80242C18, TaskThread_Request_80242c18, "TaskThread_Request_80242c18");

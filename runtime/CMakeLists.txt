@@ -508,6 +508,12 @@ else()
         endif()
         set_target_properties(mkw_macos_native_compile PROPERTIES UNITY_BUILD OFF)
     endif()
+    if(NOT MKW_PLATFORM_WINDOWS)
+        # The runtime exactly as the products compile it (unity groups, precompiled header, flags), without the
+        # translated game: what GitHub's Mac and Linux machines can check (branch-checks.yml).
+        mkw_add_runtime_library(mkw_native_compile OBJECT ${SOURCES})
+        set_target_properties(mkw_native_compile PROPERTIES EXCLUDE_FROM_ALL ON)
+    endif()
     add_custom_target(mkw_platform_paths_check DEPENDS mkw_platform)
     message(STATUS "Translated product targets disabled (MKW_BUILD_PRODUCTS=OFF)")
 endif()

@@ -766,6 +766,15 @@ uint32_t CurrentGuestThread() {
     return Fiber::GuestFiberManager::IsInitialized() ? Fiber::GuestFiberManager::GetCurrentGuestThread() : 0;
 }
 
+// MKW_LATE_TICK_TIGHT=1: upstream's smaller margin (#516), off until the lag is measured with 12 players (4o12).
+const LateTickStart::Tuning& LateTickTuning() {
+    static const bool s_tight = [] {
+        const char* v = EnvSwitches::Get("MKW_LATE_TICK_TIGHT");
+        return v != nullptr && v[0] == '1';
+    }();
+    return s_tight ? LateTickStart::kTight : LateTickStart::kRoomy;
+}
+
 // Starts the next tick late enough that its controller read lands shortly before the retrace the
 // game will wait for. `retracesElapsed` describes the frame just sealed.
 void HoldForLateTickStart(uint32_t retracesElapsed) {
@@ -773,7 +782,8 @@ void HoldForLateTickStart(uint32_t retracesElapsed) {
     bool haveWork = false;
     {
         std::lock_guard<std::mutex> lock(s_lateTickMutex);
-        s_lateTickMissPenaltyMs = LateTickStart::NextMissPenalty(s_lateTickMissPenaltyMs, retracesElapsed >= 2);
+        s_lateTickMissPenaltyMs =
+            LateTickStart::NextMissPenalty(s_lateTickMissPenaltyMs, retracesElapsed >= 2, LateTickTuning());
         haveWork = s_lateTickWork.P99(workP99Ms);
     }
     if (!haveWork) {
@@ -788,7 +798,7 @@ void HoldForLateTickStart(uint32_t retracesElapsed) {
         intervalNanos = static_cast<uint64_t>(
             std::chrono::duration_cast<std::chrono::nanoseconds>(g_vi.retraceInterval).count());
     }
-    const uint64_t lead = LateTickStart::LeadNanos(workP99Ms, s_lateTickMissPenaltyMs, intervalNanos);
+    const uint64_t lead = LateTickStart::LeadNanos(workP99Ms, s_lateTickMissPenaltyMs, intervalNanos, LateTickTuning());
     if (lead == 0) {
         return;
     }

@@ -253,8 +253,8 @@ internal static class Program
             var dir = p == "base" ? (baseInstallDir ?? installDir) : installDir;
             var product = p == "base" ? "WiiCompiled" : "RetroRewind";
             // macOS builds a .app bundle (publish-app.command); launch/check-products want the binary inside it.
-            var exeName = OperatingSystem.IsMacOS() ? $"{product}.app/Contents/MacOS/{product}" : product;
-            var displayName = p == "base" ? "WiiCompiled (base game)" : "WiiCompiled (Retro Rewind)";
+            var exeName = OperatingSystem.IsMacOS() ? $"{ProductIdentity.MacAppName(product)}.app/Contents/MacOS/{product}" : product;
+            var displayName = p == "base" ? $"{ProductIdentity.DisplayName} (base game)" : $"{ProductIdentity.DisplayName} (Retro Rewind)";
             var previous = state.Products.FirstOrDefault(r => r.Profile == p);
             // A skipped build keeps the time the unchanged product was actually built.
             var keepBuiltUtc = productsCurrent && previous is not null && previous.InstallDirectory == dir &&
@@ -376,13 +376,13 @@ internal static class Program
     private static string? Sha256IfExists(string path) => File.Exists(path) ? Sha256Of(path) : null;
 
     private static string StatePath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WiiCompiled", "install-state.json");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ProductIdentity.ApplicationDataDirectoryName, "install-state.json");
 
     private static string ProvenancePath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WiiCompiled", "product-provenance.json");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ProductIdentity.ApplicationDataDirectoryName, "product-provenance.json");
 
     private static string RetroWfcPayloadCacheDir => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WiiCompiled", "retro-wfc-payload");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ProductIdentity.ApplicationDataDirectoryName, "retro-wfc-payload");
 
     /// <summary>
     /// Running out of space halfway through the compile leaves a broken build, so refuse it up front with the
@@ -430,7 +430,7 @@ internal static class Program
     }
 
     private static string DefaultInstallDir(string profile) => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WiiCompiled", "Install",
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ProductIdentity.ApplicationDataDirectoryName, "Install",
         profile == "base" ? "Base" : "RetroRewind");
 
     /// <summary>

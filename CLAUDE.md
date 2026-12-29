@@ -56,12 +56,28 @@ Files everyone touches (`settings_overlay.cpp`, `input/pad.cpp`, `eight_view_cou
 `main.cpp`, aurora's `lib/aurora.cpp`) have one owner per round, named by the conductor. Mechanical sweeps across
 many files run alone, right after a merge.
 
+## Testing (user, Dec 29, 2026; the reasons are in doc 118)
+
+Checks match what a change could break. The full set runs every night at 4 AM, so a merge doesn't repeat it.
+
+- **While building:** one relevant check and pictures. No full rounds on a branch, and no rerun of a check when nothing
+  it covers has changed.
+- **At the merge:** `-Checks auto`, 15 minutes at most with hand-picked extras included. Small upstream changes: build,
+  unit tests, M12, M8, B8, and one check for anything those can't see. Upstream changes to split screen, saved
+  settings or drawing: one or two checks for that part as well.
+- **At night:** everything, in under 3 hours. When it grows past that, combine cases that start the same way.
+- **The night finds a real bug:** fix it or take the change back out that day, before more goes into that part.
+- **The test itself is wrong:** fix it that day, or set it aside with a backlog row. It doesn't hold up good work.
+- **New cases:** for a bug that really happened, or something that could ruin an event night. Extend a case that is
+  already there first, and give every new one its row in `check-map.json`. Rules that need no game are unit tests.
+
 ## Merging (conductor)
 
 `Launcher\Merge-Branch.ps1 -Branch w/<task>` merges aurora first, then main, builds, runs the checks (`-Checks`,
-default M8,B8,M12; on Mark unless `-Local`), and updates MergePlay only if they pass. **Read every check result
+default M8,B8,M12, usually `auto`; on Mark unless `-Local`), and updates MergePlay only if they pass. **Read every check result
 before pushing.** Then push both repos to `mine` (aurora first) and tell the user what they'll notice, in plain
-words. The full check set runs before tagged releases.
+words. A tagged release needs a clean full set on its own code: the last nightly run counts if nothing in the game
+has changed since.
 
 Commit only as the noreply address; push only to `mine`. The history was rewritten on Dec 11, 2026: never merge,
 cherry-pick or reset to a commit from before main `365c3fb6`.

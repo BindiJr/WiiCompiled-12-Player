@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Entry point bundled in WiiCompiled Setup.app. The package contains source and
+# Entry point bundled in WiiCompiled 12-Player Setup.app. The package contains source and
 # tools only; a user's own verified disc is extracted into Application Support.
 set -euo pipefail
 
 resources=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 workspace_source="$resources/workspace"
 cmake_bin="$resources/tools/cmake/bin/cmake"
-support_root="$HOME/Library/Application Support/WiiCompiled"
+support_root="$HOME/Library/Application Support/WiiCompiled12P"
 workspace="$support_root/BuildWorkspace"
 products="$support_root/Products"
 
-fail() { printf 'WiiCompiled Setup: %s\n' "$*" >&2; exit 1; }
+fail() { printf 'WiiCompiled 12-Player Setup: %s\n' "$*" >&2; exit 1; }
 notice() {
     /usr/bin/osascript - "$1" >/dev/null <<'APPLESCRIPT'
 on run argv
@@ -23,7 +23,7 @@ usage() {
 Usage: setup.command --game IMAGE [--retro-dir DIR] [--install-location {user|applications}]
 
 Without arguments this script opens file pickers. It is normally launched by
-WiiCompiled Setup.app, not run directly.
+WiiCompiled 12-Player Setup.app, not run directly.
 EOF
 }
 
@@ -41,8 +41,8 @@ done
 
 # Keep this inode outside Setup and BuildWorkspace; never unlink it. Darwin's
 # flock is shared by inherited descriptors and released when the last user exits.
-mkdir -p "$HOME/Library/Application Support/WiiCompiled"
-exec 9>>"$HOME/Library/Application Support/WiiCompiled/.setup.lock"
+mkdir -p "$HOME/Library/Application Support/WiiCompiled12P"
+exec 9>>"$HOME/Library/Application Support/WiiCompiled12P/.setup.lock"
 /usr/bin/perl -MFcntl=:flock -e '
     open(my $lock, ">&=9") or die "WiiCompiled setup: cannot open lock: $!\n";
     flock($lock, LOCK_EX | LOCK_NB) or do {
@@ -69,7 +69,7 @@ if [[ "$host_arch" == x86_64 ]]; then
 Missing on this machine: $missing_features
 
 x86-64-v2 covers Intel Core processors from Nehalem (2008) onward and AMD processors from Jaguar (2013) onward."
-            printf 'WiiCompiled Setup: %s\n' "$message" >&2
+            printf 'WiiCompiled 12-Player Setup: %s\n' "$message" >&2
             notice "$message"
             exit 1
         fi
@@ -100,7 +100,7 @@ fi
 [[ -x "$translator" ]] || fail 'the packaged Translator.Cli is missing or not executable'
 [[ -x "$cmake_bin" && -x "$ninja_bin" ]] || fail 'the packaged CMake or Ninja tool is missing'
 if ! /usr/bin/xcode-select -p >/dev/null 2>&1; then
-    notice 'Xcode Command Line Tools are required once to compile WiiCompiled. Click OK, complete the Apple installer, then run WiiCompiled Setup again.'
+    notice 'Xcode Command Line Tools are required once to compile WiiCompiled 12-Player. Click OK, complete the Apple installer, then run WiiCompiled 12-Player Setup again.'
     /usr/bin/xcode-select --install || true
     exit 1
 fi
@@ -208,6 +208,6 @@ APPLESCRIPT
         mkdir -p "$destination"; rm -rf "$destination/$app"; /usr/bin/ditto "$products/$app" "$destination/$app"
     fi
 }
-install_app WiiCompiled.app
-[[ "$profile" == both ]] && install_app RetroRewind.app
+install_app "WiiCompiled 12-Player.app"
+[[ "$profile" == both ]] && install_app "RetroRewind 12-Player.app"
 notice "Installation complete. Your apps are in $destination."

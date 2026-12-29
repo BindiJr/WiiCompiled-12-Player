@@ -5,20 +5,19 @@
 
 namespace LateTickStart {
 
-uint64_t LeadNanos(double workP99Ms, double missPenaltyMs, uint64_t intervalNanos) {
-    constexpr double kMarginMs = 2.0;
-    constexpr uint64_t kFloorNanos = 3'000'000;
+uint64_t LeadNanos(double workP99Ms, double missPenaltyMs, uint64_t intervalNanos, const Tuning& tuning) {
     constexpr uint64_t kHeadroomNanos = 2'000'000;
-    if (intervalNanos <= kFloorNanos + kHeadroomNanos) {
+    if (intervalNanos <= tuning.floorNanos + kHeadroomNanos) {
         return 0;
     }
-    const double leadMs = workP99Ms + missPenaltyMs + kMarginMs;
+    const double leadMs = workP99Ms + missPenaltyMs + tuning.marginMs;
     const uint64_t lead = leadMs > 0.0 ? static_cast<uint64_t>(leadMs * 1e6 + 0.5) : 0;
-    return std::clamp(lead, kFloorNanos, intervalNanos - kHeadroomNanos);
+    return std::clamp(lead, tuning.floorNanos, intervalNanos - kHeadroomNanos);
 }
 
-double NextMissPenalty(double currentMs, bool missedRetrace) {
-    return missedRetrace ? std::min(currentMs + 2.0, 8.0) : std::max(currentMs - 0.05, 0.0);
+double NextMissPenalty(double currentMs, bool missedRetrace, const Tuning& tuning) {
+    return missedRetrace ? std::min(currentMs + tuning.missStepMs, tuning.missMaxMs)
+                         : std::max(currentMs - tuning.onTimeStepMs, 0.0);
 }
 
 void WorkMeter::OnTickStart(uint64_t ns) {

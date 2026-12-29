@@ -82,7 +82,25 @@ Where each one lives:
 - `Launcher/Directory.Build.props`: the version.
 
 Unchanged on purpose: the payload layout and the installed copy's name `WiiCompiled-Setup.exe` (payload identities
-hash these paths), the game executable's name `WiiCompiled.exe`, and the Linux/macOS setups.
+hash these paths), and the game executable's name `WiiCompiled.exe`.
+
+**Mac and Linux** (Dec 29, 2026; read from the code, the Mac app checked by `test-publish-app.command` once GitHub
+has run it). The game itself already used the folder `WiiCompiled12P` everywhere; the setups still wrote the disc path
+into upstream's `WiiCompiled` folder, where our game never looks, and would have replaced upstream's apps.
+
+| | Upstream | 12-player fork |
+| --- | --- | --- |
+| Mac apps | `WiiCompiled.app`, `RetroRewind.app` | `WiiCompiled 12-Player.app`, `RetroRewind 12-Player.app` |
+| Mac app ids | `org.wiicompiled.WiiCompiled`, ... | `org.wiicompiled12p.WiiCompiled`, `org.wiicompiled12p.RetroRewind`, `org.wiicompiled12p.setup` |
+| Mac setup | `WiiCompiled Setup.app`, `WiiCompiled-Setup.pkg`, `WiiCompiled-Setup-macos.run` | `WiiCompiled 12-Player Setup.app`, `WiiCompiled12P-Setup.pkg`, `WiiCompiled12P-Setup-macos.run` |
+| Mac data folder | `~/Library/Application Support/WiiCompiled` | `~/Library/Application Support/WiiCompiled12P` |
+| Linux data and install folder | `~/.local/share/WiiCompiled` | `~/.local/share/WiiCompiled12P` |
+| Linux menu entry | `wiicompiled-base.desktop` | `wiicompiled12p-base.desktop` |
+| Linux window id (`main.cpp`, and `StartupWMClass` in `DesktopEntry.cs`) | `wiicompiled-base` | `wiicompiled12p-base` |
+| Linux setup | `WiiCompiled-Setup-x86_64.AppImage` | `WiiCompiled12P-Setup-x86_64.AppImage` |
+
+The names live in `ProductIdentity.cs` (`MacAppName`), `Launcher/macos/publish-app.command` (`app_name`) and the setup
+scripts beside it.
 
 ### Updates
 

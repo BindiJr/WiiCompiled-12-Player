@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Copies the packaged build workspace into a writable per-user location, or refreshes its source
 # inputs before building. Shared by setup.command (Setup.pkg) and the
-# wiicompiled-setup entry point (WiiCompiled-Setup-macos.run).
+# wiicompiled-setup entry point (WiiCompiled12P-Setup-macos.run).
 set -euo pipefail
 
 [[ $# -eq 2 ]] || { printf 'Usage: sync-workspace.command PACKAGED-WORKSPACE USER-WORKSPACE\n' >&2; exit 1; }

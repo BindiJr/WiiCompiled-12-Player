@@ -20,7 +20,7 @@ set -eu
 cd "$(dirname "$0")"
 printf '%s\0' "$@" > "$CASE/argv"
 printf '%s\n' "$$" > "$CASE/pid"
-workspace="$HOME/Library/Application Support/WiiCompiled/BuildWorkspace"
+workspace="$HOME/Library/Application Support/WiiCompiled12P/BuildWorkspace"
 mkdir -p "$workspace"
 echo active > "$workspace/active"
 trap 'echo cancelled > "$CASE/cancelled"' HUP INT TERM
@@ -42,13 +42,13 @@ class Lifecycle(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.home = self.root / 'home'
         self.home.mkdir()
-        self.support = self.home / 'Library/Application Support/WiiCompiled'
+        self.support = self.home / 'Library/Application Support/WiiCompiled12P'
         self.cache = self.support / 'FrontendSetup'
         self.env = dict(os.environ, HOME=str(self.home))
         self.processes = []
         self.addCleanup(self.stop_processes)
         self.a = self.bundle('1.0')
-        self.b = self.bundle('2.0')
+        self.b = self.bundle('2.0-12p.1')
 
     def stop_processes(self):
         for process in self.processes:
@@ -129,7 +129,7 @@ class Lifecycle(unittest.TestCase):
                 self.busy(HERE / 'setup.command', ['--game', 'unused'])
                 self.assertEqual((case / 'argv').read_bytes(), b'\0'.join(x.encode() for x in args) + b'\0')
                 self.assertTrue((self.cache / '1.0/tool-marker').exists())
-                self.assertFalse((self.cache / '2.0').exists())
+                self.assertFalse((self.cache / '2.0-12p.1').exists())
                 self.release(case, process, 23)
 
     def test_busy_install_reports_terminal_error(self):
@@ -161,8 +161,8 @@ class Lifecycle(unittest.TestCase):
         process = self.start(self.a, ['launch-base'], case)
         self.ready(case)
         stdout, stderr = self.finish(self.start(self.b, ['--version'], self.case('version')))
-        self.assertEqual((stdout, stderr), (b'2.0\n', b''))
-        self.assertFalse((self.cache / '2.0').exists())
+        self.assertEqual((stdout, stderr), (b'2.0-12p.1\n', b''))
+        self.assertFalse((self.cache / '2.0-12p.1').exists())
         self.release(case, process)
         shutil.rmtree(self.support)
         self.finish(self.start(self.a, ['--version'], self.case('fresh-version')))

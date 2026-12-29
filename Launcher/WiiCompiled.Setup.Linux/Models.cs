@@ -4,7 +4,7 @@ namespace WiiCompiled.Setup.Linux;
 
 internal static class ProductInfo
 {
-    public const string Name = "WiiCompiled";
+    public const string Name = ProductIdentity.DisplayName;
     public static readonly string Version =
         typeof(ProductInfo).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
             .InformationalVersion;
@@ -22,7 +22,7 @@ internal sealed class ProductInstallRecord
 }
 
 /// <summary>
-/// The whole flat state document this tool keeps at ~/.local/share/WiiCompiled/install-state.json.
+/// The whole flat state document this tool keeps at ~/.local/share/WiiCompiled12P/install-state.json.
 /// Deliberately not a fingerprint tree: local-build.sh already does its own incremental-rebuild
 /// caching, so this only needs to remember where things were installed and what they were built
 /// against, not decide when to rebuild.

@@ -69,7 +69,7 @@ runs get the PC alone. Each case runs in a fresh copy of the build with clean se
 |---|---|---|
 | Quick race set | 8-screen VS, battle and Coin Runners start, run and end clean | `.\Launcher\Pre-Playtest-Check.ps1 -ExeDir <build> -Quick` |
 | One case | e.g. 8 screens, 12 screens | `... -Only M8,M12` |
-| Full set | every case, before a playtest or a push | `.\Launcher\Pre-Playtest-Check.ps1 -ExeDir <build> -Parallel 2` |
+| Full set | every case: runs every night at 4 AM and before a tagged release, not before each push ([doc 118](118-picked-checks.md)) | `.\Launcher\Pre-Playtest-Check.ps1 -ExeDir <build> -Parallel 2` |
 | Same race | the extra screens do not change the race itself | `.\Launcher\Test-SimDiff.ps1` |
 | Controllers | which pad is which player ([doc 39](39-controller-rules.md)) | `.\Launcher\Test-ControllerRules.ps1` |
 | Pictures | frames identical to a baseline ([doc 31](31-visual-check.md)) | `.\Launcher\Visual-Check.ps1` |

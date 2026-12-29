@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Command-line entry point bundled in WiiCompiled-Setup-macos.run as wiicompiled-setup, for
+# Command-line entry point bundled in WiiCompiled12P-Setup-macos.run as wiicompiled-setup, for
 # frontends such as Wheel Wizard. The macOS counterpart of the AppImage's AppRun: it runs the
 # subcommand setup with the bundled tools, so nothing has to be on PATH. An app launched from
 # Finder or the Dock only gets /usr/bin:/bin:/usr/sbin:/sbin.
@@ -10,7 +10,7 @@ arch=$(uname -m)
 case "$arch" in arm64|x86_64) ;; *) printf 'wiicompiled-setup: unsupported macOS architecture: %s\n' "$arch" >&2; exit 1 ;; esac
 tools="$resources/tools/$arch"
 # Shared with setup.command, so both entry points reuse one extraction and translation cache.
-workspace="$HOME/Library/Application Support/WiiCompiled/BuildWorkspace"
+workspace="$HOME/Library/Application Support/WiiCompiled12P/BuildWorkspace"
 
 # Callers pass the subcommand first. Only install builds, so only it needs the compiler and a
 # writable workspace; --version and launch-* stay fast. Output goes to stderr because
