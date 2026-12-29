@@ -15,6 +15,9 @@
 //     the outline black; a solid 3D side down and to the right, 0.12 of the face's height each way (no deeper than the
 //     lap's: 6 texels under its 46-high face), coloured as the lap's (156) where it faces right and on the diagonal
 //     facets, black where it faces straight down.
+//   - The fill's see-through: the place number's (tt_multi_position_no_st_64x64_04..09, whose fills share one fade, measured
+//     from their texels Dec 29): clear at the top and bottom, solid in the middle (kFillAlpha). The lap digits' own fill is
+//     solid. The outline, the rim and the side stay solid, as the place number's are.
 //   - Drawn once per game at the size the lap's digit has on screen (4x supersampled), into one grey IA8 picture of
 //     the eight tiles on the system heap; nothing with the twist Off.
 //   - Each count and pop gets a picture pane copied from that screen's lap digit (its race_null: material, GX setup),
@@ -51,6 +54,16 @@ float Smooth(float x, float e0, float e1) {
 float FillGrey(float t, float u) {
     const float s = t + 0.16f * (u - 0.5f); // (the highlight leans, as the lap digits' does)
     return 0.47f + 0.49f * Smooth(s, 0.14f, 0.50f) - 0.40f * Smooth(s, 0.62f, 0.96f);
+}
+// The fill's alpha at `t` down the face: the place number's, every 5 of its texels from the outline's top (row 10 of 128)
+// to its bottom (row 110), in 15ths (its pictures are IA4).
+constexpr std::array<float, 21> kFillAlpha{0.0f,  1.5f,  3.25f, 5.75f, 8.25f, 10.75f, 13.0f, 14.2f, 15.0f, 15.0f, 15.0f,
+                                           15.0f, 15.0f, 14.3f, 12.9f, 10.5f, 8.0f,   5.5f,  3.3f,  1.0f,  0.0f};
+float FillAlpha(float t) {
+    const float x = std::clamp(t, 0.0f, 1.0f) * static_cast<float>(kFillAlpha.size() - 1);
+    const size_t i = std::min(static_cast<size_t>(x), kFillAlpha.size() - 2);
+    const float f = x - static_cast<float>(i);
+    return (kFillAlpha[i] * (1.0f - f) + kFillAlpha[i + 1] * f) / 15.0f;
 }
 float RimGrey(float t) { return 0.80f + 0.20f * Smooth(t, 0.10f, 0.50f); }
 // The side's grey for the face edge it comes from, its outward direction (nx, ny; y down): 0 degrees facing right,
@@ -227,7 +240,7 @@ Tile Render(const Shape& s, float ph) {
     const auto srcX = [&](uint32_t X) { return static_cast<float>(s.x0) + ((static_cast<float>(X) + 0.5f) / fs - 1.0f / f); };
     const auto srcY = [&](uint32_t Y) { return static_cast<float>(s.y0) + ((static_cast<float>(Y) + 0.5f) / fs - 1.0f / f); };
     std::vector<uint8_t> state(size_t(W) * H, 0); // 1 face, 2 side
-    std::vector<float> grey(size_t(W) * H, 0.0f);
+    std::vector<float> grey(size_t(W) * H, 0.0f), alpha(size_t(W) * H, 1.0f);
     for (uint32_t Y = 0; Y < H; ++Y) {
         for (uint32_t X = 0; X < W; ++X) {
             const float x = srcX(X), y = srcY(Y);
@@ -238,7 +251,9 @@ Tile Render(const Shape& s, float ph) {
             const float uv = std::clamp((x - static_cast<float>(s.x0)) / ws, 0.0f, 1.0f);
             const size_t k = size_t(Y) * W + X;
             state[k] = 1;
-            grey[k] = (fill > rim && fill > line) ? FillGrey(tv, uv) : (rim > line) ? RimGrey(tv) : 0.0f; // (the nearest band)
+            const bool isFill = fill > rim && fill > line; // (the nearest band)
+            grey[k] = isFill ? FillGrey(tv, uv) : (rim > line) ? RimGrey(tv) : 0.0f;
+            if (isFill) alpha[k] = FillAlpha(tv);
         }
     }
     const uint32_t steps = std::clamp(static_cast<uint32_t>(std::ceil(std::max(ex, ey) * fs)), 2u, 512u);
@@ -267,8 +282,8 @@ Tile Render(const Shape& s, float ph) {
                 for (uint32_t sx = 0; sx < kSuper; ++sx) {
                     const size_t k = size_t(py * kSuper + sy) * W + (px * kSuper + sx);
                     if (state[k] == 0) continue;
-                    sum += grey[k];
-                    cover += 1.0f;
+                    sum += grey[k] * alpha[k];
+                    cover += alpha[k];
                 }
             }
             const size_t k = size_t(py) * t.w + px;
