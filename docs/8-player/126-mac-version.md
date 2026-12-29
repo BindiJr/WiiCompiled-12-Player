@@ -1,6 +1,6 @@
 # 126. A Mac version: where we stand, what is done, the first run on the MacBook
 
-Dec 29, 2026, on `w/mac-build` (aurora branch of the same name), cut from main `4e42a7e1` / aurora `0445b4e`. Compared
+Merged Dec 29, 2026 (b5aa1b73). Built on `w/mac-build` (aurora branch of the same name), cut from main `4e42a7e1` / aurora `0445b4e`. Compared
 with upstream main `d429239a` and aurora `10edc0b`. Results from GitHub's
 machines, Dec 29 (checked): on Linux the platform tests pass and the whole runtime compiles. On an Intel Mac **all 990
 files of ours and aurora's compile for Apple Silicon without an error**, and the platform tests and the setup scripts'
@@ -155,7 +155,7 @@ brew install --cask dotnet-sdk@8
 **5. Get the mod.** Paste both.
 
 ```bash
-git clone -b w/mac-build https://github.com/BindiJr/WiiCompiled-12-Player.git ~/WiiCompiled-12-Player
+git clone -b eight-player-split-screen https://github.com/BindiJr/WiiCompiled-12-Player.git ~/WiiCompiled-12-Player
 cd ~/WiiCompiled-12-Player
 ```
 
