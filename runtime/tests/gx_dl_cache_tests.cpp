@@ -5,6 +5,7 @@
 #include <iostream>
 #include <limits>
 #include <new>
+#include <set>
 #include <stdexcept>
 #include <string_view>
 
@@ -337,6 +338,42 @@ void SourceRecordsSkipTheDigestUntilAWriteNotification() {
             "untracked source record skipped its digest");
 }
 
+void AlignedListsSpreadOverTheHotSlots() {
+    std::set<uint64_t> slots;
+    for (uint32_t i = 0; i < 1024; ++i) {
+        slots.insert(MakeIdentityKey(0x80600000 + i * 0x1000, 0x40, 0x12345678) % 4096);
+    }
+    Require(slots.size() > 512, "aligned lists share the same few hot slots");
+}
+
+// Folding the key only picks another slot: it undoes itself, so two lists share a key exactly when they
+// shared one before.
+void FoldedKeyKeepsEveryListApart() {
+    using GxDisplayListScanCache::HotSlotCount;
+    for (uint32_t i = 0; i < 4096; ++i) {
+        const uint32_t address = 0x80400000 + i * 32, size = 32 * (1 + i % 7);
+        const uint64_t layout = 0x9e3779b97f4a7c15ull * (i % 5 + 1);
+        uint64_t plain = layout ^ ((static_cast<uint64_t>(CanonicalizeGxMainRamAddress(address)) << 32) | size);
+        plain *= 1099511628211ull;
+        plain ^= static_cast<uint64_t>(CanonicalizeGxMainRamAddress(address)) * 0x9e3779b97f4a7c15ull;
+        Require(HotSlotCount::PlainKey(MakeIdentityKey(address, size, layout)) == plain,
+                "the fold lost part of the key");
+    }
+}
+
+void SlotCountComparesBothKeys() {
+    GxDisplayListScanCache::HotSlotCount count;
+    // same low 12 bits before the fold, different ones after it
+    const uint64_t a = (0x0000000100000005ull ^ 1u), b = (0x0000000200000005ull ^ 2u);
+    count.Note(a, false);
+    for (int i = 0; i < 3; ++i) {
+        count.Note(a, true);
+        count.Note(b, true);
+    }
+    Require(count.lookups == 7 && count.misses == 1, "lookups miscounted");
+    Require(count.foldedHits == 4 && count.plainHits == 0, "slot hits miscounted");
+}
+
 void LayoutHashCoversEveryScanFieldAndNoPadding() {
     using GxDisplayListScanCache::HashVtxLayout;
     struct Layout {
@@ -468,6 +505,9 @@ int main(int argc, char** argv) {
             ClearAndPointerLifetime();
             LiveBytesStillInvalidateRetainedRecords();
             SourceRecordsSkipTheDigestUntilAWriteNotification();
+            AlignedListsSpreadOverTheHotSlots();
+            FoldedKeyKeepsEveryListApart();
+            SlotCountComparesBothKeys();
             LayoutHashCoversEveryScanFieldAndNoPadding();
             std::cout << "display-list scan cache tests passed\n";
         }

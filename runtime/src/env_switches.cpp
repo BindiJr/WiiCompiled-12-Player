@@ -130,6 +130,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_GLOW", Tier::Test},
     {"MKW_GUEST_HEAP_CHECK", Tier::Diagnostic},
     {"MKW_GX_DL_DIGEST", Tier::Kill},
+    {"MKW_GX_DL_SLOTS", Tier::Diagnostic},
     {"MKW_GX_FIFO_FAST", Tier::Kill},
     {"MKW_GX_LAYOUT_HASH", Tier::Kill},
     {"MKW_GX_VTX_SHADOW", Tier::Kill},

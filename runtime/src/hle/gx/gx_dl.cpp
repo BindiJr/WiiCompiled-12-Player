@@ -612,6 +612,22 @@ static DlScanCacheState& DlScanCache() {
     return s_cache;
 }
 
+// MKW_GX_DL_SLOTS=count (diagnostic): one log line per 500,000 lookups. Adds a lookup of its own to every
+// call, so never time with it on.
+static void CountDlScanSlots(uint32_t listAddr, uint32_t nbytes, uint64_t layoutHash) {
+    static_assert(GxDisplayListScanCache::HotSlotCount::kSlots == DlScanCacheState::kHotSlots);
+    static thread_local auto s_count = std::make_unique<GxDisplayListScanCache::HotSlotCount>();
+    auto& count = *s_count;
+    const uint64_t key = GxDisplayListScanCache::MakeIdentityKey(listAddr, nbytes, layoutHash);
+    count.Note(key, DlScanCache().Find(key) != nullptr);
+    if ((count.lookups % 500000) == 0) {
+        RT_LOGF(RT_TAG_GX, "display-list slots: %llu lookups, %llu not cached, slot hits %llu (old key %llu), %zu lists\n",
+                static_cast<unsigned long long>(count.lookups), static_cast<unsigned long long>(count.misses),
+                static_cast<unsigned long long>(count.foldedHits), static_cast<unsigned long long>(count.plainHits),
+                DlScanCache().Size());
+    }
+}
+
 static void StoreDlScanCache(uint32_t listAddr, uint32_t nbytes, uint64_t layoutHash,
                              uint64_t contentDigest, uint64_t writeGeneration,
                              bool mayContainDraw, const DlScanCacheEntry& entry,
@@ -1532,6 +1548,13 @@ extern "C" void GX__CallDisplayList_80172f64(uint32_t listAddr, uint32_t nbytes)
         // any call where that would have accepted changed bytes; docs/8-player/33-draw-replay.md).
         static const GxDisplayListScanCache::SourceDigestMode s_digestMode = DlDigestMode();
         static uint64_t s_staleSkips = 0;
+        static const bool s_countSlots = [] {
+            const char* v = EnvSwitches::Get("MKW_GX_DL_SLOTS");
+            return v != nullptr && std::strcmp(v, "count") == 0;
+        }();
+        if (s_countSlots && allowScanCache) {
+            CountDlScanSlots(listAddr, nbytes, scanLayoutHash);
+        }
         const DlScanCacheRecord* cached =
             allowScanCache ? GxDisplayListScanCache::Probe(DlScanCache(), bytes, listAddr, nbytes,
                                                           scanLayoutHash, writeGeneration, s_digestMode,

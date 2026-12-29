@@ -235,6 +235,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_VEHICLE_GRID` | opt-in |  | `runtime/src/hle/eight_view/menu_kart_select.part.h` (1 = the vehicle select as a grid across the middle; only with MKW_PICK_CARDS=0; names missing under some boxes) |
 | `MKW_PACE_TRACE` | diagnostic |  | `runtime/src/hle/vi.cpp` (N = for N frames of a 30 fps race, where the game thread slept and when it handed over; plus late presents per second) |
 | `MKW_FRAME_TRACE` | diagnostic |  | `runtime/src/perf_stats.cpp:142` |
+| `MKW_GX_DL_SLOTS` | diagnostic |  | `runtime/src/hle/gx/gx_dl.cpp` (count = every 500,000 display-list lookups, how many the cache's shortcut slots answered, with today's key and with the key before its halves were folded together; adds a lookup per call, so not for timing) |
 | `MKW_GUEST_HEAP_CHECK` | diagnostic | yes | `runtime/src/hle/eight_view/heap_check.part.h:38` |
 | `MKW_LOAD_LOG` | diagnostic |  | `runtime/src/hle/task_thread.cpp` (1 = one line per archive or disc file the game asks for, with the time) |
 | `MKW_LOD_STUDY` | diagnostic |  | `runtime/src/hle/lod_study.cpp:62` |
