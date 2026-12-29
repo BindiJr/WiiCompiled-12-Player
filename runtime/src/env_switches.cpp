@@ -133,6 +133,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_GX_DL_SLOTS", Tier::Diagnostic},
     {"MKW_GX_FIFO_FAST", Tier::Kill},
     {"MKW_GX_LAYOUT_HASH", Tier::Kill},
+    {"MKW_GX_VTX_DESC", Tier::Kill},
     {"MKW_GX_VTX_SHADOW", Tier::Kill},
     {"MKW_GX_VTX_SHADOW_DL", Tier::Kill},
     {"MKW_GX_VTX_SHADOW_DLCACHE", Tier::Kill},

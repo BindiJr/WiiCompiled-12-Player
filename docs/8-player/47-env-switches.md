@@ -128,6 +128,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_GLOW` | test |  | `runtime/include/runtime_config.h` (off, original, soft, clean, or game = original without the racer mask: the F10 Glow choice for the run, not saved; doc 77) |
 | `MKW_GX_FIFO_FAST` | kill |  | `runtime/src/hle/gx/gx_stubs.cpp:34` |
 | `MKW_GX_LAYOUT_HASH` | kill |  | `runtime/src/hle/gx/gx_dl.cpp:554` |
+| `MKW_GX_VTX_DESC` | kill |  | `runtime/src/hle/gx/gx_dl.cpp` (0 = each draw compares the vertex descriptor and formats with aurora's attribute by attribute, as before Dec 29; check = both ways, the old answer used, differences counted and logged) |
 | `MKW_GX_VTX_SHADOW` | kill | yes | `runtime/src/hle/gx/gx_vtx_shadow.cpp:25` |
 | `MKW_GX_VTX_SHADOW_DL` | kill | yes | `runtime/src/hle/gx/gx_vtx_shadow.cpp:449` |
 | `MKW_GX_VTX_SHADOW_DLCACHE` | kill |  | `runtime/src/hle/gx/gx_dl.cpp:948` |
