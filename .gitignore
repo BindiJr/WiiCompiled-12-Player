@@ -80,3 +80,6 @@ output.txt
 
 # LLVM profile output from instrumented test runs
 *.profraw
+
+# Logs collected by Launcher/macos/first-run.command
+/mac-logs-*

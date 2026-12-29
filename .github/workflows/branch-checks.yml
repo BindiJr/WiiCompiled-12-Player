@@ -265,6 +265,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 .github/scripts/annotate-errors.py python3 Launcher/macos/test-setup-run.py
 
+      # Only that the Mac's own, old bash can read it: a build needs the game, which is never here.
+      - name: Read the first-run script
+        if: ${{ !cancelled() }}
+        run: /bin/bash -n Launcher/macos/first-run.command && /bin/bash Launcher/macos/first-run.command --help
+
   translator:
     name: Translator (build + test)
     runs-on: windows-latest
