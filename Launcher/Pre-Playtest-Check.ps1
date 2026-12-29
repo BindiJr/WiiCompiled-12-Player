@@ -174,7 +174,7 @@ $cases = @(
     # (The paused course music goes on at GO: it must not end there.)
     @{ Name = 'BACK12'; CapSub = 'back12'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '60'; $e }) + @{ MKW_EIGHT_VIEW_PADS = '1'; MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '12'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'
                                                                   MKW_TEST_PADS = '1800:2:OFF,1800:9:OFF,2000:5:A,2100:9:ON,2160:9:A,2220:2:ON,2300:5:A,2400:2:A,2700:9:A' }
-       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 400; Until = 'race-back-go.bmp'
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 400; Until = 'race: GO'
        Expect = @('controller slot 2 not fine', "racer 9's pad is there again", 'controller slot 2 fine again', "racer 9's pad is back", 'every controller is back; counting', 'race: GO') ; Forbid = @('starts over after the window', 'music \d+ gone, was paused') }
     # The same with player 9 gone again during the count: the window again, then the count from 3.
     @{ Name = 'BACKAGAIN12'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '60'; $e }) + @{ MKW_EIGHT_VIEW_PADS = '1'; MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '12'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'
@@ -185,12 +185,12 @@ $cases = @(
     # (player 9's and player 5's A do nothing for them), and the count starts only after their own A.
     @{ Name = 'BACKGAP12'; CapSub = 'backgap12'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '60'; $e }) + @{ MKW_EIGHT_VIEW_PADS = '1'; MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '12'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'
                                                                   MKW_TEST_PADS = '1800:9:OFF,1900:2:OFF,1960:2:ON,2020:9:ON,2080:9:A,2400:5:A,2460:9:A,2700:2:A' }
-       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 400; Until = 'race-back-go.bmp'
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 400; Until = 'race: GO'
        Expect = @("(?s)player 2's controller is lost.*player 2's controller is there again.*racer 9's pad is back.*reconnect screen: player 2's.*player 2 is back.*counting.*race: GO"); Forbid = @('music \d+ gone, was paused', 'starts over after the window', '(?s)counting.*player 2 is back', '(?s)(controller slot 2 not fine.*){3}') }
     # Three players and no CPUs, from our own pages (the game's own three screens and a TV): the count too.
     @{ Name = 'BACK3'; CapSub = 'back3'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '60'; $e }) + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '3'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_VS_RULES = '30'
                                                                   MKW_TEST_PADS = '1800:2:OFF,2000:2:ON,2100:2:A' }
-       Args = @('--headless', '--race-players=3', '--race=0x08'); Screens = 4; Timeout = 400; Until = 'race-back-go.bmp'
+       Args = @('--headless', '--race-players=3', '--race=0x08'); Screens = 4; Timeout = 400; Until = 'race: GO'
        Expect = @('front end: rules: mode 0, 3 players, CPUs off', 'controller slot 2 not fine', 'every controller is back; counting', 'race: GO'); Forbid = @('music \d+ gone, was paused') }
     # Player 9 of 11's controller stays away; a twelfth controller, nobody's, takes their place with its A.
     @{ Name = 'BACKSPARE11'; CapSub = 'backspare11'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '60'; $e }) + @{ MKW_EIGHT_VIEW_PADS = '1'; MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '11'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'
@@ -200,7 +200,7 @@ $cases = @(
     # A battle with 12 players on two TVs.
     @{ Name = 'BACKBATTLE12'; CapSub = 'backbattle12'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '60'; $e }) + @{ MKW_EIGHT_VIEW_PADS = '1'; MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '12'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_MODE = '2'; MKW_TEST_DISPLAYS = '2'
                                                                   MKW_TEST_PADS = '1900:9:OFF,2050:9:ON,2150:9:A' }
-       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 400; Until = 'race-back-go.bmp'
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 400; Until = 'race: GO'
        Expect = @("racer 9's pad is back", 'every controller is back; counting', 'race: GO'); Forbid = @('music \d+ gone, was paused') }
     # Ghost Valley 2 with 12 players: every player's Boos start on their own screen (screens 9-12's were never
     # shown: the start was handled for screens 5-8 only, Dec 11, 2026).
