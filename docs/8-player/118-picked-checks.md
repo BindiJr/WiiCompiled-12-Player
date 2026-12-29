@@ -34,7 +34,9 @@ Measured on this PC:
 - **Dec 25-29, daytime: about 2,700 test games, 75 hours of game time** (from the logs' times, so roughly; captures,
   timing and the 500 games of the flicker hunt included). The merges are the small part; repeats on branches are the big one.
 - **The night: 125 minutes on Dec 28, 187 on Dec 29** (150 and 172 cases). The 25 longest cases are about half of the
-  time; CARDS2, CARDS3 and CARDS4 alone about 15%.
+  time; CARDS2, CARDS3 and CARDS4 alone about 15%. CARDS2 and CARDS3 are out since then
+  (37 case-minutes, about 19 a night): CARDPAGES2-4 draw the same cards at 2, 3 and 4 players, cups of 8 and 16 too, and
+  CARDS4 still plays real cups. A change to the page now asks for CARDPAGES instead of 25 minutes of CARDS.
 - **Of the last 8 failed cases, 6 were the test's own mistake** and 2 were one real crash (SUDDENCARRY, SUDDENCARRY2).
   That crash got past the merge because neither case had a row in the map.
 

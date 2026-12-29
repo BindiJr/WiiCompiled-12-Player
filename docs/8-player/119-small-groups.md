@@ -125,7 +125,7 @@ for the line, `#shade` in `front_end_art.cpp`). `front_end_layout.h` `StatRowFor
 - **No `machine_para.bin`:** no bars, one log line.
 - **Only the standard kart and bike allowed** (battle): the two share the vehicles' whole place.
 - **The gap on narrow cards** (Cup is over with 4) is on two lines: "15" over "behind".
-- Checks: `CARDS2`, `CARDS4` (two cups of two, to the night's end) and `CARDS3` (a cup of eight). `CARDPAGES2`, `CARDPAGES3`, `CARDPAGES4` show fifteen made-up states each without a race (`MKW_TEST_CARD_PAGES`).
+- Checks: `CARDS4` (two cups of two, to the night's end; `CARDS2` and `CARDS3` went Dec 29, 2026, doc 118). `CARDPAGES2`, `CARDPAGES3`, `CARDPAGES4` show fifteen made-up states each without a race (`MKW_TEST_CARD_PAGES`).
 
 ## 5. Words on these pages
 
