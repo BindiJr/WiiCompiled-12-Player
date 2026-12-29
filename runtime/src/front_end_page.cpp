@@ -4829,7 +4829,7 @@ void DrawCountdown(bool step) { // (step: once a frame, the first TV's draw)
     }
     static std::array<std::string, 2> s_shows; // (for the checks: the digits as each TV's page has them this frame)
     const uint32_t tv = g_tv & 1u;
-    if (s_in && f >= 20.0f && (s_checked >> tv & 1u) == 0) {
+    if (s_in && f >= 20.0f && (s_checked >> tv & 1u) == 0 && (tv == 0 || (s_checked & 1u) != 0)) { // (TV 1 first: frame 20 can fall between the two pages' draws)
         s_shows[tv].clear();
         for (int k = 0; k < 6; ++k) {
             if (Rml::Element* e = Find("ckd" + std::to_string(k))) s_shows[tv] += e->GetClassNames() + (k < 5 ? "," : "");
