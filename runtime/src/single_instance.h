@@ -27,7 +27,7 @@ inline std::wstring LockName(const std::filesystem::path& folder) {
 }
 
 // True: this is the only copy on this folder, go on. False: another one plays; its window is in front now, exit.
-// A copy that is closing is waited for. (Windows; elsewhere always true.)
+// A copy that is closing is waited for. (Mac and Linux: the other window is left where it is.)
 bool Claim(const std::filesystem::path& folder);
 // Before the game starts itself again: the new copy may have the folder.
 void Release();
