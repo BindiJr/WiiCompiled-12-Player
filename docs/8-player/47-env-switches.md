@@ -236,6 +236,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_FRAME_PACE_EARLY` | opt-in |  | `runtime/src/hle/vi.cpp` (1 = 30 fps races present a few ms after the retrace, by what the renderer needs; a number from 2 = fixed ms; P17, not measured on a real display yet) |
 | `MKW_VEHICLE_GRID` | opt-in |  | `runtime/src/hle/eight_view/menu_kart_select.part.h` (1 = the vehicle select as a grid across the middle; only with MKW_PICK_CARDS=0; names missing under some boxes) |
 | `MKW_PACE_TRACE` | diagnostic |  | `runtime/src/hle/vi.cpp` (N = for N frames of a 30 fps race, where the game thread slept and when it handed over; plus late presents per second) |
+| `MKW_FADE_LOG` | diagnostic |  | `runtime/src/hle/strap_scene.cpp` (1 = a line for each of the game's first 8 fades with its length, and the time the start-up cover goes; with `MKW_CAPTURE_DIR` a picture every 4th update of a fade; `Launcher/Capture-Strap.ps1`) |
 | `MKW_FRAME_TRACE` | diagnostic |  | `runtime/src/perf_stats.cpp:142` |
 | `MKW_GUEST_HEAP_CHECK` | diagnostic | yes | `runtime/src/hle/eight_view/heap_check.part.h:38` |
 | `MKW_LOAD_LOG` | diagnostic |  | `runtime/src/hle/task_thread.cpp` (1 = one line per archive or disc file the game asks for, with the time) |

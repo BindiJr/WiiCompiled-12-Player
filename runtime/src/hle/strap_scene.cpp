@@ -2,9 +2,15 @@
 #include "guest_function_imports.h"
 #include "hle_stubs.h"
 #include "memory.h"
+#include "runtime_log.h"
 #include "settings_overlay.h"
+#include "system_bridge.h"
 
+#include <array>
 #include <cstdint>
+#include <cstdio>
+
+void FrameCaptureNamed(const char* name); // frame_capture.cpp
 
 namespace {
 int g_strapBootFadesRemaining = 0;
@@ -17,6 +23,62 @@ bool FastStrapOn()
         return v == nullptr || v[0] != '0';
     }();
     return s_on;
+}
+
+// MKW_FADE_LOG=1 (testing, Launcher/Capture-Strap.ps1): the game's first 8 fades, the strap screen's two among
+// them, one line each with its length in updates, and the time our start-up cover goes. With MKW_CAPTURE_DIR also a
+// picture every 4th update of a fade: fade-<number>-<update>.bmp, so two runs' pictures pair up by name.
+bool FadeLogOn()
+{
+    static const bool s_on = [] {
+        const char* v = EnvSwitches::Get("MKW_FADE_LOG");
+        return v != nullptr && v[0] == '1';
+    }();
+    return s_on;
+}
+
+constexpr uint32_t kFadingIn = 2, kFadingOut = 3; // EGG::ColorFader's status (+4)
+
+// After each calc: `before` is the status it started with, `length` the fade's own length (+10).
+void LogFade(uint32_t fader, uint32_t before, uint32_t after, uint32_t length)
+{
+    static bool s_coverGone = false;
+    if (!s_coverGone && !settings_overlay::StartupScreenVisible()) {
+        s_coverGone = true;
+        RuntimeCrash::LogStartupStep("start-up cover gone");
+    }
+    struct Fade {
+        uint32_t fader, number, updates;
+    };
+    static std::array<Fade, 4> s_running{};
+    static uint32_t s_count = 0;
+    if (before != kFadingIn && before != kFadingOut) {
+        return;
+    }
+    Fade* fade = nullptr;
+    for (Fade& f : s_running) {
+        if (f.fader == fader) fade = &f;
+    }
+    if (fade == nullptr) {
+        for (Fade& f : s_running) {
+            if (f.fader == 0) fade = &f;
+        }
+        if (fade == nullptr || s_count >= 8) {
+            return;
+        }
+        *fade = {fader, ++s_count, 0};
+    }
+    ++fade->updates;
+    if (fade->updates % 4 == 1 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+        char name[32];
+        std::snprintf(name, sizeof(name), "fade-%u-%03u", fade->number, fade->updates);
+        FrameCaptureNamed(name);
+    }
+    if (after != before) {
+        RT_LOGF("fade", "%u %s: %u updates (its length %u)\n", fade->number, before == kFadingIn ? "in" : "out",
+                fade->updates, length);
+        *fade = {};
+    }
 }
 } // namespace
 
@@ -46,6 +108,8 @@ REGISTER_NATIVE_WRAPPER_AS(0x800079D0, StrapScene__calc_FastBoot_800079D0, "Stra
 extern "C" void EGG_ColorFader_calc_FastBoot_802152D4(CpuContext* ctx)
 {
     const uint32_t fader = ctx ? ctx->gpr[3] : 0u;
+    const bool log = FadeLogOn() && fader && Memory::Contains(fader, 16u);
+    const uint32_t before = log ? Memory::Read32(fader + 4u) : 0u;
     if (g_strapBootFadesRemaining > 0 && fader && Memory::Contains(fader, 16u)) {
         const uint32_t status = Memory::Read32(fader + 4u);
         if (status == (g_strapBootFadesRemaining == 2 ? 2u : 3u)) {
@@ -55,6 +119,9 @@ extern "C" void EGG_ColorFader_calc_FastBoot_802152D4(CpuContext* ctx)
         }
     }
     MKW_GUEST_NEXT(802152D4)(ctx);
+    if (log) {
+        LogFade(fader, before, Memory::Read32(fader + 4u), Memory::Read16(fader + 10u));
+    }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x802152D4, EGG_ColorFader_calc_FastBoot_802152D4, "EGG_ColorFader_calc_FastBoot_802152D4");
 
