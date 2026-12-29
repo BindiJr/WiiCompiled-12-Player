@@ -30,6 +30,7 @@ class BoundedCache {
 
 public:
     static constexpr size_t kMaxEvictionsPerStore = 64;
+    static constexpr size_t kHotSlots = 4096;
 
     BoundedCache(size_t maxEntries, size_t maxBytes)
         : m_maxEntries(maxEntries), m_maxBytes(maxBytes) { m_hot.fill(m_entries.end()); }
@@ -172,11 +173,37 @@ private:
     size_t m_maxEntries;
     size_t m_maxBytes;
     Entries m_entries;
-    std::array<Iterator, 4096> m_hot;
+    std::array<Iterator, kHotSlots> m_hot;
     std::unordered_map<uint64_t, Iterator> m_index;
     Entry* m_newestByteEntry = nullptr;
     Entry* m_oldestByteEntry = nullptr;
     size_t m_storedBytes = 0;
+};
+
+// MKW_GX_DL_SLOTS=count: how many lookups the shortcut slots answer, with today's key and with the key as
+// it was before its halves were folded together. Each table remembers the last key found in a slot, which
+// is what BoundedCache's slots hold (evictions aside), so one run compares the two keys on the same calls.
+struct HotSlotCount {
+    static constexpr size_t kSlots = 4096;
+    std::array<uint64_t, kSlots> foldedSlots{}, plainSlots{};
+    uint64_t lookups = 0, misses = 0, foldedHits = 0, plainHits = 0;
+
+    // The fold only changes the low half, so it undoes itself.
+    static constexpr uint64_t PlainKey(uint64_t key) { return key ^ (key >> 32); }
+
+    void Note(uint64_t key, bool found) {
+        ++lookups;
+        if (!found) {
+            ++misses;
+            return;
+        }
+        auto& folded = foldedSlots[key % kSlots];
+        auto& plain = plainSlots[PlainKey(key) % kSlots];
+        foldedHits += folded == key ? 1 : 0;
+        plainHits += plain == key ? 1 : 0;
+        folded = key;
+        plain = key;
+    }
 };
 
 inline constexpr uint32_t kMaxSourceBytes = 64u * 1024u;
