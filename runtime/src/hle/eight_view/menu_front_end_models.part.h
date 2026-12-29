@@ -601,6 +601,61 @@ bool CupNightTest() {
     }
     return true;
 }
+// Test switch MKW_TEST_FRONT_END_MODELS=7 (with MKW_TEST_FRONT_END and MKW_TEST_FRONT_END_HOLD=900; check POSES12): everyone through
+// Characters & Vehicles together: on a card, A, on a kart, B, A again, six vehicles on to a bike, back to the kart, done. At each
+// step every shown model's animation is compared with what its step and vehicle need, and with MKW_CAPTURE_DIR a picture (poses-*).
+bool PosesTest() {
+    static const bool s_on = EnvU("MKW_TEST_FRONT_END_MODELS", 0) == 7;
+    static uint32_t s_frame = 0;
+    if (!s_on || g_fe.testStart == 0 || g_fe.visits != 1 || g_fe.screen != 1 || g_fe.testCharsAt == 0) return false;
+    // (The wide ones, a few small ones, two on one character, two on Toadette, who can't have a model each.)
+    static constexpr std::array<uint32_t, 12> kWho = {3, 6, 19, 16, 9, 22, 13, 21, 11, 3, 13, 2};
+    static constexpr const char* kSteps[] = {"1-hover", "2-picked", "3-kart", "4-back", "5-bike", "6-kart", "7-done"};
+    static constexpr uint32_t kAt[] = {150, 170, 280, 330, 480, 560, 620};
+    const uint32_t f = s_frame++;
+    const auto each = [&](const auto& what) {
+        for (uint32_t p = 0; p < kMaxLocals; ++p) {
+            if ((g_fe.joined >> p & 1u) != 0) what(p);
+        }
+    };
+    const auto press = [&](uint16_t button) { each([&](uint32_t p) { CharsStep(p, button); }); };
+    if (f == 0) {
+        each([&](uint32_t p) {
+            for (uint32_t c = 0; c < 24; ++c) {
+                if (kCards[c].character == kWho[p]) g_fe.card[p] = c;
+            }
+            g_fe.stage[p] = kStageCharacter;
+            g_fe.slot[p] = p % 6;
+        });
+    }
+    if (f == 160 || f == 350 || f == 580 || f == 590) press(PAD_BUTTON_A);
+    if (f == 300) press(PAD_BUTTON_B);
+    if (f >= 400 && f < 424 && f % 4 == 0) each([](uint32_t p) { StepVehicle(p, 1); });
+    if (f >= 500 && f < 524 && f % 4 == 0) each([](uint32_t p) { StepVehicle(p, -1); });
+    for (size_t k = 0; k < std::size(kAt); ++k) {
+        if (f != kAt[k]) continue;
+        if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed((std::string("poses-") + kSteps[k]).c_str());
+        std::string line;
+        uint32_t wrong = 0;
+        each([&](uint32_t p) {
+            const uint32_t model = g_feModelPtr[p], director = IsGuestPointer(model) ? Memory::Read32(model + 4) : 0u;
+            const uint32_t playing = IsGuestPointer(director) ? Memory::Read32(director + 40) : 0u;
+            const uint32_t parts = IsGuestPointer(playing) ? Memory::Read32(playing + 36) : 0u, first = IsGuestPointer(parts) ? Memory::Read32(parts) : 0u;
+            const bool riding = k != 0 && k != 1 && k != 3;
+            const uint32_t v = PortVehicle(p);
+            // (Standing 0, picked 3; on a kart 1, a bike 2, a sport bike 3: MenuDriverModel::SwitchState.)
+            const uint32_t want = k == 1 ? 3u : !riding ? 0u : v < 18 ? 1u : v == 22 || v == 26 || v == 29 || v == 31 || v == 34 || v == 35 ? 3u : 2u;
+            const uint32_t now = IsGuestPointer(first) ? Memory::Read16(first + 8) : 99u;
+            const bool fits = front_end::PoseFits(p, riding);
+            const bool ok = !fits ? kWho[p] == kNoCopyCharacter : now == want;
+            wrong += ok ? 0u : 1u;
+            line += " P" + std::to_string(p + 1) + (fits ? ":" : ":flat ") + std::to_string(now) + (ok ? "" : " WRONG (needs " + std::to_string(want) + ")");
+        });
+        RT_LOGF("eight-view", "front end: test: poses %s:%s; %u wrong%c", kSteps[k], line.c_str(), wrong, 10);
+    }
+    if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr && f > 160 && f < 220 && f % 8 == 0) FrameCaptureNamed(("poses-a" + std::to_string(f - 160)).c_str());
+    return true;
+}
 void FrontEndSetsTest() {
     // N sets as the rules have them, or NRR: N sets of 1 << RR races (201: two sets of 2; 103: one of 8).
     static const uint32_t s_value = EnvU("MKW_TEST_FRONT_END_SETS", 0), s_sets = s_value >= 100 ? s_value / 100 : s_value;
@@ -698,7 +753,7 @@ void FrontEndSetsTest() {
 // Each frame on our page: each joined player's model is their card's character (MenuDriverModel::SetPlayerCharacter,
 // what MenuModelMgr::RequestDriverModel ends in; players 5-12's in their bank's slots, as PutEarlierPicks does).
 void FrontEndModelsStep(CpuContext* ctx) {
-    if (!CardPagesTest() && !CupNightTest() && !NightTestStep(ctx)) FrontEndSetsTest();
+    if (!PosesTest() && !CardPagesTest() && !CupNightTest() && !NightTestStep(ctx)) FrontEndSetsTest();
     if (!FrontEndModels() || ctx == nullptr) return;
     const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
     const uint32_t drivers = IsGuestPointer(mgr) ? Memory::Read32(mgr + 20) : 0u;
