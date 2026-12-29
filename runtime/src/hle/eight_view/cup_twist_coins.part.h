@@ -26,7 +26,8 @@
 //     the twist moves the count by; it sits at the root's origin in Coin Runners, so the game's numbers hold.)
 //     MainLayout::Draw draws its pane managers' list, not the pane tree, so the copy is also given a
 //     PicturePaneManager entry at the end of the count layout's list.
-// MKW_CUP_TWIST_STACK=0: no stack (the count alone).
+// MKW_CUP_TWIST_STACK=0: no stack (the count alone). 2: the stack see-through (for comparison pictures: the game's own
+// coins are solid), by the mean of the count's fill (twist_digits::kFillAlpha: 0.62).
 namespace front_end_art {
 std::vector<uint8_t> ReadFile(const std::string& archive, std::string_view path); // front_end_art.cpp
 }
@@ -42,6 +43,14 @@ bool On() {
         return v == nullptr || v[0] != '0';
     }();
     return on;
+}
+
+uint8_t StackAlpha() {
+    static const uint8_t a = [] {
+        const char* v = EnvSwitches::Get("MKW_CUP_TWIST_STACK");
+        return static_cast<uint8_t>(v != nullptr && v[0] == '2' ? 159 : 255);
+    }();
+    return a;
 }
 
 uint32_t Be32(const Bytes& b, size_t at) {
@@ -670,6 +679,7 @@ float Show(CpuContext* ctx, uint32_t ctrl, uint32_t countRoot, uint32_t placeRoo
     p.ScaleX().Set(1.0f);
     p.ScaleY().Set(1.0f);
     p.Flags().Set(static_cast<uint8_t>(p.Flags().Get() | Pane::kFlagVisible));
+    for (uint32_t i = 0; i < 4; ++i) Memory::Write32(pane + kPicVtxColours + i * 4, 0xFFFFFF00u | StackAlpha());
     const uint32_t tc = Memory::Read32(pane + kPicTexCoords + 4);
     const float u0 = static_cast<float>(s.x) / g_atlas.w, u1 = static_cast<float>(s.x + s.w) / g_atlas.w;
     const float v0 = static_cast<float>(s.y) / g_atlas.h, v1 = static_cast<float>(s.y + s.h) / g_atlas.h;
