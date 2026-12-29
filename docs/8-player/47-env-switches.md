@@ -231,6 +231,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_EIGHT_VIEW_LAKITULOG` | diagnostic |  | `runtime/src/hle/eight_view/lakitu.part.h:235` |
 | `MKW_EIGHT_VIEW_NOTES` | diagnostic |  | `runtime/src/hle/eight_view_menu.cpp:141` |
 | `MKW_EIGHT_VIEW_TABLECHECK` | diagnostic |  | `runtime/src/hle/eight_view/race_table.part.h:152` |
+| `MKW_LATE_TICK_TIGHT` | opt-in |  | `runtime/src/hle/vi.cpp` (1 = with the late tick start setting on, upstream's smaller margin from #516: 0.5 ms, not 2; not measured; backlog 4o12) |
 | `MKW_FRAME_PACE_EARLY` | opt-in |  | `runtime/src/hle/vi.cpp` (1 = 30 fps races present a few ms after the retrace, by what the renderer needs; a number from 2 = fixed ms; P17, not measured on a real display yet) |
 | `MKW_VEHICLE_GRID` | opt-in |  | `runtime/src/hle/eight_view/menu_kart_select.part.h` (1 = the vehicle select as a grid across the middle; only with MKW_PICK_CARDS=0; names missing under some boxes) |
 | `MKW_PACE_TRACE` | diagnostic |  | `runtime/src/hle/vi.cpp` (N = for N frames of a 30 fps race, where the game thread slept and when it handed over; plus late presents per second) |

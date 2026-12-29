@@ -140,6 +140,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_HUD_GROUP_NATIVE", Tier::Kill},
     {"MKW_HUD_SIZE", Tier::Setting},
     {"MKW_HUMAN_PLAYERS", Tier::Test},
+    {"MKW_LATE_TICK_TIGHT", Tier::OptIn},
     {"MKW_LIGHT_ICONS", Tier::OptIn},
     {"MKW_LOAD_LOG", Tier::Diagnostic},
     {"MKW_LOD_KART_FAR", Tier::Kill},
