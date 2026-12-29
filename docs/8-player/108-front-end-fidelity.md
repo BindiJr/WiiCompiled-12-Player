@@ -282,6 +282,27 @@ test) and `front_end_page_change.part.h` (the RmlUi side):
 `MKW_FRONT_END_PAGE_ROWS=0`: as before. The log has a line for every change: the rows, the frames and the longest time
 between two drawn frames.
 
+## Into and out of a race (Dec 29, 2026)
+
+Measured in captures at 60 fps, 4 players on one TV. The original's fade is `EGG::ColorFader` (20 frames, straight line); a
+section change waits for it (`SectionMgr::RequestSceneChange`).
+
+| | The original | Ours before | Ours now |
+|---|---|---|---|
+| Menus out | rows slide off to the left from the fade's first frame, the title fades, all of it dims | the page gone in one frame, then the flag alone fades | as the original |
+| Under that fade | nothing else | the game's hidden Controller Registration page, from the 12th frame | hidden |
+| Menus in | the page slides in dimmed, under a 20-frame fade in | the title, then the rows, at full brightness over black | as the original |
+
+- Leaving (`front_end::Leaving`): the race or the ceremony is asked for and section 0x54 is still up. The page is not drawn
+  anew (the start has already moved the players to their seats): its rows go as in a page change, with no page after them. Its
+  document closes when the fade has covered it.
+- The dimming is the game's own fade value of that frame (`front_end::Cover`: RKSystem's scene manager +84, its fader +36, the
+  alpha at +19), as a brightness filter on the page: our layer is drawn over the fade. It holds for every way in: the
+  standings, Cup is over, Join.
+- No time is added: the fade starts on the same frame as before.
+- `MKW_FRONT_END_COVER=0`: as before. `MKW_TEST_COVER_SHOTS=1` with `MKW_CAPTURE_DIR` saves every frame of each fade.
+- Left out: the original's course view with the race's name (section 0x1A) before the race.
+
 ## What a control's groups play (Dec 28, 2026)
 
 A `.brlan` has keys for panes its control never animates: the `.brctr` binds each animation to a **group** of the layout, and

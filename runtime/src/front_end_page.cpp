@@ -43,8 +43,13 @@
 #include <unordered_set>
 #include <vector>
 
+void FrameCaptureNamed(const char* name); // frame_capture.cpp
+
 namespace front_end {
 bool Active();
+bool Leaving();
+float GameFade();
+float Cover();
 void Start();
 uint32_t& Players();
 uint32_t& Tvs();
@@ -5222,6 +5227,30 @@ void Watch(uint32_t joined) {
 }
 
 
+// Our page goes out under the game's fade, into a race (front_end::Leaving): the rows as in a page change, with no page after
+// them. What it shows stays as it was: the race's start has already moved the players to their seats.
+bool g_leaving = false;
+void BeginLeaving() {
+    g_leaving = true;
+    if (!PageRows()) return;
+    if (g_change.phase == PageChange::kOut) EndPageOut();
+    else if (g_change.phase == PageChange::kIn) RestItems(g_change.to);
+    const int view = g_change.to;
+    g_change = {PageChange::kOut, view, view, false, NowFrames(), page_change::kLastDelay, {}, NowFrames(), 0};
+    for (Anim& a : g_anims) EndAnim(a); // (a button's light would stay behind)
+    g_anims.clear();
+}
+// The game's fade over our page: what is drawn, darker by as much as the picture under it.
+void DimPage(float cover) {
+    static float s_last = 0;
+    if (cover == s_last && cover == 0.0f) return;
+    s_last = cover;
+    ForDocs([&] {
+        if (cover <= 0.0f) g_doc->RemoveProperty("filter");
+        else g_doc->SetProperty("filter", "brightness(" + std::to_string(1.0f - cover) + ")");
+    });
+}
+
 bool DrawRml(bool active) {
     if (!aurora::rmlui::is_initialized()) {
         return false;
@@ -5234,6 +5263,7 @@ bool DrawRml(bool active) {
         g_doc2 = nullptr;
     }
     if (!active) {
+        g_leaving = false;
         if (g_doc != nullptr) {
             g_anims.clear();
             g_seen = {};
@@ -5296,6 +5326,12 @@ bool DrawRml(bool active) {
     const uint32_t count = static_cast<uint32_t>(std::popcount(joined));
     const uint32_t screen = front_end::Screen();
     ++g_draws;
+    DimPage(front_end::Cover());
+    if (front_end::Leaving()) {
+        if (!g_leaving) BeginLeaving();
+        if (PageRows()) StepPageRows();
+        return true;
+    }
     if (PageRows()) BeginPageRows();
     const bool held = PageHeld(); // (the page as it was, going out)
     Rml::ElementDocument* const main = g_doc;
@@ -5504,8 +5540,27 @@ void DrawImGui() {
 
 } // namespace
 
+// Test switch MKW_TEST_COVER_SHOTS=1 (with MKW_CAPTURE_DIR): from our page's first frame on, every frame of every fade of the
+// game's is saved, and the 15 after it: cover-NNNNN.bmp. The ways into and out of races as pictures, however long the races.
+void CoverShots() {
+    static const bool s_on = EnvSwitches::Get("MKW_TEST_COVER_SHOTS") != nullptr;
+    if (!s_on) return;
+    static bool s_page = false;
+    static uint32_t s_frame = 0, s_left = 0;
+    ++s_frame;
+    s_page = s_page || front_end::Active();
+    if (s_page && front_end::GameFade() > 0.0f) s_left = 15;
+    if (s_left == 0) return;
+    --s_left;
+    char name[24];
+    std::snprintf(name, sizeof(name), "cover-%05u", s_frame);
+    FrameCaptureNamed(name);
+}
+
 void Draw() noexcept {
-    const bool active = front_end::Active();
+    CoverShots();
+    // (Leaving: up until the fade has covered it, and only if it was up.)
+    const bool active = front_end::Active() || (front_end::Leaving() && front_end::Cover() < 1.0f);
 #ifdef AURORA_ENABLE_RMLUI
     if (DrawRml(active)) {
         return;
