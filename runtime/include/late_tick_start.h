@@ -8,13 +8,24 @@
 // read next to the draw. The game still sees exactly the same retraces.
 namespace LateTickStart {
 
-// How long before the next retrace the tick should start: the slowest recent work before the wait,
-// plus a 2 ms margin and any miss penalty; at least 3 ms, at most the interval less 2 ms.
-// 0 = don't hold.
-uint64_t LeadNanos(double workP99Ms, double missPenaltyMs, uint64_t intervalNanos);
+struct Tuning {
+    double marginMs = 2.0;
+    uint64_t floorNanos = 3'000'000;
+    double missStepMs = 2.0;
+    double missMaxMs = 8.0;
+    double onTimeStepMs = 0.05;
+};
+inline constexpr Tuning kRoomy{};
+// Upstream's numbers since #516: less lag, less room for a slow tick. MKW_LATE_TICK_TIGHT=1.
+inline constexpr Tuning kTight{0.5, 1'000'000, 1.0, 6.0, 0.1};
 
-// A frame that missed its retrace adds 2 ms of room (up to 8); every frame on time takes 0.05 off.
-double NextMissPenalty(double currentMs, bool missedRetrace);
+// How long before the next retrace the tick should start: the slowest recent work before the wait,
+// plus the margin and any miss penalty; at least the floor, at most the interval less 2 ms.
+// 0 = don't hold.
+uint64_t LeadNanos(double workP99Ms, double missPenaltyMs, uint64_t intervalNanos, const Tuning& tuning = kRoomy);
+
+// A frame that missed its retrace adds room (2 ms, up to 8); every frame on time takes a little (0.05) off.
+double NextMissPenalty(double currentMs, bool missedRetrace, const Tuning& tuning = kRoomy);
 
 // Tick start -> the drawing thread's first wait, over the last 60 ticks.
 class WorkMeter {

@@ -37,6 +37,18 @@ void MissPenaltyGrowsFastAndDecaysSlowly() {
     Check(Near(NextMissPenalty(0.01, false), 0.0), "it never goes negative");
 }
 
+void TightTuningIsUpstreams() {
+    using namespace LateTickStart;
+    Check(LeadNanos(1.2, 0.0, kInterval, kTight) == 1'700 * kUs, "tight: lead = work + 0.5 ms");
+    Check(LeadNanos(0.1, 0.0, kInterval, kTight) == 1'000 * kUs, "tight: lead floor is 1 ms");
+    Check(LeadNanos(20.0, 0.0, kInterval, kTight) == kInterval - 2'000 * kUs, "tight: same ceiling");
+    Check(LeadNanos(1.2, 1.0, kInterval, kTight) == 2'700 * kUs, "tight: a miss penalty widens the lead");
+    Check(Near(NextMissPenalty(0.0, true, kTight), 1.0), "tight: a missed retrace adds 1 ms");
+    Check(Near(NextMissPenalty(5.5, true, kTight), 6.0), "tight: the penalty stops at 6 ms");
+    Check(Near(NextMissPenalty(2.0, false, kTight), 1.9), "tight: each frame on time takes 0.1 ms off");
+    Check(Near(NextMissPenalty(0.05, false, kTight), 0.0), "tight: it never goes negative");
+}
+
 void MeterTimesTickStartToTheFirstWait() {
     LateTickStart::WorkMeter meter;
     double p99 = 0.0;
@@ -103,6 +115,7 @@ void DiscardedTickRecordsNothing() {
 int main() {
     LeadCoversTheWorkWithAMargin();
     MissPenaltyGrowsFastAndDecaysSlowly();
+    TightTuningIsUpstreams();
     MeterTimesTickStartToTheFirstWait();
     MeterUsesTheRecentSlowTicks();
     TickWithoutAWaitIsNotMeasured();
