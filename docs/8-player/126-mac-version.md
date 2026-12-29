@@ -1,7 +1,8 @@
 # 126. A Mac version: where we stand, what is done, the first run on the MacBook
 
 Dec 29, 2026, on `w/mac-build` (aurora branch of the same name), cut from main `4e42a7e1` / aurora `0445b4e`. Compared
-with upstream main `d429239a` and aurora `10edc0b`. **Nothing here has been compiled or run yet**, on any machine.
+with upstream main `d429239a` and aurora `10edc0b`. On GitHub's Linux machines the platform tests pass and the whole
+runtime compiles (checked, Dec 29). **Nothing has been compiled or run on a Mac yet.**
 
 - **checked** = files compared, or a text search over all of our code.
 - **read** = concluded from reading code. A compiler or a real Mac may disagree.
@@ -65,10 +66,16 @@ Intel gets nothing extra beyond upstream's own checks.
 
 In `branch-checks.yml`, only for pushes to `w/mac-build` or when started by hand:
 
-1. Platform tests on Linux and on an Apple Silicon Mac.
-2. Aurora with its libraries and the whole runtime, compiled on both as the game compiles them; on the Mac also each file
-   alone.
+1. Platform tests on Linux and on an Intel Mac.
+2. Aurora with its libraries and the whole runtime, compiled on both as the game compiles them. The Mac one compiles for
+   Apple Silicon (a last step fails if any compiled file isn't) and also takes each file alone.
 3. Disc extraction and app packaging tests on the Mac.
+
+GitHub had no free Apple Silicon machine on Dec 29, so pushes use its Intel Macs. The same jobs run on Apple Silicon as well
+when started by hand. So on pushes the ARM code is compiled but its tests don't run.
+
+A failed step puts up to 10 of its errors and their total in the run's annotations, which can be read without signing in
+(`.github/scripts/annotate-errors.py`).
 
 The Windows and translator jobs also run for that branch. No game file is in the checkout, and no artifact or cache is
 kept. Not covered: the translated code, the final link, anything on screen. Aurora's commit must be pushed first, or the
