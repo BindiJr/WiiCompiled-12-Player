@@ -4928,7 +4928,7 @@ void Animate(const std::string& id, AnimKind kind, float slide = 0, float wait =
         copy->SetProperty("decorator", "none");
         // (Its id is gone, and with it what the style sheet gives that id. Only for those: a box whose class has just changed its
         // size, as Teams' and Screens', still answers with the old one here.)
-        static constexpr const char* kById[] = {"go", "rulesbtn", "playersbtn", "endbtn", "races", "twistv"};
+        static constexpr const char* kById[] = {"go", "start", "rulesbtn", "playersbtn", "endbtn", "races", "twistv", "pvname"};
         if (std::find(std::begin(kById), std::end(kById), id) != std::end(kById)) CopyPlace(*target, *copy);
         copy->SetProperty("border-color", "#00000000"); // (as wide as the button's: the words lie where its do)
         copy->SetProperty("background-color", "#00000000");
