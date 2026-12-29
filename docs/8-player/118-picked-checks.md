@@ -1,6 +1,7 @@
 # 118. Picked checks: 10-15 minutes per merge, everything overnight (Dec 24, 2026)
 
-**Status:** built on `w/fast-checks`. `-Checks auto` is opt-in; Merge-Branch's default is still M8, B8, M12.
+**Status:** in use. `-Checks auto` is the usual choice at a merge; Merge-Branch's own default is still M8, B8, M12. The
+rules are in `CLAUDE.md` under Testing; section 0 says why.
 
 The full set is 132 cases, 224 case-minutes: about **2 hours** with two games at once (106 cases and 91 minutes when this was built). The last three merges ran 25,
 29 and 38 hand-picked cases in 49 (one at a time), 36 and 50 minutes. Now a merge runs what its files need, and the
@@ -14,6 +15,30 @@ full set runs overnight. **The cost: some bugs show up the next morning instead 
 | `Launcher\Overnight-Task.ps1` | What the scheduled task "MKW Overnight Checks" runs on the main PC, 4 AM every night (user, Dec 24). Skips the night if the game is open; always leaves a `latest.md` |
 | `Launcher\Update-CheckMap.py` | Measures the map again from the test games' logs. Run it after adding a case |
 | `Launcher\Test-CheckPicker.ps1` | Tests of all this: no games, a few seconds |
+
+## 0. The testing rules and why (Dec 29, 2026)
+
+The user: the mod has to work correctly, but we also need to progress. Compared with published practice:
+
+| Practice | Source | Us before | Now |
+|---|---|---|---|
+| Checks before a merge take minutes, about 10 at most | [DORA](https://dora.dev/capabilities/continuous-integration/) | 15 by the picker, 25 with extras added by hand | 15 with extras included |
+| Only fast, reliable tests before the merge, slow ones after | [Google, ch. 23](https://abseil.io/resources/swe-book/html/ch23.html) | the same, but doc 84 asked for everything before a push | one rule |
+| A part of the tests catches nearly all of it | [Meta](https://engineering.fb.com/2018/11/21/developer-tools/predictive-test-selection/): a third, over 99.9% of regressions | the picker | the same |
+| Many small tests, few large ones | [Google, ch. 11](https://abseil.io/resources/swe-book/html/ch11.html): about 80/15/5 | new rules often got a whole test game | unit test where no game is needed |
+| Fix or take back a broken change right away | DORA | nothing written | that day |
+| Don't live with unreliable tests | DORA, Google | nothing written | fix or set aside that day |
+
+Measured on this PC:
+
+- **Dec 25-29, daytime: about 2,700 test games, 75 hours of game time** (from the logs' times, so roughly; captures,
+  timing and the 500 games of the flicker hunt included). The merges are the small part; repeats on branches are the big one.
+- **The night: 125 minutes on Dec 28, 187 on Dec 29** (150 and 172 cases). The 25 longest cases are about half of the
+  time; CARDS2, CARDS3 and CARDS4 alone about 15%.
+- **Of the last 8 failed cases, 6 were the test's own mistake** and 2 were one real crash (SUDDENCARRY, SUDDENCARRY2).
+  That crash got past the merge because neither case had a row in the map.
+
+What it costs: some bugs show up the next morning instead of at the merge.
 
 ## 1. The map: `Launcher/check-map.json`
 
