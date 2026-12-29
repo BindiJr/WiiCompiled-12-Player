@@ -156,12 +156,12 @@ void RaceRecountTick(CpuContext* ctx) {
     Memory::Write8(section + kSectionPaused, 1);
     Memory::Write8(section + kSectionNoInput, 1); // (no Start: the pause menu would let the race go)
 }
-} // namespace
 
 // The count is on the screens (hud.part.h: screens 5-12 borrow the numbers).
 bool RaceRecountShown() {
     return g_recount.state == RaceRecount::State::Count || g_recount.goLeft > 0;
 }
+} // namespace
 
 // After each SectionPad::Update (boot_race.cpp).
 void EightViewAfterSectionPadUpdate(CpuContext* ctx, uint32_t sectionPad) {
