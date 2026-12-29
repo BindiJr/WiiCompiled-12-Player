@@ -173,6 +173,7 @@ jobs:
         if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
         run: python3 .github/scripts/annotate-errors.py cmake --build build-macos --parallel "$(sysctl -n hw.ncpu)" --target mkw_macos_native_compile -- -k 0
 
+      # (CompilerId*: CMake's own probe files, made for the machine it runs on.)
       - name: Everything compiled is for arm64
         if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
         run: |
@@ -184,7 +185,7 @@ jobs:
               wrong=$((wrong + 1))
               if (( wrong <= 9 )); then echo "::error::$file is for '$archs', not arm64"; fi
             fi
-          done < <(find build-macos -type f \( -name '*.o' -o -name 'libwebgpu_dawn*.a' -o -name 'libwebgpu_dawn*.dylib' \))
+          done < <(find build-macos -type f -not -path '*/CompilerId*' \( -name '*.o' -o -name 'libwebgpu_dawn*.a' -o -name 'libwebgpu_dawn*.dylib' \))
           echo "::notice::$total compiled files looked at, $wrong not for arm64"
           if (( total == 0 )); then echo '::error::Nothing was compiled'; fi
           (( total > 0 && wrong == 0 ))
