@@ -237,6 +237,7 @@ private:
 #include "eight_view/pads.part.h"
 #include "eight_view/reconnect.part.h"
 #include "eight_view/race_input.part.h"
+#include "eight_view/race_reconnect.part.h"
 #include "eight_view/main_menu.part.h"
 #include "eight_view/per_race_state.part.h"
 

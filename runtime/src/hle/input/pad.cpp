@@ -804,7 +804,7 @@ extern "C" bool PAD_HLE_ExtraStatus(uint32_t extra, PADStatus* status)
 extern "C" bool PAD_HLE_ControllerAHeld(uint32_t index)
 {
     if (PAD_HLE_TestPadsActive()) {
-        return index < 8 && !TestPadUnplugged(index) && (TestPadButtons(index) & PAD_BUTTON_A) != 0;
+        return index < PAD_MAX_CONTROLLERS && !TestPadUnplugged(index) && (TestPadButtons(index) & PAD_BUTTON_A) != 0;
     }
     for (uint32_t slot = 0; slot < PAD_MAX_CONTROLLERS; ++slot) {
         if (PADGetIndexForPort(slot) == static_cast<s32>(index)) {

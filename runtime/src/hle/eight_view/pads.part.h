@@ -28,6 +28,7 @@ struct ExtraPad {
     bool onPad = true;      // whose holder +0x48 holds now: the pad's, or the AI's (no pad yet this race)
     bool hadPad = false;    // a pad has been there this race
     bool disconnected = false;   // that pad dropped out (the race was paused for it)
+    bool back = false;           // it is there again, its A still to come (race_reconnect.part.h)
     bool pauseAsked = false;     // paused with the pause menu (no SectionPad slot to borrow)
     uint32_t flagsBeforeCpu = 0; // the kart's flags before it was made a CPU, put back if a pad turns up
 };
@@ -91,6 +92,32 @@ bool EightViewPadDriven(uint32_t racer) {
     return !PAD_HLE_SoloTesting() || e->padSlot == PAD_HLE_SoloPlayer() - 5;
 }
 
+namespace {
+bool RaceRecountOn(); // race_reconnect.part.h
+bool TestDropPadPressesA(uint32_t pad); // race_input.part.h
+
+// A lost controller that is there again counts as back on a new A of its own, as the game's window has it for players
+// 1-4 (SectionPad::Update, a slot of status 3). (EightViewPads::PressedA: not an A held while it connected, and a spare
+// controller's A that has just taken this place is one.)
+bool LostPadReturned(ExtraPad& pad, uint32_t slot) {
+    if (!pad.disconnected) {
+        return true;
+    }
+    if (!pad.back) {
+        pad.back = true;
+        RT_LOGF("eight-view", "pads: racer %u's pad is there again%c", pad.racer + 1, 10);
+    }
+    const int32_t controller = PAD_HLE_GetExtraPadIndex(slot);
+    if (RaceRecountOn() && !TestDropPadPressesA(slot) &&
+        !(controller >= 0 && EightViewPads::PressedA(static_cast<uint32_t>(controller)))) {
+        return false;
+    }
+    RT_LOGF("eight-view", "pads: racer %u's pad is back%c", pad.racer + 1, 10);
+    pad.disconnected = pad.back = false;
+    return true;
+}
+} // namespace
+
 // Whether a pads 5-8 racer is driven by the CPU for now because its pad isn't there (see
 // UpdateExtraPadDriver). Its kart is a local player's, so boot_race.cpp's IsCPU hooks report it as
 // a CPU for the AI to steer it, as they do for the CPU-driven test modes.
@@ -103,7 +130,7 @@ namespace {
 //    faked per call: the game sees one consistent CPU. If a pad turns up, the player takes over;
 //  - the pad dropped out mid-race: as in the base game, the race pauses and the kart waits for its
 //    player (no CPU takeover); the pad picks up again when it reconnects.
-void UpdateExtraPadDriver(ExtraPad& pad, bool padThere) {
+void UpdateExtraPadDriver(ExtraPad& pad, uint32_t slot, bool padThere) {
     if (!IsGuestPointer(pad.info) || !IsGuestPointer(pad.aiHolder)) {
         return;
     }
@@ -112,16 +139,17 @@ void UpdateExtraPadDriver(ExtraPad& pad, bool padThere) {
         // for players 1-4, whose SectionPad slots stay in the mask for the whole race (user playtest
         // Dec 5, 2026: a finished player 7's pad dropped and nothing came up).
         if (padThere) {
-            if (pad.disconnected) {
-                RT_LOGF("eight-view", "pads: racer %u's pad is back%c", pad.racer + 1, 10);
+            if (LostPadReturned(pad, slot)) {
+                pad.pauseAsked = false;
             }
-            pad.disconnected = false;
-            pad.pauseAsked = false;
         } else if (pad.hadPad && !pad.disconnected) {
             pad.disconnected = true;
             RT_LOGF("eight-view", "pads: racer %u's pad disconnected (after the finish)%c", pad.racer + 1, 10);
         }
         return;
+    }
+    if (!padThere) {
+        pad.back = false;
     }
     const mkw::RaceinfoPlayer info(pad.info);
     const mkw::KartStatus kart = mkw::KartObjectManager::Get().Status(pad.racer);
@@ -134,12 +162,10 @@ void UpdateExtraPadDriver(ExtraPad& pad, bool padThere) {
             }
             RT_LOGF("eight-view", "pads: a pad turned up for racer %u; the player drives it now%c", pad.racer + 1, 10);
         }
-        if (pad.disconnected) {
-            RT_LOGF("eight-view", "pads: racer %u's pad is back%c", pad.racer + 1, 10);
-        }
         pad.hadPad = true;
-        pad.disconnected = false;
-        pad.pauseAsked = false;
+        if (LostPadReturned(pad, slot)) {
+            pad.pauseAsked = false;
+        }
         return;
     }
     if (pad.hadPad) {
@@ -225,9 +251,8 @@ void ReturnBorrowedSlot() {
 }
 } // namespace
 
-
-void EightViewAfterSectionPadUpdate(CpuContext* ctx, uint32_t sectionPad) {
-    (void)ctx;
+// Called after each SectionPad::Update (EightViewAfterSectionPadUpdate, race_reconnect.part.h).
+void LendRaceSlot(uint32_t sectionPad) {
     if (!g_state.active || !PadsForSpectators() || !IsGuestPointer(sectionPad)) {
         return;
     }

@@ -169,6 +169,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_RACE_DETERMINISTIC", Tier::Test},
     {"MKW_RACE_MEMDIFF", Tier::Diagnostic},
     {"MKW_RACE_PLAY", Tier::Test},
+    {"MKW_RACE_RECONNECT_COUNT", Tier::Kill},
     {"MKW_RACE_RECORD", Tier::Test},
     {"MKW_RACE_REPLAYS", Tier::Kill},
     {"MKW_RACE_REWIND", Tier::Test},

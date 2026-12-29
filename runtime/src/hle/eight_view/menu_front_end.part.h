@@ -3182,6 +3182,7 @@ void ChangeSectionTo(CpuContext* ctx, uint32_t section) { ChangeSection(ctx, sec
 void HideGamePagesNow() { HideGamePages(); }
 void JoinOnArrival(uint32_t port) { g_fe.joinOnArrival |= 1u << port; }
 bool Active() { return FrontEndOn() && g_fe.onPage; }
+bool RaceRunning() { return FrontEndOn() && g_fe.racing; }
 void Start() { g_fe.startWanted = true; }
 uint32_t& Players() { return g_fe.players; }
 uint32_t& Tvs() { return g_fe.tvs; }

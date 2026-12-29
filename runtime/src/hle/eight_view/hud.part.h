@@ -609,6 +609,7 @@ void PlaceOuterEdge(uint32_t pane, const std::string& name, const Rect& cell, ui
 // which the race keeps at both 30 and 60 fps).
 uint32_t g_countdownSteps = 0;
 constexpr uint32_t kGoSteps = 90;
+bool RaceRecountShown(); // race_reconnect.part.h: the 3-2-1 after a lost controller is back
 
 // A tower row keeps only its left part: position, character face and name (the results row is
 // 600 units wide, with the finish time and points on the right). The bar and highlight panes are
@@ -1093,7 +1094,7 @@ void DrawSharedHud(CpuContext* ctx) {
     // spectator cell below showed too. Raceinfo +0x28: race stage (0 intro, 1 countdown, 2 race,
     // 4 finished); "GO!" shows for about a second after the race stage starts.
     // Counted in race logic steps (EightViewRaceTick), so it lasts the same at 30 and 60 fps.
-    const bool countdownRunning = g_countdownSteps < kGoSteps;
+    const bool countdownRunning = g_countdownSteps < kGoSteps || RaceRecountShown();
     const auto drawBorrowedCountdown = [&](uint32_t screen) {
         const int32_t from = static_cast<int32_t>(QuadrantOf(screen));
         bool any = false;
