@@ -12,9 +12,12 @@
 //   - The finish: the lap digits' (tt_d_number_3d_0x, measured from their texels Dec 24): grey, tinted by the lap
 //     pane's colours. The fill eases from 0.47 at the top up to 0.96 in the middle and back to about 0.56 at the bottom,
 //     no steps, its highlight leaning slightly across the digit (the lap's 115 / 238 / 115 of 255); the rim near white;
-//     the outline black; a solid 3D side down and to the right, 0.12 of the face's height each way (no deeper than the
-//     lap's: 6 texels under its 46-high face), coloured as the lap's (156) where it faces right and on the diagonal
-//     facets, black where it faces straight down.
+//     the outline black.
+//   - The 3D side and the drop shadow: the place number's (tt_multi_position_no_st_64x64_04..09, fitted to their texels
+//     Dec 29; the user found the lap's coloured side stood out too much). The side runs down and to the right, 0.091 of the
+//     outlined digit's height each way, near black (0.235 facing right or on a diagonal, 0.12 facing down) inside a black line
+//     0.041 thick. The shadow is the whole digit again in black at alpha 150 (the layout's position_sha), 6 units left and 7
+//     down on a digit 51 high, drawn into the same picture under the digit.
 //   - The fill's see-through: the place number's (tt_multi_position_no_st_64x64_04..09, whose fills share one fade, measured
 //     from their texels Dec 29): clear at the top and bottom, solid in the middle (kFillAlpha). The lap digits' own fill is
 //     solid. The outline, the rim and the side stay solid, as the place number's are.
@@ -41,8 +44,13 @@ constexpr std::array<const char*, kTiles> kArt{
     "game_image/timg/tt_red_plus.tpl",                 "game_image/timg/tt_red_minus.tpl"};
 
 // The lap digits' finish (tt_d_number_3d_0x's texels, Dec 24).
-constexpr float kSideX = 0.12f, kSideY = 0.12f;            // the 3D side's depth, in face heights
-constexpr float kSide = 156.0f / 255.0f;                   // its colour facing right or on a diagonal; black facing down
+constexpr float kInkSide = 0.12f;                          // the ink's height is the face and this share of it (the size and place shown)
+// The place number's side and shadow, in outlined-face heights.
+constexpr float kSideX = 0.091f, kSideY = 0.091f;          // the 3D side's depth
+constexpr float kSideLine = 0.041f;                        // the black line round it
+constexpr float kSideLit = 0.235f, kSideDown = 0.12f;      // its grey facing right or on a diagonal, and facing down
+constexpr float kShadowX = 6.0f / 51.0f, kShadowY = 7.0f / 51.0f; // the shadow, left and down
+constexpr float kShadowAlpha = 150.0f / 255.0f;
 constexpr float kLapInk = 54.0f / 64.0f;                   // the lap digit's ink (face and side): rows 4-57 of its 64
 constexpr uint32_t kSuper = 4;
 
@@ -67,22 +75,23 @@ float FillAlpha(float t) {
 }
 float RimGrey(float t) { return 0.80f + 0.20f * Smooth(t, 0.10f, 0.50f); }
 // The side's grey for the face edge it comes from, its outward direction (nx, ny; y down): 0 degrees facing right,
-// 90 facing down. Coloured up to 55 degrees, black from 78.
+// 90 facing down. Lit up to 55 degrees, darkest from 78.
 float SideGrey(float nx, float ny) {
     const float deg = std::atan2(ny, nx) * 57.29578f;
-    return kSide * (1.0f - Smooth(deg, 55.0f, 78.0f));
+    return kSideLit + (kSideDown - kSideLit) * Smooth(deg, 55.0f, 78.0f);
 }
 
 // One picture's shape: per texel, solid (its outline, rim and fill), fill and rim, 0 or 1; `soft` the solid part
-// softened (about a 1.4-texel blur), for the directions of its edges (the side's tones: the texels' steps would stripe it).
+// less the side's black line all round (`core`), and that softened (about a 1.4-texel blur), for the directions of its edges
+// (the side's tones: the texels' steps would stripe it).
 struct Shape {
     uint32_t w = 0, h = 0;
-    std::vector<float> solid, fill, rim, soft;
+    std::vector<float> solid, fill, rim, core, soft;
     uint32_t x0 = 0, x1 = 0, y0 = 0, y1 = 0; // the solid part's box (texels, inclusive)
 };
 uint16_t Be16(const Bytes& b, size_t at) { return at + 2 <= b.size() ? static_cast<uint16_t>(b[at] << 8 | b[at + 1]) : 0; }
 
-// The solid part's box and its softened copy, once the masks are set; none when it has no solid part.
+// The solid part's box, its core and the core's softened copy, once the masks are set; none when it has no solid part.
 std::optional<Shape> Finish(Shape s) {
     const size_t n = size_t(s.w) * s.h;
     s.x0 = s.w, s.y0 = s.h, s.x1 = 0, s.y1 = 0;
@@ -92,7 +101,19 @@ std::optional<Shape> Finish(Shape s) {
             s.x0 = std::min(s.x0, x), s.x1 = std::max(s.x1, x), s.y0 = std::min(s.y0, y), s.y1 = std::max(s.y1, y);
         }
     if (s.x0 > s.x1 || s.y0 > s.y1) return std::nullopt;
-    s.soft = s.solid;
+    s.core = s.solid;
+    const float line = kSideLine * static_cast<float>(s.y1 - s.y0 + 1);
+    const int reach = static_cast<int>(std::ceil(line));
+    for (int y = 0; y < static_cast<int>(s.h); ++y)
+        for (int x = 0; x < static_cast<int>(s.w); ++x)
+            for (int dy = -reach; dy <= reach; ++dy)
+                for (int dx = -reach; dx <= reach; ++dx) {
+                    if (static_cast<float>(dx * dx + dy * dy) > line * line) continue;
+                    const int xx = x + dx, yy = y + dy;
+                    const bool in = xx >= 0 && yy >= 0 && xx < static_cast<int>(s.w) && yy < static_cast<int>(s.h);
+                    if (!in || s.solid[size_t(yy) * s.w + size_t(xx)] < 0.5f) s.core[size_t(y) * s.w + size_t(x)] = 0.0f;
+                }
+    s.soft = s.core;
     std::vector<float> tmp(n);
     for (int pass = 0; pass < 3; ++pass) { // (three 3-texel box blurs, across then down; clear outside)
         for (uint32_t y = 0; y < s.h; ++y)
@@ -221,25 +242,32 @@ std::optional<Shape> Signed(const Shape& art, const Shape& one) {
     return Finish(std::move(out));
 }
 
-// One tile: grey and alpha, `ph` pixels high (its ink: face and side), 1 clear pixel round it.
+// One tile: grey and alpha, its ink `ph` pixels high (the face and kInkSide), 1 clear pixel round what is drawn.
 struct Tile {
     uint32_t w = 0, h = 0;
+    float inkH = 0;                 // the ink's height in pixels
+    float offX = 0, offY = 0;       // the tile's centre from the ink's (pixels, right and down): the shadow's room
     std::vector<float> grey, alpha;
 };
 Tile Render(const Shape& s, float ph) {
     const float hs = static_cast<float>(s.y1 - s.y0 + 1), ws = static_cast<float>(s.x1 - s.x0 + 1);
     const float ex = kSideX * hs, ey = kSideY * hs;
-    const float f = ph / (hs + ey); // pixels a texel
+    const float f = ph / (hs * (1.0f + kInkSide)); // pixels a texel
+    const float left = std::ceil(kShadowX * hs * f); // whole pixels: the face falls on the same ones with and without a shadow
     Tile t;
-    t.w = static_cast<uint32_t>(std::ceil((ws + ex) * f)) + 2;
-    t.h = static_cast<uint32_t>(std::ceil((hs + ey) * f)) + 2;
+    t.w = static_cast<uint32_t>(left + std::ceil((ws + ex) * f)) + 2;
+    t.h = static_cast<uint32_t>(std::ceil((hs + ey + kShadowY * hs) * f)) + 2;
+    const float inkW = std::ceil((ws + kInkSide * hs) * f);
+    t.inkH = std::ceil(hs * (1.0f + kInkSide) * f);
+    t.offX = 0.5f * (static_cast<float>(t.w - 2) - inkW) - left;
+    t.offY = 0.5f * (static_cast<float>(t.h - 2) - t.inkH);
     t.grey.assign(size_t(t.w) * t.h, 0.0f), t.alpha.assign(size_t(t.w) * t.h, 0.0f);
     // Supersampled: the face first, then the side (the face swept down and right, nearest first), then averaged.
     const uint32_t W = t.w * kSuper, H = t.h * kSuper;
     const float fs = f * static_cast<float>(kSuper); // samples a texel
-    const auto srcX = [&](uint32_t X) { return static_cast<float>(s.x0) + ((static_cast<float>(X) + 0.5f) / fs - 1.0f / f); };
+    const auto srcX = [&](uint32_t X) { return static_cast<float>(s.x0) + ((static_cast<float>(X) + 0.5f) / fs - (1.0f + left) / f); };
     const auto srcY = [&](uint32_t Y) { return static_cast<float>(s.y0) + ((static_cast<float>(Y) + 0.5f) / fs - 1.0f / f); };
-    std::vector<uint8_t> state(size_t(W) * H, 0); // 1 face, 2 side
+    std::vector<uint8_t> state(size_t(W) * H, 0); // 1 face, 2 side's black line, 3 side
     std::vector<float> grey(size_t(W) * H, 0.0f), alpha(size_t(W) * H, 1.0f);
     for (uint32_t Y = 0; Y < H; ++Y) {
         for (uint32_t X = 0; X < W; ++X) {
@@ -256,6 +284,7 @@ Tile Render(const Shape& s, float ph) {
             if (isFill) alpha[k] = FillAlpha(tv);
         }
     }
+    // (The side with its line is the outlined face swept; inside the line, the face's core swept.)
     const uint32_t steps = std::clamp(static_cast<uint32_t>(std::ceil(std::max(ex, ey) * fs)), 2u, 512u);
     for (uint32_t j = 1; j <= steps; ++j) {
         const float d = static_cast<float>(j) / static_cast<float>(steps);
@@ -263,27 +292,37 @@ Tile Render(const Shape& s, float ph) {
         for (uint32_t Y = static_cast<uint32_t>(std::max(0, dy)); Y < H; ++Y) {
             for (uint32_t X = static_cast<uint32_t>(std::max(0, dx)); X < W; ++X) {
                 const size_t k = size_t(Y) * W + X;
-                if (state[k] != 0 || state[size_t(Y - dy) * W + (X - dx)] != 1) continue;
-                // Its tone from the face's edge it comes from: coloured facing right, black facing down.
+                if (state[k] == 1 || state[k] == 3 || state[size_t(Y - dy) * W + (X - dx)] != 1) continue;
+                state[k] = 2;
                 const float qx = srcX(X - dx), qy = srcY(Y - dy);
+                if (At(s, s.core, qx, qy) < 0.5f) continue;
+                // Its tone from the core's edge it comes from.
                 const float gx = At(s, s.soft, qx + 1.0f, qy) - At(s, s.soft, qx - 1.0f, qy);
                 const float gy = At(s, s.soft, qx, qy + 1.0f) - At(s, s.soft, qx, qy - 1.0f);
                 const float len = std::sqrt(gx * gx + gy * gy);
                 const float nx = len > 1e-4f ? -gx / len : 1.0f, ny = len > 1e-4f ? -gy / len : 0.0f; // (outward)
-                state[k] = 2;
+                state[k] = 3;
                 grey[k] = SideGrey(nx, ny);
             }
         }
     }
+    // The shadow: the digit's own alpha moved left and down, in black under it.
+    const uint32_t shadowX = static_cast<uint32_t>(std::lround(kShadowX * hs * fs)), shadowY = static_cast<uint32_t>(std::lround(kShadowY * hs * fs));
+    const auto shadow = [&](uint32_t X, uint32_t Y) {
+        if (X + shadowX >= W || Y < shadowY) return 0.0f;
+        const size_t k = size_t(Y - shadowY) * W + (X + shadowX);
+        return state[k] == 0 ? 0.0f : kShadowAlpha * alpha[k];
+    };
     for (uint32_t py = 0; py < t.h; ++py) {
         for (uint32_t px = 0; px < t.w; ++px) {
             float sum = 0.0f, cover = 0.0f;
             for (uint32_t sy = 0; sy < kSuper; ++sy) {
                 for (uint32_t sx = 0; sx < kSuper; ++sx) {
-                    const size_t k = size_t(py * kSuper + sy) * W + (px * kSuper + sx);
-                    if (state[k] == 0) continue;
-                    sum += grey[k] * alpha[k];
-                    cover += alpha[k];
+                    const uint32_t X = px * kSuper + sx, Y = py * kSuper + sy;
+                    const size_t k = size_t(Y) * W + X;
+                    const float a = state[k] == 0 ? 0.0f : alpha[k];
+                    sum += grey[k] * a;
+                    cover += a + shadow(X, Y) * (1.0f - a);
                 }
             }
             const size_t k = size_t(py) * t.w + px;
@@ -301,7 +340,8 @@ struct Atlas {
     uint32_t image = 0, w = 0, h = 0;
     float ph = 0;                       // the tiles' ink height in pixels
     struct Slot {
-        uint32_t x = 0, y = 0, w = 0, h = 0; // texels, the ink and 1 clear texel round it
+        uint32_t x = 0, y = 0, w = 0, h = 0; // texels, all that is drawn and 1 clear texel round it
+        float inkH = 0, offX = 0, offY = 0;  // as Tile's
     };
     std::array<Slot, kTiles> slots{};
 };
@@ -341,7 +381,7 @@ const Atlas* AtlasFor(CpuContext* ctx, float ph) {
     const uint32_t perColumn = column > kMaxTexSide ? kTiles / 2 : kTiles;
     for (uint32_t i = 0, x = 0, y = 0; i < kTiles; ++i) {
         if (i != 0 && i % perColumn == 0) x = w + 2, y = 0;
-        a.slots[i] = {x, y, tiles[i].w, tiles[i].h};
+        a.slots[i] = {x, y, tiles[i].w, tiles[i].h, tiles[i].inkH, tiles[i].offX, tiles[i].offY};
         w = std::max(w, x + tiles[i].w);
         y += tiles[i].h + 2;
         h = std::max(h, y);
@@ -470,7 +510,7 @@ bool Show(CpuContext* ctx, uint32_t ctrl, uint32_t text, uint32_t lap, uint32_t 
     if (IsGuestPointer(lapMat) && IsGuestPointer(mat)) twist_coins::Copy(mat + kMatColours, lapMat + kMatColours, kMatColoursSize);
     // Size and place, in the text's units: `h` high, centred on the text's box (across: on `centreX` when given).
     const Atlas::Slot& s = atlas->slots[tile];
-    const float inkH = static_cast<float>(s.h - 2), unit = h / inkH / ScaleY(textM); // text units a texel
+    const float unit = h / s.inkH / ScaleY(textM); // text units a texel
     float cx = 0.0f, cy = 0.0f;
     BoxCentre(text, cx, cy);
     if (!std::isnan(centreX)) {
@@ -482,8 +522,8 @@ bool Show(CpuContext* ctx, uint32_t ctrl, uint32_t text, uint32_t lap, uint32_t 
     Pane p(pane);
     p.Width().Set(static_cast<float>(s.w) * unit);
     p.Height().Set(static_cast<float>(s.h) * unit);
-    p.TransX().Set(cx);
-    p.TransY().Set(cy);
+    p.TransX().Set(cx + s.offX * unit);
+    p.TransY().Set(cy - s.offY * unit);
     p.ScaleX().Set(1.0f);
     p.ScaleY().Set(1.0f);
     const uint32_t tc = Memory::Read32(pane + twist_coins::kPicTexCoords + 4);

@@ -383,14 +383,17 @@ twist is set. The rules as built:
     middle, 115 at the bottom; the side 156 facing right and on its diagonal facets, black facing straight down,
     about 6 texels deep under a 46-high face).
     The fill is grey 0.47 at the top, easing to 0.96 in the middle and 0.56 at the bottom, no steps, its highlight
-    leaning slightly across the digit. The rim is 0.8-1.0, the outline black. A solid 3D side runs down and to the right,
-    0.12 of the face's height each way (no deeper than the lap's): 156 where its face edge faces right or diagonally
-    (up to 55 degrees), easing to black by 78 degrees (straight down), as on the lap's digits. No drop
-    shadow (in the game only the place has one).
+    leaning slightly across the digit. The rim is 0.8-1.0, the outline black.
+  - Side and shadow (Dec 29, 2026): the **place number's**, no longer the lap's (its player-coloured side stood out too
+    much at this size). Fitted to the texels of the place digits 4-9, as shares of the outlined digit's height: the side
+    runs 0.091 down and to the right, near black (grey 0.235 facing right or diagonally, 0.12 facing down, tinted as the
+    rest) inside a black line 0.041 thick. The shadow is the layout's `position_sha`: the whole digit again in black at
+    alpha 150, 6 units left and 7 down on a digit 51 high. It goes into the same picture, under the digit; the face keeps
+    its size and place on screen.
   - See-through (Dec 29, 2026): the fill takes the **place number's** fade. Measured: the lap digit is solid (its fill's texels,
     layout colours and live vertex, material and pane alphas are all 255), while the place digits 4-9
     (`tt_multi_position_no_st_64x64_0x`) share one fade row for row: clear at the top and bottom, solid through the middle
-    fifth or more (`kFillAlpha`, 21 points of it). Outline, rim and side stay solid. The coins are solid, as in Coin Runners;
+    fifth or more (`kFillAlpha`, 21 points of it). The outline, the rim and the side stay solid. The coins are solid, as in Coin Runners;
     `MKW_CUP_TWIST_STACK=2` draws them at the fill's mean (0.62) for comparison pictures.
   - Colour: the grey picture is tinted exactly as the lap digit is. Each count's and pop's picture pane is a copy of
     that screen's lap `race_null` (its material and GX setup); every frame it takes the lap pane's corner vertex
