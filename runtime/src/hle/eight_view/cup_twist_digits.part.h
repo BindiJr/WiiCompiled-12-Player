@@ -1,26 +1,23 @@
-// Part of eight_view_mode.cpp: the cup twist count's digits and its "+1" / "-1", in the lap counter's finish.
+// Part of eight_view_mode.cpp: the cup twist count's digits and its "+1" / "-1", in the place number's finish.
 // Included once from cup_twist_hud.part.h (after cup_twist_coins.part.h, whose pane helpers it uses), so it is compiled
 // in eight_view_mode.cpp. Not a standalone header. docs/8-player/114 section 7.4.
 //
-// The user's pick (Dec 24, "B"): Coin Runners' digit shapes with the lap counter's finish. So:
+// The user's picks: Coin Runners' digit shapes (Dec 24, "B"), finished as the place number is (Dec 29). So:
 //   - The shapes: Coin Runners' own pictures, read from the player's disc at run time (Race.szs game_image/timg:
 //     tt_mario_battle_font_red_00..05 for the count; for the pop, the sign of tt_red_plus / tt_red_minus (which are "+1"
 //     and "-1" whole, at half the digits' detail) beside the digits' own sharper 1; RGB5A3, nothing of the game's in the
-//     repo). Of each, only its shape is kept: its black outline, its pale rim and its fill (the red-to-yellow fill's
-//     colours and its soft drop shadow are dropped). Each sample takes the nearest of the three, not a blend, so the
-//     thin line between rim and fill stays whole.
-//   - The finish: the lap digits' (tt_d_number_3d_0x, measured from their texels Dec 24): grey, tinted by the lap
-//     pane's colours. The fill eases from 0.47 at the top up to 0.96 in the middle and back to about 0.56 at the bottom,
-//     no steps, its highlight leaning slightly across the digit (the lap's 115 / 238 / 115 of 255); the rim near white;
-//     the outline black.
-//   - The 3D side and the drop shadow: the place number's (tt_multi_position_no_st_64x64_04..09, fitted to their texels
-//     Dec 29; the user found the lap's coloured side stood out too much). The side runs down and to the right, 0.091 of the
-//     outlined digit's height each way, near black (0.235 facing right or on a diagonal, 0.12 facing down) inside a black line
-//     0.041 thick. The shadow is the whole digit again in black at alpha 150 (the layout's position_sha), 6 units left and 7
-//     down on a digit 51 high, drawn into the same picture under the digit.
-//   - The fill's see-through: the place number's (tt_multi_position_no_st_64x64_04..09, whose fills share one fade, measured
-//     from their texels Dec 29): clear at the top and bottom, solid in the middle (kFillAlpha). The lap digits' own fill is
-//     solid. The outline, the rim and the side stay solid, as the place number's are.
+//     repo). Of each, only its fill's outline is kept, a little grown: the place number's kind of digit. Their own thick
+//     rim, their black lines, their colours and their soft drop shadow are dropped.
+//   - The finish: all of it the place number's (tt_multi_position_no_st_64x64_04..09, fitted to their texels), grey,
+//     tinted by the lap pane's colours. The fill is one grey (10/15) at every height; what shades it is its see-through,
+//     clear at the top and bottom and solid in the middle (kFillAlpha), over whatever is behind. A thin bright rim lies
+//     straight on the fill, brightest facing up and left; a thin black outline round that. (1st, 2nd and 3rd have ramps
+//     of their own in the colour; 4th to 9th do not.)
+//   - The 3D side: down and to the right, 0.091 of the outlined digit's height each way, near black (0.235 facing right
+//     or on a diagonal, 0.12 facing down) inside a black line as thin as the outline.
+//   - The shadow: the layout's position_sha, the whole picture again in black at alpha 150, 6 units left and 7 down on a
+//     digit 51 high. It is as clear as the digit where the fill is, so its lines show in it and through the clear top of the
+//     digit (the light facet there). Drawn into the same picture under the digit.
 //   - Drawn once per game at the size the lap's digit has on screen (4x supersampled), into one grey IA8 picture of
 //     the eight tiles on the system heap; nothing with the twist Off.
 //   - Each count and pop gets a picture pane copied from that screen's lap digit (its race_null: material, GX setup),
@@ -43,14 +40,16 @@ constexpr std::array<const char*, kTiles> kArt{
     "game_image/timg/tt_mario_battle_font_red_04.tpl", "game_image/timg/tt_mario_battle_font_red_05.tpl",
     "game_image/timg/tt_red_plus.tpl",                 "game_image/timg/tt_red_minus.tpl"};
 
-// The lap digits' finish (tt_d_number_3d_0x's texels, Dec 24).
 constexpr float kInkSide = 0.12f;                          // the ink's height is the face and this share of it (the size and place shown)
-// The place number's side and shadow, in outlined-face heights.
-constexpr float kSideX = 0.091f, kSideY = 0.091f;          // the 3D side's depth
-constexpr float kSideLine = 0.041f;                        // the black line round it
+// The place number's finish (tt_multi_position_no_st_64x64_04..09's texels, Dec 29), in outlined digit heights (103 texels).
+constexpr float kOutline = 0.030f;                         // the black line round the digit, and round its side
+constexpr float kRim = 2.6f / 103.0f;                      // the bright line inside it
+constexpr float kSideX = 0.091f, kSideY = 0.091f;          // the 3D side's depth, right and down
 constexpr float kSideLit = 0.235f, kSideDown = 0.12f;      // its grey facing right or on a diagonal, and facing down
 constexpr float kShadowX = 6.0f / 51.0f, kShadowY = 7.0f / 51.0f; // the shadow, left and down
 constexpr float kShadowAlpha = 150.0f / 255.0f;
+constexpr float kFillGrey = 10.0f / 15.0f;                 // the fill's grey, the same all over: its shading is its see-through
+constexpr float kGlyphGrow = 1.2f;                         // Coin Runners' texels: its fill to the middle of the black line round it
 constexpr float kLapInk = 54.0f / 64.0f;                   // the lap digit's ink (face and side): rows 4-57 of its 64
 constexpr uint32_t kSuper = 4;
 
@@ -58,22 +57,18 @@ float Smooth(float x, float e0, float e1) {
     const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
 }
-// The fill's grey at `t` down the face and `u` across it.
-float FillGrey(float t, float u) {
-    const float s = t + 0.16f * (u - 0.5f); // (the highlight leans, as the lap digits' does)
-    return 0.47f + 0.49f * Smooth(s, 0.14f, 0.50f) - 0.40f * Smooth(s, 0.62f, 0.96f);
-}
-// The fill's alpha at `t` down the face: the place number's, every 5 of its texels from the outline's top (row 10 of 128)
-// to its bottom (row 110), in 15ths (its pictures are IA4).
+// The fill's alpha at `t` down the outlined digit: the place number's, every 5 rows of its picture from row 10 to row 110
+// (the outlined digit is rows 8.5 to 111.5), in 15ths (its pictures are IA4).
 constexpr std::array<float, 21> kFillAlpha{0.0f,  1.5f,  3.25f, 5.75f, 8.25f, 10.75f, 13.0f, 14.2f, 15.0f, 15.0f, 15.0f,
                                            15.0f, 15.0f, 14.3f, 12.9f, 10.5f, 8.0f,   5.5f,  3.3f,  1.0f,  0.0f};
 float FillAlpha(float t) {
-    const float x = std::clamp(t, 0.0f, 1.0f) * static_cast<float>(kFillAlpha.size() - 1);
+    const float x = std::clamp((8.5f + 103.0f * t - 10.0f) / 5.0f, 0.0f, static_cast<float>(kFillAlpha.size() - 1));
     const size_t i = std::min(static_cast<size_t>(x), kFillAlpha.size() - 2);
     const float f = x - static_cast<float>(i);
     return (kFillAlpha[i] * (1.0f - f) + kFillAlpha[i + 1] * f) / 15.0f;
 }
-float RimGrey(float t) { return 0.80f + 0.20f * Smooth(t, 0.10f, 0.50f); }
+// The rim's grey for the way its edge faces (nx, ny outward; y down): lit from the upper left.
+float RimGrey(float nx, float ny) { return 0.76f + 0.21f * std::max(0.0f, -0.7071f * (nx + ny)); }
 // The side's grey for the face edge it comes from, its outward direction (nx, ny; y down): 0 degrees facing right,
 // 90 facing down. Lit up to 55 degrees, darkest from 78.
 float SideGrey(float nx, float ny) {
@@ -81,51 +76,65 @@ float SideGrey(float nx, float ny) {
     return kSideLit + (kSideDown - kSideLit) * Smooth(deg, 55.0f, 78.0f);
 }
 
-// One picture's shape: per texel, solid (its outline, rim and fill), fill and rim, 0 or 1; `soft` the solid part
-// less the side's black line all round (`core`), and that softened (about a 1.4-texel blur), for the directions of its edges
-// (the side's tones: the texels' steps would stripe it).
+// One picture's shape: per texel, solid (its outline, rim and fill), fill and rim, 0 or 1. What is drawn is its fill alone, a
+// little grown (`dist`: texels from that shape's edge, inside negative): the place number's kind of digit, which Coin
+// Runners put its own thick rim and lines round.
 struct Shape {
     uint32_t w = 0, h = 0;
-    std::vector<float> solid, fill, rim, core, soft;
-    uint32_t x0 = 0, x1 = 0, y0 = 0, y1 = 0; // the solid part's box (texels, inclusive)
+    std::vector<float> solid, fill, rim, dist;
+    uint32_t x0 = 0, x1 = 0, y0 = 0, y1 = 0;     // the solid part's box (texels, inclusive)
+    float gx0 = 0, gx1 = 0, gy0 = 0, gy1 = 0;    // the drawn shape's box (texel edges)
 };
 uint16_t Be16(const Bytes& b, size_t at) { return at + 2 <= b.size() ? static_cast<uint16_t>(b[at] << 8 | b[at + 1]) : 0; }
 
-// The solid part's box, its core and the core's softened copy, once the masks are set; none when it has no solid part.
+// The solid part's box and the drawn shape's distances, once the masks are set; none when it has no solid part or fill.
 std::optional<Shape> Finish(Shape s) {
     const size_t n = size_t(s.w) * s.h;
+    const int w = static_cast<int>(s.w), h = static_cast<int>(s.h);
     s.x0 = s.w, s.y0 = s.h, s.x1 = 0, s.y1 = 0;
-    for (uint32_t y = 0; y < s.h; ++y)
-        for (uint32_t x = 0; x < s.w; ++x) {
-            if (s.solid[size_t(y) * s.w + x] < 0.5f) continue;
-            s.x0 = std::min(s.x0, x), s.x1 = std::max(s.x1, x), s.y0 = std::min(s.y0, y), s.y1 = std::max(s.y1, y);
+    int fx0 = w, fx1 = -1, fy0 = h, fy1 = -1;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const size_t k = size_t(y) * s.w + size_t(x);
+            const uint32_t ux = static_cast<uint32_t>(x), uy = static_cast<uint32_t>(y);
+            if (s.solid[k] >= 0.5f) {
+                s.x0 = std::min(s.x0, ux), s.x1 = std::max(s.x1, ux);
+                s.y0 = std::min(s.y0, uy), s.y1 = std::max(s.y1, uy);
+            }
+            if (s.fill[k] >= 0.5f) fx0 = std::min(fx0, x), fx1 = std::max(fx1, x), fy0 = std::min(fy0, y), fy1 = std::max(fy1, y);
         }
-    if (s.x0 > s.x1 || s.y0 > s.y1) return std::nullopt;
-    s.core = s.solid;
-    const float line = kSideLine * static_cast<float>(s.y1 - s.y0 + 1);
-    const int reach = static_cast<int>(std::ceil(line));
-    for (int y = 0; y < static_cast<int>(s.h); ++y)
-        for (int x = 0; x < static_cast<int>(s.w); ++x)
-            for (int dy = -reach; dy <= reach; ++dy)
-                for (int dx = -reach; dx <= reach; ++dx) {
-                    if (static_cast<float>(dx * dx + dy * dy) > line * line) continue;
-                    const int xx = x + dx, yy = y + dy;
-                    const bool in = xx >= 0 && yy >= 0 && xx < static_cast<int>(s.w) && yy < static_cast<int>(s.h);
-                    if (!in || s.solid[size_t(yy) * s.w + size_t(xx)] < 0.5f) s.core[size_t(y) * s.w + size_t(x)] = 0.0f;
+    if (s.x0 > s.x1 || s.y0 > s.y1 || fx0 > fx1) return std::nullopt;
+    s.gx0 = static_cast<float>(fx0) - kGlyphGrow, s.gx1 = static_cast<float>(fx1 + 1) + kGlyphGrow;
+    s.gy0 = static_cast<float>(fy0) - kGlyphGrow, s.gy1 = static_cast<float>(fy1 + 1) + kGlyphGrow;
+    // Exact distances up to kReach texels (all the rim, outline and side's tones need), then softened a little: the texels' steps.
+    constexpr int kReach = 9;
+    s.dist.assign(n, 0.0f);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const bool in = s.fill[size_t(y) * s.w + size_t(x)] >= 0.5f;
+            int best = kReach * kReach;
+            for (int dy = -kReach; dy <= kReach; ++dy)
+                for (int dx = -kReach; dx <= kReach; ++dx) {
+                    const int xx = x + dx, yy = y + dy, d = dx * dx + dy * dy;
+                    if (d >= best) continue;
+                    const bool there = xx >= 0 && yy >= 0 && xx < w && yy < h && s.fill[size_t(yy) * s.w + size_t(xx)] >= 0.5f;
+                    if (there != in) best = d;
                 }
-    s.soft = s.core;
+            s.dist[size_t(y) * s.w + size_t(x)] = (in ? -1.0f : 1.0f) * (std::sqrt(static_cast<float>(best)) - 0.5f) - kGlyphGrow;
+        }
     std::vector<float> tmp(n);
-    for (int pass = 0; pass < 3; ++pass) { // (three 3-texel box blurs, across then down; clear outside)
-        for (uint32_t y = 0; y < s.h; ++y)
-            for (uint32_t x = 0; x < s.w; ++x) {
-                const size_t k = size_t(y) * s.w + x;
-                tmp[k] = (s.soft[k] + (x > 0 ? s.soft[k - 1] : 0.0f) + (x + 1 < s.w ? s.soft[k + 1] : 0.0f)) / 3.0f;
-            }
-        for (uint32_t y = 0; y < s.h; ++y)
-            for (uint32_t x = 0; x < s.w; ++x) {
-                const size_t k = size_t(y) * s.w + x;
-                s.soft[k] = (tmp[k] + (y > 0 ? tmp[k - s.w] : 0.0f) + (y + 1 < s.h ? tmp[k + s.w] : 0.0f)) / 3.0f;
-            }
+    { // (3-texel box blurs, across then down)
+        const auto blur = [&](const std::vector<float>& from, std::vector<float>& to, int sx, int sy) {
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    const auto v = [&](int xx, int yy) {
+                        return from[size_t(std::clamp(yy, 0, h - 1)) * s.w + size_t(std::clamp(xx, 0, w - 1))];
+                    };
+                    to[size_t(y) * s.w + size_t(x)] = (v(x - sx, y - sy) + v(x, y) + v(x + sx, y + sy)) / 3.0f;
+                }
+        };
+        blur(s.dist, tmp, 1, 0);
+        blur(tmp, s.dist, 0, 1);
     }
     return s;
 }
@@ -176,6 +185,16 @@ float At(const Shape& s, const std::vector<float>& m, float x, float y) {
         return cx < 0 || cy < 0 || cx >= static_cast<int>(s.w) || cy >= static_cast<int>(s.h) ? 0.0f : m[size_t(cy) * s.w + size_t(cx)];
     };
     return (v(ix, iy) * (1 - ax) + v(ix + 1, iy) * ax) * (1 - ay) + (v(ix, iy + 1) * (1 - ax) + v(ix + 1, iy + 1) * ax) * ay;
+}
+
+// The drawn shape's distance at a point (bilinear; the picture's edge carried on outside it), and the way its edge faces.
+float Dist(const Shape& s, float x, float y) {
+    return At(s, s.dist, std::clamp(x, 0.5f, static_cast<float>(s.w) - 0.5f), std::clamp(y, 0.5f, static_cast<float>(s.h) - 0.5f));
+}
+std::pair<float, float> Facing(const Shape& s, float x, float y) {
+    const float gx = Dist(s, x + 1.0f, y) - Dist(s, x - 1.0f, y), gy = Dist(s, x, y + 1.0f) - Dist(s, x, y - 1.0f);
+    const float len = std::sqrt(gx * gx + gy * gy);
+    return len > 1e-4f ? std::pair{gx / len, gy / len} : std::pair{1.0f, 0.0f};
 }
 
 // "+1" / "-1": the sign of `art` (tt_red_plus / minus: its left shape, each solid texel going to the nearer of the
@@ -250,10 +269,12 @@ struct Tile {
     std::vector<float> grey, alpha;
 };
 Tile Render(const Shape& s, float ph) {
-    const float hs = static_cast<float>(s.y1 - s.y0 + 1), ws = static_cast<float>(s.x1 - s.x0 + 1);
+    // The outlined digit's height and width in texels (hs, ws), its outline and rim.
+    const float hs = (s.gy1 - s.gy0) / (1.0f - 2.0f * kOutline), line = kOutline * hs, rim = kRim * hs;
+    const float ws = s.gx1 - s.gx0 + 2.0f * line, x0 = s.gx0 - line, y0 = s.gy0 - line;
     const float ex = kSideX * hs, ey = kSideY * hs;
     const float f = ph / (hs * (1.0f + kInkSide)); // pixels a texel
-    const float left = std::ceil(kShadowX * hs * f); // whole pixels: the face falls on the same ones with and without a shadow
+    const float left = std::ceil(kShadowX * hs * f); // the shadow's room, in whole pixels
     Tile t;
     t.w = static_cast<uint32_t>(left + std::ceil((ws + ex) * f)) + 2;
     t.h = static_cast<uint32_t>(std::ceil((hs + ey + kShadowY * hs) * f)) + 2;
@@ -262,51 +283,48 @@ Tile Render(const Shape& s, float ph) {
     t.offX = 0.5f * (static_cast<float>(t.w - 2) - inkW) - left;
     t.offY = 0.5f * (static_cast<float>(t.h - 2) - t.inkH);
     t.grey.assign(size_t(t.w) * t.h, 0.0f), t.alpha.assign(size_t(t.w) * t.h, 0.0f);
-    // Supersampled: the face first, then the side (the face swept down and right, nearest first), then averaged.
+    // Supersampled: the face first, then the side (the outlined face swept down and right, nearest first), then averaged.
     const uint32_t W = t.w * kSuper, H = t.h * kSuper;
     const float fs = f * static_cast<float>(kSuper); // samples a texel
-    const auto srcX = [&](uint32_t X) { return static_cast<float>(s.x0) + ((static_cast<float>(X) + 0.5f) / fs - (1.0f + left) / f); };
-    const auto srcY = [&](uint32_t Y) { return static_cast<float>(s.y0) + ((static_cast<float>(Y) + 0.5f) / fs - 1.0f / f); };
-    std::vector<uint8_t> state(size_t(W) * H, 0); // 1 face, 2 side's black line, 3 side
+    const auto srcX = [&](uint32_t X) { return x0 + ((static_cast<float>(X) + 0.5f) / fs - (1.0f + left) / f); };
+    const auto srcY = [&](uint32_t Y) { return y0 + ((static_cast<float>(Y) + 0.5f) / fs - 1.0f / f); };
+    std::vector<uint8_t> state(size_t(W) * H, 0); // 1 the outline, 2 rim or fill, 3 the side's black line, 4 the side
     std::vector<float> grey(size_t(W) * H, 0.0f), alpha(size_t(W) * H, 1.0f);
     for (uint32_t Y = 0; Y < H; ++Y) {
         for (uint32_t X = 0; X < W; ++X) {
-            const float x = srcX(X), y = srcY(Y);
-            const float solid = At(s, s.solid, x, y);
-            if (solid < 0.5f) continue;
-            const float fill = At(s, s.fill, x, y), rim = At(s, s.rim, x, y), line = std::max(0.0f, solid - fill - rim);
-            const float tv = std::clamp((y - static_cast<float>(s.y0)) / hs, 0.0f, 1.0f);
-            const float uv = std::clamp((x - static_cast<float>(s.x0)) / ws, 0.0f, 1.0f);
+            const float x = srcX(X), y = srcY(Y), d = Dist(s, x, y);
+            if (d > line) continue;
             const size_t k = size_t(Y) * W + X;
-            state[k] = 1;
-            const bool isFill = fill > rim && fill > line; // (the nearest band)
-            grey[k] = isFill ? FillGrey(tv, uv) : (rim > line) ? RimGrey(tv) : 0.0f;
-            if (isFill) alpha[k] = FillAlpha(tv);
+            state[k] = d > 0.0f ? 1 : 2;
+            if (d > 0.0f) continue;
+            if (d > -rim) {
+                const auto [nx, ny] = Facing(s, x, y);
+                grey[k] = RimGrey(nx, ny);
+            } else {
+                grey[k] = kFillGrey;
+                alpha[k] = FillAlpha((y - y0) / hs);
+            }
         }
     }
-    // (The side with its line is the outlined face swept; inside the line, the face's core swept.)
+    // (The side with its line is the outlined face swept; inside the line, the face without its outline swept.)
     const uint32_t steps = std::clamp(static_cast<uint32_t>(std::ceil(std::max(ex, ey) * fs)), 2u, 512u);
     for (uint32_t j = 1; j <= steps; ++j) {
         const float d = static_cast<float>(j) / static_cast<float>(steps);
-        const int dx = static_cast<int>(std::lround(d * ex * fs)), dy = static_cast<int>(std::lround(d * ey * fs));
-        for (uint32_t Y = static_cast<uint32_t>(std::max(0, dy)); Y < H; ++Y) {
-            for (uint32_t X = static_cast<uint32_t>(std::max(0, dx)); X < W; ++X) {
+        const uint32_t dx = static_cast<uint32_t>(std::lround(d * ex * fs)), dy = static_cast<uint32_t>(std::lround(d * ey * fs));
+        for (uint32_t Y = dy; Y < H; ++Y) {
+            for (uint32_t X = dx; X < W; ++X) {
                 const size_t k = size_t(Y) * W + X;
-                if (state[k] == 1 || state[k] == 3 || state[size_t(Y - dy) * W + (X - dx)] != 1) continue;
-                state[k] = 2;
-                const float qx = srcX(X - dx), qy = srcY(Y - dy);
-                if (At(s, s.core, qx, qy) < 0.5f) continue;
-                // Its tone from the core's edge it comes from.
-                const float gx = At(s, s.soft, qx + 1.0f, qy) - At(s, s.soft, qx - 1.0f, qy);
-                const float gy = At(s, s.soft, qx, qy + 1.0f) - At(s, s.soft, qx, qy - 1.0f);
-                const float len = std::sqrt(gx * gx + gy * gy);
-                const float nx = len > 1e-4f ? -gx / len : 1.0f, ny = len > 1e-4f ? -gy / len : 0.0f; // (outward)
+                const uint8_t from = state[size_t(Y - dy) * W + (X - dx)];
+                if (state[k] == 1 || state[k] == 2 || state[k] == 4 || (from != 1 && from != 2)) continue;
                 state[k] = 3;
+                if (from != 2) continue;
+                const auto [nx, ny] = Facing(s, srcX(X - dx), srcY(Y - dy)); // (its tone from the edge it comes from)
+                state[k] = 4;
                 grey[k] = SideGrey(nx, ny);
             }
         }
     }
-    // The shadow: the digit's own alpha moved left and down, in black under it.
+    // The shadow: the digit's own alpha moved left and down, in black under it (so as clear as the fill inside its lines).
     const uint32_t shadowX = static_cast<uint32_t>(std::lround(kShadowX * hs * fs)), shadowY = static_cast<uint32_t>(std::lround(kShadowY * hs * fs));
     const auto shadow = [&](uint32_t X, uint32_t Y) {
         if (X + shadowX >= W || Y < shadowY) return 0.0f;
