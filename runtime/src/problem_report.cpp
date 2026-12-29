@@ -28,6 +28,13 @@ extern char** environ;
 #include <shlobj.h>
 #endif
 
+#ifdef __APPLE__
+#include <csignal>
+#include <spawn.h>
+#include <sys/sysctl.h>
+#include <sys/wait.h>
+#endif
+
 namespace ProblemReport {
 namespace {
 
@@ -188,6 +195,15 @@ std::vector<std::filesystem::path> PreviousRuns(const std::filesystem::path& run
 
 std::filesystem::path ConfigPath() { return RuntimeConfigFile::ApplicationDataDirectory() / "Config.toml"; }
 
+#ifdef __APPLE__
+// A text value of the system's (sysctl), "" when it has none.
+std::string SystemText(const char* name) {
+    char text[128]{};
+    size_t size = sizeof(text) - 1;
+    return sysctlbyname(name, text, &size, nullptr, 0) == 0 ? std::string(text) : std::string();
+}
+#endif
+
 // copied: the logs are in the folder (run-0.., Config.toml). Otherwise (the crash handler's report)
 // it lists where they are instead.
 void WriteSummary(const std::filesystem::path& folder, std::string_view reason,
@@ -208,6 +224,18 @@ void WriteSummary(const std::filesystem::path& folder, std::string_view reason,
     MEMORYSTATUSEX memory{.dwLength = sizeof(MEMORYSTATUSEX)};
     if (GlobalMemoryStatusEx(&memory)) {
         out << "RAM: " << (memory.ullTotalPhys >> 20) << " MB, " << (memory.ullAvailPhys >> 20) << " MB free\n";
+    }
+#elif defined(__APPLE__)
+    if (const auto directory = RuntimeConfigFile::ExecutableDirectory()) {
+        out << "program folder: " << RuntimeConfigFile::PathToUtf8(*directory) << "\n";
+    }
+    out << "Mac: " << SystemText("hw.model") << ", " << SystemText("machdep.cpu.brand_string") << ", macOS "
+        << SystemText("kern.osproductversion") << "\n";
+    out << "logical CPUs: " << std::thread::hardware_concurrency() << "\n";
+    uint64_t memory = 0;
+    size_t memorySize = sizeof(memory);
+    if (sysctlbyname("hw.memsize", &memory, &memorySize, nullptr, 0) == 0) {
+        out << "RAM: " << (memory >> 20) << " MB (shared with the graphics)\n";
     }
 #endif
     if (copied) {
@@ -292,6 +320,46 @@ bool Zip(const std::filesystem::path& folder) {
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
     return wait == WAIT_OBJECT_0 && code == 0;
+}
+#elif defined(__APPLE__)
+// Starts one of macOS's own programs, by argument (no shell, so no quoting). -1: it didn't start.
+pid_t StartProgram(std::vector<std::string> arguments) {
+    std::vector<char*> argv;
+    for (std::string& argument : arguments) {
+        argv.push_back(argument.data());
+    }
+    argv.push_back(nullptr);
+    pid_t child = -1;
+    return posix_spawn(&child, argv[0], nullptr, nullptr, argv.data(), environ) == 0 ? child : -1;
+}
+
+// ditto comes with every Mac and writes the same zip the Finder does.
+bool Zip(const std::filesystem::path& folder) {
+    const std::filesystem::path zip = folder.parent_path() / (folder.filename().string() + ".zip");
+    const pid_t child = StartProgram({"/usr/bin/ditto", "-c", "-k", "--keepParent", folder.string(), zip.string()});
+    if (child < 0) {
+        return false;
+    }
+    // At most a minute, as on Windows; then the half-written zip goes and the folder stays.
+    int status = 0;
+    pid_t done = 0;
+    for (int waited = 0; waited < 600; ++waited) {
+        done = waitpid(child, &status, WNOHANG);
+        if (done != 0) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    if (done == 0) {
+        kill(child, SIGKILL);
+        waitpid(child, &status, 0);
+    }
+    const bool ok = done == child && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    if (!ok) {
+        std::error_code ec;
+        std::filesystem::remove(zip, ec);
+    }
+    return ok;
 }
 #endif
 
@@ -442,6 +510,8 @@ std::string WindowsVersion() {
         }
     }
     return "Windows";
+#elif defined(__APPLE__)
+    return "macOS " + SystemText("kern.osproductversion") + " (" + SystemText("machdep.cpu.brand_string") + ")";
 #else
     return "";
 #endif
@@ -534,7 +604,7 @@ void RequestAsync(std::string_view reason, bool openIssue) {
                 status = "Problem report failed: could not create the folder";
             } else {
                 std::filesystem::path shown = folder;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
                 if (Zip(folder)) {
                     shown = folder.parent_path() / (folder.filename().string() + ".zip");
                 }
@@ -582,6 +652,12 @@ void OpenIssuePage(IssueKind kind, std::string_view summary, const std::filesyst
         if (!report.empty()) {
             RunDetached(L"explorer.exe /select,\"" + report.wstring() + L"\"");
         }
+#elif defined(__APPLE__)
+        // (open returns at once; what it leaves behind is one ended child per report)
+        StartProgram({"/usr/bin/open", url});
+        if (!report.empty()) {
+            StartProgram({"/usr/bin/open", "-R", report.string()});
+        }
 #else
         // Same: no quote can be in the encoded link.
         const std::string command = "xdg-open '" + url + "' >/dev/null 2>&1 &";
@@ -610,7 +686,7 @@ void ReportCrashOnGitHub(std::string_view category) noexcept {
             FillFolder(report, reason);
             RememberSaved(report, true, reason);
         }
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
         if (!report.empty() && report.extension() != ".zip" && Zip(report)) {
             report = report.parent_path() / (report.filename().string() + ".zip");
         }
