@@ -40,6 +40,10 @@ Much of this was done in doc 102's section 7 and holds up:
 - **The drivers and karts** are the game's models, posed with the game's own call (`MenuDriverModel::SwitchState`
   0x8082FB78: standing, on the kart choosing, on the kart picked); the kart turns on the game's turntable
   (`MenuKartModel::Update`).
+  Since Dec 29, 2026: state 0 (standing) while choosing, state 1 (the game's "picked" animation, which everyone had from
+  the start until then) for 40 frames after A, then the kart; B goes back to 0. The driver is posed again when the vehicle
+  changes: from a kart on to a bike they kept the kart's riding animation and sat through the bike. A second Toadette
+  shares the first's model, so on another vehicle than the first's they are the flat picture. Check: FEMODELS12.
 
 ## Join (controller registration)
 
