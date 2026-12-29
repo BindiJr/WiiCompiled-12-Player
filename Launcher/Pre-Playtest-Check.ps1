@@ -177,14 +177,19 @@ $cases = @(
        Expect = @('controller slot 2 not fine', "racer 9's pad is there again", 'controller slot 2 fine again', "racer 9's pad is back", 'every controller is back; counting', 'race: GO') ; Forbid = @('starts over after the window') }
     # The same with player 9 gone again during the count: the window again, then the count from 3.
     @{ Name = 'BACKAGAIN12'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '60'; $e }) + @{ MKW_EIGHT_VIEW_PADS = '1'; MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '12'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'
-                                                                  MKW_TEST_PADS = '1800:9:OFF,2000:9:ON,2100:9:A,2200:9:OFF,2400:9:ON,2500:9:A' }
+                                                                  MKW_TEST_PADS = '1800:9:OFF,2000:9:ON,2100:9:A,2340:9:OFF,2540:9:ON,2640:9:A' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 400; Until = 'race: GO'
        Expect = @('starts over after the window', 'race: GO') }
-    # Three players, from our own pages: the count too.
-    @{ Name = 'BACK3'; CapSub = 'back3'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '60'; $e }) + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '3'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'
-                                                                  MKW_TEST_PADS = '1800:2:OFF,2000:2:ON,2100:2:A'; MKW_CAPTURE_FRAMES = '1900,2150,2180,2210,2240,2270,2300,2330,2360,2390' }
-       Args = @('--headless', '--race-players=3', '--race=0x08'); Screens = 4; Timeout = 400; Until = 'frame-002390'
-       Expect = @('controller slot 2 not fine', 'every controller is back; counting', 'race: GO') }
+    # Three players and no CPUs, from our own pages (the game's own three screens and a TV): the count too.
+    @{ Name = 'BACK3'; CapSub = 'back3'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '60'; $e }) + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '3'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_VS_RULES = '30'
+                                                                  MKW_TEST_PADS = '1800:2:OFF,2000:2:ON,2100:2:A'; MKW_CAPTURE_FRAMES = '2100,2250,2350,2400,2430,2460,2490,2520,2550,2580,2610,2640,2670,2700' }
+       Args = @('--headless', '--race-players=3', '--race=0x08'); Screens = 4; Timeout = 400; Until = 'frame-002700'
+       Expect = @('front end: rules: mode 0, 3 players, CPUs off', 'controller slot 2 not fine', 'every controller is back; counting', 'race: GO') }
+    # A battle with 12 players on two TVs.
+    @{ Name = 'BACKBATTLE12'; CapSub = 'backbattle12'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '60'; $e }) + @{ MKW_EIGHT_VIEW_PADS = '1'; MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '12'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_FRONT_END_MODE = '2'; MKW_TEST_DISPLAYS = '2'
+                                                                  MKW_TEST_PADS = '1900:9:OFF,2050:9:ON,2150:9:A'; MKW_CAPTURE_FRAMES = '2100,2400,2430,2460,2490,2520,2550,2580,2610,2640,2670,2700' }
+       Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 400; Until = 'frame-002700'
+       Expect = @("racer 9's pad is back", 'every controller is back; counting', 'race: GO') }
     # Ghost Valley 2 with 12 players: every player's Boos start on their own screen (screens 9-12's were never
     # shown: the start was handled for screens 5-8 only, Dec 11, 2026).
     @{ Name = 'GV12'; Env = $race + $pads + @{ MKW_BOOT_SECTION = '23'; MKW_TEST_MENU_PLAYERS = '12' }; Args = $raceArgs + '--race=0x19'; Screens = 12

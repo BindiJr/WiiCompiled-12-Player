@@ -37,6 +37,7 @@ struct RaceRecount {
     uint32_t section = 0;  // the race's section
     uint32_t hud = 0;      // its HUD page
     uint32_t step = 0;     // updates into the count
+    uint32_t waited = 0;   // updates since the window came up (for the log)
     uint32_t goLeft = 0;   // updates GO still shows for, the race running
 };
 RaceRecount g_recount;
@@ -103,6 +104,7 @@ void RaceRecountTick(CpuContext* ctx) {
         --g_recount.goLeft;
     }
     const bool window = Memory::Read8(section + kSectionPadWindow) != 0;
+    ++g_recount.waited;
     if (g_recount.state == State::Idle) {
         if (!window) {
             return;
@@ -130,10 +132,11 @@ void RaceRecountTick(CpuContext* ctx) {
         }
         g_recount.state = State::Count;
         g_recount.step = 0;
-        RT_LOGF("pads", "race: every controller is back; counting%c", 10);
+        RT_LOGF("pads", "race: every controller is back; counting (%u updates after the window came up)%c", g_recount.waited, 10);
     }
     if (window) { // lost again
         g_recount.state = State::Window;
+        g_recount.waited = 0;
         RT_LOGF("pads", "race: a controller went away during the count; it starts over after the window%c", 10);
         return;
     }
