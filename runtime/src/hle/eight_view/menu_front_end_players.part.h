@@ -327,7 +327,7 @@ void PlayersTestPads(PADStatus* statuses) {
         {S::Go, 1, 0, 0, "Jamie"}, {S::Press, 1, kA}, {S::Press, 1, kA}, {S::Wait, 0, 0, 10}, {S::Press, 1, kStart}, {S::Wait, 0, 0, 10}, {S::Press, 0, kB}, {S::Wait, 0, 0, 30}, {S::End}};
     static const std::vector<S> s_idle = {{S::Wait, 0, 0, 40}, {S::Press, 0, kUp}, {S::Press, 0, kA}, {S::Wait, 0, 0, 30}, {S::Go, 3, 0, 0, "Riley"}, {S::Press, 3, kA}, {S::Press, 3, kA},
         {S::Press, 3, kB}, {S::Wait, 0, 0, 1830}, {S::Go, 1, 0, 0, "Jamie"}, {S::Press, 1, kA}, {S::Wait, 0, 0, 620}, {S::Press, 0, kB}, {S::Wait, 0, 0, 30}, {S::End}};
-    // Players 4 and 1 go for good (player 2 holds Y each time), one renaming, the other deleting; then player 2 is the first here:
+    // Players 4 and 1 go for good (whoever leads of the others holds Y: player 1, then 2), one renaming, the other deleting; then player 2 is the first here:
     // renames a name nobody uses, closes the page, and presses Go.
     static const std::vector<S> s_left = {{S::Wait, 0, 0, 40}, {S::Press, 0, kUp}, {S::Press, 0, kA}, {S::Wait, 0, 0, 30}, {S::Go, 3, 0, 0, "Riley"}, {S::Press, 3, kA}, {S::Press, 3, kA},
         {S::Press, 3, kB}, {S::Wait, 0, 0, 10}, {S::Left, 3}, {S::Wait, 0, 0, 20}, {S::Shot, 0, 0, 0, "fe-players-left4"},
@@ -383,13 +383,15 @@ void PlayersTestPads(PADStatus* statuses) {
         statuses[s.port].err = PAD_ERR_NO_CONTROLLER;
         done = in >= s.frames;
         break;
-    case S::Left: // (for good: player 2 holds Y in the window)
+    case S::Left: { // (for good: the one the window asks holds Y)
         s_gone |= 1u << s.port;
         statuses[s.port] = PADStatus{};
         statuses[s.port].err = PAD_ERR_NO_CONTROLLER;
-        if (g_fe.waitPort >= 0 && g_fe.waitFrames >= 30) statuses[1].button |= kY;
+        const uint32_t asks = LeadAmong(g_fe.joined & ~s_gone);
+        if (g_fe.waitPort >= 0 && g_fe.waitFrames >= 30 && asks < PAD_MAX_CONTROLLERS) statuses[asks].button |= kY;
         done = (g_fe.joined >> s.port & 1u) == 0 || in > 600;
         break;
+    }
     case S::AllUp: // (every cursor to the first card)
         for (uint32_t p = 0; p < g_fe.players; ++p) {
             const int slot = g_players.cursors[p].item % g_players.PerPage();

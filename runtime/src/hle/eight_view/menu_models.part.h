@@ -253,6 +253,7 @@ void InitExtraKarts(CpuContext* ctx, uint32_t mgr, uint32_t extras) {
 // Bank 1's MenuKartModelMgr::Update, after the game's (MenuModelMgr::Update): Load builds a record's 12
 // karts once its loader says loaded (holder 4+p through the GetKartArchiveFile hook), then each loaded
 // record's karts update and its selected one shows. Its turntable counter (+80) moves once a frame.
+void OffKartsBeforeLoad(CpuContext* ctx, uint32_t mgr); // below
 void UpdateExtraKarts(CpuContext* ctx) {
     const uint32_t karts = Bank().karts ? Memory::Read32(Bank().mgr + 24) : 0;
     if (!IsGuestPointer(karts) || Bank().in) {
@@ -273,6 +274,7 @@ void UpdateExtraKarts(CpuContext* ctx) {
     }
     SwapKartLoaders();
     Bank().loadingKarts = true;
+    OffKartsBeforeLoad(ctx, Bank().mgr);
     const CpuContext saved = *ctx;
     ctx->gpr[3] = karts;
     MKW_GUEST_FUNC(8083300C)(ctx); // MenuKartModelMgr::Update
@@ -420,6 +422,32 @@ void DriverOffKartAnims(CpuContext* ctx, uint32_t model) {
         CallGuest1(ctx, MKW_GUEST_FUNC(8082FB78), model, 0xFFFFFFFFu, 0); // MenuDriverModel::SwitchState
     }
     Memory::Write32(model + 16, 0);
+}
+
+// A slot's kart archive is in and MenuKartModelMgr::Load is about to build from it (called just before; a bank's with its
+// slots, records and loaders in): the slot's driver off any kart first. MenuDriverModelMgr::PrepareDriverOnKartAnms (USA
+// 0x8084D93C) takes the transformator in use for the driver's own (+12 = director +40) before it makes the on-kart one. A
+// driver still riding, for a player whose seat they have left (sudden death begun from Cup is over trades the seats with the
+// page up) or for another player on the same character, then had riding animations for standing ones, and standing them up
+// read null in SwitchState (AnmObjChrRes::SetUpdateRate; Dec 29, 2026: carry on without a player on Sudden death).
+void FrontEndPoseLost(uint32_t model); // menu_front_end_models.part.h: whoever shows it is posed again
+bool FrontEndModelsWanted();
+void OffKartsBeforeLoad(CpuContext* ctx, uint32_t mgr) {
+    if (!IsGuestPointer(mgr) || mgr != Memory::Read32(kMenuModelMgrPtr) || !FrontEndModelsWanted()) return;
+    const uint32_t drivers = Memory::Read32(mgr + 20), karts = Memory::Read32(mgr + 24), archives = Memory::Read32(kArchiveMgrPtr);
+    if (!IsGuestPointer(drivers) || !IsGuestPointer(karts) || !IsGuestPointer(archives)) return;
+    for (uint32_t s = 0; s < kNativeLocals; ++s) {
+        const uint32_t record = karts + kKartRecords + 16 * s, loader = archives + kKartLoaders + 24 * s;
+        // (Load's own conditions: asked for, not built yet, the archive loaded.)
+        if (Memory::Read8(record + 8) == 0 || Memory::Read8(record + 9) != 0 || Memory::Read32(loader + 4) == 0 || Memory::Read32(loader + 12) != 4) continue;
+        const uint32_t model = Memory::Read32(drivers + kDriverSlots + 12 * s + 8);
+        const uint32_t director = IsGuestPointer(model) ? Memory::Read32(model + 4) : 0u;
+        const uint32_t riding = IsGuestPointer(model) ? Memory::Read32(model + 16) : 0u;
+        if (riding == 0 || !IsGuestPointer(director) || Memory::Read32(director + 40) != riding) continue;
+        DriverOffKartAnims(ctx, model);
+        FrontEndPoseLost(model);
+        RT_LOGF("eight-view", "front end: driver model %08x off the kart it rode before kart slot %u's are built%c", model, s, 10);
+    }
 }
 
 // From MenuModelMgr::Init, on our front end's section (after the kart heaps): a heap for each player's copy.
@@ -779,6 +807,7 @@ void InitModelBanks(CpuContext* ctx, uint32_t mgr) {
 void UpdateBankModels(CpuContext* ctx, uint32_t mgr);
 extern "C" void MenuModelMgr_Update_8059e4a8(CpuContext* ctx) {
     const uint32_t mgr = ctx->gpr[3];
+    OffKartsBeforeLoad(ctx, mgr); // (players 1-4's)
     MKW_GUEST_NEXT(8059E4A8)(ctx);
     TwoScreenCanvasUpdate(); // (menu_extra_players.part.h: the per-TV pick pages' canvas)
     UpdateModelCopies(ctx, mgr);
