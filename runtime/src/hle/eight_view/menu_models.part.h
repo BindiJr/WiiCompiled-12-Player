@@ -373,12 +373,14 @@ void PutEarlierPicks(CpuContext* ctx) {
 constexpr uint32_t kCopyHeapSize = 0x30000;
 constexpr uint32_t kCopyHeapMargin = 0x100000; // left in the scene heap after the kart heaps and these
 constexpr uint32_t kDriverModelBytes = 40;
-constexpr uint32_t kNoCopyCharacter = 13; // Toadette: her hair is tied to the array's model 13 (MenuDriverModelMgr +76)
+// Toadette's hair is a model of its own on her body (ToadetteHair): +76 on the array's Toadette, +80 on any other (the game
+// has one, for a second Toadette of its own). A copy has its own, in +80 while that copy is drawn.
+constexpr uint32_t kToadette = 13;
 struct ModelCopy {
     uint32_t heap = 0;
     uint32_t model = 0; // the MenuDriverModel, 0 none
     int32_t character = -1;
-    uint32_t head = 0;  // a Mii's: its MiiHeadsModel (doc 104 section 4), 0 none
+    uint32_t head = 0;  // a Mii's: its MiiHeadsModel (doc 104 section 4); Toadette's: her ToadetteHair; 0 none
 };
 std::array<ModelCopy, kMaxLocals> g_copies{};
 uint32_t g_copiesMgr = 0;
@@ -522,7 +524,7 @@ uint32_t BuildModelCopy(CpuContext* ctx, uint32_t p, uint32_t character, uint32_
     const uint32_t holder = Memory::Read32(MKW_GADDR(809C1850)); // model heap holder 0 (MenuDriverModelMgr's)
     const bool isMii = character >= 24;
     if (p >= kMaxLocals || !CopiesLive(mgr) || g_copies[p].heap == 0 || character >= kMiiCharacters || (isMii && !IsGuestPointer(mii)) ||
-        character == kNoCopyCharacter || !IsGuestPointer(array) || !IsGuestPointer(holder)) {
+        !IsGuestPointer(array) || !IsGuestPointer(holder)) {
         return 0;
     }
     DropModelCopy(ctx, p, true);
@@ -567,11 +569,26 @@ uint32_t BuildModelCopy(CpuContext* ctx, uint32_t p, uint32_t character, uint32_
     CallGuest1(ctx, MKW_GUEST_FUNC(8081E284), handle); // MenuModelBRRESHandle::__ct
     bool ok = (CallGuest1(ctx, MKW_GUEST_FUNC(8081E358), handle, character) & 0xFF) != 0; // BindDriverBRRES
     ok = ok && (CallGuest1(ctx, MKW_GUEST_FUNC(8081E78C), handle, director, character) & 0xFF) != 0; // LoadDriverModel
+    uint32_t head = 0;
+    if (ok && character == kToadette) {
+        head = alloc(88);
+        if (head != 0) {
+            const uint32_t file = ctx->gpr[1] + 8;
+            Memory::Write32(file, Memory::Read32(handle + 4));
+            const CpuContext saved2 = *ctx;
+            ctx->gpr[3] = head;
+            ctx->gpr[4] = file;
+            ctx->gpr[5] = director;
+            ctx->gpr[6] = 1; // (it swings, as the array's)
+            MKW_GUEST_FUNC(807DA5C0)(ctx); // ToadetteHair::__ct(ResFile, ModelDirector)
+            *ctx = saved2;
+        }
+        ok = head != 0;
+    }
     CallGuest1(ctx, MKW_GUEST_FUNC(8081E29C), handle, 0xFFFFFFFFu); // MenuModelBRRESHandle::__dt
     *ctx = saved;
     // A Mii's head, on this heap too: MiiHeadsModel::__ct(head, 5 (the menu's), body director, character - 24, Mii, 0),
     // with MiiManager +613 set while it is made, as the game sets it around its own (USA 0x8084D9D8).
-    uint32_t head = 0;
     if (ok && isMii) {
         head = alloc(112);
         const uint32_t miiMgr = Memory::Read32(MKW_GADDR(809BD710));
@@ -612,7 +629,7 @@ uint32_t BuildModelCopy(CpuContext* ctx, uint32_t p, uint32_t character, uint32_
     g_copies[p].character = static_cast<int32_t>(character);
     g_copies[p].head = head;
     RT_LOGF("eight-view", "front end: model %u: own model of character %u%s (model %08x, director %08x flags %08x, heap %u KB free)%c", p + 1,
-            character, isMii ? " with its Mii head" : "", model, director, Memory::Read32(director + 4),
+            character, isMii ? " with its Mii head" : head != 0 ? " with her hair" : "", model, director, Memory::Read32(director + 4),
             CallHeapVirtual(ctx, heap, 36, 4) >> 10, 10);
     return model;
 }
@@ -653,6 +670,13 @@ struct HeadSwap {
     uint32_t at = 0, old = 0;
     HeadSwap(uint32_t p, uint32_t drivers, uint32_t s) {
         if (p >= kMaxLocals || g_copies[p].head == 0 || !IsGuestPointer(drivers) || s >= kNativeLocals) return;
+        if (g_copies[p].character == static_cast<int32_t>(kToadette)) {
+            if (Memory::Read32(drivers + kDriverSlots + s * 12 + 8) != g_copies[p].model) return;
+            at = drivers + 80;
+            old = Memory::Read32(at);
+            Memory::Write32(at, g_copies[p].head);
+            return;
+        }
         const uint32_t heads = Memory::Read32(drivers + 72);
         if (!IsGuestPointer(heads) || Memory::Read32(drivers + kDriverSlots + s * 12 + 8) != g_copies[p].model) return;
         at = heads + s * 4;

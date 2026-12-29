@@ -125,8 +125,8 @@ std::array<int32_t, kMaxLocals> g_feKartCharacter = FilledArray<int32_t, kMaxLoc
 std::array<int32_t, kMaxLocals> g_feKartVehicle = FilledArray<int32_t, kMaxLocals>(-1);
 std::array<int8_t, kMaxLocals> g_feKartShown = FilledArray<int8_t, kMaxLocals>(-1);
 
-// Each player's driver pose, as the game's vehicle page sets it (MenuDriverModel::SwitchState): 0 standing (the
-// character step), 2 on the kart choosing (MultiKartSelect's OnTextChange and OnBackPress, VehicleModelControl::
+// Each player's driver pose, as the game's pages set it (MenuDriverModel::SwitchState): 0 standing (the character step),
+// 1 the character picked (standing still, its own animation), 2 on the kart choosing (MultiKartSelect's OnTextChange and OnBackPress, VehicleModelControl::
 // OnUpdate once the kart is in), 3 on the kart picked (OnUpDownClick). On the kart (2 and 3) the driver rides its
 // kart's animations and MenuKartModel::Update places the kart at the game's menu size and turns it (the turntable);
 // standing, SwitchState hides the kart. 2 and 3 need the on-kart animations, which MenuKartModelMgr::Load prepares
@@ -134,10 +134,28 @@ std::array<int8_t, kMaxLocals> g_feKartShown = FilledArray<int8_t, kMaxLocals>(-
 // (kPoseUnknown: the game may leave a driver riding, from its own pages or a race's way back, or put it so with a new
 // character: set once whatever it is.)
 constexpr uint8_t kPoseUnknown = 0xff;
-// Standing: 1, not 0. SwitchState does nothing when the state is the one asked for, and a driver can be in state 0 with
-// its kart's riding animations still on (the game's own pages leave them so): asking 0 then leaves it seated with no
-// kart. 1 is standing too and puts the standing animations back (driver model +12).
-constexpr uint8_t kStand = 1;
+// (Until Dec 29, 2026 1 was our standing too, so everyone looked picked from the start.)
+constexpr uint8_t kStand = 0, kPicked = 1;
+// A character just picked: how many frames they stay standing, in their picked pose, before the kart comes. Over at once
+// when the player goes on (another vehicle, or theirs picked) or back.
+constexpr uint32_t kPickedFrames = 40;
+std::array<uint32_t, kMaxLocals> g_fePickedLeft{}, g_feStageWas{}, g_feSlotWas{};
+void PickedStep() {
+    for (uint32_t p = 0; p < kMaxLocals; ++p) {
+        const uint32_t stage = g_fe.stage[p];
+        if (g_fe.screen != 1 || stage != kStageVehicle) g_fePickedLeft[p] = 0;
+        else if (g_feStageWas[p] == kStageCharacter) g_fePickedLeft[p] = kPickedFrames;
+        else if (g_feSlotWas[p] != g_fe.slot[p]) g_fePickedLeft[p] = 0;
+        else if (g_fePickedLeft[p] > 0 && g_feModel[p] >= 0) --g_fePickedLeft[p]; // (a Mii's from when its model is up)
+        g_feStageWas[p] = stage;
+        g_feSlotWas[p] = g_fe.slot[p];
+    }
+}
+bool StandingNow(uint32_t p) { return g_fe.stage[p] == kStageCharacter || g_fePickedLeft[p] > 0; }
+// How a driver sits on a vehicle (SwitchState, 2 and 3): 1 in a kart, 2 on a bike, 3 leaning on a sport bike. (The same number
+// is the riding animation it plays.)
+uint32_t RidingKind(uint32_t v) { return v < 18 ? 1u : v == 22 || v == 26 || v == 29 || v == 31 || v == 34 || v == 35 ? 3u : 2u; }
+uint8_t StandingPose(uint32_t p) { return g_fe.stage[p] == kStageCharacter ? kStand : kPicked; }
 // Each player's driver model as last posed (0 until then, or after a new character). The game keeps one driver model a
 // character, not a player (MenuDriverModel::SetPlayerCharacter hands a slot the character's): two players on the same
 // character share it, and its pose is whichever of them set it last. Our page shows the model for a player only while
@@ -168,6 +186,11 @@ bool FrontEndPose(CpuContext* ctx, uint32_t p, uint32_t pose, uint32_t vehicle) 
     if (IsGuestPointer(model) && (pose < 2 || Memory::Read32(model + 16) != 0)) {
         const CpuContext saved = *ctx;
         if (pose >= 2) Memory::Write32(model + 20, vehicle); // (as VehicleModelControl::OnUpdate does)
+        // SwitchState does nothing when asked to stand in state 0, and a driver can be in it with its kart's riding
+        // animations still on (the game's own pages leave them so): seated with no kart. From no state it stands.
+        if (pose == kStand && Memory::Read32(model + 8) == kStand && IsGuestPointer(director) && Memory::Read32(director + 40) != Memory::Read32(model + 12)) {
+            Memory::Write32(model + 8, 0xFFFFFFFFu);
+        }
         ctx->gpr[3] = model;
         ctx->gpr[4] = s;
         ctx->gpr[5] = pose;
@@ -196,7 +219,8 @@ void FrontEndKartsStep(CpuContext* ctx, uint32_t mgr) {
         }
         const uint32_t character = static_cast<uint32_t>(modelCharacter);
         const uint32_t vehicle = PortVehicle(p);
-        const bool want = g_fe.stage[p] >= 1;
+        const bool want = !StandingNow(p);
+        const uint8_t stand = StandingPose(p);
         const bool extra = p >= kNativeLocals;
         const uint32_t s = extra ? (p - kNativeLocals) % kNativeLocals : p;
         std::optional<BankScope> bank;
@@ -229,16 +253,16 @@ void FrontEndKartsStep(CpuContext* ctx, uint32_t mgr) {
         const uint8_t loaded = extra ? Bank().kart[s * 16 + 9] : Memory::Read8(karts + 8 + 16 * s + 9);
         if (loaded == 0) {
             // (No kart yet: a player still on the character step stands all the same.)
-            if (!want && g_fePose[p] != kStand) {
+            if (!want && g_fePose[p] != stand) {
                 bank.reset();
-                if (FrontEndPose(ctx, p, kStand, 0)) g_fePose[p] = kStand;
+                if (FrontEndPose(ctx, p, stand, 0)) g_fePose[p] = stand;
             }
             continue;
         }
         const bool ask = g_feKartVehicle[p] != static_cast<int32_t>(vehicle);
         const bool show = g_feKartShown[p] != (want ? 1 : 0);
         // (Picked: 3 from 2 only, as the game's page goes; from standing, 2 first.)
-        const uint8_t pose = !want ? kStand : g_fe.stage[p] >= 2 && (g_fePose[p] == 2 || g_fePose[p] == 3) ? 3u : 2u;
+        const uint8_t pose = !want ? stand : g_fe.stage[p] >= 2 && (g_fePose[p] == 2 || g_fePose[p] == 3) ? 3u : 2u;
         if (!ask && !show) {
             bank.reset();
             if (g_fePose[p] != pose && FrontEndPose(ctx, p, pose, vehicle)) g_fePose[p] = pose;
@@ -264,7 +288,13 @@ void FrontEndKartsStep(CpuContext* ctx, uint32_t mgr) {
         }
         g_feKartShown[p] = want ? 1 : 0;
         bank.reset();
-        if (g_fePose[p] != pose && FrontEndPose(ctx, p, pose, vehicle)) g_fePose[p] = pose;
+        // (Another vehicle: posed again, as VehicleModelControl::OnUpdate does. From a kart on to a bike the driver kept the
+        // kart's riding animation, sitting through the bike, until Dec 29, 2026. The same kind: SwitchState changes nothing.)
+        const bool again = ask && want;
+        if (g_fePose[p] != pose || again) {
+            if (FrontEndPose(ctx, p, pose, vehicle)) g_fePose[p] = pose;
+            else if (again) g_fePose[p] = kPoseUnknown;
+        }
     }
 }
 
@@ -601,6 +631,64 @@ bool CupNightTest() {
     }
     return true;
 }
+// Test switch MKW_TEST_FRONT_END_MODELS=7 (with MKW_TEST_FRONT_END and MKW_TEST_FRONT_END_HOLD=900; check FEMODELS12): everyone through
+// Characters & Vehicles together: on a card, A, on a kart, B, A again, six vehicles on to a bike, back to the kart, done. At each
+// (=7CC: three on each of the four cards from CC.) At each
+// step every shown model's animation is compared with what its step and vehicle need, and with MKW_CAPTURE_DIR a picture (poses-*).
+bool PosesTest() {
+    static const uint32_t s_mode = EnvU("MKW_TEST_FRONT_END_MODELS", 0);
+    static const bool s_on = s_mode == 7 || (s_mode >= 700 && s_mode < 724);
+    static uint32_t s_frame = 0;
+    if (!s_on || g_fe.testStart == 0 || g_fe.visits != 1 || g_fe.screen != 1 || g_fe.testCharsAt == 0) return false;
+    // (The wide ones, a few small ones, two on one character, three on Toadette, whose hair is a model of its own.)
+    static constexpr std::array<uint32_t, 12> kWho = {3, 6, 19, 16, 9, 22, 13, 21, 11, 3, 13, 13};
+    static constexpr const char* kSteps[] = {"1-hover", "2-picked", "3-kart", "4-back", "5-bike", "6-kart", "7-done"};
+    static constexpr uint32_t kAt[] = {150, 170, 280, 330, 480, 560, 620};
+    const uint32_t f = s_frame++;
+    const auto each = [&](const auto& what) {
+        for (uint32_t p = 0; p < kMaxLocals; ++p) {
+            if ((g_fe.joined >> p & 1u) != 0) what(p);
+        }
+    };
+    const auto press = [&](uint16_t button) { each([&](uint32_t p) { CharsStep(p, button); }); };
+    if (f == 0) {
+        each([&](uint32_t p) {
+            for (uint32_t c = 0; c < 24; ++c) {
+                if (kCards[c].character == kWho[p]) g_fe.card[p] = c;
+            }
+            if (s_mode >= 700) g_fe.card[p] = (s_mode - 700 + p / 3) % 24;
+            g_fe.stage[p] = kStageCharacter;
+            g_fe.slot[p] = p % 6;
+        });
+    }
+    if (f == 160 || f == 350 || f == 580 || f == 590) press(PAD_BUTTON_A);
+    if (f == 300) press(PAD_BUTTON_B);
+    if (f >= 400 && f < 424 && f % 4 == 0) each([](uint32_t p) { StepVehicle(p, 1); });
+    if (f >= 500 && f < 524 && f % 4 == 0) each([](uint32_t p) { StepVehicle(p, -1); });
+    for (size_t k = 0; k < std::size(kAt); ++k) {
+        if (f != kAt[k]) continue;
+        if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) FrameCaptureNamed((std::string("poses-") + kSteps[k]).c_str());
+        std::string line;
+        uint32_t wrong = 0;
+        each([&](uint32_t p) {
+            const uint32_t model = g_feModelPtr[p], director = IsGuestPointer(model) ? Memory::Read32(model + 4) : 0u;
+            const uint32_t playing = IsGuestPointer(director) ? Memory::Read32(director + 40) : 0u;
+            const uint32_t parts = IsGuestPointer(playing) ? Memory::Read32(playing + 36) : 0u, first = IsGuestPointer(parts) ? Memory::Read32(parts) : 0u;
+            const bool riding = k != 0 && k != 1 && k != 3;
+            const uint32_t v = PortVehicle(p);
+            // (Standing 0, picked 3; on a kart 1, a bike 2, a sport bike 3: MenuDriverModel::SwitchState.)
+            const uint32_t want = k == 1 ? 3u : !riding ? 0u : RidingKind(v);
+            const uint32_t now = IsGuestPointer(first) ? Memory::Read16(first + 8) : 99u;
+            const bool fits = front_end::PoseFits(p, riding);
+            const bool ok = fits && now == want;
+            wrong += ok ? 0u : 1u;
+            line += " P" + std::to_string(p + 1) + (fits ? ":" : ":flat ") + std::to_string(now) + (ok ? "" : " WRONG (needs " + std::to_string(want) + ")");
+        });
+        RT_LOGF("eight-view", "front end: test: poses %s:%s; %u wrong%c", kSteps[k], line.c_str(), wrong, 10);
+    }
+    if (EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr && f > 160 && f < 220 && f % 8 == 0) FrameCaptureNamed(("poses-a" + std::to_string(f - 160)).c_str());
+    return true;
+}
 void FrontEndSetsTest() {
     // N sets as the rules have them, or NRR: N sets of 1 << RR races (201: two sets of 2; 103: one of 8).
     static const uint32_t s_value = EnvU("MKW_TEST_FRONT_END_SETS", 0), s_sets = s_value >= 100 ? s_value / 100 : s_value;
@@ -698,7 +786,7 @@ void FrontEndSetsTest() {
 // Each frame on our page: each joined player's model is their card's character (MenuDriverModel::SetPlayerCharacter,
 // what MenuModelMgr::RequestDriverModel ends in; players 5-12's in their bank's slots, as PutEarlierPicks does).
 void FrontEndModelsStep(CpuContext* ctx) {
-    if (!CardPagesTest() && !CupNightTest() && !NightTestStep(ctx)) FrontEndSetsTest();
+    if (!PosesTest() && !CardPagesTest() && !CupNightTest() && !NightTestStep(ctx)) FrontEndSetsTest();
     if (!FrontEndModels() || ctx == nullptr) return;
     const uint32_t mgr = Memory::Read32(kMenuModelMgrPtr);
     const uint32_t drivers = IsGuestPointer(mgr) ? Memory::Read32(mgr + 20) : 0u;
@@ -833,13 +921,14 @@ void FrontEndModelsStep(CpuContext* ctx) {
     // Each player's kart from the vehicle step on, the driver riding it (MKW_TEST_FRONT_END_MODELS=5: drivers only, to
     // time the karts).
     static const bool s_karts = EnvU("MKW_TEST_FRONT_END_MODELS", 0) != 5;
+    PickedStep();
     if (s_karts) FrontEndKartsStep(ctx, mgr);
     // Sudden death and the night's end: when everyone's model is up, since the page came (they must be there as it opens).
     // In a test on Characters & Vehicles too.
     static bool s_posed = false;
     bool posed = g_fe.screen == kScreenSudden || (g_fe.screen == 1 && g_fe.testStart > 0) || CupPageModels();
     for (uint32_t p = 0; p < kMaxLocals; ++p) {
-        posed = posed && ((g_fe.joined >> p & 1u) == 0 || (g_feModel[p] >= 0 && front_end::PoseFits(p, g_fe.stage[p] != 0)));
+        posed = posed && ((g_fe.joined >> p & 1u) == 0 || (g_feModel[p] >= 0 && front_end::PoseFits(p, !StandingNow(p))));
     }
     if (posed && !s_posed) RT_LOGF("eight-view", "front end: page %u: %u models up after %u frames%c", g_fe.screen, JoinedCount(), g_fe.pageFrames, 10);
     s_posed = posed;
@@ -953,6 +1042,7 @@ uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height) {
     if (height != nullptr) *height = Memory::Read16(texture + 2);
     return IsGuestPointer(buffer) ? buffer : 0u;
 }
+bool Standing(uint32_t port) { return port < kMaxLocals && StandingNow(port); }
 bool ModelShown(uint32_t port) { return port < kMaxLocals && g_feModel[port] >= 0; }
 // The driver on their kart (the kart shown, the driver posed on it): until then the row shows the flat pictures.
 // (The model's real state: a model shared with another player on the same character is in theirs as often as not.)
@@ -960,6 +1050,11 @@ bool PoseFits(uint32_t port, bool riding) {
     if (port >= kMaxLocals || !IsGuestPointer(g_feModelPtr[port])) return false;
     if (OnMiiCard(port) && (g_feModelMii[port] < 0 || (!HasModelCopy(port) && !GameMiiModel(port)))) return false; // (no Mii model: the face)
     const uint32_t state = Memory::Read32(g_feModelPtr[port] + 8);
-    return riding ? g_feKartShown[port] == 1 && (state == 2 || state == 3) : state <= 1;
+    if (!riding) return state <= 1;
+    // (A shared one sits on the first of its players' vehicle, at that seat's height: on another, sunk into it, the flat picture.)
+    for (uint32_t q = 0; q < port; ++q) {
+        if ((g_fe.joined >> q & 1u) != 0 && g_feModelPtr[q] == g_feModelPtr[port] && PortVehicle(q) != PortVehicle(port)) return false;
+    }
+    return g_feKartShown[port] == 1 && (state == 2 || state == 3) && RidingKind(Memory::Read32(g_feModelPtr[port] + 20)) == RidingKind(PortVehicle(port));
 }
 } // namespace front_end

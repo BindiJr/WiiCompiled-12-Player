@@ -40,6 +40,12 @@ Much of this was done in doc 102's section 7 and holds up:
 - **The drivers and karts** are the game's models, posed with the game's own call (`MenuDriverModel::SwitchState`
   0x8082FB78: standing, on the kart choosing, on the kart picked); the kart turns on the game's turntable
   (`MenuKartModel::Update`).
+  Since Dec 29, 2026: state 0 (standing) while choosing, state 1 (the game's "picked" animation, which everyone had from
+  the start until then) for 40 frames after A, then the kart; B goes back to 0. The driver is posed again when the vehicle
+  changes: from a kart on to a bike they kept the kart's riding animation and sat through the bike. Players
+  on one character each have a model of their own; Toadette's copies too since Dec 29, each with her hair (`ToadetteHair`,
+  a model of its own, about 8 KB of the copy's 192 KB heap; the game draws the hair at +80 on any Toadette but its own).
+  `MKW_TEST_FRONT_END_MODELS=7CC`: three players on each of the four cards from CC. Check: FEMODELS12.
 
 ## Join (controller registration)
 

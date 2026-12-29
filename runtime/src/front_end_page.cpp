@@ -96,6 +96,7 @@ bool ModelsOn();
 uint32_t ModelBuffer(uint32_t port, uint32_t* width, uint32_t* height);
 bool ModelShown(uint32_t port);
 bool PoseFits(uint32_t port, bool riding);
+bool Standing(uint32_t port); // choosing a character, and a moment after picking one: no kart yet
 uint32_t PickerPort(); // who leads the group (menu_front_end_lead.part.h)
 float LeaveHeld();     // their B on Join, held to leave: 0 to 1
 int LeadersPointerOn(); // the player whose box their pointer is on, not their own; -1 nobody
@@ -1508,7 +1509,7 @@ std::string ModelSrc(uint32_t p) {
 }
 // The model for a page that only shows it (Sudden death, the night's winner): "" till it is posed, on their kart or standing.
 std::string PosedModel(uint32_t p) {
-    return front_end::PoseFits(p, front_end::StageOf(p) != 0) ? ModelSrc(p) : std::string();
+    return front_end::PoseFits(p, !front_end::Standing(p)) ? ModelSrc(p) : std::string();
 }
 // A player's name line: the character's, or the Mii's.
 std::string WhoText(uint32_t p) {
@@ -2678,7 +2679,7 @@ struct RowA {
 // The panels' styles (front_end_layout.h Panel): Classic, 16:9's; Tall, bigger, its arrows by the vehicle's name, so
 // the kart has the panel's width; Short (4:3, two rows): the vehicle on one line, the drift side by side; Lying
 // (32:9, 9 or more): the model at the left, the words at its right.
-RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t stage, bool arrows, front_end_layout::Panel style, uint32_t character, uint32_t vehicle) {
+RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t stage, bool standing, bool arrows, front_end_layout::Panel style, uint32_t character, uint32_t vehicle) {
     using front_end_layout::Panel;
     SetBox("row" + n, left, top, W, H);
     RowA r{};
@@ -2753,25 +2754,25 @@ RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t 
     const int most = classic ? 520 : 660, wide = lying ? 62 : 72;
     const int kart = std::min({most, mw * 100 / wide, areaH * 100 / front_end_layout::kTallPercent});
     // (Standing: their size on any vehicle but the Booster Seat, so it is one size whichever they had.)
-    int s = std::min(kart, areaH * 100 / front_end_layout::TallPercent(character, stage == 0 ? vehicle % 3 : vehicle));
-    if (stage == 0) s = s * front_end_layout::StandingPercent(vehicle % 3) / 100;
+    int s = std::min(kart, areaH * 100 / front_end_layout::TallPercent(character, standing ? vehicle % 3 : vehicle));
+    if (standing) s = s * front_end_layout::StandingPercent(vehicle % 3) / 100;
     // (The figure centred in its area: in a tall panel the room above it shared, its feet no lower than the name. A
     // standing character's feet, 82% down their picture, where a kart's wheels are, 91% down its own.)
     const int floor = std::min(feet, areaTop + (areaH + kart * 48 / 100) / 2);
     r.model = s;
     r.modelLeft = mx - s / 2;
-    r.modelTop = floor - s * (stage == 0 ? 82 : 91) / 100;
+    r.modelTop = floor - s * (standing ? 82 : 91) / 100;
     // The flat pictures: the face, from the vehicle step over the flat vehicle.
     const int rideW = std::min(140, room), rideH = rideW * 46 / 88;
-    const int face = std::min({84, room, stage == 0 ? areaH : areaH - rideH + 10});
+    const int face = std::min({84, room, standing ? areaH : areaH - rideH + 10});
     SetBox("ride" + n, mx - rideW / 2, floor - rideH, rideW, rideH);
-    SetBox("face" + n, mx - face / 2, stage == 0 ? areaTop + (areaH - face) / 2 : floor - (rideH + face - 10), face, face);
+    SetBox("face" + n, mx - face / 2, standing ? areaTop + (areaH - face) / 2 : floor - (rideH + face - 10), face, face);
     return r;
 }
 
 // 2 to 4 players (doc 119, the user's pick A): the panel's other pieces round the 12 vehicles and the bars, which are drawn
 // over it (DrawGarage).
-RowA PlaceGarage(const std::string& n, int left, int top, int W, int H, uint32_t stage, uint32_t character, uint32_t vehicle) {
+RowA PlaceGarage(const std::string& n, int left, int top, int W, int H, bool standing, uint32_t character, uint32_t vehicle) {
     const front_end_layout::Garage g = front_end_layout::GarageFor(W, H);
     SetBox("row" + n, left, top, W, H);
     SetBox("pnum" + n, left + 6, top + 6, 78, 34);
@@ -2806,18 +2807,18 @@ RowA PlaceGarage(const std::string& n, int left, int top, int W, int H, uint32_t
     // The model, as PlaceStack: a kart's height 57% of its picture, its width 72%; its feet over the name.
     const int floor = g.model.Bottom(), mx = g.model.x + g.model.w / 2;
     const int kart = std::min({660, g.model.w * 100 / 72, g.model.h * 100 / front_end_layout::kTallPercent});
-    int s = std::min(kart, g.model.h * 100 / front_end_layout::TallPercent(character, stage == 0 ? vehicle % 3 : vehicle));
-    if (stage == 0) s = s * front_end_layout::StandingPercent(vehicle % 3) / 100;
+    int s = std::min(kart, g.model.h * 100 / front_end_layout::TallPercent(character, standing ? vehicle % 3 : vehicle));
+    if (standing) s = s * front_end_layout::StandingPercent(vehicle % 3) / 100;
     r.model = s;
     r.modelLeft = mx - s / 2;
-    r.modelTop = floor - s * (stage == 0 ? 82 : 91) / 100;
+    r.modelTop = floor - s * (standing ? 82 : 91) / 100;
     const int aw = 30, ah = std::min(84, g.model.h * 6 / 10); // (the arrows: a Mii being chosen)
     SetBox("al" + n, g.model.x, g.model.y + (g.model.h - ah) / 2, aw, ah);
     SetBox("ar" + n, g.model.Right() - aw, g.model.y + (g.model.h - ah) / 2, aw, ah);
     const int rideW = std::min(140, g.model.w), rideH = rideW * 46 / 88;
-    const int face = std::min({84, g.model.w, stage == 0 ? g.model.h : g.model.h - rideH + 10});
+    const int face = std::min({84, g.model.w, standing ? g.model.h : g.model.h - rideH + 10});
     SetBox("ride" + n, mx - rideW / 2, floor - rideH, rideW, rideH);
-    SetBox("face" + n, mx - face / 2, stage == 0 ? floor - face : floor - (rideH + face - 10), face, face);
+    SetBox("face" + n, mx - face / 2, standing ? floor - face : floor - (rideH + face - 10), face, face);
     return r;
 }
 // The game's table for the bars, read off the player's disc once.
@@ -3112,8 +3113,8 @@ void DrawChars(uint32_t joined) {
         RowA rowA{};
         // (The arrow panels round the figure on the vehicle step and while choosing a Mii.)
         const bool miiChoosing = stage == 0 && front_end::MiiChoosing(p), arrows = (stage == 1 && !garage) || miiChoosing;
-        if (garage && (shown >> p & 1u) != 0) rowA = PlaceGarage(n, rowX, rowY, panelW, panelH, stage, front_end::CardOf(p), front_end::VehicleOf(p));
-        else if (!(cards && (in || far))) rowA = PlaceStack(n, rowX, rowY, panelW, panelH, stage, arrows, layout.style, front_end::CardOf(p), front_end::VehicleOf(p));
+        if (garage && (shown >> p & 1u) != 0) rowA = PlaceGarage(n, rowX, rowY, panelW, panelH, front_end::Standing(p), front_end::CardOf(p), front_end::VehicleOf(p));
+        else if (!(cards && (in || far))) rowA = PlaceStack(n, rowX, rowY, panelW, panelH, stage, front_end::Standing(p), arrows, layout.style, front_end::CardOf(p), front_end::VehicleOf(p));
         const bool rowIn = cards ? in || far : (shown >> p & 1u) != 0;
         SetClasses("row" + n, std::string(cards ? "player pk pl p" : "player own pk pl p") + N(p + 1) + (stage >= 3 ? " lit" : "") + // (locked in: lit)
                                   (cards ? " card" : "") + (far ? " far" : "") + (rowIn ? "" : " hide"));
@@ -3152,12 +3153,12 @@ void DrawChars(uint32_t joined) {
         if (!cards) {
             // A player's own page (PlaceRow): the model once there, on their kart from the vehicle step; else the flat
             // pictures. The pieces of the other steps hidden; the plate-row pieces never shown.
-            const bool shown = model && front_end::PoseFits(p, stage != 0);
+            const bool shown = model && front_end::PoseFits(p, !front_end::Standing(p));
             LogPicture(p, shown ? 1 : stage == 0 ? 2 : 3);
             const std::string col = " p" + N(p + 1);
             SetClass("mdl" + n, "hide", !shown);
             SetClass("face" + n, "hide", shown);
-            SetClass("ride" + n, "hide", shown || stage == 0);
+            SetClass("ride" + n, "hide", shown || front_end::Standing(p));
             SetClasses("who" + n, "nstrip t-white" + col);
             // The vehicle's name, a step under the name (one line centred in its two, or two); "Vehicle" till then.
             // (With the vehicles all shown, the one they would drive, dim: the bars are its and theirs.)

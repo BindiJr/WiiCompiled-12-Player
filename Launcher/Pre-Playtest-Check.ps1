@@ -377,11 +377,14 @@ $cases = @(
                   'front end: screens: players 1-12 on TVs 2 1 1 1 1 2 2 2 2 2 2 2', 'dual display: 12 screens, uneven: 4 left \(2x2\), 8 right \(4x2\)', 'front end: page: screens \(TV 1\): \d+ texts, text inside its boxes'); Forbid = @('text past its box', 'NOT all picked') }
     # FE12 with the 3D models (MKW_FRONT_END_MODELS=1): each player's driver, then from the vehicle step the driver on their kart
     # in the game's vehicle-page poses (2 choosing, 3 picked), players 1-12 (the game's 4 model slots and both banks).
-    @{ Name = 'FEMODELS12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_MODELS = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2' }
+    # First everyone together: on a card, picked, on a kart, back, on a bike, on the kart again, each driver's animation the one that needs.
+    @{ Name = 'FEMODELS12'; Env = $short + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_MODELS = '1'; MKW_TEST_FRONT_END_MODELS = '7'; MKW_TEST_FRONT_END_HOLD = '900'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 300; Until = 'front end: our page \(visit 2\)'
        Expect = @('front end: start: 12 players, 2 TVs', 'front end: models: 12 textures for 12 players', 'front end: model 1: character', 'front end: model 12: character',
                   'front end: kart 1: vehicle \d+ shown', 'front end: kart 12: vehicle \d+ shown', 'front end: model 4: pose 2', 'front end: model 8: pose 2', 'front end: model 12: pose 2',
-                  'front end: model 1: pose 3', 'front end: model 5: pose 3', 'front end: model 9: pose 3', 'front end: model 12: pose 3', 'front end: back on our page') }
+                  'front end: model 1: pose 3', 'front end: model 5: pose 3', 'front end: model 9: pose 3', 'front end: model 12: pose 3', 'front end: back on our page',
+                  'test: poses 1-hover: .*; 0 wrong', 'test: poses 2-picked: .*; 0 wrong', 'test: poses 3-kart: .*; 0 wrong', 'test: poses 4-back: .*; 0 wrong',
+                  'test: poses 5-bike: .*; 0 wrong', 'test: poses 6-kart: .*; 0 wrong', 'test: poses 7-done: .*; 0 wrong') }
     # People joining past the last race's player count, at Join between cups: a 3D model for each on Characters & Vehicles, as
     # after a fresh start (they had flat pictures till the next race). 4 race, 4 more join, then a tied night (players 3 and
     # 7: Sudden death and the night's end show everyone too); 11 race, player 3 leaves and two join.
