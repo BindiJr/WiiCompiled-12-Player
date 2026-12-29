@@ -352,7 +352,7 @@ bool RecolourRowFrom(uint32_t row, uint32_t slot, uint32_t humanA, uint32_t huma
         }
         const uint32_t vtx = VtxColourOffset(panes[0][i]);
         if (vtx != 0) {
-            for (uint32_t c = 0; c < 4; ++c) {
+            for (uint32_t c = 0; c < (vtx == 0xDC ? 2u : 4u); ++c) { // (a text pane: top and bottom, then its font pointer)
                 ColourField f{false, {}};
                 for (int r = 0; r < 4; ++r) f.addr[r] = panes[static_cast<size_t>(r)][i] + vtx + c * 4;
                 RecolourField(f, s);
