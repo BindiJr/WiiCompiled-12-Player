@@ -150,6 +150,13 @@ int32_t EightViewTwoScreensChosen(); // eight_view_menu.cpp (menu_screen_count.p
 namespace {
 extern "C" void AuroraSetDualDisplayRequested(bool on); // aurora GXAurora.h: the second display's window
 extern "C" uint32_t AuroraDisplayCount();                // aurora GXAurora.h
+// Test switch MKW_TEST_SECOND_WINDOW=1 (with --headless, MKW_TEST_DISPLAYS=2 and MKW_CAPTURE_DIR): the second display's window
+// opens on a one-display PC too, when it would with two. Headless windows stay hidden; aurora then saves its picture beside each
+// captured frame (<name>-mirror.bmp): what TV 2 shows.
+bool TestSecondWindow() {
+    static const bool s_on = EnvSwitches::Get("MKW_TEST_SECOND_WINDOW") != nullptr && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr;
+    return s_on;
+}
 bool DualDisplay() {
     if (EightViewLinkedHalf() >= 0) {
         return true; // the race is laid out for two displays; this game's window is one of them, the other game's the other
@@ -170,7 +177,7 @@ bool DualDisplay() {
         if (kept != s_kept) {
             // Two real displays: the second display's window (aurora mirror.cpp) shows the right half. The preview on
             // one display shows both halves in this window instead.
-            AuroraSetDualDisplayRequested(kept && AuroraDisplayCount() >= 2);
+            AuroraSetDualDisplayRequested(kept && (AuroraDisplayCount() >= 2 || TestSecondWindow()));
         }
         s_kept = kept;
     }
