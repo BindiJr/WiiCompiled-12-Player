@@ -58,6 +58,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          submodules: recursive  # our GX shadow test includes aurora headers
 
       - name: Test Linux prebuilt package selection
         if: runner.os == 'Linux'
@@ -124,6 +125,7 @@ jobs:
             mkw_host_file_tests \
             mkw_system_bridge_tests \
             mkw_u8_archive_tests \
+            mkw_dvd_contract_tests \
             mkw_runtime_config_io_tests \
             mkw_pad_trigger_tests \
             mkw_fiber_manager_tests \
@@ -145,7 +147,28 @@ jobs:
             mkw_direct_indirect_dispatch_tests \
             mkw_fpr_guard_tests \
             mkw_indirect_dispatch_registry_tests \
-            mkw_indirect_dispatch_registry_crosscheck_tests
+            mkw_indirect_dispatch_registry_crosscheck_tests \
+            mkw_front_end_layout_tests \
+            mkw_page_change_tests \
+            mkw_vehicle_stats_tests \
+            mkw_front_end_profiles_tests \
+            mkw_players_page_tests \
+            mkw_player_stats_tests \
+            mkw_race_stats_calc_tests \
+            mkw_cup_score_tests \
+            mkw_pick_countdown_tests \
+            mkw_single_instance_tests \
+            mkw_group_lead_tests \
+            mkw_vr_count_tests \
+            mkw_team_counts_tests \
+            mkw_task_queue_idle_tests \
+            mkw_podium_stand_tests \
+            mkw_cup_twist_rules_tests \
+            mkw_race_file_tests \
+            mkw_vr_file_tests \
+            mkw_region_address_tests \
+            mkw_hook_fingerprint_tests \
+            mkw_gx_vtx_shadow_tests
 
       - name: Test execution substrate
         shell: bash

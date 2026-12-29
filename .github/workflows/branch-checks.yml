@@ -6,10 +6,13 @@ name: Branch checks (12-player)
 # build.yml already runs on every pull request (the translator tests, the recompilation job with these platform
 # tests, and the Linux/macOS platform tests), so pull requests are left to it. package.yml builds the installer on
 # these same pushes; that isn't repeated here.
+# The Mac and Linux jobs run for the Mac work's branch, w/mac-build, and when started by hand (docs/8-player/126-mac-version.md).
+# They compile our own code only: the translated game never goes to GitHub, and these jobs keep no artifact and no cache.
 on:
   push:
     branches:
       - eight-player-split-screen
+      - w/mac-build
     paths-ignore:
       - 'docs/**'
       - '**.md'
@@ -58,11 +61,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   # The same tests on Linux (doc 79, A6): the fork is developed on Windows only, so this is how a portability
-  # break shows up. Manual for now (Actions > Branch checks > Run workflow): the fork has never been compiled on
-  # Linux, so the first runs are expected to find missing includes; make it a push check once it is green.
+  # break shows up. The fork has never been compiled on Linux or a Mac, so the first runs are expected to find missing
+  # includes; make them push checks for the main branch once they are green.
   platform_tests_linux:
-    name: Host platform tests (Linux, manual)
-    if: github.event_name == 'workflow_dispatch'
+    name: Host platform tests (Linux)
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/w/mac-build'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -79,8 +82,139 @@ jobs:
 
       - name: Build and run host-platform tests
         run: |
-          cmake --build build-platform --parallel 4
-          ctest --test-dir build-platform --output-on-failure
+          # Every error in one run, and the tests that did build still run.
+          failed=0
+          cmake --build build-platform --parallel 4 -- -k 0 || failed=1
+          ctest --test-dir build-platform --output-on-failure || failed=1
+          exit $failed
+
+  platform_tests_macos:
+    name: Host platform tests (Mac, Apple Silicon)
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/w/mac-build'
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Configure without graphics dependencies or game assets
+        run: |
+          test "$(uname -m)" = arm64
+          cmake -S runtime -B build-platform -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DMKW_BUILD_PRODUCTS=OFF -DMKW_PLATFORM_TESTS_ONLY=ON
+
+      - name: Build and run host-platform tests
+        run: |
+          failed=0
+          cmake --build build-platform --parallel 3 -- -k 0 || failed=1
+          ctest --test-dir build-platform --output-on-failure || failed=1
+          exit $failed
+
+  # Everything of ours that goes into the game, compiled as the game compiles it, without the game: the runtime and
+  # aurora with its libraries. What is left out is the translated code and the final link.
+  runtime_compile_macos:
+    name: Compile the runtime (Mac, Apple Silicon)
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/w/mac-build'
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: No game files in the checkout
+        run: test -z "$(git ls-files generated Assets '*.dol' '*.rel' '*.szs' '*.pul' '*.iso' '*.wbfs' '*.rvz')"
+
+      - name: Configure as local-build-macos.command does, without the game
+        run: |
+          test "$(uname -m)" = arm64
+          xcrun clang++ --version
+          cmake -S runtime -B build-macos -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER="$(xcrun -f clang)" -DCMAKE_CXX_COMPILER="$(xcrun -f clang++)" \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+            -DCMAKE_OSX_SYSROOT="$(xcrun --show-sdk-path)" -DAURORA_SDL3_PROVIDER=vendor \
+            -DMKW_BUILD_PRODUCTS=OFF -DMKW_BUILD_PLATFORM_TESTS=OFF
+
+      - name: Compile aurora
+        run: >-
+          cmake --build build-macos --parallel 3 --target
+          aurora_core aurora_gx aurora_pad aurora_si aurora_mtx aurora_vi -- -k 0
+
+      - name: Compile the runtime as the game does
+        if: ${{ !cancelled() }}
+        run: cmake --build build-macos --parallel 3 --target mkw_native_compile -- -k 0
+
+      # Upstream's own check: each file alone, which also finds includes that only a neighbour brings in.
+      - name: Compile each runtime file alone
+        if: ${{ !cancelled() }}
+        run: cmake --build build-macos --parallel 3 --target mkw_macos_native_compile -- -k 0
+
+  runtime_compile_linux:
+    name: Compile the runtime (Linux)
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/w/mac-build'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: No game files in the checkout
+        run: test -z "$(git ls-files generated Assets '*.dol' '*.rel' '*.szs' '*.pul' '*.iso' '*.wbfs' '*.rvz')"
+
+      # SDL's own needs, from package.yml's AppImage job.
+      - name: Install SDL's build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config libasound2-dev libpulse-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+            libxkbcommon-dev libdrm-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev libegl1-mesa-dev \
+            libdbus-1-dev libudev-dev libusb-1.0-0-dev libwayland-dev libdecor-0-dev
+
+      - name: Configure without the game
+        run: >-
+          cmake -S runtime -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DAURORA_SDL3_PROVIDER=vendor
+          -DMKW_BUILD_PRODUCTS=OFF -DMKW_BUILD_PLATFORM_TESTS=OFF
+
+      - name: Compile aurora
+        run: >-
+          cmake --build build-linux --parallel 4 --target
+          aurora_core aurora_gx aurora_pad aurora_si aurora_mtx aurora_vi -- -k 0
+
+      - name: Compile the runtime as the game does
+        if: ${{ !cancelled() }}
+        run: cmake --build build-linux --parallel 4 --target mkw_native_compile -- -k 0
+
+  # What the MacBook build leans on besides the compiler: disc extraction and turning the program into an app.
+  mac_setup_scripts:
+    name: Mac setup scripts
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/w/mac-build'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Test Unix disc extraction
+        run: dotnet test translator/tests/Translator.Tests -c Release --filter FullyQualifiedName~DiscExtractionTests
+
+      - name: Test macOS app packaging
+        if: ${{ !cancelled() }}
+        run: |
+          bash Launcher/macos/test-publish-app.command
+          python3 Launcher/macos/test-setup-run.py
 
   translator:
     name: Translator (build + test)
