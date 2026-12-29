@@ -41,6 +41,7 @@ void GXApplyBPReg(u8, u32) { NotInThisTest(); }
 void GXBegin(GXPrimitive, GXVtxFmt, u16) { NotInThisTest(); }
 void GXCallDisplayList(const void*, u32) { NotInThisTest(); }
 void GXGetVtxDesc(GXAttr, GXAttrType*) { NotInThisTest(); }
+u64 AuroraGetVtxDescTypes() { NotInThisTest(); }
 void GXMatrixIndex1u8(GXAttr, u8) { NotInThisTest(); }
 void GXSetArray(GXAttr, const void*, u32, u8, bool) { NotInThisTest(); }
 void GXSetVtxAttrFmt(GXVtxFmt, GXAttr, GXCompCnt, GXCompType, u8) { NotInThisTest(); }

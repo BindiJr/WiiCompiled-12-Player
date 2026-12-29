@@ -10,6 +10,7 @@
 
 #include "../src/hle/gx/gx_vtx_shadow.h"
 #include "../src/hle/gx/gx_cp_decode.h"
+#include "../src/hle/gx/gx_vtx_snapshot.h"
 #include "gx_guest_write.h"
 #include "gx_worker.h"
 
@@ -679,6 +680,68 @@ void ListsAreNotFollowedOutsideRecording() {
     CHECK(!Valid());
 }
 
+// --- The snapshot a display list falls back to (gx_vtx_snapshot.h) ------------------------------
+
+// Every CP register, alone and with the one before it: what the snapshot carries is enough to undo the
+// writes, and restoring changes nothing it doesn't carry. The snapshot starts as garbage, so a restore
+// that read a part never captured would show.
+void SnapshotUndoesTheCpWritesItWasTakenFor() {
+    struct Write {
+        uint8_t reg;
+        uint32_t value;
+    };
+    const auto sameParts = [](const HleGxState& a, const HleGxState& b) {
+        bool same = std::memcmp(a.vtxDesc, b.vtxDesc, sizeof(a.vtxDesc)) == 0 &&
+                    std::memcmp(a.vtxArray, b.vtxArray, sizeof(a.vtxArray)) == 0 &&
+                    a.currentVtxFmt == b.currentVtxFmt && a.vtxLayoutHash == b.vtxLayoutHash &&
+                    a.vtxLayoutHashDirty == b.vtxLayoutHashDirty;
+        for (int fmt = 0; fmt < 8; ++fmt) {
+            for (int attr = 0; attr < 26; ++attr) {
+                same = same && GxCpDecode::SameVtxAttrFmt(a.vtxAttrFmt[fmt][attr], b.vtxAttrFmt[fmt][attr]);
+            }
+        }
+        return same;
+    };
+    static HleGxState before; // (a few KB of FIFO bytes in it: not on the stack)
+    static HleGxVertexStateSnapshot snapshot;
+    uint32_t random = 1;
+    const auto next = [&random] { return random = random * 1664525u + 1013904223u; };
+    g_hleGxState = HleGxState{};
+    for (int reg = 0x30; reg <= 0xBF; ++reg) { // a state with something in every part
+        GxCpDecode::ApplyCpRegWrite(static_cast<uint8_t>(reg), next());
+    }
+    g_hleGxState.currentVtxFmt = GX_VTXFMT3;
+    g_hleGxState.vtxLayoutHash = 0x123456789ABCDEF0ull;
+    g_hleGxState.vtxLayoutHashDirty = false;
+    before = g_hleGxState;
+    int undone = 0;
+    for (int reg = 0; reg <= 0xFF; ++reg) {
+        for (int count = 1; count <= 2; ++count) {
+            std::vector<Write> writes{{static_cast<uint8_t>(reg), next()}};
+            if (count == 2) {
+                writes.push_back({static_cast<uint8_t>(reg - 1), next()});
+            }
+            std::memset(static_cast<void*>(&snapshot), 0xCD, sizeof(snapshot));
+            CaptureGxVertexStateForCpWrites(snapshot, writes);
+            for (const auto& write : writes) {
+                GxCpDecode::ApplyCpRegWrite(write.reg, write.value);
+            }
+            undone += sameParts(g_hleGxState, before) ? 0 : 1;
+            const uint32_t generation = g_hleGxState.vtxStateGeneration;
+            RestoreGxVertexState(snapshot);
+            CHECK(sameParts(g_hleGxState, before));
+            CHECK(g_hleGxState.vtxStateGeneration == generation + 1);
+        }
+    }
+    CHECK(undone > 100); // the writes really did change something
+    std::memset(static_cast<void*>(&snapshot), 0xCD, sizeof(snapshot));
+    CaptureGxVertexState(snapshot);
+    g_hleGxState = HleGxState{};
+    RestoreGxVertexState(snapshot);
+    CHECK(sameParts(g_hleGxState, before));
+    g_hleGxState = HleGxState{};
+}
+
 struct Test {
     const char* name;
     void (*run)();
@@ -715,6 +778,7 @@ int main() {
         {"ListCacheKeepsAFailedWalkFailed", ListCacheKeepsAFailedWalkFailed},
         {"ListsThatLoadBeforeDrawingAreWalkedEveryTime", ListsThatLoadBeforeDrawingAreWalkedEveryTime},
         {"ListsAreNotFollowedOutsideRecording", ListsAreNotFollowedOutsideRecording},
+        {"SnapshotUndoesTheCpWritesItWasTakenFor", SnapshotUndoesTheCpWritesItWasTakenFor},
     };
     for (const Test& t : tests) {
         g_test = t.name;

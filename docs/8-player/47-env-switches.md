@@ -128,6 +128,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_GLOW` | test |  | `runtime/include/runtime_config.h` (off, original, soft, clean, or game = original without the racer mask: the F10 Glow choice for the run, not saved; doc 77) |
 | `MKW_GX_FIFO_FAST` | kill |  | `runtime/src/hle/gx/gx_stubs.cpp:34` |
 | `MKW_GX_LAYOUT_HASH` | kill |  | `runtime/src/hle/gx/gx_dl.cpp:554` |
+| `MKW_GX_VTX_DESC` | kill |  | `runtime/src/hle/gx/gx_dl.cpp` (0 = each draw compares the vertex descriptor and formats with aurora's attribute by attribute, as before Dec 29; check = both ways, the old answer used, differences counted and logged) |
 | `MKW_GX_VTX_SHADOW` | kill | yes | `runtime/src/hle/gx/gx_vtx_shadow.cpp:25` |
 | `MKW_GX_VTX_SHADOW_DL` | kill | yes | `runtime/src/hle/gx/gx_vtx_shadow.cpp:449` |
 | `MKW_GX_VTX_SHADOW_DLCACHE` | kill |  | `runtime/src/hle/gx/gx_dl.cpp:948` |
@@ -238,6 +239,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_PACE_TRACE` | diagnostic |  | `runtime/src/hle/vi.cpp` (N = for N frames of a 30 fps race, where the game thread slept and when it handed over; plus late presents per second) |
 | `MKW_FADE_LOG` | diagnostic |  | `runtime/src/hle/strap_scene.cpp` (1 = a line for each of the game's first 8 fades with its length, and the time the start-up cover goes; with `MKW_CAPTURE_DIR` a picture every 4th update of a fade; `Launcher/Capture-Strap.ps1`) |
 | `MKW_FRAME_TRACE` | diagnostic |  | `runtime/src/perf_stats.cpp:142` |
+| `MKW_GX_DL_SLOTS` | diagnostic |  | `runtime/src/hle/gx/gx_dl.cpp` (count = every 500,000 display-list lookups, how many the cache's shortcut slots answered, with today's key and with the key before its halves were folded together; adds a lookup per call, so not for timing) |
 | `MKW_GUEST_HEAP_CHECK` | diagnostic | yes | `runtime/src/hle/eight_view/heap_check.part.h:38` |
 | `MKW_LOAD_LOG` | diagnostic |  | `runtime/src/hle/task_thread.cpp` (1 = one line per archive or disc file the game asks for, with the time) |
 | `MKW_LOD_STUDY` | diagnostic |  | `runtime/src/hle/lod_study.cpp:62` |
