@@ -32,6 +32,8 @@ bool FrontEndModels() {
     return s_on && FrontEndOn();
 }
 
+bool FrontEndModelsWanted() { return FrontEndModels() && CurrentSection() == kSectionMultiMenus; }
+
 // MKW_FRONT_END_MODEL_COPIES (on by default, 0 off): a player whose character another player already shows gets a driver
 // model of their own (menu_models.part.h, BuildModelCopy), so each spot shows its own pose.
 bool FrontEndModelCopiesWanted() {
@@ -142,6 +144,11 @@ constexpr uint8_t kStand = 1;
 // its real state (+8) fits their step (PoseFits), else their flat picture.
 std::array<uint32_t, kMaxLocals> g_feModelPtr{};
 std::array<uint8_t, kMaxLocals> g_fePose = FilledArray<uint8_t, kMaxLocals>(kPoseUnknown);
+void FrontEndPoseLost(uint32_t model) { // (OffKartsBeforeLoad stood it up)
+    for (uint32_t p = 0; p < kMaxLocals; ++p) {
+        if (g_feModelPtr[p] == model) g_fePose[p] = kPoseUnknown;
+    }
+}
 bool FrontEndPose(CpuContext* ctx, uint32_t p, uint32_t pose, uint32_t vehicle) {
     const bool extra = p >= kNativeLocals;
     const uint32_t s = extra ? (p - kNativeLocals) % kNativeLocals : p;
