@@ -61,8 +61,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   # The same tests on Linux (doc 79, A6): the fork is developed on Windows only, so this is how a portability
-  # break shows up. The fork has never been compiled on Linux or a Mac, so the first runs are expected to find missing
-  # includes; make them push checks for the main branch once they are green.
+  # break shows up. The Linux jobs passed on their first run (Dec 29, 2026); the Mac
+  # jobs got no machine that day. Make them push checks for the main branch once both are green.
   platform_tests_linux:
     name: Host platform tests (Linux)
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/w/mac-build'
