@@ -633,13 +633,15 @@ bool CupNightTest() {
 }
 // Test switch MKW_TEST_FRONT_END_MODELS=7 (with MKW_TEST_FRONT_END and MKW_TEST_FRONT_END_HOLD=900; check FEMODELS12): everyone through
 // Characters & Vehicles together: on a card, A, on a kart, B, A again, six vehicles on to a bike, back to the kart, done. At each
+// (=7CC: three on each of the four cards from CC.) At each
 // step every shown model's animation is compared with what its step and vehicle need, and with MKW_CAPTURE_DIR a picture (poses-*).
 bool PosesTest() {
-    static const bool s_on = EnvU("MKW_TEST_FRONT_END_MODELS", 0) == 7;
+    static const uint32_t s_mode = EnvU("MKW_TEST_FRONT_END_MODELS", 0);
+    static const bool s_on = s_mode == 7 || (s_mode >= 700 && s_mode < 724);
     static uint32_t s_frame = 0;
     if (!s_on || g_fe.testStart == 0 || g_fe.visits != 1 || g_fe.screen != 1 || g_fe.testCharsAt == 0) return false;
-    // (The wide ones, a few small ones, two on one character, two on Toadette, who can't have a model each.)
-    static constexpr std::array<uint32_t, 12> kWho = {3, 6, 19, 16, 9, 22, 13, 21, 11, 3, 13, 2};
+    // (The wide ones, a few small ones, two on one character, three on Toadette, whose hair is a model of its own.)
+    static constexpr std::array<uint32_t, 12> kWho = {3, 6, 19, 16, 9, 22, 13, 21, 11, 3, 13, 13};
     static constexpr const char* kSteps[] = {"1-hover", "2-picked", "3-kart", "4-back", "5-bike", "6-kart", "7-done"};
     static constexpr uint32_t kAt[] = {150, 170, 280, 330, 480, 560, 620};
     const uint32_t f = s_frame++;
@@ -654,6 +656,7 @@ bool PosesTest() {
             for (uint32_t c = 0; c < 24; ++c) {
                 if (kCards[c].character == kWho[p]) g_fe.card[p] = c;
             }
+            if (s_mode >= 700) g_fe.card[p] = (s_mode - 700 + p / 3) % 24;
             g_fe.stage[p] = kStageCharacter;
             g_fe.slot[p] = p % 6;
         });
@@ -677,7 +680,7 @@ bool PosesTest() {
             const uint32_t want = k == 1 ? 3u : !riding ? 0u : RidingKind(v);
             const uint32_t now = IsGuestPointer(first) ? Memory::Read16(first + 8) : 99u;
             const bool fits = front_end::PoseFits(p, riding);
-            const bool ok = !fits ? kWho[p] == kNoCopyCharacter : now == want;
+            const bool ok = fits && now == want;
             wrong += ok ? 0u : 1u;
             line += " P" + std::to_string(p + 1) + (fits ? ":" : ":flat ") + std::to_string(now) + (ok ? "" : " WRONG (needs " + std::to_string(want) + ")");
         });
