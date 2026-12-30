@@ -14,7 +14,9 @@ coloured line to the kart, coins and portrait. The placing follows the game's to
 - **Where:** `CtrlRaceNameBalloon::UpdatePosition` (USA `807E6A6C`) puts the tag's root on the kart. Nothing looks at the
   height, the name's width, the HUD or another tag. In a 12-player cell nearly every tag ran off the right side or the top.
 
-## What ours does
+## What ours does (5 or more players)
+
+With 1-4 players the tags are the game's own in every way, with either race HUD (the user's choice, Dec 30, 2026).
 
 The rule is `name_tag_fit.h`, which knows nothing of the game; `name_tags.part.h` gives it the tags and the HUD and sets the
 panes. Two earlier rounds slid the tag along its cell on a line that bent after it. That looked unnatural and is gone.
@@ -26,9 +28,9 @@ panes. Two earlier rounds slid the tag along its cell on a line that bent after 
    no longer does, the tag fades out and comes up on the other side; it never swings across.
 4. **To fit** is to be inside the margin, clear of the HUD (item frame while it shows, place, lap, coins, "+1", timer,
    minimap; in battle and with the original HUD, that HUD's own) and clear of a nearer kart's tag. The margin is the HUD's
-   own at the sides and the bottom and a quarter of that at the top, at every player count.
+   own at the sides and the bottom and a quarter of that at the top.
 5. **Neither side fits:** it fades out, and comes back once it has fitted for a while.
-6. **One tag a screen from 5 players,** kept until it drops out. 1-4 players have the game's number.
+6. **One tag a screen,** kept until it drops out.
 
 | Hold times (60ths of a second) | |
 |---|---|
@@ -44,7 +46,7 @@ tag fits.
 cell: one was shown 1.5% of the time. So the slanted part is 12 units lower at the same slope, the portrait is 29 units
 instead of 40, standing on the line, and the names all start at the bend, with the level part ending where the content does.
 The line is three panes there: `line` (the foot), `tag_bend`, `tag_level`. Its size is 0.55 (0.65 at 3x2 cells). Letters of
-0.60 and 0.65 showed for less of the time. 1-4 players, and 2x2 cells on two TVs, have the game's size, slant and portrait.
+0.60 and 0.65 showed for less of the time. 2x2 cells on two TVs have the game's size, slant and portrait.
 
 **Portraits with a cut side.** Bowser's, Dry Bowser's, Donkey Kong's and Funky Kong's pictures stop in a straight line at the
 shoulder. The last 12 of their 64 texels fade out, on tags only (`Soften`).
@@ -54,9 +56,9 @@ last racer's had been. It starts one frame later, in its place.
 
 **When.** Just before the first tag of a screen draws, once per race frame. It only writes panes; the race doesn't see it.
 
-With "Race HUD: Original", 1-4 players have the game's own tags and placing.
-
 ## Counts
+
+(The 1- and 4-player rows are from before 1-4 players went back to the game's own tags: they now have the "game" figures.)
 
 The same races three ways: the game's placing, round 2 (the tag that slid along its cell), and now. Luigi Circuit and a
 balloon battle, CPUs driving, 30 s (4 players 100 s). "Shown" is the share of the frames in which a screen had a kart to

@@ -4,8 +4,8 @@
 // The game puts a tag's root on its kart every frame (CtrlRaceNameBalloon::UpdatePosition), the name always up and to the
 // right of it, and looks at nothing else. That root stays the game's, so a tag moves with its kart as one rigid picture. Just
 // before a screen's tags are drawn the rule in name_tag_fit.h says on which side of the kart each goes, the game's or its
-// mirror, and whether it shows; the panes are set for that side here. With up to four screens and the original HUD the
-// tags are the game's own.
+// mirror, and whether it shows; the panes are set for that side here. With up to four screens
+// the tags are the game's own, whichever race HUD is on.
 // MKW_NAME_TAG_FIT=0: the game's own placing.
 #include "name_tag_fit.h"
 namespace {
@@ -20,7 +20,7 @@ bool WantOn() {
         const char* v = EnvSwitches::Get("MKW_NAME_TAG_FIT");
         return v != nullptr && *v == '0';
     }();
-    return !off && (Grid() || small_hud::Wanted());
+    return !off && Grid();
 }
 bool g_on = false;   // for this race's tags
 bool g_grid = false;
