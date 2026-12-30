@@ -194,7 +194,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_TEST_JUMP_PAGE` | test |  | `runtime/src/hle/eight_view/menu_kart_select.part.h:410` |
 | `MKW_TEST_KART_DIFF` | test |  | `runtime/src/hle/eight_view/menu_kart_select.part.h:724` |
 | `MKW_TEST_MENU_PLAYERS` | test | yes | `runtime/src/hle/eight_view_mode.cpp:104` |
-| `MKW_TEST_NAME_TAG_COUNT` | diagnostic |  | `runtime/src/hle/eight_view/name_tags.part.h` (counts name tags cut off, on the HUD or on each other; a log line every 10 s) |
+| `MKW_TEST_NAME_TAG_COUNT` | diagnostic |  | `runtime/src/hle/eight_view/name_tags.part.h` (counts name tags past the margin, on the HUD or on each other; a log line every 10 s) |
 | `MKW_TEST_NATIVE_CRASH` | test |  | `runtime/src/main.cpp:1235` |
 | `MKW_TEST_NO_POSE` | test |  | `runtime/src/hle/eight_view/menu_character_select.part.h:475` |
 | `MKW_TEST_NO_VOICE` | test |  | `runtime/src/hle/eight_view/menu_character_select.part.h:456` |

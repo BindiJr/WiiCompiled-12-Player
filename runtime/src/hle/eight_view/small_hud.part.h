@@ -18,6 +18,7 @@
 //   - Where: the control's root pane is moved for its own draw and put back after it.
 // F10 > Players > "Race HUD": New or Original, from the next race. MKW_SMALL_HUD=0 or 1 wins for a run.
 bool EightPlayerSettingNewRaceHud(); // split_screen_experiment.cpp: [eight_player] new_race_hud
+void NameTagAfterDraw(uint32_t ctrl); // name_tags.part.h
 extern "C" void GX__SetProjection_8017301c(uint32_t matrix, uint32_t type);
 extern "C" void GX__SetProjectionv_80173080(uint32_t vector);
 extern "C" void GX__SetZMode_80172824(uint32_t test, uint32_t how, uint32_t write);
@@ -676,6 +677,7 @@ void Move(uint32_t ctrl, float x, float y, float sx, float sy) {
 void DrawNumbers(CpuContext* ctx, uint32_t ctrl);
 uint32_t g_drawing = 0; // the control of ours being drawn
 void AfterDraw(CpuContext* ctx, uint32_t ctrl) {
+    NameTagAfterDraw(ctrl);
     if (g_drawing == ctrl) DrawNumbers(ctx, ctrl), g_drawing = 0;
     if (g_moved.ctrl != ctrl) return;
     for (const auto& [pane, width] : g_flat) Pane(pane).Width().Set(width);

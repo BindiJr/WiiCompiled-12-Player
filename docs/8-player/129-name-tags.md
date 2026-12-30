@@ -21,7 +21,8 @@ Who gets a tag, its size at each player count, its root on the kart and the game
 `name_tag_fit.h`, which knows nothing of the game; `name_tags.part.h` gives it the tags and the HUD and moves the panes.
 The game's own spot is a tag's home, and it stays there whenever that is clear. Otherwise, in order:
 
-1. **Inside.** It slides left, right, up or down until name, coins and portrait are in the screen with a small margin.
+1. **Inside.** It slides left, right, up or down until name, coins and portrait are inside the HUD's own margin (0.24 of the place number's
+   height, 23 px at 12 players on one 1080p TV) on all four sides, in line with the item frame and the coins.
 2. **Clear of the HUD.** Item frame (while it shows), place, lap, coins, "+1", timer, minimap; in battle and with the
    original HUD, that HUD's own numbers and item window.
 3. **Clear of nearer tags.** The nearer kart's tag goes first. Two karts at about the same distance don't take turns.
@@ -36,7 +37,14 @@ eases over in a few frames. Pushed against something, it stays where it is on th
 
 **The line.** The level part moves with the name. The slanted part is a pane of its own (`tag_line`, a copy of the line's
 picture made when the page is built), from the kart to the level part, at the game's slant where that fits. A tag at home
-is drawn exactly as before, with that pane hidden.
+is drawn exactly as before, with that pane hidden. The level part ends at the margin instead of running on to the edge.
+
+**Portraits with a cut side.** Bowser's, Donkey Kong's and Funky Kong's pictures stop in a straight line at the shoulder. The
+last 12 of their 64 texels fade out, on tags only (`Soften`): the portrait ends sooner and a pane with the rest of the same
+picture goes to clear. Dry Bowser's picture has the same cut and is left as it is.
+
+**The first frame.** The game's fade moves on while the tag draws, so a tag that had just come up drew once, at 9 of 255,
+where its last racer's had been, off the screen even. It starts one frame later now, in its place.
 
 **When.** Just before the first tag of a screen draws, once per race frame. It only writes panes; the race doesn't see it.
 
@@ -54,6 +62,16 @@ Luigi Circuit, CPUs driving, the same race with the old placing and ours. Share 
 | 1 player (20 s) | 8.8% -> 0 | 2.9% -> 0.2% | 9.7% -> 0.5% |
 | balloon battle, 12 players (30 s) | 84% -> 0 | 10% -> 1.4% | 5.3% -> 1.2% |
 
+These are from before the HUD's margin. With it, the same races, and what the wider margin costs (30 s; 4 players 100 s):
+
+| | tags that can be read | smaller | no room | past the margin, every frame drawn |
+|---|---|---|---|---|
+| 12 players, one TV | 16297 -> 13824 | 5020 -> 5031 | 3268 -> 5827 | 0 of 18514 |
+| 12 players, two TVs | 17228 now | 3336 now | 1877 now | 0 of 21868 |
+| 8 players | 7520 -> 7437 | 659 -> 1049 | 279 -> 340 | 0 of 10030 |
+| 4 players | 11775 -> 11775 | 0 -> 0 | 112 -> 112 | 0 of 13461 |
+| balloon battle, 12 players (its HUD changed too) | 6184 -> 5221 | 1171 -> 1019 | 1665 -> 2586 | 0 of 9545 |
+
 What is left is a tag passing something for a few frames on its way to a new spot, or fading out over it. At 12 players a tag
 changes its spot about every 2.7 s on each screen, and 0.031 ms a frame goes to all of it with the counting on (0.015 with
 the old placing). No player count needed the portrait dropped.
@@ -67,7 +85,8 @@ the old placing). No player count needed the portrait dropped.
 ## Switches
 
 - `MKW_NAME_TAG_FIT=0`: the game's own placing.
-- `MKW_TEST_NAME_TAG_COUNT=1`: every 10 seconds of the race, how many tags were cut off, on the HUD or on each other, how
+- `MKW_TEST_NAME_TAG_COUNT=1`: every 10 seconds of the race, how many tags were past the margin (also from what was really drawn, on
+  every frame however faint, with the first few named), on the HUD or on each other, how
   many had no room, how often one changed its spot, and the time it took. Works with the old placing too.
 
 The rule's unit test is `runtime/tests/name_tag_fit_tests.cpp`.

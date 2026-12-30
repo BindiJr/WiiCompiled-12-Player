@@ -37,6 +37,7 @@ constexpr uint32_t kMostTags = 4, kMostBoxes = 12;
 struct Shape {
     Box body;
     float footX = 0, footY = 0, bendX = 0, bendY = 0;
+    float lo = -1e9f, hi = 1e9f; // from here to here the level part may go: the screen's margins, from the kart
 };
 struct Tag { // this frame's, in the screen's units
     int32_t racer = -1;
@@ -47,6 +48,8 @@ struct Tag { // this frame's, in the screen's units
 };
 struct Screen {
     Box cell;
+    float marginX = 0, marginY = 0; // the HUD's own, all round: a tag stays inside it
+    Box Inside() const { return {cell.x0 + marginX, cell.x1 - marginX, cell.y0 + marginY, cell.y1 - marginY}; }
     std::array<Box, kMostBoxes> taken{};
     uint32_t count = 0;
     Box ahead;           // the player's own kart and the road just past it
@@ -91,7 +94,8 @@ struct Joint {
 inline Joint JointOf(const Shape& s, float dx, float dy) {
     const float y = s.bendY + dy, slant = (s.bendX - s.footX) / (s.bendY - s.footY);
     const float start = y > s.footY ? s.bendX : std::min(s.bendX, s.body.x0 - 2.0f);
-    return {std::clamp(s.footX + slant * std::max(0.0f, y - s.footY), start + dx, std::max(s.bendX, s.body.x1 - 4.0f) + dx), y};
+    const float x = std::clamp(s.footX + slant * std::max(0.0f, y - s.footY), start + dx, std::max(s.bendX, s.body.x1 - 4.0f) + dx);
+    return {s.lo < s.hi ? std::clamp(x, s.lo, s.hi) : x, y};
 }
 inline bool Crosses(float ax, float ay, float bx, float by, const Box& b) {
     float from = 0.0f, to = 1.0f;
@@ -130,12 +134,7 @@ public:
     }
 
 private:
-    explicit Placer(const Screen& s) : screen_(s) {
-        const float unit = std::min(s.cell.W(), s.cell.H());
-        gap_ = 0.012f * unit;
-        const float margin = 0.02f * unit;
-        inside_ = {s.cell.x0 + margin, s.cell.x1 - margin, s.cell.y0 + margin, s.cell.y1 - margin};
-    }
+    explicit Placer(const Screen& s) : screen_(s), inside_(s.Inside()), gap_(0.012f * std::min(s.cell.W(), s.cell.H())) {}
     struct Offset {
         float dx = 0, dy = 0;
     };

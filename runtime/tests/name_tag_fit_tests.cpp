@@ -16,6 +16,7 @@ Tag At(int32_t racer, float x, float y, float depth, float scale = 0.5f) { retur
 Screen Cell() {
     Screen s;
     s.cell = {-kHalfW, kHalfW, -kHalfH, kHalfH};
+    s.marginX = s.marginY = 10; // (the HUD's: its item frame, numbers and coins below end there)
     s.Take({-94, -52, 27, 68});   // the item frame
     s.Take({-94, -35, -68, -6});  // the place and the lap
     s.Take({72, 94, -68, -10});   // the coins
@@ -29,7 +30,7 @@ Screen Bare() {
 }
 bool Good(const Screen& s, const Tag& t, const Spot& p) {
     const Box b = BodyAt(t, p.size, p.dx, p.dy);
-    if (!Within(b, s.cell)) return false;
+    if (!Within(b, s.Inside())) return false;
     for (uint32_t i = 0; i < s.count; ++i)
         if (Hits(b, s.taken[i])) return false;
     return true;
@@ -86,9 +87,26 @@ void OffScreenKartHasNoTag() {
     r.Step(Bare(), {At(1, 130, 0, 50)}, 1);
     Require(r.spot[0].alpha == 0, "a kart outside the screen has a tag");
 }
+// A kart driving off each side: its tag slides, then fades out, and passes the margin on no frame.
+void InsideWhileItLeaves() {
+    for (const auto& [vx, vy] : {std::pair{1.0f, 0.0f}, std::pair{-1.0f, 0.1f}, std::pair{0.3f, 1.0f}, std::pair{-0.2f, -1.0f}, std::pair{4.0f, 1.0f}}) {
+        Run r;
+        uint32_t fading = 0;
+        for (int f = 0; f < 240; ++f) {
+            const Tag t = At(1, vx * static_cast<float>(f), vy * static_cast<float>(f), 50);
+            r.Step(Cell(), {t}, 1);
+            const Spot& p = r.spot[0];
+            if (p.alpha <= 0) continue;
+            fading += p.alpha < 255;
+            Require(Within(BodyAt(t, p.size, p.dx, p.dy), Cell().Inside()), "a tag passed the margin as its kart left");
+        }
+        Require(fading > 0 && r.spot[0].alpha == 0, "a tag stays after its kart left");
+    }
+}
 void SmallerOnlyWhenNeeded() {
     Screen s = Bare();
     s.cell = {-kHalfW, kHalfW, -20, 78};
+    s.marginX = s.marginY = 2;
     s.Take({-kHalfW, -36, -20, 78}); // 70 units wide are left, one tag is 75
     s.Take({34 + 6, kHalfW, -20, 78});
     Run r;
@@ -113,9 +131,9 @@ void SteadyOverTime() {
         std::array<Box, 2> now{};
         for (uint32_t i = 0; i < 2; ++i) {
             now[i] = BodyAt(tags[i], r.spot[i].size, r.spot[i].dx, r.spot[i].dy);
+            outside += r.spot[i].alpha > 0 && !Within(now[i], s.Inside()); // (however faint)
             if (r.spot[i].alpha < 64) continue;
             ++shown;
-            outside += !Within(now[i], s.cell);
             on += !Good(s, tags[i], r.spot[i]);
             if (f > 0 && std::hypot(now[i].x0 - before[i].x0, now[i].y0 - before[i].y0) > 26) ++jumps;
         }
@@ -125,7 +143,7 @@ void SteadyOverTime() {
     const uint32_t moves = r.state[0].moves + r.state[1].moves;
     std::printf("two karts for 120 s: shown %u of %d, outside %u, on the HUD %u, on each other %u, jumps %u, spot changes %u\n", shown, 2 * kFrames, outside, on, overlaps,
                 jumps, moves);
-    Require(outside == 0, "a tag left the screen");
+    Require(outside == 0, "a tag passed the margin");
     Require(on < 240 && overlaps < 400, "tags lie over the HUD or each other for longer than a change of spot takes");
     Require(jumps == 0, "a tag jumped");
     Require(moves < 120, "a tag changes its spot too often");
@@ -141,6 +159,7 @@ int main() {
         NearerKeepsItsSpot();
         NoRoomFades();
         OffScreenKartHasNoTag();
+        InsideWhileItLeaves();
         SmallerOnlyWhenNeeded();
         SteadyOverTime();
     } catch (const std::exception& e) {
