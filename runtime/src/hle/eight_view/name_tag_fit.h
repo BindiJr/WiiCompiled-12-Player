@@ -65,6 +65,7 @@ struct State { // kept from frame to frame
     uint32_t clear = 0, roomy = 0, back = 0; // frames home has been clear, a bigger size, and any spot while hidden
     uint32_t moves = 0;          // changes of spot so far
     bool away = false, hidden = false;
+    bool left = false;           // hidden because its kart left the screen, not for want of room
 };
 struct Spot {
     float dx = 0, dy = 0, size = 1, alpha = 255;
@@ -73,7 +74,7 @@ struct Spot {
 constexpr float kFade = 8.5f;              // of 255 a frame: the game's own fade (chara_name_fade_in_out)
 constexpr float kOut = 3 * kFade;          // where it is, it lies over something: out of there quicker
 constexpr float kEase = 0.68f;             // of the way left, a frame
-constexpr uint32_t kHomeAfter = 30, kBackAfter = 20, kGrowAfter = 30;
+constexpr uint32_t kHomeAfter = 30, kBackAfter = 20, kGrowAfter = 30, kInViewAfter = 4;
 constexpr std::array<float, 3> kSizes = {1.0f, 0.9f, 0.8f};
 
 inline Box BodyAt(const Tag& t, float size, float dx, float dy) {
@@ -230,6 +231,7 @@ private:
         if (!ok) {
             // No spot: it fades where it was on the screen, which was clear; only its line follows the kart.
             if (fresh) s.alpha = 0;
+            s.left = !seen || (s.left && s.hidden);
             s.hidden = true, s.away = false, s.size = 1.0f, s.clear = 0;
             s.alpha = std::max(0.0f, s.alpha - kOut * static_cast<float>(frames));
             const Offset kept = Inside(t, s.drawn, {still.dx + s.restX, still.dy + s.restY});
@@ -244,7 +246,7 @@ private:
             if (std::fabs(jx) + std::fabs(jy) > 6.0f * gap_) ++s.moves;
         }
         s.dx = at.dx, s.dy = at.dy, s.kartX = t.x, s.kartY = t.y;
-        if (s.hidden && s.alpha <= 0 && s.back < kBackAfter) {
+        if (s.hidden && s.alpha <= 0 && s.back < (s.left ? kInViewAfter : kBackAfter)) {
             Keep(t, s);
             return {s.dx, s.dy, s.drawn, 0};
         }

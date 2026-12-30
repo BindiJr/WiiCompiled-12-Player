@@ -74,6 +74,7 @@ struct HudBox {
     std::array<small_hud::Box, 2> box{}; // (two TVs: the shared ones draw on each)
     std::array<uint32_t, 2> at{};
     uint32_t measured = 0;
+    bool time = false, map = false, item = false;
 };
 std::vector<HudBox> g_boxes;
 uint32_t g_boxPage = 0;
@@ -97,7 +98,7 @@ void NoteBox(CpuContext* ctx, uint32_t ctrl) {
             const bool own = c.owner >= 0 && (is("CtrlRaceRankNum") || is("CtrlRaceLap") || is("CtrlRaceItemWindow") || is("CtrlRacePoint"));
             if (!shared && !own) continue;
             HudBox b;
-            b.ctrl = c.ctrl, b.owner = shared ? -1 : c.owner, b.name = &c.name;
+            b.ctrl = c.ctrl, b.owner = shared ? -1 : c.owner, b.name = &c.name, b.time = is("CtrlRaceTime"), b.map = is("map_"), b.item = is("CtrlRaceItemWindow");
             g_boxes.push_back(b);
         }
     }
@@ -108,14 +109,25 @@ void NoteBox(CpuContext* ctx, uint32_t ctrl) {
         if (g_projectionVector[1] == 0.0f || g_projectionVector[3] == 0.0f) return;
         if (b.ink.panes == 0 || now - b.measured >= 60) b.ink = MeasureControl(root, *b.name, false), b.measured = now;
         if (b.ink.Empty()) return;
+        // (No course reaches the edge of the map's picture: a tenth of it all round is empty.)
+        InkBox ink = b.ink;
+        if (b.map) {
+            const float ix = 0.1f * (ink.x1 - ink.x0), iy = 0.1f * (ink.y1 - ink.y0);
+            ink.x0 += ix, ink.x1 -= ix, ink.y0 += iy, ink.y1 -= iy;
+        }
         const Pane p(root);
         const float kx = 0.5f * std::fabs(g_projectionVector[1]), ky = 0.5f * std::fabs(g_projectionVector[3]);
         const float x = p.TransX().Get(), y = p.TransY().Get(), sx = p.ScaleX().Get(), sy = p.ScaleY().Get();
-        const small_hud::Box at{0.5f + kx * (x + sx * b.ink.x0), 0.5f + kx * (x + sx * b.ink.x1), 0.5f + ky * (y + sy * b.ink.y0), 0.5f + ky * (y + sy * b.ink.y1)};
+        const small_hud::Box at{0.5f + kx * (x + sx * ink.x0), 0.5f + kx * (x + sx * ink.x1), 0.5f + ky * (y + sy * ink.y0), 0.5f + ky * (y + sy * ink.y1)};
         const size_t half = at.x0 + at.x1 > 1.0f ? 1 : 0;
         b.box[half] = at, b.at[half] = now + 1;
         return;
     }
+}
+bool ItemShown(uint32_t ctrl) { // (its glass: the window's other panes stay on while it is empty)
+    const uint32_t null = FindChildPane(UIControl(ctrl).RootPanePointer().Get(), "race_null");
+    const uint32_t group = null != 0 ? FindChildPane(null, "item_next_null") : 0u, glass = group != 0 ? FindChildPane(group, "hilight_next") : 0u;
+    return glass != 0 && UIControl(ctrl).Hidden().Get() == 0 && twist_digits::ChainVisible(glass) && Memory::Read8(glass + twist_digits::kGlbAlpha) > 0;
 }
 // Everything on `owner`'s screen a tag keeps clear of; the cell is the layer.
 name_tag::Screen ScreenOf(uint32_t owner, float halfW, float halfH, uint32_t now) {
@@ -132,9 +144,7 @@ name_tag::Screen ScreenOf(uint32_t owner, float halfW, float halfH, uint32_t now
         const small_hud::Canvas canvas = small_hud::CanvasNow();
         const small_hud::Spots at = small_hud::SpotsOf(owner, canvas);
         const float margin = static_cast<float>(at.margin);
-        const uint32_t null = FindChildPane(UIControl(hud.item).RootPanePointer().Get(), "race_null");
-        const uint32_t group = null != 0 ? FindChildPane(null, "item_next_null") : 0u, glass = group != 0 ? FindChildPane(group, "hilight_next") : 0u;
-        if (glass != 0 && UIControl(hud.item).Hidden().Get() == 0 && twist_digits::ChainVisible(glass) && Memory::Read8(glass + twist_digits::kGlbAlpha) > 0) {
+        if (ItemShown(hud.item)) {
             const float size = static_cast<float>(at.item);
             take(small_hud::Share(at, at.x + margin, at.y + margin, size, size));
         }
@@ -154,6 +164,8 @@ name_tag::Screen ScreenOf(uint32_t owner, float halfW, float halfH, uint32_t now
     const float left = 0.5f * (cell.x + 1), low = 0.5f * (cell.top - cell.h + 1), w = 0.5f * cell.w, h = 0.5f * cell.h;
     for (const HudBox& b : g_boxes) {
         if (b.owner >= 0 && b.owner != static_cast<int32_t>(owner)) continue;
+        if (b.item && !ItemShown(b.ctrl)) continue;
+        if (b.time && small_hud::OnFor(owner) && small_hud::g_screens[owner].time != 0) continue; // (the new HUD's own timer is taken above; the game's control still holds its old digits)
         for (size_t i = 0; i < b.box.size(); ++i) {
             if (b.at[i] == 0 || now + 1 - b.at[i] > 4) continue; // (not drawn now)
             const small_hud::Box in{(b.box[i].x0 - left) / w, (b.box[i].x1 - left) / w, (b.box[i].y0 - low) / h, (b.box[i].y1 - low) / h};
@@ -228,7 +240,25 @@ void Apply(Control& c, const name_tag::Spot& at) {
     else small_hud::Show(c.stick, false);
     c.moved = !home;
 }
+// Where a text's letters start and end in its pane: a name is at the right of its box, and most are shorter than it. From the
+// glyphs the game last made for it (its Text::PaneHandler, results_music.part.h): 24 bytes each, left +4 and right +6 in 64ths.
+bool LettersOf(const Control& c, uint32_t pane, float& x0, float& x1) {
+    const uint32_t layout = c.ctrl + twist_coins::kCtrlMainLayout, all = Memory::Read32(layout + 0x6C), count = Memory::Read32(layout + 0x70);
+    for (uint32_t i = 0; IsGuestPointer(all) && i < count && i < 8; ++i) {
+        const uint32_t h = all + i * 28, glyphs = Memory::Read32(h + 4), n = Memory::Read32(h + 0x14);
+        if (Memory::Read32(h) != pane) continue;
+        if (!IsGuestPointer(glyphs) || n == 0 || n > Memory::Read32(h + 8) || Memory::Read32(h + 0x18) != 0) return false;
+        x0 = 1e9f, x1 = -1e9f;
+        for (uint32_t k = 0; k < n; ++k) {
+            x0 = std::min(x0, static_cast<float>(static_cast<int16_t>(Memory::Read16(glyphs + 24 * k + 4))) / 64.0f);
+            x1 = std::max(x1, static_cast<float>(static_cast<int16_t>(Memory::Read16(glyphs + 24 * k + 6))) / 64.0f);
+        }
+        return x1 > x0;
+    }
+    return false;
+}
 // The name with its coins and the portrait, as they are now, over the line.
+constexpr float kLetters = 11.5f; // (half a name's height with its outline: its box is 32 tall)
 name_tag::Box BodyOf(const Control& c) {
     name_tag::Box b{1e9f, -1e9f, c.shape.bendY - 3.0f, -1e9f};
     for (uint32_t i = 0; i < c.children; ++i) {
@@ -238,8 +268,10 @@ name_tag::Box BodyOf(const Control& c) {
             const uint32_t text = Memory::Read32(c.child[i].pane + kTextBoxBuffer);
             if (Memory::Read16(c.child[i].pane + kTextBoxLength) == 0 || !IsGuestPointer(text) || Memory::Read16(text) == 0x25CB) continue;
         }
-        const float w = 0.5f * p.Width().Get() * p.ScaleX().Get(), h = 0.5f * p.Height().Get() * p.ScaleY().Get();
-        b.x0 = std::min(b.x0, c.child[i].x - w), b.x1 = std::max(b.x1, c.child[i].x + w), b.y1 = std::max(b.y1, c.child[i].y + h);
+        const float h = (c.child[i].text ? kLetters : 0.5f * p.Height().Get()) * p.ScaleY().Get();
+        float x1 = 0.5f * p.Width().Get(), x0 = -x1;
+        if (c.child[i].text) LettersOf(c, c.child[i].pane, x0, x1);
+        b.x0 = std::min(b.x0, c.child[i].x + x0 * p.ScaleX().Get()), b.x1 = std::max(b.x1, c.child[i].x + x1 * p.ScaleX().Get()), b.y1 = std::max(b.y1, c.child[i].y + h);
     }
     return b;
 }
