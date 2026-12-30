@@ -315,7 +315,6 @@ struct Screen {
     std::array<Layers, kElements> panes{};
     uint32_t coins = 0;                  // the stack's own pane, over the coins' (their shadow)
     Change placeWas, lapWas, countWas;
-    float popX = 0, popY = 0, popScale = 0; // the "+1"'s text in its layout, from the root
 };
 std::array<Screen, kMaxScreens> g_screens{};
 uint32_t g_page = 0;      // the HUD page the controls belong to (0: off)
@@ -652,6 +651,9 @@ void DrawFrame(CpuContext* ctx, uint32_t owner) {
         const float u = kGlass / static_cast<float>(piece->inkH);
         Put(ctx, s.item, box, digit, s.panes[element], *piece, -0.5f * kGlass, kGlassY + 0.5f * kGlass, u, u, Colour(digit), Memory::Read8(box + twist_digits::kGlbAlpha),
             twist_digits::ChainVisible(box));
+        // (In front of the glass, or the two flicker into each other as the window rolls to the next item.)
+        for (const uint32_t p : s.panes[element].pane)
+            if (p != 0) Memory::WriteFloat32(p + kPaneZ, 3.0f);
     }
 }
 // One player's race timer, top right: "0:13.130", its first 0 left out.
@@ -705,15 +707,6 @@ void BeforeDraw(CpuContext* ctx, uint32_t ctrl) {
     if (what == kFrameNext) DrawFrame(ctx, static_cast<uint32_t>(owner));
     if (what == kTime) DrawTime(ctx, static_cast<uint32_t>(owner));
 }
-// From `pane` up to its root (not included): where its origin is and its scale down the page, in the root's units.
-void FromRoot(uint32_t pane, uint32_t root, float& x, float& y, float& scale) {
-    x = y = 0.0f, scale = 1.0f;
-    for (uint32_t p = pane; IsGuestPointer(p) && p != root; p = Memory::Read32(p + 0x0C)) {
-        const Pane q(p);
-        const float sx = q.ScaleX().Get(), sy = q.ScaleY().Get();
-        x = q.TransX().Get() + x * sx, y = q.TransY().Get() + y * sy, scale *= sy;
-    }
-}
 // The coins over the count: the stack twist_coins::Show has just put on its pane, moved so it stands `up` pixels (y down, so
 // negative) from the root; `k` pixels to one of its units. That pane is drawn first, so it is the shadow; ours over it is
 // the stack.
@@ -753,7 +746,7 @@ bool ShowCount(CpuContext* ctx, uint32_t ctrl, uint32_t text, uint32_t tile, siz
     Screen& s = g_screens[owner];
     const uint32_t root = UIControl(ctrl).RootPanePointer().Get(), digit = LapDigit(owner);
     const uint32_t null = FindChildPane(root, "race_null");
-    if (null == 0 || digit == 0) return false;
+    if ((null == 0 && !pop) || digit == 0) return false;
     const Canvas canvas = CanvasNow();
     const Spots at = SpotsOf(owner, canvas);
     const Layer l = LayerNow(canvas);
@@ -764,16 +757,14 @@ bool ShowCount(CpuContext* ctx, uint32_t ctrl, uint32_t text, uint32_t tile, siz
     const float stackTop = bottom - static_cast<float>(at.count) - std::round(0.03f * static_cast<float>(at.place));
     const uint32_t colour = Colour(digit);
     if (pop) {
-        // The game's own pop, from where its text rests in the layout: its rise and growth, about our number's middle.
-        if (s.popScale <= 0.0f) return false;
-        const float k = static_cast<float>(at.place) / 40.0f, w = static_cast<float>(piece->inkW), h = static_cast<float>(piece->inkH);
+        // Its middle a little over the highest stack. It grows and fades as the game's text does, but stays there: the
+        // game's rises through the coins.
+        const float w = static_cast<float>(piece->inkW), h = static_cast<float>(piece->inkH);
         const float x = std::min(column, right - 0.5f * w), y = stackTop - static_cast<float>(at.stack) - 0.55f * h - 0.06f * static_cast<float>(at.place);
-        Move(ctrl, l.x0 + (x - s.popX * k) * l.ux, l.y0 - (y + s.popY * k) * l.uy, k * l.ux, k * l.uy);
-        const float u = 1.0f / (k * s.popScale);
-        if (!Put(ctx, ctrl, text, digit, s.panes[kPop], *piece, -0.5f * w * u, 0.5f * h * u, u, u, colour, Memory::Read8(text + twist_digits::kGlbAlpha),
-                 twist_digits::ChainVisible(text))) {
-            return false;
-        }
+        Move(ctrl, l.x0 + x * l.ux, l.y0 - y * l.uy, l.ux, l.uy);
+        Motions motions = Scaled(Pane(text).ScaleY().Get());
+        for (Motion& m : motions) m.alpha = static_cast<float>(Pane(text).Alpha().Get()) / 255.0f;
+        if (!Put(ctx, ctrl, root, digit, s.panes[kPop], *piece, -0.5f * w, 0.5f * h, 1.0f, 1.0f, colour, 255, twist_digits::ChainVisible(text), motions)) return false;
     } else {
         Note(s.countWas, static_cast<int32_t>(tile));
         const float bounce = Bounce(s.countWas);
@@ -815,7 +806,6 @@ void SmallHudBuilt(CpuContext* ctx, uint32_t page) {
     const auto t0 = std::chrono::steady_clock::now();
     const bool grid = g_state.active;
     uint32_t players = 0, time = 0;
-    std::array<uint32_t, kMaxScreens> pops{};
     for (const HudControl& c : grid ? g_hudControls : g_hud14Controls) {
         if (c.name.rfind("CtrlRaceTime", 0) == 0) time = c.ctrl;
         if (c.owner < 0 || c.owner >= static_cast<int32_t>(kMaxScreens)) continue;
@@ -823,7 +813,6 @@ void SmallHudBuilt(CpuContext* ctx, uint32_t page) {
         if (c.name.rfind("CtrlRaceRankNum", 0) == 0) s.place = c.ctrl;
         if (c.name.rfind("CtrlRaceLap", 0) == 0) s.lap = c.ctrl;
         if (c.name.rfind("CtrlRaceItemWindow", 0) == 0) s.item = c.ctrl;
-        if (c.name.rfind("BattleAddPoint", 0) == 0) pops[static_cast<size_t>(c.owner)] = c.ctrl;
     }
     uint32_t position = 0, digit = 0;
     for (size_t o = 0; o < g_screens.size(); ++o) {
@@ -835,10 +824,6 @@ void SmallHudBuilt(CpuContext* ctx, uint32_t page) {
         ++players;
         if (position == 0) position = FindPaneDeep(UIControl(s.place).RootPanePointer().Get(), "position");
         if (digit == 0) digit = FindChildPane(UIControl(s.lap).RootPanePointer().Get(), "race_null");
-        if (pops[o] != 0) {
-            const uint32_t root = UIControl(pops[o]).RootPanePointer().Get(), text = FindPaneDeep(root, "set_p");
-            if (text != 0) FromRoot(text, root, s.popX, s.popY, s.popScale);
-        }
     }
     if (position == 0 || digit == 0) return;
     if (!grid && players == 1) g_screens[0].time = time;
