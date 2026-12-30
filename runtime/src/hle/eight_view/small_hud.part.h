@@ -1330,7 +1330,7 @@ SharedSpots SharedOf(int display, const Canvas& canvas) {
     const int screens = at.across * at.down;
     SharedSpots s;
     s.corner = screens <= 1;
-    s.clock = s.corner ? at.time : px(0.36f), s.score = px(s.corner ? 0.505f : screens <= 4 ? 0.676f : 0.55f);
+    s.clock = s.corner ? at.time : px(0.36f), s.score = px(s.corner ? 0.505f : screens == 2 ? 0.6f : screens <= 4 ? 0.676f : 0.55f);
     const float x0 = static_cast<float>(display) * canvas.tv;
     s.x = s.corner ? x0 + canvas.tv - static_cast<float>(at.margin) : x0 + 0.5f * canvas.tv;
     s.clockTop = s.corner ? static_cast<float>(at.margin) : std::round((screens <= 4 ? 0.19f : 0.163f) * p);
