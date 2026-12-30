@@ -1073,16 +1073,23 @@ void DrawTime(CpuContext* ctx, uint32_t owner) {
         const float h = static_cast<float>(at.time);
         float right = 0.0f;
         MoveTo(s.time, null, canvas, at.x + at.w - static_cast<float>(at.margin), at.y + static_cast<float>(at.margin), 1.0f);
-        // From the right, so each number's side lies over the next one; every digit has the same room, so none of them moves
-        // as others change. The last one's outline is at the margin.
+        // From the right. Every digit has the same room, that of the widest with its outline and side, so none of them moves
+        // as others change and none lies over another; the signs have theirs. The last one's outline is at the margin.
+        const auto widest = [&](std::initializer_list<uint32_t> glyphs) {
+            int w = 0;
+            for (const uint32_t n : glyphs)
+                if (const Piece* p = Find(kPieceDigit, n, at.time)) w = std::max(w, p->inkW);
+            return std::round(static_cast<float>(w) + 0.015f * h);
+        };
+        const float digitRoom = widest({0, 1, 2, 3, 4, 5, 6, 7, 8, 9}), signRoom = widest({13, 14});
         for (size_t i = 0; i < std::size(kNames); ++i) {
             const Piece& p = *piece[i];
             const bool sign = i == 3 || i == 6;
-            const float room = std::round((sign ? 0.32f : 0.62f) * h), w = static_cast<float>(p.inkW);
-            const float x = i == 0 ? -w : std::round(right - room + 0.5f * (room - w) + 0.04f * h);
+            const float room = sign ? signRoom : digitRoom, w = static_cast<float>(p.inkW);
+            const float x = i == 0 ? -w : std::round(right - 0.5f * (room + w));
             const bool shown = twist_digits::ChainVisible(null) && !(i == 8 && p.n == 0);
             Put(ctx, s.time, null, digit, s.panes[kTime + i], p, 0, x, 0.0f, 1.0f, 1.0f, ToneOf(owner), Memory::Read8(null + twist_digits::kGlbAlpha), shown);
-            right -= i == 0 ? std::round(0.66f * h) : room;
+            right -= room;
         }
     } else {
         for (size_t i = 0; i < std::size(kNames); ++i) Hide(s.panes[kTime + i]);

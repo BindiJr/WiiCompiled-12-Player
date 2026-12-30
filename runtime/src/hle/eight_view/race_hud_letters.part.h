@@ -727,7 +727,7 @@ Solid SolidWord(const Traced& t) {
     }
     return Trimmed(s);
 }
-// Glyphs side by side, each over the side of the one before it.
+// Glyphs side by side, none over another: each has the room of its whole piece, outline and side.
 Solid Compose(const std::array<Letters, kGlyphs>& all, std::initializer_list<int> glyphs) {
     const float high = all[3].high;
     const int rows = GlyphRows(high);
@@ -744,7 +744,7 @@ Solid Compose(const std::array<Letters, kGlyphs>& all, std::initializer_list<int
                 const size_t k = size_t(y) * size_t(g.w) + size_t(x), o = size_t(y) * size_t(w) + size_t(x + at);
                 if (g.solid[k] != 0) s.solid[o] = 1, s.face[o] = g.face[k], s.side[o] = g.side[k];
             }
-        at += g.w - static_cast<int>(kDeep * static_cast<float>(rows));
+        at += g.w;
     }
     return Trimmed(s, 0, rows);
 }

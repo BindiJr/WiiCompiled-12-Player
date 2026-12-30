@@ -48,6 +48,11 @@ it). With one player the time stays top right in the same digits, and the minima
 The lap is 0.42 of the place, the count 0.68, the item box 0.98. "Race HUD size" scales all of it. The count's digits are
 centred in one column as wide as the widest, so a narrow "1" ends a little further from the edge.
 
+**No number covers another.** In the time every digit has the same room, so nothing moves as it counts: the widest digit
+with its outline and side, plus a hair. ":" and "." have theirs. The whole time is about 5.6 times its height wide and grows
+to the left. In the lap and in "+1" and "-1" the glyphs stand side by side with their whole pieces. (10, 11 and 12 are joined
+in the game's own pictures and stay so.)
+
 Each TV of a two-TV race uses its own grid's sizes, uneven splits too. The incoming-item badge moves sideways only as far
 as needed to clear the place, the lap and the count. The "+1" and "-1" are shown over the coins and don't rise through them.
 

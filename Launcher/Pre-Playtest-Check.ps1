@@ -642,7 +642,7 @@ $cases = @(
     @{ Name = 'TWIST2'; CapSub = 'twist2'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '60'; $e }) + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_FRONT_END_PLAYERS = '2'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'
                                                                   MKW_TEST_FRONT_END_VS_RULES = '30'; MKW_TEST_FRONT_END_TWIST = '4'; MKW_TEST_TWIST_COINS = '3,5'; MKW_CAPTURE_FRAMES = '1900,2500,3500' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 2; Timeout = 400; Until = 'front end: our page \(visit 2\)'
-       Expect = @('front end: start: 2 players', 'CPUs off', 'race: twist \w+, 2 racers', 'digits: 0-5.* px: \d{1,3}x\d{1,3} texels', 'race end: twist') }
+       Expect = @('front end: start: 2 players', 'CPUs off', 'race: twist \w+, 2 racers', 'race hud: 2 screens, place \d+ px', 'race end: twist') }
     @{ Name = 'TWIST12'; CapSub = 'twist12'; Env = (& { $e = $race.Clone(); $e['MKW_TEST_END_RACE'] = '30'; $e }) + $pads + @{ MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'; MKW_TEST_DISPLAYS = '2'
                                                                   MKW_TEST_FRONT_END_TWIST = '4'; MKW_TEST_TWIST_COINS = '0,1,3,5'; MKW_CAPTURE_FRAMES = '1900,2300,2700' }
        Args = @('--headless', '--race-players=4', '--race=0x08'); Screens = 12; Timeout = 400; Until = 'front end: our page \(visit 2\)'
