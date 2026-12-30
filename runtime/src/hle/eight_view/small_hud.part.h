@@ -380,6 +380,7 @@ struct Screen {
     uint32_t source = 0;                 // a picture pane of the game's, to make ours from
     std::array<uint32_t, 3> number{};    // the count's digits, from the right
     std::array<uint32_t, 4> popNumber{}; // the pop's, its sign last
+    std::array<uint32_t, 2> stack{};     // two TVs: the count's coin stack, five coins a picture
     std::array<uint32_t, kElements> panes{};
     uint32_t coins = 0;                  // the stack's own pane, over the coins' (their shadow)
     Change placeWas, lapWas, countWas;
@@ -1222,6 +1223,40 @@ std::optional<Column> ColumnOf(uint32_t owner, const Spots& at) {
     c.stackRoom = c.stackFoot - (at.y + margin + 1.10f * static_cast<float>(at.item));
     return c;
 }
+// Two TVs: the game draws its coin stacks in a layer that only the first TV shows, at that one's size. Here they are the
+// pictures the cup twist's stacks are (the same coin, from the disc), at the same place and size.
+bool PaintedStacks() { return g_coins && DualDisplay() && g_state.active; }
+void DrawStack(CpuContext* ctx, uint32_t owner, uint32_t null, const Spots& at, const Column& c, uint8_t alpha, bool shown) {
+    Screen& s = g_screens[owner];
+    const twist_coins::Atlas& atlas = twist_coins::g_atlas;
+    if (atlas.image == 0 || s.source == 0) return;
+    const uint32_t kEach = twist_coins::kMaxCoins, n = c.stack && shown ? static_cast<uint32_t>(std::min(CountOf(s.point), 10)) : 0u; // (ten at most, as the game's)
+    const float k = 0.62f * static_cast<float>(at.place) / static_cast<float>(atlas.slots[0].w);
+    const float thick = static_cast<float>(atlas.slots[kEach - 1].h - atlas.slots[0].h) / static_cast<float>(kEach - 1);
+    const float high = static_cast<float>(atlas.slots[0].h) + thick * static_cast<float>(n > 0 ? n - 1 : 0);
+    const float ky = std::min(k, c.stackRoom / high);
+    float foot = c.top - c.stackFoot; // (up from the count's top)
+    for (uint32_t i = 0; i < s.stack.size(); ++i) { // the lower five first: the others stand on them
+        uint32_t& pane = s.stack[i];
+        const uint32_t here = std::min(kEach, n > i * kEach ? n - i * kEach : 0u);
+        if (pane != 0 && (Memory::Read32(pane + 0x0C) != null || !HasName(pane))) pane = 0;
+        if (pane == 0) pane = twist_coins::MakePicture(ctx, s.point, null, s.source, atlas.image, atlas.w, atlas.h, 6 /*RGBA8*/, kName, false);
+        if (pane == 0) return;
+        Show(pane, here > 0);
+        if (here == 0) continue;
+        const twist_coins::Atlas::Slot& slot = atlas.slots[here - 1];
+        const float h = ky * static_cast<float>(slot.h);
+        Pane p(pane);
+        p.Width().Set(k * static_cast<float>(slot.w)), p.Height().Set(h);
+        p.TransX().Set(0.0f), p.TransY().Set(foot + 0.5f * h), p.ScaleX().Set(1.0f), p.ScaleY().Set(1.0f);
+        foot += ky * thick * static_cast<float>(kEach);
+        const float u0 = static_cast<float>(slot.x) / static_cast<float>(atlas.w), u1 = static_cast<float>(slot.x + slot.w) / static_cast<float>(atlas.w);
+        const float v0 = static_cast<float>(slot.y) / static_cast<float>(atlas.h), v1 = static_cast<float>(slot.y + slot.h) / static_cast<float>(atlas.h);
+        const float uv[8] = {u0, v0, u1, v0, u0, v1, u1, v1};
+        for (uint32_t j = 0; j < 8; ++j) Memory::WriteFloat32(Memory::Read32(pane + twist_coins::kPicTexCoords + 4) + j * 4, uv[j]);
+        for (uint32_t j = 0; j < 4; ++j) Memory::Write32(pane + twist_coins::kPicVtxColours + j * 4, 0xFFFFFF00u | alpha);
+    }
+}
 Layer g_layer;         // the HUD's layer as last drawn, and for which window
 Canvas g_layerCanvas;
 void DrawCount(CpuContext* ctx, uint32_t owner) {
@@ -1236,6 +1271,7 @@ void DrawCount(CpuContext* ctx, uint32_t owner) {
     if (!c) return;
     Note(s.countWas, CountOf(s.point));
     MoveTo(s.point, null, canvas, c->middle, c->top, 1.0f);
+    if (PaintedStacks()) DrawStack(ctx, owner, null, at, *c, Memory::Read8(null + twist_digits::kGlbAlpha), twist_digits::ChainVisible(text));
     if (!PutRow(ctx, s.point, null, s.source, s.number, c->row, -0.5f * c->row.wide, 0.0f, ToneOf(owner), Memory::Read8(null + twist_digits::kGlbAlpha),
                 twist_digits::ChainVisible(text), Bounce(s.countWas)))
         return;
@@ -1445,6 +1481,10 @@ bool ShowCount(CpuContext* ctx, uint32_t ctrl, uint32_t text, uint32_t tile, siz
 bool SmallHudStack(uint32_t slot, float out[2], float scale[2]) {
     using namespace small_hud;
     if (!g_battle || !g_coins || g_page == 0 || !OnFor(slot) || g_layer.x0 >= 0.0f) return false; // (no count drawn yet)
+    if (PaintedStacks() && twist_coins::g_atlas.image != 0) { // (DrawStack's instead: this one is far outside the picture)
+        out[0] = out[1] = 20000.0f, scale[0] = scale[1] = 0.01f;
+        return true;
+    }
     const std::optional<Column> c = ColumnOf(slot, SpotsOf(slot, g_layerCanvas));
     if (!c) return false;
     // The coin at scale 1, in the layout's units: across, from its back edge to its front one, and thick (the game's own
@@ -1573,6 +1613,7 @@ void SmallHudBuilt(CpuContext* ctx, uint32_t page) {
             if (n != 10) need(kPieceDigit, n, at.stack);
         }
     }
+    if (g_battle && PaintedStacks()) twist_coins::MakeAtlas(ctx);
     for (int d = 0; g_battle && d < (canvas.w > 1.5f * canvas.tv ? 2 : 1); ++d) {
         const SharedSpots at = SharedOf(d, canvas);
         for (uint32_t n = 0; n < 13; ++n) {
