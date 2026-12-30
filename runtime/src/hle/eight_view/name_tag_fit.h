@@ -116,7 +116,7 @@ public:
                 states[i] = {}, states[i].racer = tags[i].racer, states[i].rank = kMostTags, states[i].moves = moves;
             }
             order[i] = i;
-            key[i] = tags[i].depth * (1.0f + 0.08f * static_cast<float>(std::min(states[i].rank, 2u))); // (two level karts don't take turns)
+            key[i] = tags[i].depth * (1.0f + 0.25f * static_cast<float>(std::min(states[i].rank, 2u))); // (two karts racing each other don't swap spots)
         }
         std::sort(order.begin(), order.begin() + n, [&](uint32_t a, uint32_t b) { return key[a] != key[b] ? key[a] < key[b] : a < b; });
         Placer p(screen);
