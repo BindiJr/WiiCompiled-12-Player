@@ -320,7 +320,7 @@ Art Drawn(char which) {
     const auto in = [&](float x, float y) {
         const float t = (y - static_cast<float>(kFaceTop)) / static_cast<float>(kFaceBottom - kFaceTop);
         if (which == '/') {
-            const float left = 40.0f - 27.0f * t;
+            const float left = 44.0f - 31.0f * t;
             return t >= 0.0f && t <= 1.0f && x >= left && x <= left + 14.0f;
         }
         const float sx = x - 32.0f + 0.12f * (y - mid), sy = y - mid; // (leaning as the digits do)
@@ -437,7 +437,7 @@ bool LoadPlaces(uint32_t position) {
 constexpr float kOutline = 3.6f;         // the pictures' black outline round a face, texels
 constexpr int kSideX = 9, kSideY = 9;    // their side, right and down
 constexpr float kSideLit = 0.19f, kSideDown = 0.08f;
-constexpr float kGlyphGap = 8.0f;        // between two faces set side by side
+constexpr float kGlyphGap = 12.0f;        // between two faces set side by side
 constexpr float kKnee = 0.80f;           // brightness: the full colour here, towards white above
 
 // Glyphs side by side (indices into g_glyph) with the pictures' outline and side: one solid picture.
@@ -600,7 +600,7 @@ Tile PaintFrame(float px) {
     const size_t count = size_t(t.w) * t.h;
     t.shade.assign(count, 0.0f), t.light.assign(count, 0.0f), t.cover.assign(count, 0.0f);
     const float unit = static_cast<float>(n) / 98.0f; // (drawn at 98 pixels for a 480x360 panel)
-    const float black = std::max(1.0f, 2.0f * unit), band = black + 5.5f * unit, inner = band + std::max(1.0f, 1.8f * unit);
+    const float black = std::max(1.0f, 2.0f * unit), band = black + 7.0f * unit, inner = band + std::max(1.0f, 1.8f * unit);
     for (uint32_t y = 0; y < t.h; ++y)
         for (uint32_t x = 0; x < t.w; ++x) {
             const size_t o = size_t(y) * t.w + x;
@@ -940,11 +940,11 @@ bool Drawing(CpuContext* ctx, uint32_t ctrl) { return UIControl(ctrl).Pass().Get
 
 float RootScale(uint32_t ctrl) { return std::fabs(Pane(UIControl(ctrl).RootPanePointer().Get()).ScaleY().Get()); }
 
-// Where the place and the lap are drawn on each screen, as shares of its cell (from the left, from the bottom): the
+// Where the place, the lap and the twist's count with its coins are drawn on each screen, as shares of its cell (from the left, from the bottom): the
 // incoming-item badge keeps clear of them (ClearOfNumbers).
 struct Drawn2 {
     bool on = false;
-    Box place{}, lap{};
+    Box place{}, lap{}, count{};
 };
 std::array<Drawn2, kMaxScreens> g_drawn{};
 Box InCell(uint32_t owner, uint32_t ctrl, float x0, float x1, float y0, float y1) {
@@ -974,12 +974,20 @@ void DrawPlace(CpuContext* ctx, uint32_t owner) {
         ok = Put(ctx, s.place, position, position, s.panes[kPlace], *sheet, slot, x, b.y0, unit, colour, colour,
                  Memory::Read8(position + twist_digits::kGlbAlpha), twist_digits::ChainVisible(position));
         if (g_state.active) g_drawn[owner].place = InCell(owner, s.place, x, x + wide, b.y0, b.y0 + slot.inkH * unit), g_drawn[owner].on = true;
-        // The game's flash when a place is won or lost: the number growing and fading over itself.
+        // The game's flash when a place is won or lost: a white ghost of the number, growing and fading. Its white and part of
+        // its fade are its material's colours, so ours takes them every time; its shade alone, or it would fade half as much.
         if (ok && flash != 0) {
             const uint8_t a = Pane(flash).Alpha().Get();
             if (a != 0) {
-                Put(ctx, s.place, flash, position, s.panes[kFlash], *sheet, slot, x, b.y0, unit, colour, colour,
-                    Memory::Read8(flash + twist_digits::kGlbAlpha), twist_digits::ChainVisible(flash));
+                Pair& ghost = s.panes[kFlash];
+                const uint32_t top = Memory::Read32(flash + twist_coins::kPicVtxColours), bottom = Memory::Read32(flash + twist_coins::kPicVtxColours + 8);
+                if (Put(ctx, s.place, flash, flash, ghost, *sheet, slot, x, b.y0, unit, top, bottom, Memory::Read8(flash + twist_digits::kGlbAlpha),
+                        twist_digits::ChainVisible(flash))) {
+                    const uint32_t from = Memory::Read32(flash + 0x28), to = Memory::Read32(ghost.shade + 0x28);
+                    if (IsGuestPointer(from) && IsGuestPointer(to)) twist_coins::Copy(to + twist_digits::kMatColours, from + twist_digits::kMatColours, twist_digits::kMatColoursSize);
+                    Pane light(ghost.light);
+                    light.Flags().Set(static_cast<uint8_t>(light.Flags().Get() & ~Pane::kFlagVisible));
+                }
             } else {
                 Hide(s.panes[kFlash]);
             }
@@ -1071,6 +1079,11 @@ bool ShowCount(CpuContext* ctx, uint32_t ctrl, uint32_t text, uint32_t tile, flo
         twist_digits::ToLocal(m, centreX, m.c * cx + m.d * cy + m.ty, lx, ly);
         cx = lx;
     }
+    if (!pop && g_state.active) { // (its digit and, over it, as much as a full stack: 14 units either side of the coins' centre)
+        const float half = std::max(14.0f, 0.5f * slot.inkW * kCountTall / slot.inkH), up = 0.5f * kCountTall;
+        g_drawn[owner].count = InCell(static_cast<uint32_t>(owner), ctrl, twist_coins::kPointX - half, twist_coins::kPointX + half, 2.0f - up,
+                                      tile == 0 ? 2.0f + up : std::max(2.0f + up, twist_coins::FullTop()));
+    }
     const uint32_t colour = Colour(digit);
     if (!Put(ctx, ctrl, text, digit, g_screens[owner].panes[pop ? kPop : kCount], *sheet, slot, cx - 0.5f * slot.inkW * unit, cy - 0.5f * slot.inkH * unit, unit,
              colour, colour, Memory::Read8(text + twist_digits::kGlbAlpha), twist_digits::ChainVisible(text))) {
@@ -1153,15 +1166,16 @@ void SmallHudBuilt(CpuContext* ctx, uint32_t page) {
     }
 }
 // The incoming-item badge of a screen, its centre at share (x, y) of the cell and (hw, hh) half its size: moved sideways,
-// towards the middle, by the least that clears the place and the lap. Its height and when it shows stay the game's.
+// towards the middle, by the least that clears the place and the lap, or the count on the other side. Its height and when it shows stay the game's.
 void SmallHudClearOfNumbers(uint32_t owner, float& x, float y, float hw, float hh) {
     if (!small_hud::OnFor(owner) || !small_hud::g_drawn[owner].on) return;
     const small_hud::Drawn2& d = small_hud::g_drawn[owner];
     constexpr float kGap = 0.012f;
     for (int n = 0; n < 2; ++n)
-        for (const small_hud::Box& b : {d.place, d.lap}) {
-            if (y + hh <= b.y0 || y - hh >= b.y1 || x + hw <= b.x0 - kGap || x - hw >= b.x1 + kGap) continue;
-            x = small_hud::LeftSide(owner) ? b.x1 + kGap + hw : b.x0 - kGap - hw;
+        for (const auto& [b, inward] : {std::pair{d.place, small_hud::LeftSide(owner)}, std::pair{d.lap, small_hud::LeftSide(owner)},
+                                        std::pair{d.count, !small_hud::LeftSide(owner)}}) {
+            if (b.x1 <= b.x0 || y + hh <= b.y0 || y - hh >= b.y1 || x + hw <= b.x0 - kGap || x - hw >= b.x1 + kGap) continue;
+            x = inward ? b.x1 + kGap + hw : b.x0 - kGap - hw;
         }
 }
 bool SmallHudOn(uint32_t owner) { return small_hud::OnFor(owner); }
