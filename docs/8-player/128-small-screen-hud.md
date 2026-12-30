@@ -127,8 +127,8 @@ unit test `race_hud_letters_tests.cpp` checks it on a made-up letter.
 - `race_hud_paint.part.h`: the painting. The finish, on those shapes.
 - `small_hud.part.h`: which pieces, where, and how they hang on the game's panes.
 
-Each piece is painted at the exact size it has on the window, while the race loads, on several threads: about 0.13 s, in
-which nothing is on screen yet. It takes 1.5 MB (12 on one TV) to 5.4 MB (1 player) of the race scene's own memory, and is
+Each piece is painted at the exact size it has on the window, while the race loads, on several threads: about 0.07 s, in
+which nothing is on screen yet. It takes 1.6 MB (12 on one TV) to 5.5 MB (1 player) of the race scene's own memory, and is
 kept for the next race. Nothing is allocated during the race.
 
 **One picture for every colour.** A picture holds how each pixel is mixed: red is shaded to lit, green is towards the rim,
