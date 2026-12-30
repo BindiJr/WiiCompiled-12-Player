@@ -344,6 +344,7 @@ extern "C" void RaceHUD_GetCtrlRaceBaseCount_80857b08(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80857B08, RaceHUD_GetCtrlRaceBaseCount_80857b08, "RaceHUD_GetCtrlRaceBaseCount_80857b08");
 
+void SmallHudBuilt(CpuContext* ctx, uint32_t page); // small_hud.part.h
 extern "C" void RaceHUD_InitCtrlRaceBase_80857cc0(CpuContext* ctx) {
     const uint32_t page = ctx->gpr[3];
     // 1-4 players: record the controls for the HUD size setting (hud.part.h), changing nothing.
@@ -369,6 +370,7 @@ extern "C" void RaceHUD_InitCtrlRaceBase_80857cc0(CpuContext* ctx) {
     if (!g_hudControls.empty() && !SmallSplit()) {
         MeasureHudControls(); // hud_layout.part.h: each control's drawn box, at the layouts' rest values
     }
+    SmallHudBuilt(ctx, page); // small_hud.part.h: 5 players and up
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80857CC0, RaceHUD_InitCtrlRaceBase_80857cc0, "RaceHUD_InitCtrlRaceBase_80857cc0");
 
