@@ -89,16 +89,42 @@ the race's clock (60 a second):
 
 Nothing of the game's is in the repo. All of it is read from the player's disc when the first race HUD is built:
 
-- Places 1-12: `tt_position_no_st_64x64_01` to `_12` from the race files, in the disc's language.
-- Digits 0-9 are cut from those same pictures, their ends hidden by "nd", "rd" and "th" mended.
-- "/", "+", "-", ":" and "." are drawn by us with the digits' lean.
-- The word LAP comes from the race files too.
+- **Numbers 1-12** come from the Spanish split-screen places ("2.º"), where nothing lies over the number; the 8 from the
+  French ones, because the Spanish 8 has a break in its light edge. This is the same in every language.
+- **Digits 0-9**, for the lap, the count and the time, are those same numbers (the 0 is the 10's).
+- **Suffixes** come from the split-screen places of the language the game shows.
+- **LAP** (TOUR, VUELTA) comes from the race files of that language.
+- "/", "+", "-", ":" and "." are drawn by us with the digits' lean, through the same code.
+
+The port runs the NTSC-U disc only: English, French and Spanish. The pictures come in three texture formats (English IA4,
+French IA8, Spanish mostly RGB5A3).
 
 If a picture isn't what we expect, the log says so and the game's own HUD is used.
 
+## The shapes
+
+`race_hud_letters.part.h`. The pictures are 128 texels high and were made for a television, so they aren't copied or
+enlarged: their shapes are worked out and drawn again.
+
+- **Numbers are straight lines and sharp corners**, like the game's. The light edge in the picture gives the border. It is
+  walked round, reduced to its corners, and each corner is put where its two sides meet, so none is rounded off or lost.
+- **Suffixes and LAP are curves**, with their corners kept. A suffix keeps its place and size beside the number, and its
+  black outline cuts into the number.
+- **Holes** are told by where they are in the picture, never by their size: 4, 6, 9, 0, A and P have one, 8 has two.
+- **The black outline** has sharp corners on the numbers and round ones on the suffixes and LAP.
+- **The side** is one flat plane for each edge, shaded by the way it faces, with a fine dark line between two.
+
+A number whose fit has the wrong number of holes, too many corners, or less than 97% in common with the picture is drawn
+with the picture's own border instead, and the log says which. None needs it today.
+
+This is done once a game, when the first race HUD is built: about 0.17 s on several threads (the log has the time). The
+unit test `race_hud_letters_tests.cpp` checks it on a made-up letter.
+
 ## How it draws
 
-- `race_hud_paint.part.h`: the painting. It takes the shapes, not the shading, from the art.
+- `race_hud_letters.part.h`: the shapes.
+
+- `race_hud_paint.part.h`: the painting. The finish, on those shapes.
 - `small_hud.part.h`: which pieces, where, and how they hang on the game's panes.
 
 Each piece is painted at the exact size it has on the window, while the race loads, on several threads: about 0.13 s, in

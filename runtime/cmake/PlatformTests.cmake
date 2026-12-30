@@ -143,6 +143,11 @@ target_include_directories(mkw_cup_twist_rules_tests PRIVATE "${MKW_TEST_RUNTIME
 target_compile_features(mkw_cup_twist_rules_tests PRIVATE cxx_std_17)
 add_test(NAME mkw_cup_twist_rules_tests COMMAND mkw_cup_twist_rules_tests)
 
+add_executable(mkw_race_hud_letters_tests "${MKW_TEST_RUNTIME_DIR}/tests/race_hud_letters_tests.cpp")
+target_include_directories(mkw_race_hud_letters_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/src/hle/eight_view")
+target_compile_features(mkw_race_hud_letters_tests PRIVATE cxx_std_20)
+add_test(NAME mkw_race_hud_letters_tests COMMAND mkw_race_hud_letters_tests)
+
 add_executable(mkw_race_file_tests "${MKW_TEST_RUNTIME_DIR}/tests/race_file_tests.cpp")
 target_include_directories(mkw_race_file_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
 target_compile_features(mkw_race_file_tests PRIVATE cxx_std_17)

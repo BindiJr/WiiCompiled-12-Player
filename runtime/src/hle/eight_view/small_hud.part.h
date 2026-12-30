@@ -4,9 +4,10 @@
 //
 // The place, the lap counter, the cup twist's count and "+1" / "-1", the item window's frame and the one-player timer in
 // one look and one layout on every screen (user, Dec 29: "one ui across all screen sizes", "plain metal"):
-//   - The shapes are the game's own one-player place pictures (tt_position_no_st_64x64_01..12) and digits cut from them,
-//     read from the player's disc at run time; nothing of the game's is in the repo. The finish is painted by
-//     race_hud_paint.part.h at the size each has on this window, as the HUD is built, on several threads.
+//   - The shapes are worked out from the game's own split-screen place pictures (race_hud_letters.part.h), read from the
+//     player's disc at run time: the numbers as polygons with every corner they have, the suffixes and the word LAP as curves.
+//     Nothing of the game's is in the repo. The finish is painted by race_hud_paint.part.h at the size each has on this
+//     window, as the HUD is built, on several threads.
 //   - Each piece is one pane, its shadow in it; the place's shadow is another. One picture
 //     serves every player: its material mixes it from the player's or team's three colours (kTones). They hang on the game's
 //     panes, so they slide in, fade and pause with them; the game's own pictures are hidden.
@@ -23,6 +24,7 @@ extern "C" void GX__SetZMode_80172824(uint32_t test, uint32_t how, uint32_t writ
 namespace {
 namespace small_hud {
 using twist_coins::Bytes;
+#include "race_hud_letters.part.h"
 #include "race_hud_paint.part.h"
 
 bool Wanted() {
@@ -69,10 +71,10 @@ std::optional<Tpl> Header(const Bytes& d) {
     if (size_t(t.data) + t.bytes > d.size()) return std::nullopt;
     return t;
 }
-// The picture's texels as brightness and alpha (RGB5A3 or IA8).
+// The picture's texels as brightness and alpha (RGB5A3, IA8 or IA4: the languages' places aren't all in one).
 std::optional<Picture> Decode(const Bytes& d) {
     const std::optional<Tpl> t = Header(d);
-    if (!t || (t->format != 5 && t->format != 3)) return std::nullopt;
+    if (!t || (t->format != 5 && t->format != 3 && t->format != 2)) return std::nullopt;
     Picture p;
     Art& out = p.art;
     std::vector<float>& alpha = p.alpha;
@@ -81,10 +83,13 @@ std::optional<Picture> Decode(const Bytes& d) {
     const uint32_t bw = (t->w + 3) / 4;
     for (uint32_t y = 0; y < t->h; ++y)
         for (uint32_t x = 0; x < t->w; ++x) {
-            const size_t at = t->data + (size_t(y / 4) * bw + x / 4) * 32 + ((y % 4) * 4 + x % 4) * 2;
-            const uint32_t v = twist_coins::Be16(d, at);
             float r, g, b, a = 1.0f;
-            if (t->format == 3) {
+            const bool byte = t->format == 2;
+            const size_t at = t->data + (byte ? (size_t(y / 4) * ((t->w + 7) / 8) + x / 8) * 32 + (y % 4) * 8 + x % 8 : (size_t(y / 4) * bw + x / 4) * 32 + ((y % 4) * 4 + x % 4) * 2);
+            const uint32_t v = byte ? d[at] : twist_coins::Be16(d, at);
+            if (byte) {
+                a = static_cast<float>(v >> 4) / 15.0f, r = g = b = static_cast<float>(v & 15) / 15.0f;
+            } else if (t->format == 3) {
                 a = static_cast<float>(v >> 8) / 255.0f, r = g = b = static_cast<float>(v & 255) / 255.0f;
             } else if (v & 0x8000u) {
                 r = static_cast<float>((v >> 10) & 31) / 31.0f, g = static_cast<float>((v >> 5) & 31) / 31.0f, b = static_cast<float>(v & 31) / 31.0f;
@@ -99,9 +104,9 @@ std::optional<Picture> Decode(const Bytes& d) {
     return p;
 }
 constexpr uint32_t kPlaces = 12;
-std::array<std::optional<Picture>, kPlaces> g_place;  // 1st-12th
-std::array<Art, kGlyphs> g_glyph;                     // faces: 0-9, '/', '+', '-', ':', '.'
-std::optional<Picture> g_word;                        // the word LAP (or TOUR, VUELTA)
+std::array<PlaceArt, kPlaces> g_place;    // 1st-12th
+std::array<Letters, kGlyphs> g_glyph;     // 0-9, '/', '+', '-', ':', '.'
+std::optional<Solid> g_word;              // the word LAP (or TOUR, VUELTA)
 struct Keys {                                         // pictures' texels, to know which one the game shows
     std::array<uint64_t, kPlaces> key{};
     uint32_t bytes = 0;
@@ -109,7 +114,6 @@ struct Keys {                                         // pictures' texels, to kn
 std::array<Keys, 2> g_placeKeys{};                    // the split screens' places and one player's
 std::array<Keys, 2> g_digitKeys{};                    // the lap's and timer's digits (two archives have them)
 char g_letter = 0;
-bool g_english = false;                               // its places are the ones the digits are cut from
 
 uint64_t Mix(uint64_t h, uint8_t b) { return (h ^ b) * 1099511628211ull; }
 constexpr uint64_t kSeed = 1469598103934665603ull;
@@ -131,42 +135,53 @@ uint32_t ImageOf(uint32_t pane) {
     return IsGuestPointer(image) ? image : 0u;
 }
 
-// The digits (from whichever language's archive has the English places) and the slash and signs. Once a game.
-bool LoadGlyphs() {
+// Runs `job` for 0 to `count` - 1 on several threads.
+template <typename Job>
+void InParallel(size_t count, Job&& job) {
+    std::atomic<size_t> next{0};
+    const auto work = [&] {
+        for (size_t i = next++; i < count; i = next++) job(i);
+    };
+    const size_t most = std::min<size_t>(count, std::clamp(std::thread::hardware_concurrency(), 2u, 10u) - 1);
+    std::vector<std::thread> threads;
+    for (size_t i = 1; i < most; ++i) threads.emplace_back(work);
+    work();
+    for (std::thread& t : threads) t.join();
+}
+// The numbers of the twelve places, and the digits and signs with them. Once a game. Whatever language is played they come
+// from the Spanish places ("2.o"), where nothing lies over a number, or else the French ("2e"); the 8 from the French, as the
+// Spanish one's light edge is broken at the top.
+bool LoadNumbers() {
     static int s_state = 0;
     if (s_state != 0) return s_state > 0;
     s_state = -1;
-    for (const Language& lang : kLanguages) {
-        if (lang.one != kTt || ReadArt(lang.letter, kTt, 12).empty()) continue;
-        std::array<std::optional<Picture>, kPlaces> pic;
-        bool ok = true;
-        for (uint32_t n = 2; n <= kPlaces && ok; ++n) ok = n == 11 || (pic[n - 1] = Decode(ReadArt(lang.letter, kTt, n))).has_value();
-        for (uint32_t n = 3; n <= 9 && ok; ++n) {
-            const std::vector<Art> f = Faces(*pic[n - 1]);
-            ok = f.size() == 1;
-            if (ok) g_glyph[n] = f[0];
+    const auto archive = [](std::initializer_list<char> letters) -> const Language* {
+        for (const Language& lang : kLanguages)
+            for (const char c : letters)
+                if (lang.letter == c && !ReadArt(c, lang.split, 1).empty()) return &lang;
+        return nullptr;
+    };
+    const Language *spanish = archive({'M', 'S'}), *french = archive({'Q', 'F'});
+    std::array<std::optional<Picture>, kPlaces> picture;
+    for (uint32_t n = 1; n <= kPlaces; ++n) {
+        const Language* lang = spanish == nullptr || (n == 8 && french != nullptr) ? french : spanish;
+        if (lang == nullptr || !(picture[n - 1] = Decode(ReadArt(lang->letter, lang->split, n)))) {
+            RT_LOGF("eight-view", "race hud: no French or Spanish places on this disc: the game's own HUD%c", 10);
+            return false;
         }
-        if (!ok) continue;
-        const std::vector<Art> ten = Faces(*pic[9]);
-        const std::optional<Art> two = Two(*pic[1], *pic[11]);
-        if (ten.size() != 2 || !two) continue;
-        g_glyph[1] = ten[0], g_glyph[0] = ten[1], g_glyph[2] = *two;
-        // The corners under "rd" and "th" (3, 4 and 6).
-        int x0, x1, y0, y1;
-        for (const auto& [n, from, to] : {std::tuple{3, 60, 100}, std::tuple{4, 42, 80}, std::tuple{6, 55, 99}}) {
-            Art& f = g_glyph[static_cast<size_t>(n)];
-            Bounds(f, x0, x1, y0, y1);
-            Mend(f, x0 + (x1 - x0) / 2, y0 + (y1 - y0) * from / 100, y0 + (y1 - y0) * to / 100);
-        }
-        for (size_t i = 0; i < 5; ++i) g_glyph[10 + i] = Drawn("/+-:."[i]);
-        RT_LOGF("eight-view", "race hud: digits cut from Race_%c's one-player places%c", lang.letter, 10);
-        s_state = 1;
-        return true;
     }
-    RT_LOGF("eight-view", "race hud: no one-player places on this disc as expected: the game's own numbers%c", 10);
-    return false;
+    constexpr size_t kHoles[kPlaces] = {0, 0, 0, 1, 0, 1, 0, 2, 1, 1, 0, 0};
+    InParallel(kPlaces, [&](size_t i) { g_place[i].number = FitNumber(Trace(*picture[i], i == 0 ? Lettering::kEdged : Lettering::kOutlined), kHoles[i]); });
+    for (size_t i = 0; i < kPlaces; ++i) {
+        if (g_place[i].number.out.empty()) return false;
+        if (!g_place[i].number.sharp) RT_LOGF("eight-view", "race hud: place %zu isn't as expected: its picture's own border%c", i + 1, 10);
+    }
+    for (int n = 0; n < 10; ++n) g_glyph[static_cast<size_t>(n)] = DigitOf(g_place[n == 0 ? 9u : static_cast<size_t>(n) - 1].number, n);
+    for (int n = 10; n < static_cast<int>(kGlyphs); ++n) g_glyph[static_cast<size_t>(n)] = SignOf(n, g_glyph[3].high);
+    s_state = 1;
+    return true;
 }
-// The places in the language the game shows: the one whose pictures hold what `position` shows.
+// The places' suffixes in the language the game shows: the one whose pictures hold what `position` shows.
 bool LoadPlaces(uint32_t position) {
     const uint32_t image = ImageOf(position);
     if (image == 0) return false;
@@ -184,9 +199,16 @@ bool LoadPlaces(uint32_t position) {
             for (const uint64_t k : keys[i].key) match |= k != 0 && k == shown;
         }
         if (!match) continue;
+        std::array<std::optional<Picture>, kPlaces> picture;
         for (uint32_t n = 1; n <= kPlaces; ++n)
-            if (!(g_place[n - 1] = Decode(ReadArt(lang.letter, lang.one, n)))) return false;
-        g_placeKeys = keys, g_letter = lang.letter, g_english = lang.one == kTt;
+            if (!(picture[n - 1] = Decode(ReadArt(lang.letter, lang.split, n)))) return false; // (their light edge is white all round)
+        InParallel(kPlaces, [&](size_t i) {
+            // ("st" is as dark as its 1's side; the French "er" has a hole that only the outline tells from its shading.)
+            g_place[i].tail = FitTail(Trace(*picture[i], i == 0 && lang.one == kTt ? Lettering::kEdged : Lettering::kOutlined), g_place[i].number.high);
+        });
+        for (const PlaceArt& p : g_place)
+            if (p.tail.out.empty()) return false;
+        g_placeKeys = keys, g_letter = lang.letter;
         return true;
     }
     return false;
@@ -252,45 +274,35 @@ void PaintPieces(const std::vector<Piece*>& todo) {
         if (g == groups.end()) groups.push_back({p});
         else g->push_back(p);
     }
-    std::atomic<size_t> next{0};
-    const auto work = [&] {
-        for (size_t i = next++; i < groups.size(); i = next++) {
-            const uint32_t kind = groups[i][0]->kind;
-            const int n = static_cast<int>(groups[i][0]->n);
-            Shape shape, word;
-            if (kind == kPiecePlace) {
-                shape = FromPicture(*g_place[size_t(n) - 1], g_english && n == 2 ? &g_glyph[2] : nullptr, n == 1);
-            } else if (kind == kPieceCount) {
-                shape = FromFaces(n < 6 ? Compose(g_glyph, {n}) : Compose(g_glyph, {n == static_cast<int>(kPlusOneTile) ? 11 : 12, 1}));
-            } else if (kind == kPieceDigit) {
-                shape = FromFaces(Compose(g_glyph, {n}));
-            } else if (kind >= kPieceLap) {
-                shape = FromFaces(Compose(g_glyph, {n, 10, static_cast<int>((kind & 127u) - kPieceLap)}));
-                if ((kind & 128u) != 0) word = FromPicture(*g_word, nullptr, false);
-            }
-            for (Piece* p : groups[i]) {
-                if (kind == kPieceFrame) {
-                    Encode(PaintFrame(p->px), *p);
-                } else if (kind == kPieceDigit && n >= 13) { // (the colon and the point, at the digits' scale)
-                    Encode(Paint(shape, std::max(3, static_cast<int>(std::lround(static_cast<float>(p->px) * static_cast<float>(shape.h) / (kDigitRows * kUp))))), *p);
-                } else if (word.h > 0) {
-                    const float h = static_cast<float>(p->px);
-                    const Tile digits = Paint(shape, p->px), w = Paint(word, static_cast<int>(std::lround(kWordTall * h)));
-                    const int over = w.inkW + static_cast<int>(std::lround(kWordGap * h));
-                    Tile both = Beside(digits, w, -over, static_cast<int>(std::lround(kWordDown * h)));
-                    both.inkX -= over, both.inkW = digits.inkW + over;
-                    Encode(both, *p);
-                } else {
-                    Encode(Paint(shape, p->px), *p);
-                }
+    InParallel(groups.size(), [&](size_t i) {
+        const uint32_t kind = groups[i][0]->kind;
+        const int n = static_cast<int>(groups[i][0]->n);
+        Shape shape, word;
+        if (kind == kPiecePlace) {
+            shape = ShapeOf(SolidPlace(g_place[size_t(n) - 1]));
+        } else if (kind == kPieceCount) {
+            shape = ShapeOf(n < 6 ? Compose(g_glyph, {n}) : Compose(g_glyph, {n == static_cast<int>(kPlusOneTile) ? 11 : 12, 1}));
+        } else if (kind == kPieceDigit) {
+            shape = ShapeOf(Compose(g_glyph, {n}));
+        } else if (kind >= kPieceLap) {
+            shape = ShapeOf(Compose(g_glyph, {n, 10, static_cast<int>((kind & 127u) - kPieceLap)}));
+            if ((kind & 128u) != 0) word = ShapeOf(*g_word);
+        }
+        for (Piece* p : groups[i]) {
+            if (kind == kPieceFrame) {
+                Encode(PaintFrame(p->px), *p);
+            } else if (word.h > 0) {
+                const float h = static_cast<float>(p->px);
+                const Tile digits = Paint(shape, p->px), w = Paint(word, static_cast<int>(std::lround(kWordTall * h)));
+                const int over = w.inkW + static_cast<int>(std::lround(kWordGap * h));
+                Tile both = Beside(digits, w, -over, static_cast<int>(std::lround(kWordDown * h)));
+                both.inkX -= over, both.inkW = digits.inkW + over;
+                Encode(both, *p);
+            } else {
+                Encode(Paint(shape, p->px), *p);
             }
         }
-    };
-    const size_t most = std::min<size_t>(groups.size(), std::clamp(std::thread::hardware_concurrency(), 2u, 10u) - 1);
-    std::vector<std::thread> threads;
-    for (size_t i = 1; i < most; ++i) threads.emplace_back(work);
-    work();
-    for (std::thread& t : threads) t.join();
+    });
 }
 // The piece at `px`, or the nearest size there is (the HUD size changed during a race).
 const Piece* Find(uint32_t kind, uint32_t n, int px) {
@@ -1068,9 +1080,8 @@ void DrawTime(CpuContext* ctx, uint32_t owner) {
             const bool sign = i == 3 || i == 6;
             const float room = std::round((sign ? 0.32f : 0.62f) * h), w = static_cast<float>(p.inkW);
             const float x = i == 0 ? -w : std::round(right - room + 0.5f * (room - w) + 0.04f * h);
-            const float top = sign ? h - static_cast<float>(p.inkH) : 0.0f;
             const bool shown = twist_digits::ChainVisible(null) && !(i == 8 && p.n == 0);
-            Put(ctx, s.time, null, digit, s.panes[kTime + i], p, 0, x, -top, 1.0f, 1.0f, ToneOf(owner), Memory::Read8(null + twist_digits::kGlbAlpha), shown);
+            Put(ctx, s.time, null, digit, s.panes[kTime + i], p, 0, x, 0.0f, 1.0f, 1.0f, ToneOf(owner), Memory::Read8(null + twist_digits::kGlbAlpha), shown);
             right -= i == 0 ? std::round(0.66f * h) : room;
         }
     } else {
@@ -1217,7 +1228,7 @@ void SmallHudBuilt(CpuContext* ctx, uint32_t page) {
     if (!grid && players == 1) g_screens[0].time = time;
     if (g_letter == 0 || NumberOf(position, true) < 0) {
         g_seenCount = 0;
-        if (!LoadGlyphs() || !LoadPlaces(position)) {
+        if (!LoadNumbers() || !LoadPlaces(position)) {
             RT_LOGF("eight-view", "race hud: the place pictures aren't as expected: the game's own HUD%c", 10);
             return;
         }
@@ -1234,10 +1245,13 @@ void SmallHudBuilt(CpuContext* ctx, uint32_t page) {
                                  "game_image/timg/tt_lap_I.tpl", "game_image/timg/tt_lap_J.tpl"}) {
             const Bytes d = ReadArt(g_letter, name, 0);
             const auto t = Header(d);
-            if (t && image != 0 && KeyOfGuest(image, t->bytes) == KeyOf(d, *t)) g_word = Decode(d);
+            if (t && image != 0 && KeyOfGuest(image, t->bytes) == KeyOf(d, *t))
+                if (const std::optional<Picture> picture = Decode(d)) g_word = SolidWord(Trace(*picture, Lettering::kWord));
         }
+        if (g_word && g_word->h == 0) g_word.reset();
         g_pieces.clear();
-        RT_LOGF("eight-view", "race hud: places from Race_%c, word %s%c", g_letter, g_word ? "found" : "not found", 10);
+        RT_LOGF("eight-view", "race hud: places from Race_%c, word %s, letters fitted in %.0f ms%c", g_letter, g_word ? "found" : "not found",
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), 10);
     }
     // What this race needs, from this window's size and its screens.
     const auto t1 = std::chrono::steady_clock::now();

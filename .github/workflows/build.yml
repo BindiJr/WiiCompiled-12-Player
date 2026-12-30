@@ -164,6 +164,7 @@ jobs:
             mkw_task_queue_idle_tests \
             mkw_podium_stand_tests \
             mkw_cup_twist_rules_tests \
+            mkw_race_hud_letters_tests \
             mkw_race_file_tests \
             mkw_vr_file_tests \
             mkw_region_address_tests \
