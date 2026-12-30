@@ -485,16 +485,27 @@ Shape FromFaces(const Art& a) {
     return Finish(face, solid, w, h);
 }
 
-// One picture at its size on screen, in the layers it is drawn in: the shadow (black), the shade (grey, times the player's
-// colour) and the light (grey: highlights, rim, side and outline).
+// One picture at its size on screen. Its colours are left open: each pixel says how it is mixed from a player's three (shaded,
+// lit and rim: small_hud.part.h's kTones), so one picture serves them all: from shaded to lit by `lit`, from there to the rim
+// by `rim`, times `level` (0: the black outline). The shadow is apart.
 struct Tile {
     int w = 0, h = 0;             // pixels, with room for the shadow
     int inkX = 0, inkY = 0;       // the piece's corner in it
     int inkW = 0, inkH = 0;       // the piece's own size: to its outline, without the shadow
-    std::vector<float> shade, shadeA, light, lightA, shadow;
+    std::vector<float> lit, rim, level, cover, shadow;
     void Size(int ww, int hh) {
         w = ww, h = hh;
-        for (std::vector<float>* v : {&shade, &shadeA, &light, &lightA, &shadow}) v->assign(size_t(w) * size_t(h), 0.0f);
+        for (std::vector<float>* v : {&lit, &rim, &level, &cover, &shadow}) v->assign(size_t(w) * size_t(h), 0.0f);
+    }
+};
+struct Mixed { // the samples of one pixel: their average is exact in any three colours
+    float n = 0.0f, level = 0.0f, rim = 0.0f, lit = 0.0f;
+    void Add(float l, float r, float b) { n += 1.0f, level += b, rim += b * r, lit += b * (1.0f - r) * l; }
+    void Set(Tile& t, size_t o, float of) const {
+        if (n <= 0.0f) return;
+        t.cover[o] = n / of, t.level[o] = level / n;
+        t.rim[o] = level > 0.0f ? rim / level : 0.0f;
+        t.lit[o] = level - rim > 1e-5f ? lit / (level - rim) : 0.0f;
     }
 };
 constexpr float kShadowX = 0.085f, kShadowY = 0.075f, kShadowDark = 0.50f; // of the height: to the left, down
@@ -512,6 +523,9 @@ void Cast(Tile& t, std::vector<float> cover, float dx, float dy, float blur) {
                 kShadowDark * ((at(sx, sy) * (1 - fx) + at(sx - 1, sy) * fx) * (1 - fy) + (at(sx, sy - 1) * (1 - fx) + at(sx - 1, sy - 1) * fx) * fy);
         }
 }
+// The face is a player's shaded colour where the metal is this bright, the lit one at 1, and over 1 on its way to their light
+// colour, which lies this far from the lit one towards the rim's.
+constexpr float kDeepAt = 0.60f, kBandToRim = 0.66f;
 // How bright the metal is from the top of a face (0) to its bottom (1).
 float Ramp(float t) {
     constexpr float kAt[] = {0.0f, 0.12f, 0.40f, 0.50f, 0.53f, 0.72f, 1.0f}, kTo[] = {0.62f, 0.74f, 1.0f, 1.16f, 0.60f, 0.70f, 0.98f};
@@ -560,41 +574,30 @@ Tile Paint(const Shape& s, int high) {
     const float rim = 0.020f * tall * small, edge = 0.022f * tall, gap = 0.013f * tall * small;
     const float soft = std::max(0.5f, 0.5f * step / kUp);          // a line's edge, texels
     const int n = std::clamp(static_cast<int>(std::ceil(step)), 2, 6);
-    std::vector<float> cover(t.shade.size(), 0.0f);
     for (int y = 0; y < high; ++y)
         for (int x = 0; x < t.inkW; ++x) {
-            float in = 0.0f, colour = 0.0f, under = 0.0f, white = 0.0f, over = 0.0f;
+            Mixed mix;
             for (int j = 0; j < n; ++j)
                 for (int i = 0; i < n; ++i) {
                     const float fx = (static_cast<float>(x) + (static_cast<float>(i) + 0.5f) / static_cast<float>(n)) * stepX;
                     const float fy = (static_cast<float>(y) + (static_cast<float>(j) + 0.5f) / static_cast<float>(n)) * step;
                     const size_t k = size_t(std::min(s.h - 1, static_cast<int>(fy))) * size_t(s.w) + size_t(std::min(s.w - 1, static_cast<int>(fx)));
                     if (s.solid[k] < 0.0f) continue;
-                    in += 1.0f;
                     const float down = std::clamp((fy - s.top) / (s.bottom - s.top), 0.0f, 1.0f);
-                    float p, q, a; // the colour's share, the grey's, and how much the light layer covers
                     if (s.face[k] > 0.0f) {
                         const float r = Ramp(std::clamp(down + 0.05f * fx / static_cast<float>(s.w) - 0.02f, 0.0f, 1.0f)) *
                                         (1.0f + 0.03f * streaks.At(fx / static_cast<float>(s.h), fy / static_cast<float>(s.h)));
-                        const float shine = std::clamp((r - 1.0f) * 2.6f, 0.0f, 0.6f);
+                        const float band = kBandToRim * std::clamp((r - 1.0f) * 4.4f, 0.0f, 0.75f);
                         const float line = std::clamp((rim - s.face[k]) / soft + 0.5f, 0.0f, 1.0f) * std::clamp(1.0f - 0.42f * down, 0.0f, 1.0f);
-                        p = std::min(r, 1.0f) * (1.0f - shine) * (1.0f - line) + 0.22f * line;
-                        q = a = shine * (1.0f - line) + 0.78f * line;
+                        mix.Add(std::clamp((r - kDeepAt) / (1.0f - kDeepAt), 0.0f, 1.0f), 1.0f - (1.0f - band) * (1.0f - line), 1.0f);
                     } else {
                         const float lit = (1.0f - std::clamp((edge - s.solid[k]) / soft + 0.5f, 0.0f, 1.0f)) * (1.0f - std::clamp((gap + s.face[k]) / soft + 0.5f, 0.0f, 1.0f));
-                        p = 0.045f * lit, q = (26.0f + 30.0f * (1.0f - down)) / 255.0f * lit, a = 1.0f - p;
+                        mix.Add(0.0f, 1.0f, (34.0f + 30.0f * (1.0f - down)) / 255.0f * lit);
                     }
-                    colour += p, white += q, over += a, under += 1.0f - a;
                 }
-            if (in <= 0.0f) continue;
-            const size_t o = size_t(y + t.inkY) * size_t(t.w) + size_t(x + t.inkX);
-            const float c = in / static_cast<float>(n * n);
-            cover[o] = c;
-            t.lightA[o] = c * over / in, t.light[o] = over > 0.0f ? white / over : 0.0f;
-            t.shade[o] = under > 0.001f ? std::min(1.0f, colour / under) : 0.0f;
-            t.shadeA[o] = t.lightA[o] < 0.999f ? 1.0f - (1.0f - c) / (1.0f - t.lightA[o]) : c;
+            mix.Set(t, size_t(y + t.inkY) * size_t(t.w) + size_t(x + t.inkX), static_cast<float>(n * n));
         }
-    Cast(t, std::move(cover), -kShadowX * hf, kShadowY * hf, blur);
+    Cast(t, t.cover, -kShadowX * hf, kShadowY * hf, blur);
     return t;
 }
 // `b` set into `a`'s tile with its piece's corner (x, y) from `a`'s; the result's height is `a`'s.
@@ -607,8 +610,7 @@ Tile Beside(const Tile& a, const Tile& b, int x, int y) {
         for (int yy = 0; yy < s.h; ++yy)
             for (int xx = 0; xx < s.w; ++xx) {
                 const size_t k = size_t(yy) * size_t(s.w) + size_t(xx), o = size_t(yy + dy) * size_t(t.w) + size_t(xx + dx);
-                if (s.lightA[k] > t.lightA[o]) t.lightA[o] = s.lightA[k], t.light[o] = s.light[k];
-                if (s.shadeA[k] > t.shadeA[o]) t.shadeA[o] = s.shadeA[k], t.shade[o] = s.shade[k];
+                if (s.cover[k] > t.cover[o]) t.cover[o] = s.cover[k], t.level[o] = s.level[k], t.rim[o] = s.rim[k], t.lit[o] = s.lit[k];
                 t.shadow[o] = std::max(t.shadow[o], s.shadow[k]);
             }
     };
@@ -623,30 +625,23 @@ Tile PaintFrame(int high) {
     const int spread = static_cast<int>(std::ceil(2.5f * blur)) + static_cast<int>(std::ceil(cast)) + 1;
     t.inkW = t.inkH = high, t.inkX = spread, t.inkY = 2;
     t.Size(spread + high + 2, 2 + high + spread);
-    std::vector<float> full(t.shade.size(), 0.0f);
+    std::vector<float> full(t.cover.size(), 0.0f);
     const float a = 0.018f * hf, b = 0.082f * hf, g = kFrameOpen * hf, shine = std::max(1.0f, 0.012f * hf);
     for (int y = 0; y < high; ++y)
         for (int x = 0; x < high; ++x) {
-            float in = 0.0f, colour = 0.0f, under = 0.0f, white = 0.0f, over = 0.0f;
+            Mixed mix;
             for (int i = 0; i < 16; ++i) {
                 const float l = static_cast<float>(x) + (static_cast<float>(i % 4) + 0.5f) / 4.0f, u = static_cast<float>(y) + (static_cast<float>(i / 4) + 0.5f) / 4.0f;
                 const float r = hf - l, d = hf - u, m = std::min({l, r, u, d});
                 if (m >= g) continue;
-                in += 1.0f;
-                float f = 0.0f;
-                if (m >= a && m < b) f = m == u ? 1.05f : m == l ? 0.82f : m == d ? 0.45f : 0.58f;
-                if (m >= a && m < a + shine && (m == u || m == l)) f = 1.75f;
-                const float q = std::max(0.0f, f - 1.0f);
-                const float p = f > 0.0f ? std::min(1.0f, f) * (1.0f - q) : 0.0f, k = f > 0.0f ? q : 1.0f;
-                colour += p, white += f > 0.0f ? q : 0.03f, over += k, under += 1.0f - k;
+                if (m >= a && m < a + shine && (m == u || m == l)) mix.Add(1.0f, 0.85f, 1.0f);
+                else if (m < a || m >= b) mix.Add(0.0f, 1.0f, 0.035f);
+                else if (m == u) mix.Add(1.0f, 0.08f, 1.0f);
+                else mix.Add(0.0f, 0.0f, m == l ? 1.0f : m == d ? 0.55f : 0.71f); // (the shaded colour, not the lit one darkened)
             }
             const size_t o = size_t(y + t.inkY) * size_t(t.w) + size_t(x + t.inkX);
             full[o] = 1.0f;
-            if (in <= 0.0f) continue;
-            const float c = in / 16.0f;
-            t.lightA[o] = c * over / in, t.light[o] = over > 0.0f ? white / over : 0.0f;
-            t.shade[o] = under > 0.001f ? std::min(1.0f, colour / under) : 0.0f;
-            t.shadeA[o] = t.lightA[o] < 0.999f ? 1.0f - (1.0f - c) / (1.0f - t.lightA[o]) : c;
+            mix.Set(t, o, 16.0f);
         }
     Cast(t, std::move(full), -cast, cast, blur);
     // (Not through the window: only what falls outside the frame.)

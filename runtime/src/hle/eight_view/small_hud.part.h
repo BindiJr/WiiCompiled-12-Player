@@ -7,10 +7,9 @@
 //   - The shapes are the game's own one-player place pictures (tt_position_no_st_64x64_01..12) and digits cut from them,
 //     read from the player's disc at run time; nothing of the game's is in the repo. The finish is painted by
 //     race_hud_paint.part.h at the size each has on this window, as the HUD is built, on several threads.
-//   - Each piece is three panes, so each can be moved, scaled and faded alone: its shadow, its shade (grey, times the
-//     player's or team's own HUD colour) and its light (highlights, rim, side and outline). A fourth is the place's white
-//     ghost. They hang on the game's panes, so they slide, spin, flash, fade and pause with them; the game's own pictures
-//     are hidden.
+//   - Each piece is one pane, its shadow in it; the place's shadow is another, and a third its white ghost. One picture
+//     serves every player: its material mixes it from the player's or team's three colours (kTones). They hang on the game's
+//     panes, so they slide, spin, flash, fade and pause with them; the game's own pictures are hidden.
 //   - Which number to show is read from the picture the game has set (its texels compared once with the disc's), so it
 //     changes when the game's does, in the language the game shows.
 //   - Where: the control's root pane is moved for its own draw and put back after it.
@@ -191,11 +190,13 @@ bool LoadPlaces(uint32_t position) {
 // ---- the painted pieces ----
 constexpr uint32_t kPiecePlace = 1, kPieceCount = 2, kPieceFrame = 3, kPieceDigit = 4, kPieceLap = 16; // + laps, + 128 with the word
 constexpr uint32_t kPlusOneTile = 6, kMinusOneTile = 7; // of kPieceCount, after 0-5
-// One piece at one size: an IA8 texture with its shadow, its shade and its light one above the other.
+// One piece at one size: an RGBA8 texture of how each pixel is mixed (race_hud_paint.part.h's Tile). The place's is two, one
+// above the other: its shadow, and the number without it. The others have theirs in it.
+constexpr int kShadow = 0, kInk = 1; // the place's layers
 struct Piece {
     uint32_t kind = 0, n = 0;
     int px = 0;                          // its height on screen
-    int w = 0, h = 0;                    // a layer's size
+    int w = 0, h = 0, layers = 1;        // a layer's size, and how many
     int inkX = 0, inkY = 0, inkW = 0, inkH = 0; // the piece in it, to its outline
     uint32_t texW = 0, texH = 0, image = 0;     // guest texels (0 until put there this race)
     bool used = false;                   // this race
@@ -220,18 +221,20 @@ bool TakeArena(CpuContext* ctx, uint32_t bytes, uint32_t& arena) {
     return false;
 }
 void Encode(const Tile& t, Piece& p) {
-    p.w = t.w, p.h = t.h, p.inkX = t.inkX, p.inkY = t.inkY, p.inkW = t.inkW, p.inkH = t.inkH;
-    p.texW = (static_cast<uint32_t>(t.w) + 3u) & ~3u, p.texH = (3u * static_cast<uint32_t>(t.h) + 3u) & ~3u;
-    p.texels.assign(size_t(p.texW) * p.texH * 2, 0);
+    p.w = t.w, p.h = t.h, p.inkX = t.inkX, p.inkY = t.inkY, p.inkW = t.inkW, p.inkH = t.inkH, p.layers = p.kind == kPiecePlace ? 2 : 1;
+    p.texW = (static_cast<uint32_t>(t.w) + 3u) & ~3u, p.texH = (static_cast<uint32_t>(p.layers * t.h) + 3u) & ~3u;
+    p.texels.assign(size_t(p.texW) * p.texH * 4, 0);
     const auto b = [](float f) { return static_cast<uint8_t>(std::lround(std::clamp(f, 0.0f, 1.0f) * 255.0f)); };
-    for (uint32_t layer = 0; layer < 3; ++layer)
+    for (uint32_t layer = 0; layer < static_cast<uint32_t>(p.layers); ++layer)
         for (uint32_t y = 0; y < static_cast<uint32_t>(t.h); ++y)
             for (uint32_t x = 0; x < static_cast<uint32_t>(t.w); ++x) {
                 const size_t o = size_t(y) * size_t(t.w) + x;
+                const float under = p.layers == 1 || layer == kShadow ? t.shadow[o] : 0.0f, ink = p.layers == 1 || layer == kInk ? t.cover[o] : 0.0f;
+                const float alpha = ink + under * (1.0f - ink);
                 const uint32_t Y = y + layer * static_cast<uint32_t>(t.h);
-                const size_t at = ((size_t(Y / 4) * (p.texW / 4) + x / 4) * 16 + (Y % 4) * 4 + x % 4) * 2;
-                p.texels[at] = b(layer == 0 ? t.shadow[o] : layer == 1 ? t.shadeA[o] : t.lightA[o]);
-                p.texels[at + 1] = b(layer == 0 ? 0.0f : layer == 1 ? t.shade[o] : t.light[o]);
+                const size_t tile = (size_t(Y / 4) * (p.texW / 4) + x / 4) * 64, in = ((Y % 4) * 4 + x % 4) * 2;
+                p.texels[tile + in] = b(alpha), p.texels[tile + in + 1] = b(t.lit[o]);
+                p.texels[tile + 32 + in] = b(t.rim[o]), p.texels[tile + 32 + in + 1] = b(alpha > 0.0f ? t.level[o] * ink / alpha : 0.0f);
             }
 }
 // The lap counter: "1/3", with the word before it at 0.74 of its height, its top 0.22 down.
@@ -295,16 +298,11 @@ const Piece* Find(uint32_t kind, uint32_t n, int px) {
 // ---- the panes ----
 constexpr const char* kName = "small_hud";
 constexpr uint8_t kPassesAlpha = 0x02; // nw4r::lyt::Pane's flag: its alpha is its children's too
-constexpr uint32_t kShadow = 0, kShade = 1, kLight = 2, kLayers = 3;
-struct Layers {
-    std::array<uint32_t, kLayers> pane{};
-};
-// How one layer is drawn off its place: about the piece's middle, in the parent's units.
+// How a pane is drawn off its place: about the piece's middle, in the parent's units.
 struct Motion {
     float sx = 1.0f, sy = 1.0f, dx = 0.0f, dy = 0.0f, alpha = 1.0f;
 };
-using Motions = std::array<Motion, kLayers>;
-enum Element : uint32_t { kPlace, kGhost, kLap, kFrameNext, kFrameCurr, kCount, kPop, kTime, kElements = kTime + 9 };
+enum Element : uint32_t { kPlace, kPlaceShadow, kGhost, kLap, kFrameNext, kFrameCurr, kCount, kPop, kTime, kElements = kTime + 9 };
 struct Change { // a number and when it last changed, in race frames
     int32_t now = -1, before = -1;
     uint32_t at = 0;
@@ -312,7 +310,7 @@ struct Change { // a number and when it last changed, in race frames
 };
 struct Screen {
     uint32_t place = 0, lap = 0, item = 0, time = 0; // the controls
-    std::array<Layers, kElements> panes{};
+    std::array<uint32_t, kElements> panes{};
     uint32_t coins = 0;                  // the stack's own pane, over the coins' (their shadow)
     Change placeWas, lapWas, countWas;
 };
@@ -369,58 +367,144 @@ void Show(uint32_t pane, bool shown) {
     Pane p(pane);
     p.Flags().Set(static_cast<uint8_t>(shown ? p.Flags().Get() | Pane::kFlagVisible : p.Flags().Get() & ~Pane::kFlagVisible));
 }
-void Hide(Layers& layers) {
-    for (const uint32_t p : layers.pane)
-        if (p != 0 && HasName(p)) Show(p, false);
+void Hide(uint32_t pane) {
+    if (pane != 0 && HasName(pane)) Show(pane, false);
 }
-// Shows `piece` on three panes hung on `parent` (made from `source`), its top left corner (without the shadow) at (x, y)
-// in the parent's units, `ux` by `uy` of them a pixel.
-bool Put(CpuContext* ctx, uint32_t ctrl, uint32_t parent, uint32_t source, Layers& layers, const Piece& piece, float x, float y, float ux, float uy,
-         uint32_t colour, uint8_t alpha, bool shown, const Motions& motions = {}) {
-    for (uint32_t& p : layers.pane) {
-        if (p != 0 && (Memory::Read32(p + 0x0C) != parent || !HasName(p))) p = 0; // (its layout gone)
-        if (p == 0) p = twist_coins::MakePicture(ctx, ctrl, parent, source, piece.image, piece.texW, piece.texH, 3 /*IA8*/, kName, false);
-        if (p == 0) return false;
+
+// ---- the colours ----
+struct Rgb {
+    uint8_t r = 0, g = 0, b = 0;
+};
+// What a piece's pixels are mixed from. `add` is laid over all of it: with the others black, one flat colour in its shape.
+struct Tone {
+    Rgb deep, lit, rim, add;
+};
+constexpr Rgb kWhite{255, 255, 255};
+constexpr Tone Flat(Rgb c) { return {{}, {}, {}, c}; }
+// Each player's (and each team's) shaded and lit colour and its light end. The lit one is as bright as the game's own solid
+// numbers and words, and each has a shade that stays its own hue: one colour times grey made yellow olive and every one
+// darker than the game's. The rim is the light end, most of half way on to white.
+constexpr Rgb RimOf(Rgb light) {
+    const auto up = [](uint8_t v) { return static_cast<uint8_t>(v + (255 - v) * 45 / 100); };
+    return {up(light.r), up(light.g), up(light.b)};
+}
+constexpr Tone Toned(Rgb deep, Rgb lit, Rgb light) { return {deep, lit, RimOf(light), {}}; }
+constexpr Tone kTones[] = {
+    Toned({209, 154, 30}, {255, 235, 61}, {255, 250, 120}),   // 1 yellow
+    Toned({41, 144, 219}, {55, 185, 252}, {150, 230, 255}),   // 2 blue
+    Toned({207, 57, 116}, {253, 78, 141}, {255, 175, 195}),   // 3 pink
+    Toned({40, 176, 69}, {57, 214, 84}, {160, 250, 165}),     // 4 green
+    Toned({133, 84, 215}, {170, 112, 255}, {212, 178, 255}),  // 5 purple
+    Toned({213, 120, 44}, {255, 170, 66}, {255, 208, 130}),   // 6 orange
+    Toned({24, 162, 150}, {34, 204, 178}, {140, 240, 222}),   // 7 teal
+    Toned({209, 106, 169}, {255, 143, 202}, {255, 190, 226}), // 8 light pink
+    Toned({156, 92, 47}, {184, 118, 63}, {224, 180, 132}),    // 9 brown
+    Toned({128, 188, 47}, {181, 234, 63}, {222, 255, 150}),   // 10 lime
+    Toned({174, 174, 182}, {212, 212, 218}, {255, 255, 255}), // 11 white
+    Toned({101, 103, 119}, {123, 125, 141}, {190, 192, 208}), // 12 black
+    Toned({197, 40, 39}, {240, 57, 55}, {255, 160, 150}),     // the red team
+    Toned({41, 109, 214}, {56, 142, 251}, {150, 205, 255}),   // the blue team
+};
+static_assert(std::size(kTones) == kColouredPlayers + 2);
+// By who it is, not by what the game's panes hold: a team's colour, or the player's own number's (in sudden death too).
+const Tone& ToneOf(uint32_t owner) {
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    const int32_t racer = ScreenRacerAt(owner);
+    if (racedata.Valid() && racer >= 0 && racer < static_cast<int32_t>(mkw::kRacerCount)) {
+        if (const uint32_t team = racedata.Race().Player(static_cast<uint32_t>(racer)).Team().Get(); team < 2) return kTones[kColouredPlayers + team];
     }
+    return kTones[front_end::OwnNumber(owner) % kColouredPlayers];
+}
+// The material: three stages in place of the layout's own two colours. The texture's red goes from the shaded colour to the
+// lit one, its green from there to the rim's, its blue is the level, its alpha the cover.
+constexpr uint32_t kMatTevColours = 0x10, kMatTevK = 0x28, kMatCounts = 0x38; // nw4r::lyt::Material (SetupGX 80081210)
+bool SetStages(CpuContext* ctx, uint32_t mat) {
+    const uint32_t gx = Memory::Read32(mat + twist_coins::kMatGxMem);
+    constexpr uint32_t kMap = 28, kGen = 4, kStages = 3; // bytes: the texture's (kept), its coordinates', 16 a stage
+    const uint32_t to = twist_coins::LytAlloc(ctx, kMap + kGen + kStages * 16);
+    if (to == 0) return false;
+    twist_coins::Copy(to, gx, kMap);
+    Memory::Write32(to + kMap, 0x01043C00u); // GX_TG_MTX2x4 from the vertex's, as they are
+    // a, b, c, d: (1 - c) a + c b + d. Colours: C0 2, C1 4, C2 6, the last stage 0, the texture 8, K 14, none 15. Alphas: the
+    // last stage 0, the texture 4, the vertex 5, none 7.
+    struct Stage {
+        uint8_t swap, a, b, c, d, aa, ab, ac, ad;
+    };
+    constexpr Stage kStage[kStages] = {
+        {1, 2, 4, 8, 15, 7, 4, 5, 7}, // shaded to lit by red
+        {2, 0, 6, 8, 15, 7, 7, 7, 0}, // to the rim by green
+        {3, 15, 0, 8, 14, 7, 7, 7, 0} // times blue, and `add`
+    };
+    for (uint32_t i = 0; i < kStages; ++i) {
+        const Stage& s = kStage[i];
+        const uint8_t bytes[16] = {0, 4 /*GX_COLOR0A0*/, 0, static_cast<uint8_t>(s.swap << 3), static_cast<uint8_t>(s.a | s.b << 4), static_cast<uint8_t>(s.c | s.d << 4), 0,
+                                   1 | 12 << 3 /*clamped; K0*/, static_cast<uint8_t>(s.aa | s.ab << 4), static_cast<uint8_t>(s.ac | s.ad << 4), 0, 1 | 28 << 3 /*K0's alpha*/, 0, 0, 0, 0};
+        for (uint32_t b = 0; b < 16; ++b) Memory::Write8(to + kMap + kGen + i * 16 + b, bytes[b]);
+    }
+    Memory::Write32(mat + twist_coins::kMatGxMem, to);
+    for (const uint32_t at : {kMatCounts, kMatCounts + 4}) Memory::Write32(mat + at, 1u << 28 | 1u << 20 | kStages << 9); // textures, coordinates, stages
+    return true;
+}
+void SetTone(uint32_t pane, const Tone& tone) {
+    const uint32_t mat = Memory::Read32(pane + 0x28);
+    const Rgb regs[3] = {tone.deep, tone.lit, tone.rim};
+    for (uint32_t i = 0; i < 3; ++i) {
+        const uint16_t c[4] = {regs[i].r, regs[i].g, regs[i].b, 255};
+        for (uint32_t k = 0; k < 4; ++k) Memory::Write16(mat + kMatTevColours + i * 8 + k * 2, c[k]);
+    }
+    Memory::Write32(mat + kMatTevK, uint32_t(tone.add.r) << 24 | uint32_t(tone.add.g) << 16 | uint32_t(tone.add.b) << 8 | 255u);
+}
+// A pane of ours on `parent`, made from `source`; 0 when it can't be.
+uint32_t MakeOurs(CpuContext* ctx, uint32_t ctrl, uint32_t parent, uint32_t source, const Piece& piece) {
+    const uint32_t p = twist_coins::MakePicture(ctx, ctrl, parent, source, piece.image, piece.texW, piece.texH, 6 /*RGBA8*/, kName, false);
+    return p != 0 && SetStages(ctx, Memory::Read32(p + 0x28)) ? p : 0u;
+}
+// Which picture `pane` shows, and which of its layers.
+void SetPicture(uint32_t pane, const Piece& piece, int layer) {
+    const uint32_t gx = Memory::Read32(Memory::Read32(pane + 0x28) + twist_coins::kMatGxMem);
+    if (Memory::Read32(gx) != piece.image) {
+        Memory::Write32(gx + 0x00, piece.image);
+        Memory::Write16(gx + 0x08, static_cast<uint16_t>(piece.texW));
+        Memory::Write16(gx + 0x0A, static_cast<uint16_t>(piece.texH));
+    }
+    const float u1 = static_cast<float>(piece.w) / static_cast<float>(piece.texW), v = static_cast<float>(piece.h) / static_cast<float>(piece.texH);
+    const float v0 = static_cast<float>(layer) * v, v1 = v0 + v;
+    const float uv[8] = {0.0f, v0, u1, v0, 0.0f, v1, u1, v1};
+    const uint32_t tc = Memory::Read32(pane + twist_coins::kPicTexCoords + 4);
+    for (uint32_t i = 0; i < 8; ++i) Memory::WriteFloat32(tc + i * 4, uv[i]);
+}
+constexpr uint32_t kCorner = 0xFFFFFEFFu; // (just off white, so the layout always sends the corners' alpha to the material)
+
+// Shows `piece` (`layer` of it) on a pane hung on `parent` (made from `source`), its top left corner (without the shadow) at
+// (x, y) in the parent's units, `ux` by `uy` of them a pixel.
+bool Put(CpuContext* ctx, uint32_t ctrl, uint32_t parent, uint32_t source, uint32_t& pane, const Piece& piece, int layer, float x, float y, float ux, float uy,
+         const Tone& tone, uint8_t alpha, bool shown, const Motion& m = {}) {
+    if (pane != 0 && (Memory::Read32(pane + 0x0C) != parent || !HasName(pane))) pane = 0; // (its layout gone)
+    if (pane == 0) pane = MakeOurs(ctx, ctrl, parent, source, piece);
+    if (pane == 0) return false;
+    shown = shown && m.alpha > 0.0f;
+    Show(pane, shown);
+    if (!shown) return true;
     const float inkX = x + 0.5f * static_cast<float>(piece.inkW) * ux, inkY = y - 0.5f * static_cast<float>(piece.inkH) * uy; // the piece's middle
     const float offX = 0.5f * static_cast<float>(piece.w) - static_cast<float>(piece.inkX) - 0.5f * static_cast<float>(piece.inkW);
     const float offY = 0.5f * static_cast<float>(piece.h) - static_cast<float>(piece.inkY) - 0.5f * static_cast<float>(piece.inkH);
     // (The layout works the drawn alpha out again after this: a parent that doesn't pass its own on has it copied.)
     const float own = (Pane(parent).Flags().Get() & kPassesAlpha) != 0 ? 255.0f : static_cast<float>(Pane(parent).Alpha().Get());
-    for (uint32_t layer = 0; layer < kLayers; ++layer) {
-        const uint32_t pane = layers.pane[layer];
-        const Motion& m = motions[layer];
-        Show(pane, shown && m.alpha > 0.0f);
-        if (!shown) continue;
-        Pane p(pane);
-        const uint32_t gx = Memory::Read32(Memory::Read32(pane + 0x28) + twist_coins::kMatGxMem);
-        if (IsGuestPointer(gx) && Memory::Read32(gx) != piece.image) {
-            Memory::Write32(gx + 0x00, piece.image);
-            Memory::Write16(gx + 0x08, static_cast<uint16_t>(piece.texW));
-            Memory::Write16(gx + 0x0A, static_cast<uint16_t>(piece.texH));
-        }
-        for (uint32_t i = 0; i < 4; ++i) Memory::Write32(pane + twist_coins::kPicVtxColours + i * 4, layer == kShade ? colour | 0xFFu : 0xFFFFFFFFu);
-        p.Width().Set(static_cast<float>(piece.w) * ux);
-        p.Height().Set(static_cast<float>(piece.h) * uy);
-        p.TransX().Set(inkX + m.dx + offX * ux * m.sx);
-        p.TransY().Set(inkY + m.dy - offY * uy * m.sy);
-        p.ScaleX().Set(m.sx);
-        p.ScaleY().Set(m.sy);
-        p.Alpha().Set(static_cast<uint8_t>(std::lround(std::clamp(own * m.alpha, 0.0f, 255.0f))));
-        Memory::Write8(pane + twist_digits::kGlbAlpha, static_cast<uint8_t>(std::lround(static_cast<float>(alpha) * std::clamp(m.alpha, 0.0f, 1.0f))));
-        const float u1 = static_cast<float>(piece.w) / static_cast<float>(piece.texW), v = static_cast<float>(piece.h) / static_cast<float>(piece.texH);
-        const float v0 = static_cast<float>(layer) * v, v1 = v0 + v;
-        const float uv[8] = {0.0f, v0, u1, v0, 0.0f, v1, u1, v1};
-        const uint32_t tc = Memory::Read32(pane + twist_coins::kPicTexCoords + 4);
-        for (uint32_t i = 0; i < 8; ++i) Memory::WriteFloat32(tc + i * 4, uv[i]);
-    }
+    SetPicture(pane, piece, layer);
+    SetTone(pane, tone);
+    for (uint32_t i = 0; i < 4; ++i) Memory::Write32(pane + twist_coins::kPicVtxColours + i * 4, kCorner);
+    Pane p(pane);
+    p.Width().Set(static_cast<float>(piece.w) * ux);
+    p.Height().Set(static_cast<float>(piece.h) * uy);
+    p.TransX().Set(inkX + m.dx + offX * ux * m.sx);
+    p.TransY().Set(inkY + m.dy - offY * uy * m.sy);
+    p.ScaleX().Set(m.sx);
+    p.ScaleY().Set(m.sy);
+    p.Alpha().Set(static_cast<uint8_t>(std::lround(std::clamp(own * m.alpha, 0.0f, 255.0f))));
+    Memory::Write8(pane + twist_digits::kGlbAlpha, static_cast<uint8_t>(std::lround(static_cast<float>(alpha) * std::clamp(m.alpha, 0.0f, 1.0f))));
     return true;
 }
-Motions Scaled(float k) {
-    Motions m;
-    for (Motion& l : m) l.sx = l.sy = k;
-    return m;
-}
+Motion Scaled(float k) { return {k, k}; }
 // The game's own picture `pane`, not drawn while ours is: by its corners' alpha when ours hang on it, else by no width for
 // this draw (drawn clear, the lap's slash and total still filled the depth ours are tested against; hidden by its flag,
 // the timer's digits stopped changing).
@@ -433,19 +517,6 @@ void SetClear(uint32_t pane, bool clear, bool holdsOurs) {
         Pane(pane).ScaleX().Set(0.0f);
     }
 }
-// The player's colour: the top of the game's gradient on its own numbers (the bottom is that plus a lot of light). The
-// twelfth player's is a near-black grey: lifted, or its number is black on black.
-uint32_t Colour(uint32_t pane) {
-    const uint32_t v = Memory::Read32(pane + twist_coins::kPicVtxColours);
-    float c[3] = {static_cast<float>(v >> 24), static_cast<float>((v >> 16) & 255), static_cast<float>((v >> 8) & 255)};
-    const float most = std::max({c[0], c[1], c[2], 1.0f});
-    constexpr float kLeast = 150.0f;
-    const float k = most < kLeast ? kLeast / most : 1.0f;
-    uint32_t out = 0;
-    for (const float f : c) out = out << 8 | static_cast<uint32_t>(std::lround(std::min(255.0f, f * k)));
-    return out << 8;
-}
-
 // ---- where they go ----
 // Pixels of the window (both displays' halves side by side when a race has two), y down. The same on every screen: the item
 // box top left, the place bottom left over the lap, the coins and their count bottom right, one margin all round.
@@ -583,27 +654,21 @@ void DrawPlace(CpuContext* ctx, uint32_t owner) {
         const float w = static_cast<float>(piece->inkW) * k, h = static_cast<float>(piece->inkH) * k;
         const float left = at.x + static_cast<float>(at.margin), top = at.PlaceTop();
         MoveTo(s.place, null, canvas, left + 0.5f * w, top + 0.5f * h, 1.0f);
-        const uint32_t colour = Colour(digit);
-        ok = Put(ctx, s.place, position, position, s.panes[kPlace], *piece, -0.5f * w, 0.5f * h, k, k, colour, Memory::Read8(position + twist_digits::kGlbAlpha),
-                 twist_digits::ChainVisible(position));
+        const Tone& tone = ToneOf(owner);
+        const uint8_t alpha = Memory::Read8(position + twist_digits::kGlbAlpha);
+        const bool shown = twist_digits::ChainVisible(position);
+        ok = Put(ctx, s.place, position, position, s.panes[kPlaceShadow], *piece, kShadow, -0.5f * w, 0.5f * h, k, k, tone, alpha, shown) &&
+             Put(ctx, s.place, position, position, s.panes[kPlace], *piece, kInk, -0.5f * w, 0.5f * h, k, k, tone, alpha, shown);
         g_taken[owner].place = Share(at, left, top, w, h), g_taken[owner].on = true;
-        // The game's flash when a place is won or lost: a white ghost of the number, growing and fading. Its white is its
-        // material's colours, so ours takes them, on the shade alone.
+        // The game's flash when a place is won or lost: a white ghost of the number, growing and fading.
         if (ok && flash != 0) {
-            const uint8_t a = Pane(flash).Alpha().Get();
-            Layers& ghost = s.panes[kGhost];
-            Motions only;
-            only[kShadow].alpha = only[kLight].alpha = 0.0f, only[kShade].alpha = 0.6f; // (the game's ghost is see-through inside its edge)
-            if (a == 0) {
-                Hide(ghost);
-            } else if (Put(ctx, s.place, flash, flash, ghost, *piece, -0.5f * w, 0.5f * h, k, k, Memory::Read32(flash + twist_coins::kPicVtxColours),
-                           Memory::Read8(flash + twist_digits::kGlbAlpha), twist_digits::ChainVisible(flash), only)) {
-                const uint32_t from = Memory::Read32(flash + 0x28), to = Memory::Read32(ghost.pane[kShade] + 0x28);
-                if (IsGuestPointer(from) && IsGuestPointer(to)) twist_coins::Copy(to + twist_digits::kMatColours, from + twist_digits::kMatColours, twist_digits::kMatColoursSize);
-            }
+            Motion ghost;
+            ghost.alpha = Pane(flash).Alpha().Get() != 0 ? 0.6f : 0.0f; // (the game's is see-through inside its edge)
+            Put(ctx, s.place, flash, flash, s.panes[kGhost], *piece, kInk, -0.5f * w, 0.5f * h, k, k, Flat(kWhite), Memory::Read8(flash + twist_digits::kGlbAlpha),
+                twist_digits::ChainVisible(flash), ghost);
         }
     }
-    if (!ok) Hide(s.panes[kPlace]), Hide(s.panes[kGhost]);
+    if (!ok) Hide(s.panes[kPlaceShadow]), Hide(s.panes[kPlace]), Hide(s.panes[kGhost]);
     for (const uint32_t p : {position, shadow, flash})
         if (p != 0 && KindOf(p) == PaneKind::Picture) SetClear(p, ok, p != shadow);
 }
@@ -622,7 +687,7 @@ void DrawLap(CpuContext* ctx, uint32_t owner) {
             const float k = static_cast<float>(at.lap) / static_cast<float>(piece->px);
             const float left = at.x + static_cast<float>(at.margin), top = at.y + at.h - static_cast<float>(at.margin + at.lap);
             MoveTo(s.lap, digit, canvas, left, top, 1.0f);
-            ok = Put(ctx, s.lap, digit, digit, s.panes[kLap], *piece, 0.0f, 0.0f, k, k, Colour(digit), Memory::Read8(digit + twist_digits::kGlbAlpha),
+            ok = Put(ctx, s.lap, digit, digit, s.panes[kLap], *piece, 0, 0.0f, 0.0f, k, k, ToneOf(owner), Memory::Read8(digit + twist_digits::kGlbAlpha),
                      twist_digits::ChainVisible(digit), Scaled(Bounce(s.lapWas)));
             g_taken[owner].lap = Share(at, left, top, static_cast<float>(piece->inkW) * k, static_cast<float>(piece->inkH) * k);
         }
@@ -649,11 +714,10 @@ void DrawFrame(CpuContext* ctx, uint32_t owner) {
         const uint32_t box = g != 0 ? FindChildPane(g, glass) : 0u;
         if (box == 0 || KindOf(box) != PaneKind::Picture) continue;
         const float u = kGlass / static_cast<float>(piece->inkH);
-        Put(ctx, s.item, box, digit, s.panes[element], *piece, -0.5f * kGlass, kGlassY + 0.5f * kGlass, u, u, Colour(digit), Memory::Read8(box + twist_digits::kGlbAlpha),
+        Put(ctx, s.item, box, digit, s.panes[element], *piece, 0, -0.5f * kGlass, kGlassY + 0.5f * kGlass, u, u, ToneOf(owner), Memory::Read8(box + twist_digits::kGlbAlpha),
             twist_digits::ChainVisible(box));
         // (In front of the glass, or the two flicker into each other as the window rolls to the next item.)
-        for (const uint32_t p : s.panes[element].pane)
-            if (p != 0) Memory::WriteFloat32(p + kPaneZ, 3.0f);
+        if (s.panes[element] != 0) Memory::WriteFloat32(s.panes[element] + kPaneZ, 3.0f);
     }
 }
 // One player's race timer, top right: "0:13.130", its first 0 left out.
@@ -686,7 +750,7 @@ void DrawTime(CpuContext* ctx, uint32_t owner) {
             const float x = i == 0 ? -w : std::round(right - room + 0.5f * (room - w) + 0.04f * h);
             const float top = sign ? h - static_cast<float>(p.inkH) : 0.0f;
             const bool shown = twist_digits::ChainVisible(null) && !(i == 8 && p.n == 0);
-            Put(ctx, s.time, null, digit, s.panes[kTime + i], p, x, -top, 1.0f, 1.0f, Colour(digit), Memory::Read8(null + twist_digits::kGlbAlpha), shown);
+            Put(ctx, s.time, null, digit, s.panes[kTime + i], p, 0, x, -top, 1.0f, 1.0f, ToneOf(owner), Memory::Read8(null + twist_digits::kGlbAlpha), shown);
             right -= i == 0 ? std::round(0.66f * h) : room;
         }
     } else {
@@ -755,16 +819,16 @@ bool ShowCount(CpuContext* ctx, uint32_t ctrl, uint32_t text, uint32_t tile, siz
     const float margin = static_cast<float>(at.margin), right = at.x + at.w - margin, bottom = at.y + at.h - margin;
     const float column = right - std::round(0.5f * std::max(static_cast<float>(five->inkW), static_cast<float>(at.stack)));
     const float stackTop = bottom - static_cast<float>(at.count) - std::round(0.03f * static_cast<float>(at.place));
-    const uint32_t colour = Colour(digit);
+    const Tone& tone = ToneOf(owner);
     if (pop) {
         // Its middle a little over the highest stack. It grows and fades as the game's text does, but stays there: the
         // game's rises through the coins.
         const float w = static_cast<float>(piece->inkW), h = static_cast<float>(piece->inkH);
         const float x = std::min(column, right - 0.5f * w), y = stackTop - static_cast<float>(at.stack) - 0.55f * h - 0.06f * static_cast<float>(at.place);
         Move(ctrl, l.x0 + x * l.ux, l.y0 - y * l.uy, l.ux, l.uy);
-        Motions motions = Scaled(Pane(text).ScaleY().Get());
-        for (Motion& m : motions) m.alpha = static_cast<float>(Pane(text).Alpha().Get()) / 255.0f;
-        if (!Put(ctx, ctrl, root, digit, s.panes[kPop], *piece, -0.5f * w, 0.5f * h, 1.0f, 1.0f, colour, 255, twist_digits::ChainVisible(text), motions)) return false;
+        Motion motion = Scaled(Pane(text).ScaleY().Get());
+        motion.alpha = static_cast<float>(Pane(text).Alpha().Get()) / 255.0f;
+        if (!Put(ctx, ctrl, root, digit, s.panes[kPop], *piece, 0, -0.5f * w, 0.5f * h, 1.0f, 1.0f, tone, 255, twist_digits::ChainVisible(text), motion)) return false;
     } else {
         Note(s.countWas, static_cast<int32_t>(tile));
         const float bounce = Bounce(s.countWas);
@@ -778,7 +842,7 @@ bool ShowCount(CpuContext* ctx, uint32_t ctrl, uint32_t text, uint32_t tile, siz
         Move(ctrl, l.x0 + mid * l.ux + slideX - n.TransX().Get() * k * l.ux, l.y0 - y * l.uy + slideY - n.TransY().Get() * k * l.uy, k * l.ux, k * l.uy);
         const float w = static_cast<float>(piece->inkW), u = static_cast<float>(at.count) / static_cast<float>(piece->px) / k;
         const uint8_t alpha = Memory::Read8(null + twist_digits::kGlbAlpha);
-        if (!Put(ctx, ctrl, null, digit, s.panes[kCount], *piece, -0.5f * w * u, 0.0f, u, u, colour, alpha, twist_digits::ChainVisible(text), Scaled(bounce))) return false;
+        if (!Put(ctx, ctrl, null, digit, s.panes[kCount], *piece, 0, -0.5f * w * u, 0.0f, u, u, tone, alpha, twist_digits::ChainVisible(text), Scaled(bounce))) return false;
         DrawCoins(ctx, ctrl, null, s, tile, k, stackTop - y, bounce);
         const float wide = 2.0f * (right - column), tall = tile == 0 ? static_cast<float>(at.count) : bottom - stackTop + static_cast<float>(at.stack);
         g_taken[owner].count = Share(at, right - wide, bottom - tall, wide, tall);
