@@ -174,6 +174,7 @@ enum class Lettering {
     kOutlined, // black between the letters and their side everywhere
     kEdged,    // 1st: the side touches the letter, but its light edge is unbroken
     kWord,     // LAP, TOUR, VUELTA: small, bright all over, a shade a row
+    kClock,    // the clock's digits: black all round each face, their sides one dull shade; faces as thin as two texels
 };
 Traced Trace(const Picture& picture, Lettering how) {
     const Art& a = picture.art;
@@ -190,10 +191,32 @@ Traced Trace(const Picture& picture, Lettering how) {
             for (int x = 0; x < a.w; ++x) most = std::max(most, a.L(x, y));
             for (int x = 0; x < a.w; ++x) texels[size_t(y) * size_t(a.w) + size_t(x)] /= most;
         }
+    if (how == Lettering::kClock) // (how much of a texel is inside: by the brightest beside it)
+        for (int y = 0; y < a.h; ++y)
+            for (int x = 0; x < a.w; ++x) {
+                float most = 0.3f;
+                for (int j = std::max(0, y - 1); j <= std::min(a.h - 1, y + 1); ++j)
+                    for (int i = std::max(0, x - 1); i <= std::min(a.w - 1, x + 1); ++i) most = std::max(most, a.L(i, j));
+                texels[size_t(y) * size_t(a.w) + size_t(x)] /= most;
+            }
     std::vector<float> light = Enlarge(texels, a.w, a.h, kPad);
     for (size_t i = 0; i < light.size(); ++i)
         if (t.solid[i] == 0) light[i] = 0.0f;
     Mask& face = t.face;
+    if (how == Lettering::kClock) {
+        // A face's shading goes up to white somewhere, a side's never does.
+        const std::vector<float> as = Enlarge(a.l, a.w, a.h, kPad);
+        face = Over(light, 0.5f);
+        for (const Part& p : PartsOf(face, w, h)) {
+            const auto white = std::count_if(p.at.begin(), p.at.end(), [&](int k) { return as[size_t(k)] > 0.72f; });
+            if (static_cast<float>(white) < 3.0f * kTexel)
+                for (const int k : p.at) face[size_t(k)] = 0;
+        }
+        std::vector<float> smooth(face.begin(), face.end());
+        Blur(smooth, w, h, 0.3f * kUp, 0.3f * kUp);
+        face = Over(smooth, 0.5f);
+        return t;
+    }
     if (how == Lettering::kOutlined) {
         const Mask bright = Over(light, 0.6f), some = Over(light, 0.115f);
         face.assign(light.size(), 0);
@@ -357,6 +380,58 @@ Loop Tidy(Loop p, float high) {
     }
     return p;
 }
+// A border whose sides all run level, upright or half way between (the clock's digits): which of the eight ways each stretch
+// goes, a line through each, and the corners where they cross.
+Loop Eighths(const Loop& p) {
+    const size_t n = p.size(), r = kUp + 1;
+    if (n < 8 * r) return p;
+    std::vector<int> way(n);
+    for (size_t i = 0; i < n; ++i) {
+        const Point d = p[(i + r) % n] - p[(i + n - r) % n];
+        way[i] = static_cast<int>(std::lround(std::atan2(d.y, d.x) / 0.785398f) + 8) % 8;
+    }
+    struct Side {
+        int way;
+        size_t from, count;
+    };
+    std::vector<Side> sides;
+    size_t first = 0;
+    while (first < n && way[first] == way[(first + n - 1) % n]) ++first;
+    for (size_t k = 0; k < n; ++k) {
+        const size_t i = (first + k) % n;
+        if (sides.empty() || sides.back().way != way[i]) sides.push_back({way[i], first + k, 0});
+        ++sides.back().count;
+    }
+    // Stretches too short to be a side go, and what they parted is one again.
+    std::erase_if(sides, [](const Side& s) { return s.count < static_cast<size_t>(kUp / 2 + 1); });
+    for (size_t k = 0; k + 1 < sides.size();)
+        if (sides[k].way == sides[k + 1].way) sides[k].count = sides[k + 1].from + sides[k + 1].count - sides[k].from, sides.erase(sides.begin() + static_cast<std::ptrdiff_t>(k) + 1);
+        else ++k;
+    if (sides.size() > 3 && sides.front().way == sides.back().way) sides.front().count += first + n - sides.back().from, sides.front().from = sides.back().from, sides.pop_back();
+    if (sides.size() < 3) return p;
+    const auto line = [&](const Side& s) { // its middle (the ends are rounded) and its way
+        const size_t cut = s.count / 5;
+        Point c;
+        for (size_t i = cut; i < s.count - cut; ++i) c = c + p[(s.from + i) % n];
+        const float a = static_cast<float>(s.way) * 0.785398f;
+        return std::pair{c * (1.0f / static_cast<float>(s.count - 2 * cut)), Point{std::cos(a), std::sin(a)}};
+    };
+    // (A square corner's rounding isn't a side either.)
+    for (size_t k = 0; k < sides.size() && sides.size() > 4;) {
+        const int before = sides[(k + sides.size() - 1) % sides.size()].way, after = sides[(k + 1) % sides.size()].way;
+        const bool corner = sides[k].way % 2 == 1 && before % 2 == 0 && after % 2 == 0 && (after - before) % 4 != 0;
+        if (corner && sides[k].count < static_cast<size_t>(2 * kUp + kUp / 2)) sides.erase(sides.begin() + static_cast<std::ptrdiff_t>(k));
+        else ++k;
+    }
+    Loop out;
+    for (size_t k = 0; k < sides.size(); ++k) {
+        const auto [c1, u1] = line(sides[(k + sides.size() - 1) % sides.size()]);
+        const auto [c2, u2] = line(sides[k]);
+        const std::optional<Point> x = Meet(c1, u1, c2, u2);
+        out.push_back(x ? *x : p[sides[k].from % n]);
+    }
+    return out;
+}
 // A curved letter's border: its corners stay, what lies between them runs smoothly.
 Loop Curve(const Loop& p) {
     const Loop c = Corners(p, 0.8f * kUp);
@@ -484,8 +559,9 @@ Letters Moved(Letters l, Point by, float scale) {
     return l;
 }
 // The number in a picture as polygons. Where that isn't the shape in the picture (`holes` are how many it must have) its
-// border as it is.
-Letters FitNumber(const Traced& t, size_t holes) {
+// border as it is. `clock`: its sides are level,
+// upright or half way between. `corner`: where in the picture its corner was.
+Letters FitNumber(const Traced& t, size_t holes, bool clock = false, Point* corner = nullptr) {
     const Found f = FindLetters(t);
     Letters l, plain;
     l.high = plain.high = f.high, plain.sharp = false;
@@ -495,7 +571,7 @@ Letters FitNumber(const Traced& t, size_t holes) {
         if (!one.big) continue;
         const auto add = [&](const Part& part, std::vector<Loop> Letters::*to, float off) {
             const Loop walk = Walk(part, t.w, t.h);
-            (l.*to).push_back(ToEdge(Tidy(Corners(walk, off * kUp), f.high)));
+            (l.*to).push_back(ToEdge(clock ? Eighths(walk) : Tidy(Corners(walk, off * kUp), f.high)));
             (plain.*to).push_back(ToEdge(Curve(walk)));
             good = good && (l.*to).back().size() >= 3 && (l.*to).back().size() <= 40;
         };
@@ -503,7 +579,8 @@ Letters FitNumber(const Traced& t, size_t holes) {
         for (const Part& h : one.holes) add(h, &Letters::holes, 0.9f);
         for (const int k : one.part.at) want[size_t(k)] = 1;
     }
-    good = good && !l.out.empty() && l.holes.size() == holes && Overlap(FaceOf(l, t.w, t.h), want) >= 0.97f;
+    good = good && !l.out.empty() && l.holes.size() == holes && Overlap(FaceOf(l, t.w, t.h), want) >= (clock ? 0.93f : 0.97f); // (a point is small)
+    if (corner != nullptr) *corner = {static_cast<float>(f.x), static_cast<float>(f.y)};
     return Moved(good ? l : plain, {-static_cast<float>(f.x), -static_cast<float>(f.y)}, 1.0f);
 }
 // The letters after the number in a picture, where they stand from it, for a number `high` samples tall.
@@ -544,6 +621,38 @@ Letters SignOf(int glyph, float high) {
     }
     l.high = high;
     return Moved(l, {}, high);
+}
+
+// ---- the clock ----
+// The upright digits every time is shown in, and its ':' and '.': where each stands in its cell matters (a 1 stays at the
+// right of a digit's), so none is trimmed.
+struct Clock {
+    std::array<Letters, 12> glyph;                // 0-9, ':', '.', each on its cell: (0, 0) is the cell's corner
+    float high = 0, digit = 0, sign = 0, low = 0; // the digits' height and width, the signs' width, and how far down the lowest goes
+    bool Good() const { return high > 0.0f; }
+};
+constexpr int kColon = 10, kPoint = 11;
+// From the twelve pictures, all drawn at one place in theirs.
+Clock ClockOf(const std::array<Traced, 12>& pictures) {
+    constexpr size_t kHoles[12] = {1, 0, 0, 0, 0, 0, 1, 0, 2, 1, 0, 0};
+    Clock c;
+    std::array<Point, 12> at;
+    for (size_t i = 0; i < 12; ++i) {
+        c.glyph[i] = FitNumber(pictures[i], kHoles[i], true, &at[i]);
+        if (c.glyph[i].out.empty()) return {};
+    }
+    const auto right = [&](size_t i) {
+        float x = 0.0f;
+        for (const Loop& p : c.glyph[i].out)
+            for (const Point q : p) x = std::max(x, q.x);
+        return x;
+    };
+    c.high = c.glyph[8].high, c.digit = right(8), c.sign = std::max(right(kColon), right(kPoint));
+    for (size_t i = 0; i < 12; ++i) {
+        c.glyph[i] = Moved(c.glyph[i], {i < 10 ? at[i].x - at[8].x : 0.5f * (c.sign - right(i)), at[i].y - at[8].y}, 1.0f);
+        c.low = std::max(c.low, at[i].y - at[8].y + c.glyph[i].high), c.glyph[i].high = c.high;
+    }
+    return c;
 }
 
 // ---- letters as plates ----
@@ -703,6 +812,12 @@ Solid SolidGlyph(const Letters& l, int rows) {
     Reach(l, right, bottom);
     const int margin = MarginOf(l.high), top = margin - static_cast<int>(kOutlineWide * l.high);
     return Trimmed(PlateOf(l, margin, static_cast<int>(right) + 2 * margin, static_cast<int>(bottom) + 2 * margin), top, top + rows);
+}
+// A clock's digit or sign with its whole cell, outline and side: all as tall, every digit as wide.
+Solid SolidClock(const Clock& c, int glyph) {
+    const int line = static_cast<int>(std::ceil(kOutlineWide * c.high)), margin = MarginOf(c.high), room = 2 * line + static_cast<int>(std::lround(kDeep * c.high));
+    const int w = static_cast<int>(std::ceil(glyph < 10 ? c.digit : c.sign)) + room, h = static_cast<int>(std::ceil(c.low)) + room, at = margin - line;
+    return Cropped(PlateOf(c.glyph[size_t(glyph)], margin, at + w + margin, at + h + margin), at, at, at + w, at + h);
 }
 int GlyphRows(float high) { return static_cast<int>(std::lround((1.0f + 2.0f * kOutlineWide + kDeep) * high)); }
 // LAP and its like: the picture's own outline and side, every border made smooth. (It is a third of the places' height: drawn
