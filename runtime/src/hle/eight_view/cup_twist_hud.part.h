@@ -856,7 +856,7 @@ void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl) {
     }
 }
 
-void CupTwistAfterControlDraw(CpuContext* /*ctx*/, uint32_t ctrl, const ev::SavedRegs& /*before*/) {
-    small_hud::AfterDraw(ctrl);
+void CupTwistAfterControlDraw(CpuContext* ctx, uint32_t ctrl, const ev::SavedRegs& /*before*/) {
+    small_hud::AfterDraw(ctx, ctrl);
     if (TwistShown()) ProbeColours(ctrl);
 }

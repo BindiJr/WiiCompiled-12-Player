@@ -7,14 +7,19 @@
 //   - The shapes are the game's own one-player place pictures (tt_position_no_st_64x64_01..12) and digits cut from them,
 //     read from the player's disc at run time; nothing of the game's is in the repo. The finish is painted by
 //     race_hud_paint.part.h at the size each has on this window, as the HUD is built, on several threads.
-//   - Each piece is one pane, its shadow in it; the place's shadow is another, and a third its white ghost. One picture
+//   - Each piece is one pane, its shadow in it; the place's shadow is another. One picture
 //     serves every player: its material mixes it from the player's or team's three colours (kTones). They hang on the game's
-//     panes, so they slide, spin, flash, fade and pause with them; the game's own pictures are hidden.
+//     panes, so they slide in, fade and pause with them; the game's own pictures are hidden.
+//   - A place won or lost turns the number over like a thick metal plate (kFlip...): drawn after the control, with a
+//     perspective of its own, on the race's clock.
 //   - Which number to show is read from the picture the game has set (its texels compared once with the disc's), so it
 //     changes when the game's does, in the language the game shows.
 //   - Where: the control's root pane is moved for its own draw and put back after it.
 // F10 > Players > "Race HUD": New or Original, from the next race. MKW_SMALL_HUD=0 or 1 wins for a run.
 bool EightPlayerSettingNewRaceHud(); // split_screen_experiment.cpp: [eight_player] new_race_hud
+extern "C" void GX__SetProjection_8017301c(uint32_t matrix, uint32_t type);
+extern "C" void GX__SetProjectionv_80173080(uint32_t vector);
+extern "C" void GX__SetZMode_80172824(uint32_t test, uint32_t how, uint32_t write);
 namespace {
 namespace small_hud {
 using twist_coins::Bytes;
@@ -302,17 +307,28 @@ constexpr uint8_t kPassesAlpha = 0x02; // nw4r::lyt::Pane's flag: its alpha is i
 struct Motion {
     float sx = 1.0f, sy = 1.0f, dx = 0.0f, dy = 0.0f, alpha = 1.0f;
 };
-enum Element : uint32_t { kPlace, kPlaceShadow, kGhost, kLap, kFrameNext, kFrameCurr, kCount, kPop, kTime, kElements = kTime + 9 };
+enum Element : uint32_t { kPlace, kLap, kFrameNext, kFrameCurr, kCount, kPop, kTime, kElements = kTime + 9 };
 struct Change { // a number and when it last changed, in race frames
     int32_t now = -1, before = -1;
     uint32_t at = 0;
     bool moving = false;
+};
+struct Turn { // the place turning over
+    int32_t from = 0, to = 0, next = 0;  // the numbers on its two sides, and one that came while it turned (0: none)
+    uint32_t at = 0;                     // when it began
+    float scale = 0, glow = 0, dip = 0;  // what was left of the turn before it, over its first frames
+    bool on = false, up = false;
+    int32_t ghost = 0;                   // the number flying out of the hit (0: none), and since when
+    uint32_t ghostAt = 0;
 };
 struct Screen {
     uint32_t place = 0, lap = 0, item = 0, time = 0; // the controls
     std::array<uint32_t, kElements> panes{};
     uint32_t coins = 0;                  // the stack's own pane, over the coins' (their shadow)
     Change placeWas, lapWas, countWas;
+    Turn turn;
+    uint32_t placeDrawn = 0, lapDrawn = 0; // which of the HUD's draws they last were: the place goes over the lap
+    uint32_t block = 0;                  // guest memory for the turn's drawing: a DrawInfo and two projections
 };
 std::array<Screen, kMaxScreens> g_screens{};
 uint32_t g_page = 0;      // the HUD page the controls belong to (0: off)
@@ -582,7 +598,10 @@ void Move(uint32_t ctrl, float x, float y, float sx, float sy) {
     if (g_moved.ctrl == 0) g_moved = {ctrl, root, p.TransX().Get(), p.TransY().Get(), p.ScaleX().Get(), p.ScaleY().Get()};
     p.TransX().Set(x), p.TransY().Set(y), p.ScaleX().Set(sx), p.ScaleY().Set(sy);
 }
-void AfterDraw(uint32_t ctrl) {
+void DrawNumbers(CpuContext* ctx, uint32_t ctrl);
+uint32_t g_drawing = 0; // the control of ours being drawn
+void AfterDraw(CpuContext* ctx, uint32_t ctrl) {
+    if (g_drawing == ctrl) DrawNumbers(ctx, ctrl), g_drawing = 0;
     if (g_moved.ctrl != ctrl) return;
     for (const auto& [pane, scale] : g_flat) Pane(pane).ScaleX().Set(scale);
     g_flat.clear();
@@ -636,41 +655,342 @@ uint32_t Laps() {
     return scenario != 0 ? mkw::RaceScenario(scenario).Settings().LapCount().Get() : 0u;
 }
 
+// ---- the place's turn ----
+// THE NUMBERS TO TUNE BY FEEL (the user's pick, Dec 30: mockup place-change-6). When is in 60ths of a second from the change.
+struct Key {
+    float at, to;
+};
+constexpr Key kFlipAngle[] = {{0, 0}, {2, -7}, {3, 18}, {4, 56}, {5, 124}, {6, 152}, {7, 168}, {8, 176}, {10, 180}}; // degrees, up for a place won, down for one lost
+constexpr Key kFlipLift[] = {{0, 0}, {2, 0}, {6, 1}, {10, 0.25f}, {13, 0}};                                          // off the screen, towards you
+constexpr Key kFlipScale[] = {{0, 1}, {2, 0.95f}, {6, 1.14f}, {9, 1.30f}, {12, 0.82f}, {15, 1.07f}, {17, 1}};
+constexpr Key kFlipGlow[] = {{2, 0}, {5, 0.10f}, {9, 0.18f}, {12, 0.50f}, {14, 0.22f}, {20, 0}};                      // the face's way to white
+constexpr Key kFlipDip[] = {{9, 0}, {12, 0.10f}, {15, -0.02f}, {18, 0}};                                             // down on landing, of the height: a place lost only
+constexpr Key kFlipShine[] = {{13, -0.1f}, {26, 1.2f}};                                                              // the white line across the face: a place won only
+constexpr float kFlipHit = 11, kGhostFrames = 12;                                                                    // the hit, and the white ghost that flies out of it
+constexpr float kGhostFrom = 1.12f, kGhostGrows = 1.48f, kGhostEase = 2.2f, kGhostAlpha = 0.85f, kGhostFade = 1.15f;
+constexpr float kFlipThick = 0.115f, kFlipSideLight = 0.62f, kFlipSideDark = 0.46f; // the plate, of the height; its sides, of the shaded colour
+constexpr float kFlipFar = 4.2f;                                                    // the eye's distance, of the height
+constexpr float kFlipRise = 0.12f, kFlipShadowOut = 0.17f, kFlipShadowFade = 0.4f;  // what a whole lift does: up, the shadow away, and lighter
+constexpr float kFlipEdgeFrom = 70, kFlipEdgeTo = 110;                              // degrees never drawn: it would be a dark sliver
+constexpr float kFlipShows = 5;                                                     // from here the new number is the one in front
+constexpr float kFlipCarry = 6;                                                     // frames in which what was left of the last turn goes
+template <size_t N>
+float Along(const Key (&k)[N], float t) {
+    if (t <= k[0].at) return k[0].to;
+    for (size_t i = 1; i < N; ++i)
+        if (t <= k[i].at) return k[i - 1].to + (k[i].to - k[i - 1].to) * (t - k[i - 1].at) / (k[i].at - k[i - 1].at);
+    return k[N - 1].to;
+}
+struct Pose {
+    float angle = 0, lift = 0, scale = 1, glow = 0, dip = 0, shine = -1;
+    bool over = false;
+};
+Pose PoseAt(const Turn& turn, float t) {
+    Pose p;
+    p.angle = Along(kFlipAngle, t);
+    if (p.angle > kFlipEdgeFrom && p.angle < kFlipEdgeTo) p.angle = p.angle < 90.0f ? kFlipEdgeFrom : kFlipEdgeTo;
+    const float left = std::max(0.0f, 1.0f - t / kFlipCarry);
+    p.lift = Along(kFlipLift, t), p.scale = Along(kFlipScale, t) + turn.scale * left, p.glow = std::max(Along(kFlipGlow, t), turn.glow * left);
+    p.dip = (turn.up ? 0.0f : Along(kFlipDip, t)) + turn.dip * left;
+    if (turn.up && t >= kFlipShine[0].at) p.shine = Along(kFlipShine, t);
+    p.over = t >= (turn.up ? kFlipShine[1].at : kFlipGlow[std::size(kFlipGlow) - 1].at);
+    return p;
+}
+// The turn's state at the race's clock, after the place `Note`d a change (`changed`) from `before` to `n`. A change while it
+// turns: before the old number has gone, the turn ends on the new one instead; later the turn first lands, its number whole
+// on screen, and the next begins from there with what is left of its swing. Only the newest waits, so it can't go on for ever.
+void Follow(Turn& turn, bool changed, int32_t before, int32_t n, uint32_t now) {
+    if (now < turn.at || now < turn.ghostAt) turn = {}; // (the race began again)
+    const auto begin = [&](int32_t from, int32_t to, const Pose& was) {
+        const int32_t ghost = turn.ghost;
+        const uint32_t ghostAt = turn.ghostAt;
+        turn = {};
+        turn.from = from, turn.to = to, turn.at = now, turn.on = true, turn.up = to < from;
+        turn.scale = was.scale - 1.0f, turn.glow = was.glow, turn.dip = was.dip, turn.ghost = ghost, turn.ghostAt = ghostAt;
+    };
+    if (changed) {
+        const float t = static_cast<float>(now - turn.at);
+        if (!turn.on) begin(before, n, {});
+        else if (t < kFlipShows) turn.to = n;
+        else turn.next = n;
+    }
+    if (turn.on) {
+        const float t = static_cast<float>(now - turn.at);
+        const Pose p = PoseAt(turn, t);
+        if (t >= kFlipHit && t < kFlipHit + kGhostFrames && turn.ghostAt < turn.at + static_cast<uint32_t>(kFlipHit)) turn.ghost = turn.to, turn.ghostAt = turn.at + static_cast<uint32_t>(kFlipHit);
+        if (turn.next != 0 && t >= kFlipHit) {
+            if (turn.next != turn.to) begin(turn.to, turn.next, p);
+            turn.next = 0;
+        } else if (p.over) {
+            turn.on = false;
+        }
+    }
+    if (turn.ghost != 0 && static_cast<float>(now - turn.ghostAt) >= kGhostFrames) turn.ghost = 0;
+}
+
+// What DrawPlace leaves for the draw after the control's own: the game spins and shrinks the whole place at a change, so ours
+// isn't one of its panes. It takes only where the control is and how clear.
+struct NumberDraw {
+    uint32_t after = 0;                  // the control it is drawn after: the place's, or the lap's when that comes later
+    uint32_t owner = 0, now = 0, null = 0;
+    int wide = 0;                        // of the number the control is placed for
+    const Piece* old = nullptr;
+    const Piece* shown = nullptr;
+    const Piece* ghost = nullptr;
+    Spots at;
+    Canvas canvas;
+};
+std::array<NumberDraw, kMaxScreens> g_numberDraws{};
+
+// Draws one pane again and again wherever it is asked, a layer of a piece each time, turned about its level middle line and
+// seen from kFlipFar heights away. All in pixels of the piece's own size, y down, from the plate's middle; z away from you.
+class Brush {
+public:
+    Brush(CpuContext* ctx, uint32_t pane, uint32_t block, uint8_t alpha, float high, uint32_t frame)
+        : ctx_(ctx), saved_(*ctx), pane_(pane), block_(block), alpha_(alpha), eye_(kFlipFar * high), high_(high), far_((frame & 1u) != 0 ? 64.0f : 1.0f) {
+        for (uint32_t i = 0; i < 7; ++i) was_[i] = g_projectionVector[i];
+        for (uint32_t i = 0; i < 4; ++i) Memory::Write32(pane + twist_coins::kPicVtxColours + i * 4, kCorner);
+        GX__SetZMode_80172824(1, 3 /*GX_LEQUAL*/, 0); // (or what is drawn next, a badge or a name, had holes where the ghost is)
+    }
+    ~Brush() {
+        *ctx_ = saved_;
+        GX__SetZMode_80172824(1, 3, 1); // (as Section::Draw sets it for the HUD)
+        Flatten();
+    }
+    // The same without a perspective, for what lies flat on the screen.
+    void LookFlat(float x, float y, float ux, float uy, float front) {
+        Flatten();
+        x_ = x, y_ = y, ux_ = ux, uy_ = uy, front_ = front;
+    }
+    // The plate's middle at (x, y) in the layer's units, `ux` by `uy` of them a pixel; `front`: how far before the panes, in
+    // their own depth, so each part lies over the ones before it.
+    void Look(float x, float y, float ux, float uy, float front) {
+        const float near = was_[5] * front + was_[6], slope = 2.0f * std::fabs(was_[5]) / high_; // (a height deep: two of the panes' units)
+        // (Every other frame from 64 times as far: the picture is the same, but the frame interpolation for fast displays
+        // sees that these are not the last frame's, and leaves them: half way between two frames is the edge.)
+        const float m[16] = {was_[1] * ux * eye_, 0, -(was_[1] * x + was_[2]), 0, 0, was_[3] * uy * eye_, -(was_[3] * y + was_[4]), 0,
+                             0, 0, -near - slope * eye_, -slope * eye_ * eye_ * far_, 0, 0, -1, 0};
+        deep_ = true;
+        for (uint32_t i = 0; i < 16; ++i) Memory::WriteFloat32(block_ + kMatrix + i * 4, m[i]);
+        GX__SetProjection_8017301c(block_ + kMatrix, 0 /*GX_PERSPECTIVE*/);
+    }
+    void Picture(const Piece& piece, int layer, const Tone& tone) {
+        piece_ = &piece, layer_ = layer;
+        SetPicture(pane_, piece, layer);
+        SetTone(pane_, tone);
+        Pane(pane_).Width().Set(static_cast<float>(piece.w)), Pane(pane_).Height().Set(static_cast<float>(piece.h));
+        u0_ = 0.5f * static_cast<float>(piece.w) - static_cast<float>(piece.inkX) - 0.5f * static_cast<float>(piece.inkW);
+        v0_ = 0.5f * static_cast<float>(piece.h) - static_cast<float>(piece.inkY) - 0.5f * static_cast<float>(piece.inkH);
+        lean_ = 0.0f;
+    }
+    // Only a leaning band of the picture: `mid` and `half` in shares of the way across it (as the mockup's shine).
+    void Band(float mid, float half) {
+        constexpr float kLean = 0.45f, kPad = 0.16f;
+        const float w = static_cast<float>(piece_->inkW), h = static_cast<float>(piece_->inkH), pad = kPad * h, across = w + 2.0f * pad + kLean * (h + 2.0f * pad);
+        const float x = mid * across - kLean * (0.5f * h + pad) - pad, wide = 2.0f * half * across; // (the band's middle, half way down)
+        Pane(pane_).Width().Set(wide), Pane(pane_).Height().Set(h);
+        u0_ = x - 0.5f * w, v0_ = 0.0f, lean_ = kLean;
+        const uint32_t tc = Memory::Read32(pane_ + twist_coins::kPicTexCoords + 4);
+        const float top = static_cast<float>(piece_->inkY + layer_ * piece_->h);
+        for (uint32_t i = 0; i < 4; ++i) {
+            const float side = (i & 1u) != 0 ? 0.5f : -0.5f, down = (i & 2u) != 0 ? 0.5f : -0.5f;
+            Memory::WriteFloat32(tc + i * 8, (static_cast<float>(piece_->inkX) + x + side * wide - kLean * down * h) / static_cast<float>(piece_->texW));
+            Memory::WriteFloat32(tc + i * 8 + 4, (top + (down + 0.5f) * h) / static_cast<float>(piece_->texH));
+        }
+    }
+    // `turn` radians, `z` behind the plate's face, (sx, sy) about its middle, moved (dx, dy).
+    void Draw(float turn, float z, float sx, float sy, float alpha, float dx = 0.0f, float dy = 0.0f) {
+        const float c = std::cos(turn), s = std::sin(turn);
+        const float deep[12] = {sx, sx * lean_, 0, sx * u0_ + dx,
+                                0, sy * c, 0, -(sy * (v0_ * c - z * s) + dy),
+                                0, s, 1, -(eye_ + v0_ * s + z * c)};
+        const float flat[12] = {sx * ux_, sx * lean_ * ux_, 0, x_ + (sx * u0_ + dx) * ux_,
+                                0, sy * uy_, 0, y_ - (sy * v0_ + dy) * uy_,
+                                0, 0, 1, front_};
+        for (uint32_t i = 0; i < 12; ++i) Memory::WriteFloat32(pane_ + twist_digits::kGlbMtx + i * 4, deep_ ? deep[i] * far_ : flat[i]);
+        Memory::Write8(pane_ + twist_digits::kGlbAlpha, static_cast<uint8_t>(std::lround(static_cast<float>(alpha_) * std::clamp(alpha, 0.0f, 1.0f))));
+        ctx_->gpr[3] = pane_, ctx_->gpr[4] = block_;
+        MKW_GUEST_FUNC(8007B220)(ctx_); // nw4r::lyt::Picture::DrawSelf(DrawInfo)
+    }
+    static constexpr uint32_t kMatrix = 0x60, kVector = 0xA0, kSize = 0xC0; // after the DrawInfo (0x54 bytes, all 0: no view matrix)
+
+private:
+    void Flatten() {
+        if (!deep_) return;
+        deep_ = false;
+        for (uint32_t i = 0; i < 7; ++i) Memory::WriteFloat32(block_ + kVector + i * 4, was_[i]);
+        GX__SetProjectionv_80173080(block_ + kVector);
+    }
+    CpuContext* ctx_;
+    CpuContext saved_;
+    uint32_t pane_, block_;
+    uint8_t alpha_;
+    float eye_, high_, far_, was_[7]{};
+    const Piece* piece_ = nullptr;
+    int layer_ = 0;
+    float u0_ = 0, v0_ = 0, lean_ = 0;
+    bool deep_ = false;
+    float x_ = 0, y_ = 0, ux_ = 1, uy_ = 1, front_ = 0;
+};
+constexpr Rgb Mix(Rgb a, Rgb b, float k) {
+    const auto f = [k](uint8_t x, uint8_t y) { return static_cast<uint8_t>(static_cast<float>(x) + (static_cast<float>(y) - static_cast<float>(x)) * k + 0.5f); };
+    return {f(a.r, b.r), f(a.g, b.g), f(a.b, b.b)};
+}
+void DrawNumber(CpuContext* ctx, const NumberDraw& d) {
+    Screen& s = g_screens[d.owner];
+    const Turn& turn = s.turn;
+    const Layer l = LayerNow(d.canvas);
+    const float cx = Memory::ReadFloat32(d.null + twist_digits::kGlbMtx + 12), cy = Memory::ReadFloat32(d.null + twist_digits::kGlbMtx + 28); // where the number's middle is
+    const float k = static_cast<float>(d.at.place) / static_cast<float>(d.shown->px), ux = k * l.ux, uy = k * l.uy;
+    const float high = static_cast<float>(d.shown->inkH);
+    const auto shift = [&](const Piece& p) { return 0.5f * static_cast<float>(p.inkW - d.wide) * ux; }; // (they share their left edge, not their middle)
+    const Tone& tone = ToneOf(d.owner);
+    // Nothing of it outside the player's own screen.
+    const int32_t sl = g_scissorLeft, st = g_scissorTop, sw = g_scissorWidth, sh = g_scissorHeight;
+    const float ex = g_viewportState[2] / d.canvas.w, ey = g_viewportState[3] / d.canvas.h;
+    const float x0 = std::round(g_viewportState[0] + d.at.x * ex), y0 = std::round(g_viewportState[1] + d.at.y * ey);
+    const float x1 = std::round(g_viewportState[0] + (d.at.x + d.at.w) * ex), y1 = std::round(g_viewportState[1] + (d.at.y + d.at.h) * ey);
+    GX__SetScissor_80173430(static_cast<uint32_t>(std::max(0.0f, x0)), static_cast<uint32_t>(std::max(0.0f, y0)), static_cast<uint32_t>(x1 - std::max(0.0f, x0)),
+                            static_cast<uint32_t>(y1 - std::max(0.0f, y0)));
+    {
+        Brush brush(ctx, s.panes[kPlace], s.block, Memory::Read8(d.null + twist_digits::kGlbAlpha), high, d.now);
+        const auto ghost = [&] {
+            if (turn.ghost == 0 || d.ghost == nullptr) return;
+            const float q = std::clamp(static_cast<float>(d.now - turn.ghostAt) / kGhostFrames, 0.0f, 1.0f);
+            const float grown = kGhostFrom + kGhostGrows * (1.0f - std::pow(1.0f - q, kGhostEase));
+            brush.LookFlat(cx + shift(*d.ghost), cy, ux, uy, 2.0f);
+            brush.Picture(*d.ghost, kInk, Flat(kWhite));
+            brush.Draw(0.0f, 0.0f, grown, grown, kGhostAlpha * std::pow(1.0f - q, kGhostFade));
+        };
+        const Pose p = turn.on ? PoseAt(turn, static_cast<float>(d.now - turn.at)) : Pose{};
+        const float turned = p.angle * 3.14159265f / 180.0f * (turn.up ? 1.0f : -1.0f);
+        const bool front = p.angle < 90.0f;               // the old number is the one in front
+        const Piece& face = turn.on && front ? *d.old : *d.shown;
+        const Piece& back = turn.on && front ? *d.shown : *d.old;
+        const float t = front ? turned : turned - std::copysign(3.14159265f, turned), steep = std::fabs(std::sin(t));
+        const float thick = high * kFlipThick * std::pow(std::min(1.0f, steep * 1.35f), 1.3f);
+        const float x = cx + shift(face), y = cy - (p.dip - p.lift * kFlipRise) * high * uy;
+        // Its shadow, flat on the screen: as tall as the plate looks, further off and lighter while it is up.
+        brush.LookFlat(x, cy - p.dip * high * uy, ux, uy, 1.0f);
+        brush.Picture(face, kShadow, tone);
+        const float tall = std::max(std::cos(t), 0.9f * kFlipThick * steep), offX = -kShadowX * high, offY = kShadowY * high;
+        brush.Draw(0.0f, 0.0f, p.scale, p.scale * tall, 1.0f - kFlipShadowFade * std::min(1.0f, p.lift), offX * (1.0f - p.scale) - kFlipShadowOut * p.lift * high,
+                   offY * (1.0f - p.scale * tall) + kFlipShadowOut * p.lift * high);
+        ghost();
+        // The plate's sides: the number's outline over and over from its back to its front, a pixel or so apart, the back one
+        // black and a little larger.
+        if (steep > 0.03f) {
+            const float apart = std::max(1.2f, high / 160.0f);
+            const int layers = std::max(3, static_cast<int>(thick * steep / apart));
+            const auto rows = [&](int step, const auto& draw) {
+                for (const bool behind : {true, false}) { // (the half nearer the back has the other number's outline while it stands steep)
+                    const Piece& shape = behind && steep >= 0.75f ? back : face;
+                    bool set = false;
+                    for (int i = layers; i >= 0; i -= step) {
+                        const float q = static_cast<float>(i) / static_cast<float>(layers);
+                        if ((q >= 0.5f) != behind) continue;
+                        draw(shape, i, q, set);
+                        set = true;
+                    }
+                }
+            };
+            constexpr Rgb kBlack{8, 8, 9};
+            brush.Look(x, y, ux, uy, 4.0f);
+            rows(2, [&](const Piece& shape, int, float q, bool set) {
+                if (!set) brush.Picture(shape, kInk, Flat(kBlack));
+                brush.Draw(t, thick * q, p.scale * 1.035f, p.scale * 1.035f, 1.0f);
+            });
+            const Rgb side = Mix({}, tone.deep, (t > 0.0f) == front ? kFlipSideLight : kFlipSideDark);
+            brush.Look(x, y, ux, uy, 7.0f);
+            rows(1, [&](const Piece& shape, int i, float q, bool set) {
+                if (!set || i == layers - 1) brush.Picture(shape, kInk, Flat(i == layers ? kBlack : side));
+                brush.Draw(t, thick * q, p.scale, p.scale, 1.0f);
+            });
+        }
+        if (turn.on) brush.Look(x, y, ux, uy, 10.0f);
+        else brush.LookFlat(x, y, ux, uy, 3.0f);
+        brush.Picture(face, kInk, {Mix(tone.deep, kWhite, p.glow), Mix(tone.lit, kWhite, p.glow), Mix(tone.rim, kWhite, p.glow), {}});
+        brush.Draw(t, 0.0f, p.scale, p.scale, 1.0f);
+        if (p.shine > -1.0f) {
+            brush.Look(x, y, ux, uy, 11.0f);
+            brush.Picture(face, kInk, {kWhite, kWhite, kWhite, {}});
+            brush.Band(p.shine, 0.052f);
+            brush.Draw(t, 0.0f, p.scale, p.scale, 0.85f);
+            brush.Band(p.shine - 0.10f, 0.016f);
+            brush.Draw(t, 0.0f, p.scale, p.scale, 0.6f);
+        }
+    }
+    GX__SetScissor_80173430(static_cast<uint32_t>(sl), static_cast<uint32_t>(st), static_cast<uint32_t>(sw), static_cast<uint32_t>(sh));
+}
+void DrawNumbers(CpuContext* ctx, uint32_t ctrl) {
+    for (NumberDraw& d : g_numberDraws) {
+        if (d.after != ctrl) continue;
+        const NumberDraw now = d;
+        d = {};
+        DrawNumber(ctx, now);
+        return;
+    }
+}
+// MKW_TEST_HUD_PLACE=1 (testing, for pictures): every 3 seconds the place goes from 8th to 7th and back, then up twice
+// within 6 frames.
+int32_t PlaceForTest(int32_t n, uint32_t now) {
+    static const bool s_on = [] {
+        const char* v = EnvSwitches::Get("MKW_TEST_HUD_PLACE");
+        return v != nullptr && *v == '1';
+    }();
+    if (!s_on) return n;
+    const uint32_t at = now % 180u;
+    return at < 45 ? 8 : at < 90 ? 7 : at < 135 ? 8 : at < 141 ? 7 : 6; // won at 45, lost at 90, won twice at 135 and 141
+}
+// The racer's place now. The game's own picture changes only when its spin has ended, a quarter of a second later: too late for
+// a turn that begins as the place changes. `shows`, that picture's, when the race can't say.
+int32_t LivePlace(const mkw::Raceinfo& race, uint32_t owner, int32_t shows) {
+    const int32_t racer = ScreenRacerAt(owner);
+    if (!race.Valid() || race.PlayersArray() == 0 || racer < 0 || racer >= static_cast<int32_t>(mkw::kRacerCount)) return shows;
+    const mkw::RaceinfoPlayer player = race.Player(static_cast<uint32_t>(racer));
+    const int32_t place = player.Valid() ? static_cast<int32_t>(player.Position().Get()) : 0;
+    return place >= 1 && place <= static_cast<int32_t>(kPlaces) ? place : shows;
+}
+
 void DrawPlace(CpuContext* ctx, uint32_t owner) {
     Screen& s = g_screens[owner];
     const uint32_t null = FindChildPane(UIControl(s.place).RootPanePointer().Get(), "race_null");
     const uint32_t position = null != 0 ? FindChildPane(null, "position") : 0u, digit = LapDigit(owner);
     if (position == 0 || KindOf(position) != PaneKind::Picture || digit == 0) return;
     const uint32_t shadow = FindChildPane(null, "position_sha"), flash = FindChildPane(null, "position_l_00");
-    const int32_t n = NumberOf(position, true);
+    const mkw::Raceinfo race = mkw::Raceinfo::Get();
+    const uint32_t now = race.Valid() ? race.FrameCounter().Get() : 0u;
+    const int32_t shows = NumberOf(position, true), n = shows > 0 ? PlaceForTest(LivePlace(race, owner, shows), now) : shows;
     const Canvas canvas = CanvasNow();
     const Spots at = SpotsOf(owner, canvas);
     const Piece* piece = n >= 1 ? Find(kPiecePlace, static_cast<uint32_t>(n), at.place) : nullptr;
     bool ok = false;
     if (piece != nullptr) {
-        Note(s.placeWas, n);
-        // (The root at the number's middle: the game turns and grows its panes about it.)
+        const bool changed = Note(s.placeWas, n) && race.Valid() && race.RaceStage().Get() >= mkw::Raceinfo::kStageRace; // (before the start it is just set)
+        Follow(s.turn, changed, s.placeWas.before, n, now);
+        // (The root at the number's middle.)
         const float k = static_cast<float>(at.place) / static_cast<float>(piece->px);
         const float w = static_cast<float>(piece->inkW) * k, h = static_cast<float>(piece->inkH) * k;
         const float left = at.x + static_cast<float>(at.margin), top = at.PlaceTop();
         MoveTo(s.place, null, canvas, left + 0.5f * w, top + 0.5f * h, 1.0f);
-        const Tone& tone = ToneOf(owner);
-        const uint8_t alpha = Memory::Read8(position + twist_digits::kGlbAlpha);
-        const bool shown = twist_digits::ChainVisible(position);
-        ok = Put(ctx, s.place, position, position, s.panes[kPlaceShadow], *piece, kShadow, -0.5f * w, 0.5f * h, k, k, tone, alpha, shown) &&
-             Put(ctx, s.place, position, position, s.panes[kPlace], *piece, kInk, -0.5f * w, 0.5f * h, k, k, tone, alpha, shown);
-        g_taken[owner].place = Share(at, left, top, w, h), g_taken[owner].on = true;
-        // The game's flash when a place is won or lost: a white ghost of the number, growing and fading.
-        if (ok && flash != 0) {
-            Motion ghost;
-            ghost.alpha = Pane(flash).Alpha().Get() != 0 ? 0.6f : 0.0f; // (the game's is see-through inside its edge)
-            Put(ctx, s.place, flash, flash, s.panes[kGhost], *piece, kInk, -0.5f * w, 0.5f * h, k, k, Flat(kWhite), Memory::Read8(flash + twist_digits::kGlbAlpha),
-                twist_digits::ChainVisible(flash), ghost);
+        const auto find = [&](int32_t number) { return number > 0 ? Find(kPiecePlace, static_cast<uint32_t>(number), at.place) : nullptr; };
+        // (One pane, never shown by the layout itself: DrawNumber draws with it.)
+        ok = Put(ctx, s.place, null, position, s.panes[kPlace], *piece, kInk, 0.0f, 0.0f, 1.0f, 1.0f, kTones[0], 255, false);
+        if (ok && s.block == 0) {
+            s.block = twist_coins::LytAlloc(ctx, Brush::kSize);
+            for (uint32_t i = 0; s.block != 0 && i < Brush::kSize; i += 4) Memory::Write32(s.block + i, 0);
         }
+        ok = ok && s.block != 0;
+        if (s.turn.on && (find(s.turn.from) == nullptr || find(s.turn.to) == nullptr)) s.turn = {};
+        const Piece* to = s.turn.on ? find(s.turn.to) : piece;
+        if (ok && twist_digits::ChainVisible(position)) {
+            const bool lapLater = s.lapDrawn > s.placeDrawn && UIControl(s.lap).Hidden().Get() == 0; // (the last time round)
+            g_numberDraws[owner] = {lapLater ? s.lap : s.place, owner, now, null, piece->inkW, s.turn.on ? find(s.turn.from) : to, to, find(s.turn.ghost), at, canvas};
+        }
+        g_taken[owner].place = Share(at, left, top, w, h), g_taken[owner].on = true;
     }
-    if (!ok) Hide(s.panes[kPlaceShadow]), Hide(s.panes[kPlace]), Hide(s.panes[kGhost]);
     for (const uint32_t p : {position, shadow, flash})
-        if (p != 0 && KindOf(p) == PaneKind::Picture) SetClear(p, ok, p != shadow);
+        if (p != 0 && KindOf(p) == PaneKind::Picture) SetClear(p, ok, false);
 }
 void DrawLap(CpuContext* ctx, uint32_t owner) {
     Screen& s = g_screens[owner];
@@ -766,8 +1086,11 @@ void BeforeDraw(CpuContext* ctx, uint32_t ctrl) {
     Element what = kElements;
     const int32_t owner = OwnerOf(ctrl, what);
     if (owner < 0 || !Drawing(ctx, ctrl)) return;
-    if (what == kPlace) DrawPlace(ctx, static_cast<uint32_t>(owner));
-    if (what == kLap) DrawLap(ctx, static_cast<uint32_t>(owner));
+    g_drawing = ctrl;
+    static uint32_t s_draws = 0;
+    Screen& s = g_screens[static_cast<size_t>(owner)];
+    if (what == kPlace) DrawPlace(ctx, static_cast<uint32_t>(owner)), s.placeDrawn = ++s_draws;
+    if (what == kLap) DrawLap(ctx, static_cast<uint32_t>(owner)), s.lapDrawn = ++s_draws;
     if (what == kFrameNext) DrawFrame(ctx, static_cast<uint32_t>(owner));
     if (what == kTime) DrawTime(ctx, static_cast<uint32_t>(owner));
 }
@@ -862,6 +1185,7 @@ void SmallHudBuilt(CpuContext* ctx, uint32_t page) {
     g_screens = {};
     g_taken = {};
     g_moved = {};
+    g_numberDraws = {};
     g_flat.clear();
     g_flat.reserve(16);
     g_seenCount = 0;

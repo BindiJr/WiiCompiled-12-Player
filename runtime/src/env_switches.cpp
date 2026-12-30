@@ -227,6 +227,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_TEST_FRONT_END_VS_RULES", Tier::Test},
     {"MKW_TEST_HEAP_OVERRUN", Tier::Test},
     {"MKW_TEST_HOLD", Tier::Test},
+    {"MKW_TEST_HUD_PLACE", Tier::Test},
     {"MKW_TEST_HUD_POPUP", Tier::Test},
     {"MKW_TEST_JUMP_PAGE", Tier::Test},
     {"MKW_TEST_KART_DIFF", Tier::Test},
