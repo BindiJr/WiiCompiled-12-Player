@@ -591,14 +591,15 @@ bool Put(CpuContext* ctx, uint32_t ctrl, uint32_t parent, uint32_t source, uint3
 Motion Scaled(float k) { return {k, k}; }
 // The game's own picture `pane`, not drawn while ours is: by its corners' alpha when ours hang on it, else by no width for
 // this draw (drawn clear, the lap's slash and total still filled the depth ours are tested against; hidden by its flag,
-// the timer's digits stopped changing).
+// the timer's digits stopped changing; and by the pane's size, not its scale: a battle's scores
+// animate theirs as they draw).
 std::vector<std::pair<uint32_t, float>> g_flat; // put back by AfterDraw
 void SetClear(uint32_t pane, bool clear, bool holdsOurs) {
     if (holdsOurs) {
         for (uint32_t i = 0; i < 4; ++i) Memory::Write8(pane + twist_coins::kPicVtxColours + i * 4 + 3, clear ? 0 : 255);
     } else if (clear) {
-        g_flat.push_back({pane, Pane(pane).ScaleX().Get()});
-        Pane(pane).ScaleX().Set(0.0f);
+        g_flat.push_back({pane, Pane(pane).Width().Get()});
+        Pane(pane).Width().Set(0.0f);
     }
 }
 // ---- where they go ----
@@ -676,7 +677,7 @@ uint32_t g_drawing = 0; // the control of ours being drawn
 void AfterDraw(CpuContext* ctx, uint32_t ctrl) {
     if (g_drawing == ctrl) DrawNumbers(ctx, ctrl), g_drawing = 0;
     if (g_moved.ctrl != ctrl) return;
-    for (const auto& [pane, scale] : g_flat) Pane(pane).ScaleX().Set(scale);
+    for (const auto& [pane, width] : g_flat) Pane(pane).Width().Set(width);
     g_flat.clear();
     Pane p(g_moved.pane);
     p.TransX().Set(g_moved.x), p.TransY().Set(g_moved.y), p.ScaleX().Set(g_moved.sx), p.ScaleY().Set(g_moved.sy);
@@ -1162,7 +1163,8 @@ void DrawTime(CpuContext* ctx, uint32_t owner) {
 }
 
 // ---- battle ----
-// Digits and signs side by side (each has the room of its outline and side). `panes` from the right, so each one's shadow is
+constexpr float kDigitsMeet = 0.11f; // of their height: how far a digit's side goes under the next one's outline
+// Digits and signs side by side. `panes` from the right, so each one's shadow is
 // under the one before it.
 struct Row {
     std::array<const Piece*, 4> piece{}; // left to right
@@ -1171,9 +1173,11 @@ struct Row {
     bool Add(uint32_t glyph, int px) {
         const Piece* p = count < piece.size() ? Find(kPieceDigit, glyph, px) : nullptr;
         if (p == nullptr) return false;
-        piece[count++] = p, wide += static_cast<float>(p->inkW), high = static_cast<float>(p->inkH);
+        wide += static_cast<float>(p->inkW) - (count > 0 ? Meet(*p) : 0.0f);
+        piece[count++] = p, high = static_cast<float>(p->inkH);
         return true;
     }
+    static float Meet(const Piece& p) { return std::round(kDigitsMeet * static_cast<float>(p.px)); }
     bool Number(int32_t n, int px) { return (n < 10 || Add(static_cast<uint32_t>(n / 10 % 10), px)) && Add(static_cast<uint32_t>(n % 10), px); }
 };
 // `row` with its top left corner at (x, y), in pixels from `parent`, `scale` about its middle.
@@ -1192,6 +1196,7 @@ bool PutRow(CpuContext* ctx, uint32_t ctrl, uint32_t parent, uint32_t source, st
         right -= w;
         const Motion motion{scale, scale, (right + 0.5f * w - middle) * (scale - 1.0f), 0.0f, clear};
         if (!Put(ctx, ctrl, parent, source, panes[i], p, 0, right, y, 1.0f, 1.0f, tone, alpha, shown, motion)) return false;
+        right += Row::Meet(p);
     }
     return true;
 }
@@ -1435,6 +1440,23 @@ bool ShowCount(CpuContext* ctx, uint32_t ctrl, uint32_t text, uint32_t tile, siz
     return true;
 }
 } // namespace small_hud
+
+// Where a slot's coin stack stands (the HUD layout's units), and its model's scale: across, and up.
+bool SmallHudStack(uint32_t slot, float out[2], float scale[2]) {
+    using namespace small_hud;
+    if (!g_battle || !g_coins || g_page == 0 || !OnFor(slot) || g_layer.x0 >= 0.0f) return false; // (no count drawn yet)
+    const std::optional<Column> c = ColumnOf(slot, SpotsOf(slot, g_layerCanvas));
+    if (!c) return false;
+    // The coin at scale 1, in the layout's units: across, from its back edge to its front one, and thick (the game's own
+    // 4-player stack is .25 across and .32 up).
+    constexpr float kWide = 144.0f, kDeep = 43.6f, kThick = 14.8f, kUp = 1.28f;
+    const float wide = 0.62f * static_cast<float>(SpotsOf(slot, g_layerCanvas).place) * g_layer.ux, n = static_cast<float>(std::clamp(CountOf(g_screens[slot].point), 1, 10)); // (the game stacks ten at most)
+    scale[0] = wide / kWide;
+    scale[1] = std::min(kUp * scale[0], std::max(0.0f, c->stackRoom * g_layer.uy - kDeep * scale[0]) / (kThick * n)); // (a high one: thinner coins)
+    out[0] = g_layer.x0 + c->middle * g_layer.ux;
+    out[1] = g_layer.y0 - c->stackFoot * g_layer.uy + 0.34f * kDeep * scale[0]; // (its point: a little behind its front edge)
+    return true;
+}
 } // namespace
 
 // The race HUD's controls are built (RaceHUD::InitCtrlRaceBase): the art read, the screens noted, and every piece this race
