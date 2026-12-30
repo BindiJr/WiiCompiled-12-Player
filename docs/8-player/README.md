@@ -140,7 +140,7 @@ not reused or renumbered.
 | [123](123-upstream-dec26.md) | Upstream round U7 | Faster warm starts, full-screen overlays at every window shape, the fall wipe and course camera fixes that came with it; our voice code removed; three leftover pieces of ded04df timed, two taken | done on `w/upstream-u7`, not merged |
 | [125](125-race-recorder.md) | Race recorder | Every finished race kept beside its race log so it can be run again: the file, what is in it and why, how errors are handled, checks; no viewer yet |
 | [126](126-mac-version.md) | A Mac version | Upstream's Mac and Linux changes we lacked, what in our code stood in the way, what an M2 changes, the GitHub checks, first run on the MacBook step by step | on `w/mac-build`, compiles for Apple Silicon, not started on a Mac yet |
-| [128](128-small-screen-hud.md) | A race HUD for small screens | Place, lap, count and item frame from 5 players up, made solid from the game's one-player place pictures; the switches | on `w/small-screen-hud`, not merged |
+| [128](128-small-screen-hud.md) | The race HUD at every player count | One plain-metal look and layout for place, lap, count, item frame and time, made from the shapes on the disc; the setting to go back | on `w/small-screen-hud`, not merged |
 
 Other files here: `aurora-buffer-sizes.patch` and `aurora-render-worker-busy.patch` (aurora patches kept for
 reference), `51-mod-support-poc/` (proof-of-concept scripts for doc 51), no `images/` folder: game screenshots are kept out of the repo since Dec 10, 2026 (docs name the picture that was there).
