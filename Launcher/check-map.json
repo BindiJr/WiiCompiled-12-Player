@@ -218,6 +218,7 @@
     {"files": ["runtime/src/hle/boot_race.cpp", "runtime/include/boot_race.h"], "need": [["M2"], ["C8"], ["NOCPU"]]},
     {"files": ["runtime/src/hle/split_screen_experiment.cpp"], "need": [["M2"], ["M3"], ["M9"]]},
     {"files": ["runtime/src/hle/eight_view/hud.part.h", "runtime/src/hle/eight_view/hud_layout.part.h", "runtime/src/hle/eight_view_layout.*", "runtime/src/hle/eight_view_hud_tune.h", "runtime/src/hle/hud_control_group.cpp"], "need": [["M2"], ["M6TV"], ["M9"], ["C6", "C9"], ["FE2"]]},
+    {"files": ["runtime/src/hle/eight_view/small_hud.part.h", "runtime/src/hle/eight_view/race_hud_paint.part.h", "runtime/src/hle/eight_view/race_hud_letters.part.h"], "need": [["M2"], ["M9"], ["C8"], ["TWIST2"], ["TWIST12"]]},
     {"files": ["runtime/src/hle/eight_view/divider.part.h"], "need": [["M6TV"], ["M9"], ["SCREENS84", "SCREENS48"]]},
     {"files": ["runtime/src/hle/eight_view/wipe.part.h"], "need": [["FE2", "FE8"], ["FE12"]]},
     {"files": ["runtime/src/hle/eight_view/lakitu.part.h", "runtime/src/hle/eight_view/screen_caps.part.h", "runtime/src/hle/eight_view/model_visibility.part.h"], "need": [["M9"], ["M2"]]},
