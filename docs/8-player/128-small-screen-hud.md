@@ -118,6 +118,9 @@ drawn 3 to about 18 times from back to front.
 the turn is the edge. Every other frame is therefore drawn from 64 times as far away with the same picture, which the
 interpolation takes for another object and leaves alone.
 
+With 12 players on one TV the whole thing costs about 0.1 ms of the game thread's frame (two undisturbed pairs, 0.09 and
+0.11, against `MKW_SMALL_HUD=0`).
+
 What number the lap and the timer show is read from the picture the game has put on its pane. No new hooks.
 
 ## Switches
