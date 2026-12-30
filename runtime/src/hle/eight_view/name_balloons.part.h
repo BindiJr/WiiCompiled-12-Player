@@ -50,15 +50,19 @@ REGISTER_NATIVE_WRAPPER_AS(0x80858AE4, RaceHUD_UpdateRaceBalloons_80858ae4, "Rac
 
 // CtrlRaceNameBalloon::InitSelf (USA 0x807E58A0): the pane's scale by the screen count, 1, 2 or 3-4; else the layout's,
 // 1.4 times the 4-player one. With 4 players and the course camera (5 screens): the 4 players' size, as without it.
+void NameTagBuilt(CpuContext* ctx, uint32_t balloon);   // name_tags.part.h (end of this file)
+void NameTagScaled(uint32_t balloon, float scale);
 extern "C" void CtrlRaceNameBalloon_InitSelf_807efec8(CpuContext* ctx) {
-    const uint32_t scenario = RaceScenario();
+    const uint32_t scenario = RaceScenario(), balloon = ctx->gpr[3];
     if (!SmallCourseCamera() || scenario == 0) {
         MKW_GUEST_NEXT(807EFEC8)(ctx);
+        NameTagBuilt(ctx, balloon);
         return;
     }
     const mkw::ScopedGuestWrite<uint8_t> players(mkw::RaceScenario(scenario).ScreenCount(),
                                                  static_cast<uint8_t>(g_state.nativeScreens));
     MKW_GUEST_NEXT(807EFEC8)(ctx);
+    NameTagBuilt(ctx, balloon);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807EFEC8, CtrlRaceNameBalloon_InitSelf_807efec8, "CtrlRaceNameBalloon_InitSelf_807efec8");
 
@@ -101,6 +105,7 @@ extern "C" void CtrlRaceNameBalloon_UpdatePosition_807f1094(CpuContext* ctx) {
     }
     Memory::WriteFloat32(pane + 0x44, scale);
     Memory::WriteFloat32(pane + 0x48, scale);
+    NameTagScaled(balloon, scale);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807F1094, CtrlRaceNameBalloon_UpdatePosition_807f1094,
                            "CtrlRaceNameBalloon_UpdatePosition_807f1094");
@@ -487,3 +492,4 @@ extern "C" void RaceHUD_OnItemObjTargeting_80858a50(CpuContext* ctx) {
 REGISTER_NATIVE_WRAPPER_AS(0x80858A50, RaceHUD_OnItemObjTargeting_80858a50, "RaceHUD_OnItemObjTargeting_80858a50");
 
 #include "cup_twist_hud.part.h" // the cup twist's coins on the HUD
+#include "name_tags.part.h" // where each name tag goes on its screen

@@ -18,6 +18,7 @@
 //   - Where: the control's root pane is moved for its own draw and put back after it.
 // F10 > Players > "Race HUD": New or Original, from the next race. MKW_SMALL_HUD=0 or 1 wins for a run.
 bool EightPlayerSettingNewRaceHud(); // split_screen_experiment.cpp: [eight_player] new_race_hud
+void NameTagAfterDraw(uint32_t ctrl); // name_tags.part.h
 extern "C" void GX__SetProjection_8017301c(uint32_t matrix, uint32_t type);
 extern "C" void GX__SetProjectionv_80173080(uint32_t vector);
 extern "C" void GX__SetZMode_80172824(uint32_t test, uint32_t how, uint32_t write);
@@ -41,6 +42,7 @@ struct Language {
 };
 constexpr const char* kTt = "game_image/timg/tt_position_no_st_64x64_%02u.tpl";
 constexpr const char* kTtSplit = "game_image/timg/tt_multi_position_no_st_64x64_%02u.tpl";
+constexpr const char* kDigitArt = "game_image/timg/tt_d_number_3d_%02u.tpl";
 constexpr Language kLanguages[] = {
     {'U', kTt, kTtSplit}, {'E', kTt, kTtSplit}, {'J', kTt, kTtSplit}, {'G', kTt, kTtSplit}, {'I', kTt, kTtSplit},
     {'Q', "game_image/timg/fm_position_no_st_64x64_f_%02u.tpl", "game_image/timg/tt_multi_position_no_st_64x64_f_%02u.tpl"},
@@ -106,13 +108,16 @@ std::optional<Picture> Decode(const Bytes& d) {
 constexpr uint32_t kPlaces = 12;
 std::array<PlaceArt, kPlaces> g_place;    // 1st-12th
 std::array<Letters, kGlyphs> g_glyph;     // 0-9, '/', '+', '-', ':', '.'
+Clock g_clock;                            // the clock's upright digits, ':' and '.' (not Good: none on this disc)
 std::optional<Solid> g_word;              // the word LAP (or TOUR, VUELTA)
+bool g_wordRead = false;                  // looked for in the language shown
 struct Keys {                                         // pictures' texels, to know which one the game shows
     std::array<uint64_t, kPlaces> key{};
     uint32_t bytes = 0;
 };
 std::array<Keys, 2> g_placeKeys{};                    // the split screens' places and one player's
 std::array<Keys, 2> g_digitKeys{};                    // the lap's and timer's digits (two archives have them)
+std::array<Keys, 2> g_teamKeys{};                     // a battle's team scores' digits: red and blue
 char g_letter = 0;
 
 uint64_t Mix(uint64_t h, uint8_t b) { return (h ^ b) * 1099511628211ull; }
@@ -178,6 +183,20 @@ bool LoadNumbers() {
     }
     for (int n = 0; n < 10; ++n) g_glyph[static_cast<size_t>(n)] = DigitOf(g_place[n == 0 ? 9u : static_cast<size_t>(n) - 1].number, n);
     for (int n = 10; n < static_cast<int>(kGlyphs); ++n) g_glyph[static_cast<size_t>(n)] = SignOf(n, g_glyph[3].high);
+    // The clock's, the same in every language.
+    const char letter = (spanish != nullptr ? spanish : french)->letter;
+    std::array<std::optional<Picture>, 12> shown;
+    bool all = true;
+    for (uint32_t i = 0; i < shown.size(); ++i) {
+        const char* pattern = i == kColon ? "game_image/timg/tt_d_number_3d_coron_00.tpl" : i == kPoint ? "game_image/timg/tt_d_number_3d_coron.tpl" : kDigitArt;
+        all = (shown[i] = Decode(ReadArt(letter, pattern, i))).has_value() && all;
+    }
+    std::array<Traced, 12> clock;
+    if (all) InParallel(clock.size(), [&](size_t i) { clock[i] = Trace(*shown[i], Lettering::kClock); });
+    if (all) g_clock = ClockOf(clock);
+    for (size_t i = 0; i < clock.size() && g_clock.Good(); ++i)
+        if (!g_clock.glyph[i].sharp) RT_LOGF("eight-view", "race hud: clock digit %zu isn't as expected: its picture's own border%c", i, 10);
+    if (!g_clock.Good()) RT_LOGF("eight-view", "race hud: no clock digits on this disc: the game's own times%c", 10);
     s_state = 1;
     return true;
 }
@@ -214,8 +233,28 @@ bool LoadPlaces(uint32_t position) {
     return false;
 }
 
+// Where no place is shown (battle, time trials): the language by the picture of its word LAP (`word`, 0: none), else any
+// whose digits are the ones shown.
+constexpr const char* kWordArt[] = {"game_image/timg/tt_lap_E.tpl", "game_image/timg/tt_lap_F.tpl", "game_image/timg/tt_lap_S.tpl",
+                                    "game_image/timg/tt_lap_G.tpl", "game_image/timg/tt_lap_I.tpl", "game_image/timg/tt_lap_J.tpl"};
+bool Shows(uint32_t image, const Bytes& d) {
+    const std::optional<Tpl> t = Header(d);
+    return t && image != 0 && KeyOfGuest(image, t->bytes) == KeyOf(d, *t);
+}
+bool LoadLetter(uint32_t digit, uint32_t word) {
+    if (word != 0)
+        for (const Language& lang : kLanguages)
+            for (const char* name : kWordArt)
+                if (Shows(ImageOf(word), ReadArt(lang.letter, name, 0))) return g_letter = lang.letter, true;
+    for (const Language& lang : kLanguages)
+        for (uint32_t n = 0; n < 10; ++n)
+            for (const char letter : {lang.letter, '\0'})
+                if (Shows(ImageOf(digit), ReadArt(letter, kDigitArt, n)) && !ReadArt(lang.letter, kDigitArt, n).empty()) return g_letter = lang.letter, true;
+    return false;
+}
+
 // ---- the painted pieces ----
-constexpr uint32_t kPiecePlace = 1, kPieceCount = 2, kPieceFrame = 3, kPieceDigit = 4, kPieceLap = 16; // + laps, + 128 with the word
+constexpr uint32_t kPiecePlace = 1, kPieceCount = 2, kPieceFrame = 3, kPieceDigit = 4, kPieceClock = 5, kPieceLap = 16; // + laps, + 128 with the word
 constexpr uint32_t kPlusOneTile = 6, kMinusOneTile = 7; // of kPieceCount, after 0-5
 // One piece at one size: an RGBA8 texture of how each pixel is mixed (race_hud_paint.part.h's Tile). The place's is two, one
 // above the other: its shadow, and the number without it. The others have theirs in it.
@@ -284,6 +323,8 @@ void PaintPieces(const std::vector<Piece*>& todo) {
             shape = ShapeOf(n < 6 ? Compose(g_glyph, {n}) : Compose(g_glyph, {n == static_cast<int>(kPlusOneTile) ? 11 : 12, 1}));
         } else if (kind == kPieceDigit) {
             shape = ShapeOf(Compose(g_glyph, {n}));
+        } else if (kind == kPieceClock) {
+            shape = ShapeOf(SolidClock(g_clock, n));
         } else if (kind >= kPieceLap) {
             shape = ShapeOf(Compose(g_glyph, {n, 10, static_cast<int>((kind & 127u) - kPieceLap)}));
             if ((kind & 128u) != 0) word = ShapeOf(*g_word);
@@ -334,7 +375,13 @@ struct Turn { // the place turning over
     uint32_t ghostAt = 0;
 };
 struct Screen {
-    uint32_t place = 0, lap = 0, item = 0, time = 0; // the controls
+    bool on = false;                     // the new HUD is this screen's
+    uint32_t place = 0, lap = 0, item = 0, time = 0; // the controls (0: not in this kind of race)
+    uint32_t point = 0, pop = 0;         // a battle's: the player's own count, and its "+1" / "-1"
+    uint32_t source = 0;                 // a picture pane of the game's, to make ours from
+    std::array<uint32_t, 3> number{};    // the count's digits, from the right
+    std::array<uint32_t, 4> popNumber{}; // the pop's, its sign last
+    std::array<uint32_t, 2> stack{};     // two TVs: the count's coin stack, five coins a picture
     std::array<uint32_t, kElements> panes{};
     uint32_t coins = 0;                  // the stack's own pane, over the coins' (their shadow)
     Change placeWas, lapWas, countWas;
@@ -343,21 +390,31 @@ struct Screen {
     uint32_t block = 0;                  // guest memory for the turn's drawing: a DrawInfo and two projections
 };
 std::array<Screen, kMaxScreens> g_screens{};
+// What a battle shows once a display: its clock and the teams' scores.
+struct Shared {
+    uint32_t time = 0, total = 0;        // the controls
+    std::array<uint32_t, 9> clock{};     // the panes
+    std::array<uint32_t, 3> red{}, blue{};
+    uint32_t dash = 0;
+};
+Shared g_shared;
+bool g_battle = false, g_coins = false;  // this race is a battle; Coin Runners
 uint32_t g_page = 0;      // the HUD page the controls belong to (0: off)
 struct Seen {             // the game's textures met this race, and the number each shows
     uint32_t image = 0;
     int32_t number = -1;
 };
-std::array<Seen, 64> g_seen{};
+std::array<Seen, 96> g_seen{};
 uint32_t g_seenCount = 0;
 
-int32_t NumberOf(uint32_t pane, bool place) {
+int32_t NumberOf(uint32_t pane, const std::array<Keys, 2>& sets) {
+    const bool place = &sets == &g_placeKeys;
     const uint32_t image = ImageOf(pane);
     if (image == 0) return -1;
     for (uint32_t i = 0; i < g_seenCount; ++i)
         if (g_seen[i].image == image) return g_seen[i].number;
     int32_t number = -1;
-    for (const Keys& keys : place ? g_placeKeys : g_digitKeys) {
+    for (const Keys& keys : sets) {
         if (keys.bytes == 0 || number >= 0) continue;
         const uint64_t key = KeyOfGuest(image, keys.bytes);
         for (uint32_t n = 0; n < kPlaces; ++n)
@@ -367,6 +424,7 @@ int32_t NumberOf(uint32_t pane, bool place) {
     if (g_seenCount < g_seen.size()) g_seen[g_seenCount++] = {image, number};
     return number;
 }
+int32_t NumberOf(uint32_t pane, bool place) { return NumberOf(pane, place ? g_placeKeys : g_digitKeys); }
 // Notes what a number shows; true when it has just changed (not on its first).
 bool Note(Change& c, int32_t n) {
     if (n < 0 || n == c.now) return false;
@@ -535,14 +593,15 @@ bool Put(CpuContext* ctx, uint32_t ctrl, uint32_t parent, uint32_t source, uint3
 Motion Scaled(float k) { return {k, k}; }
 // The game's own picture `pane`, not drawn while ours is: by its corners' alpha when ours hang on it, else by no width for
 // this draw (drawn clear, the lap's slash and total still filled the depth ours are tested against; hidden by its flag,
-// the timer's digits stopped changing).
+// the timer's digits stopped changing; and by the pane's size, not its scale: a battle's scores
+// animate theirs as they draw).
 std::vector<std::pair<uint32_t, float>> g_flat; // put back by AfterDraw
 void SetClear(uint32_t pane, bool clear, bool holdsOurs) {
     if (holdsOurs) {
         for (uint32_t i = 0; i < 4; ++i) Memory::Write8(pane + twist_coins::kPicVtxColours + i * 4 + 3, clear ? 0 : 255);
     } else if (clear) {
-        g_flat.push_back({pane, Pane(pane).ScaleX().Get()});
-        Pane(pane).ScaleX().Set(0.0f);
+        g_flat.push_back({pane, Pane(pane).Width().Get()});
+        Pane(pane).Width().Set(0.0f);
     }
 }
 // ---- where they go ----
@@ -567,6 +626,8 @@ struct Spots {
     float x = 0, y = 0, w = 0, h = 0;    // the player's screen
     int place = 0, lap = 0, count = 0, item = 0, stack = 0, margin = 0, time = 0;
     bool word = false;                   // "LAP" before the lap
+    bool right = false;                  // a battle's count and item window are on the right: away from the TV's middle
+    int across = 1, down = 1;            // screens side by side, and above each other, on the display
     float PlaceTop() const { return y + h - static_cast<float>(margin + lap + place) - std::round(0.05f * static_cast<float>(place)); }
 };
 Rect CellShare(uint32_t owner) { // of a layer from -1 to 1 both ways
@@ -588,6 +649,9 @@ Spots SpotsOf(uint32_t owner, const Canvas& c) {
     const float p = std::min({at1080 * c.h / 1080.0f * HudSizeFactor(), s.h / 3.05f, s.w / 3.2f});
     const auto px = [&](float k) { return std::max(4, static_cast<int>(std::lround(k * p))); };
     s.place = px(1.0f), s.lap = px(0.42f), s.count = px(0.68f), s.item = px(0.98f), s.stack = px(0.56f), s.margin = px(0.24f), s.time = px(64.0f / 190.0f);
+    s.across = across, s.down = down;
+    if (g_battle) s.count = px(0.85f), s.right = std::fmod(s.x, c.tv) + 0.5f * s.w > 0.55f * c.tv;
+    else if (g_screens[owner].place == 0) s.lap = px(0.62f); // (a time trial: it stands alone)
     s.word = across <= 3 && g_word.has_value();
     return s;
 }
@@ -613,9 +677,10 @@ void Move(uint32_t ctrl, float x, float y, float sx, float sy) {
 void DrawNumbers(CpuContext* ctx, uint32_t ctrl);
 uint32_t g_drawing = 0; // the control of ours being drawn
 void AfterDraw(CpuContext* ctx, uint32_t ctrl) {
+    NameTagAfterDraw(ctrl);
     if (g_drawing == ctrl) DrawNumbers(ctx, ctrl), g_drawing = 0;
     if (g_moved.ctrl != ctrl) return;
-    for (const auto& [pane, scale] : g_flat) Pane(pane).ScaleX().Set(scale);
+    for (const auto& [pane, width] : g_flat) Pane(pane).Width().Set(width);
     g_flat.clear();
     Pane p(g_moved.pane);
     p.TransX().Set(g_moved.x), p.TransY().Set(g_moved.y), p.ScaleX().Set(g_moved.sx), p.ScaleY().Set(g_moved.sy);
@@ -635,15 +700,17 @@ int32_t OwnerOf(uint32_t ctrl, Element& what) {
     if (g_page == 0 || !g_inRaceScene || (g_page != g_hudPage && g_page != g_hud14Page)) return -1;
     for (uint32_t o = 0; o < kMaxScreens; ++o) {
         const Screen& s = g_screens[o];
-        if (s.place == 0) continue;
+        if (!s.on) continue;
         if (ctrl == s.place) return what = kPlace, static_cast<int32_t>(o);
         if (ctrl == s.lap) return what = kLap, static_cast<int32_t>(o);
         if (ctrl == s.item) return what = kFrameNext, static_cast<int32_t>(o);
         if (ctrl == s.time) return what = kTime, static_cast<int32_t>(o);
+        if (ctrl == s.point) return what = kCount, static_cast<int32_t>(o);
+        if (ctrl == s.pop) return what = kPop, static_cast<int32_t>(o);
     }
     return -1;
 }
-bool OnFor(uint32_t owner) { return g_page != 0 && g_inRaceScene && owner < kMaxScreens && g_screens[owner].place != 0; }
+bool OnFor(uint32_t owner) { return g_page != 0 && g_inRaceScene && owner < kMaxScreens && g_screens[owner].on; }
 
 // The page asks every control to draw in every layer and every cell's turn: true when `ctrl` really draws in this one.
 bool Drawing(CpuContext* ctx, uint32_t ctrl) { return UIControl(ctrl).Pass().Get() == ctx->gpr[4] && UIControl(ctrl).Hidden().Get() == 0; }
@@ -1032,14 +1099,14 @@ void DrawLap(CpuContext* ctx, uint32_t owner) {
 constexpr float kGlass = 45.2f, kGlassY = 0.75f; // the item window's frame, in its units: round the game's glass, its middle
 void DrawFrame(CpuContext* ctx, uint32_t owner) {
     Screen& s = g_screens[owner];
-    const uint32_t null = FindChildPane(UIControl(s.item).RootPanePointer().Get(), "race_null"), digit = LapDigit(owner);
+    const uint32_t null = FindChildPane(UIControl(s.item).RootPanePointer().Get(), "race_null"), digit = s.source;
     if (null == 0 || digit == 0) return;
     const Canvas canvas = CanvasNow();
     const Spots at = SpotsOf(owner, canvas);
     const Piece* piece = Find(kPieceFrame, 0, at.item);
     if (piece == nullptr) return;
-    const float half = 0.5f * static_cast<float>(at.item), k = static_cast<float>(at.item) / kGlass, left = static_cast<float>(at.margin);
-    MoveTo(s.item, null, canvas, at.x + left + half, at.y + left + half + kGlassY * k, k);
+    const float half = 0.5f * static_cast<float>(at.item), k = static_cast<float>(at.item) / kGlass, in = static_cast<float>(at.margin) + half;
+    MoveTo(s.item, null, canvas, at.right ? at.x + at.w - in : at.x + in, at.y + in + kGlassY * k, k);
     const std::tuple<Element, const char*, const char*> kBoxes[] = {{kFrameNext, "item_next_null", "hilight_next"}, {kFrameCurr, "item_curr_null", "hilight_curr"}};
     for (const auto& [element, group, glass] : kBoxes) {
         const uint32_t g = FindChildPane(null, group);
@@ -1052,56 +1119,295 @@ void DrawFrame(CpuContext* ctx, uint32_t owner) {
         if (s.panes[element] != 0) Memory::WriteFloat32(s.panes[element] + kPaneZ, 3.0f);
     }
 }
-// One player's race timer, top right: "0:13.130", its first 0 left out.
-void DrawTime(CpuContext* ctx, uint32_t owner) {
-    Screen& s = g_screens[owner];
-    const uint32_t null = FindChildPane(UIControl(s.time).RootPanePointer().Get(), "race_null"), digit = LapDigit(owner);
-    if (null == 0 || KindOf(null) != PaneKind::Picture || digit == 0) return;
-    const Canvas canvas = CanvasNow();
-    const Spots at = SpotsOf(owner, canvas);
+// A time in the clock's digits, "2:41.859" (its first 0 left out, its room at the left): every digit has the same room, so
+// none moves as others change. Its right end is at `right`; `middle`: its middle instead. True when it is ours.
+float ClockWide(int px) {
+    const Piece *digit = Find(kPieceClock, 0, px), *sign = Find(kPieceClock, kColon, px);
+    return digit != nullptr && sign != nullptr ? static_cast<float>(6 * digit->inkW + 2 * sign->inkW) : 0.0f;
+}
+bool DrawClock(CpuContext* ctx, uint32_t ctrl, uint32_t* panes, const Canvas& canvas, int px, float right, bool middle, float top, const Tone& tone) {
+    const uint32_t null = FindChildPane(UIControl(ctrl).RootPanePointer().Get(), "race_null");
+    if (null == 0 || KindOf(null) != PaneKind::Picture) return false;
+    // From the right, so each one's shadow is under the next: made first, drawn first.
     const char* const kNames[] = {"time_06", "time_05", "time_04", "coron00", "time_03", "time_02", "coron01", "time_01", nullptr};
     static_assert(std::size(kNames) == kElements - kTime);
     std::array<const Piece*, std::size(kNames)> piece{};
     bool ok = true;
     for (size_t i = 0; i < std::size(kNames); ++i) {
         const uint32_t p = kNames[i] != nullptr ? FindChildPane(null, kNames[i]) : null;
-        const int32_t n = i == 3 ? 14 : i == 6 ? 13 : p != 0 ? NumberOf(p, false) : -1;
-        piece[i] = n >= 0 ? Find(kPieceDigit, static_cast<uint32_t>(n), at.time) : nullptr;
+        const int32_t n = i == 3 ? kPoint : i == 6 ? kColon : p != 0 ? NumberOf(p, false) : -1;
+        piece[i] = n >= 0 ? Find(kPieceClock, static_cast<uint32_t>(n), px) : nullptr;
         ok = ok && piece[i] != nullptr;
     }
     if (ok) {
-        const float h = static_cast<float>(at.time);
-        float right = 0.0f;
-        MoveTo(s.time, null, canvas, at.x + at.w - static_cast<float>(at.margin), at.y + static_cast<float>(at.margin), 1.0f);
-        // From the right. Every digit has the same room, that of the widest with its outline and side, so none of them moves
-        // as others change and none lies over another; the signs have theirs. The last one's outline is at the margin.
-        const auto widest = [&](std::initializer_list<uint32_t> glyphs) {
-            int w = 0;
-            for (const uint32_t n : glyphs)
-                if (const Piece* p = Find(kPieceDigit, n, at.time)) w = std::max(w, p->inkW);
-            return std::round(static_cast<float>(w) + 0.015f * h);
-        };
-        const float digitRoom = widest({0, 1, 2, 3, 4, 5, 6, 7, 8, 9}), signRoom = widest({13, 14});
+        if (middle) right = std::round(right + 0.5f * ClockWide(px));
+        MoveTo(ctrl, null, canvas, right, top, 1.0f);
+        float x = 0.0f;
         for (size_t i = 0; i < std::size(kNames); ++i) {
-            const Piece& p = *piece[i];
-            const bool sign = i == 3 || i == 6;
-            const float room = sign ? signRoom : digitRoom, w = static_cast<float>(p.inkW);
-            const float x = i == 0 ? -w : std::round(right - 0.5f * (room + w));
-            const bool shown = twist_digits::ChainVisible(null) && !(i == 8 && p.n == 0);
-            Put(ctx, s.time, null, digit, s.panes[kTime + i], p, 0, x, 0.0f, 1.0f, 1.0f, ToneOf(owner), Memory::Read8(null + twist_digits::kGlbAlpha), shown);
-            right -= room;
+            x -= static_cast<float>(piece[i]->inkW);
+            const bool shown = twist_digits::ChainVisible(null) && !(i == 8 && piece[i]->n == 0);
+            Put(ctx, ctrl, null, null, panes[i], *piece[i], 0, x, 0.0f, 1.0f, 1.0f, tone, Memory::Read8(null + twist_digits::kGlbAlpha), shown);
         }
     } else {
-        for (size_t i = 0; i < std::size(kNames); ++i) Hide(s.panes[kTime + i]);
+        for (size_t i = 0; i < std::size(kNames); ++i) Hide(panes[i]);
     }
     for (const char* name : kNames)
         if (const uint32_t p = name != nullptr ? FindChildPane(null, name) : 0u; p != 0 && KindOf(p) == PaneKind::Picture) SetClear(p, ok, false);
     if (const uint32_t word = FindChildPane(null, "set_p"); word != 0 && KindOf(word) == PaneKind::Picture) SetClear(word, ok, false);
     SetClear(null, ok, true);
+    return ok;
+}
+// One player's race timer, top right.
+void DrawTime(CpuContext* ctx, uint32_t owner) {
+    Screen& s = g_screens[owner];
+    const Canvas canvas = CanvasNow();
+    const Spots at = SpotsOf(owner, canvas);
+    DrawClock(ctx, s.time, &s.panes[kTime], canvas, at.time, at.x + at.w - static_cast<float>(at.margin), false, at.y + static_cast<float>(at.margin), ToneOf(owner));
+}
+
+// ---- battle ----
+constexpr float kDigitsMeet = 0.11f; // of their height: how far a digit's side goes under the next one's outline
+// Digits and signs side by side. `panes` from the right, so each one's shadow is
+// under the one before it.
+struct Row {
+    std::array<const Piece*, 4> piece{}; // left to right
+    size_t count = 0;
+    float wide = 0.0f, high = 0.0f;
+    bool Add(uint32_t glyph, int px) {
+        const Piece* p = count < piece.size() ? Find(kPieceDigit, glyph, px) : nullptr;
+        if (p == nullptr) return false;
+        wide += static_cast<float>(p->inkW) - (count > 0 ? Meet(*p) : 0.0f);
+        piece[count++] = p, high = static_cast<float>(p->inkH);
+        return true;
+    }
+    static float Meet(const Piece& p) { return std::round(kDigitsMeet * static_cast<float>(p.px)); }
+    bool Number(int32_t n, int px) { return (n < 10 || Add(static_cast<uint32_t>(n / 10 % 10), px)) && Add(static_cast<uint32_t>(n % 10), px); }
+};
+// `row` with its top left corner at (x, y), in pixels from `parent`, `scale` about its middle.
+template <size_t N>
+bool PutRow(CpuContext* ctx, uint32_t ctrl, uint32_t parent, uint32_t source, std::array<uint32_t, N>& panes, const Row& row, float x, float y, const Tone& tone,
+            uint8_t alpha, bool shown, float scale = 1.0f, float clear = 1.0f) {
+    const float middle = x + 0.5f * row.wide;
+    float right = x + row.wide;
+    for (size_t i = 0; i < N; ++i) {
+        if (i >= row.count) {
+            Hide(panes[i]);
+            continue;
+        }
+        const Piece& p = *row.piece[row.count - 1 - i];
+        const float w = static_cast<float>(p.inkW);
+        right -= w;
+        const Motion motion{scale, scale, (right + 0.5f * w - middle) * (scale - 1.0f), 0.0f, clear};
+        if (!Put(ctx, ctrl, parent, source, panes[i], p, 0, right, y, 1.0f, 1.0f, tone, alpha, shown, motion)) return false;
+        right += Row::Meet(p);
+    }
+    return true;
+}
+constexpr uint32_t kBattlePoint = 408; // CtrlRaceBattlePoint: the value it shows
+int32_t CountOf(uint32_t ctrl) { return std::clamp(static_cast<int32_t>(Memory::Read32(ctrl + kBattlePoint)), 0, 99); }
+// A screen's count and the stack over it: the narrower is centred on the wider, that one's outer side at the margin.
+struct Column {
+    Row row;
+    float middle = 0, half = 0, top = 0; // the count's top
+    float stackFoot = 0, stackRoom = 0;  // where the stack stands, and how tall it may be: up to under the item window
+    bool stack = false;
+};
+std::optional<Column> ColumnOf(uint32_t owner, const Spots& at) {
+    Column c;
+    const int32_t n = CountOf(g_screens[owner].point);
+    if (!c.row.Number(n, at.count)) return std::nullopt;
+    c.stack = g_coins && n > 0;
+    c.half = std::round(0.5f * (c.stack ? std::max(c.row.wide, 0.62f * static_cast<float>(at.place)) : c.row.wide));
+    const float margin = static_cast<float>(at.margin);
+    c.middle = at.right ? at.x + at.w - margin - c.half : at.x + margin + c.half;
+    c.top = at.y + at.h - margin - c.row.high;
+    c.stackFoot = c.top - std::round(0.03f * static_cast<float>(at.place));
+    c.stackRoom = c.stackFoot - (at.y + margin + 1.10f * static_cast<float>(at.item));
+    return c;
+}
+// Two TVs: the game draws its coin stacks in a layer that only the first TV shows, at that one's size. Here they are the
+// pictures the cup twist's stacks are (the same coin, from the disc), at the same place and size.
+bool PaintedStacks() { return g_coins && DualDisplay() && g_state.active; }
+void DrawStack(CpuContext* ctx, uint32_t owner, uint32_t null, const Spots& at, const Column& c, uint8_t alpha, bool shown) {
+    Screen& s = g_screens[owner];
+    const twist_coins::Atlas& atlas = twist_coins::g_atlas;
+    if (atlas.image == 0 || s.source == 0) return;
+    const uint32_t kEach = twist_coins::kMaxCoins, n = c.stack && shown ? static_cast<uint32_t>(std::min(CountOf(s.point), 10)) : 0u; // (ten at most, as the game's)
+    const float k = 0.62f * static_cast<float>(at.place) / static_cast<float>(atlas.slots[0].w);
+    const float thick = static_cast<float>(atlas.slots[kEach - 1].h - atlas.slots[0].h) / static_cast<float>(kEach - 1);
+    const float high = static_cast<float>(atlas.slots[0].h) + thick * static_cast<float>(n > 0 ? n - 1 : 0);
+    const float ky = std::min(k, c.stackRoom / high);
+    float foot = c.top - c.stackFoot; // (up from the count's top)
+    for (uint32_t i = 0; i < s.stack.size(); ++i) { // the lower five first: the others stand on them
+        uint32_t& pane = s.stack[i];
+        const uint32_t here = std::min(kEach, n > i * kEach ? n - i * kEach : 0u);
+        if (pane != 0 && (Memory::Read32(pane + 0x0C) != null || !HasName(pane))) pane = 0;
+        if (pane == 0) pane = twist_coins::MakePicture(ctx, s.point, null, s.source, atlas.image, atlas.w, atlas.h, 6 /*RGBA8*/, kName, false);
+        if (pane == 0) return;
+        Show(pane, here > 0);
+        if (here == 0) continue;
+        const twist_coins::Atlas::Slot& slot = atlas.slots[here - 1];
+        const float h = ky * static_cast<float>(slot.h);
+        Pane p(pane);
+        p.Width().Set(k * static_cast<float>(slot.w)), p.Height().Set(h);
+        p.TransX().Set(0.0f), p.TransY().Set(foot + 0.5f * h), p.ScaleX().Set(1.0f), p.ScaleY().Set(1.0f);
+        foot += ky * thick * static_cast<float>(kEach);
+        const float u0 = static_cast<float>(slot.x) / static_cast<float>(atlas.w), u1 = static_cast<float>(slot.x + slot.w) / static_cast<float>(atlas.w);
+        const float v0 = static_cast<float>(slot.y) / static_cast<float>(atlas.h), v1 = static_cast<float>(slot.y + slot.h) / static_cast<float>(atlas.h);
+        const float uv[8] = {u0, v0, u1, v0, u0, v1, u1, v1};
+        for (uint32_t j = 0; j < 8; ++j) Memory::WriteFloat32(Memory::Read32(pane + twist_coins::kPicTexCoords + 4) + j * 4, uv[j]);
+        for (uint32_t j = 0; j < 4; ++j) Memory::Write32(pane + twist_coins::kPicVtxColours + j * 4, 0xFFFFFF00u | alpha);
+    }
+}
+Layer g_layer;         // the HUD's layer as last drawn, and for which window
+Canvas g_layerCanvas;
+void DrawCount(CpuContext* ctx, uint32_t owner) {
+    Screen& s = g_screens[owner];
+    const uint32_t null = FindChildPane(UIControl(s.point).RootPanePointer().Get(), "race_null");
+    const uint32_t text = null != 0 ? FindChildPane(null, "mario_text_red") : 0u;
+    if (text == 0) return;
+    const Canvas canvas = CanvasNow();
+    g_layer = LayerNow(canvas), g_layerCanvas = canvas;
+    const Spots at = SpotsOf(owner, canvas);
+    const std::optional<Column> c = ColumnOf(owner, at);
+    if (!c) return;
+    Note(s.countWas, CountOf(s.point));
+    MoveTo(s.point, null, canvas, c->middle, c->top, 1.0f);
+    if (PaintedStacks()) DrawStack(ctx, owner, null, at, *c, Memory::Read8(null + twist_digits::kGlbAlpha), twist_digits::ChainVisible(text));
+    if (!PutRow(ctx, s.point, null, s.source, s.number, c->row, -0.5f * c->row.wide, 0.0f, ToneOf(owner), Memory::Read8(null + twist_digits::kGlbAlpha),
+                twist_digits::ChainVisible(text), Bounce(s.countWas)))
+        return;
+    for (const uint32_t at32 : {kTextBoxColorTop, kTextBoxColorBottom}) Memory::Write32(text + at32, Memory::Read32(text + at32) & 0xFFFFFF00u);
+    float tall = c->row.high;
+    if (c->stack) { // (the stack's height over its width: the coin's depth and each one's thickness, SmallHudStack)
+        const float coins = static_cast<float>(std::min(CountOf(s.point), 10));
+        tall += c->top - c->stackFoot + std::min(c->stackRoom, 0.62f * static_cast<float>(at.place) * (0.303f + 0.132f * coins));
+    }
+    g_taken[owner].count = Share(at, c->middle - c->half, c->top + c->row.high - tall, 2.0f * c->half, tall), g_taken[owner].on = true;
+}
+// "+1" / "-1", beside the count on the side of the screen's middle. It grows and fades as the game's does.
+void DrawPop(CpuContext* ctx, uint32_t owner) {
+    Screen& s = g_screens[owner];
+    const uint32_t root = UIControl(s.pop).RootPanePointer().Get(), text = FindChildPane(root, "set_p");
+    if (text == 0 || s.point == 0) return;
+    const Canvas canvas = CanvasNow();
+    const Spots at = SpotsOf(owner, canvas);
+    const std::optional<Column> c = ColumnOf(owner, at);
+    // What the game's says.
+    Row row;
+    const uint32_t buffer = Memory::Read32(text + kTextBoxBuffer), length = Memory::Read16(text + kTextBoxLength);
+    int32_t n = 0;
+    bool lost = false;
+    for (uint32_t i = 0; IsGuestPointer(buffer) && i < length && i < 32; ++i) {
+        const uint16_t ch = Memory::Read16(buffer + 2 * i);
+        if (ch == 0x1A) i += std::max(1, (Memory::Read16(buffer + 2 * i + 2) >> 8) / 2) - 1; // (a tag, its length in bytes)
+        else if (ch == '-' || ch == 0xFF0D || ch == 0x2212) lost = true;
+        else if (ch >= '0' && ch <= '9') n = n * 10 + (ch - '0');
+    }
+    if (!c || n < 1 || n > 99 || !row.Add(lost ? 12 : 11, at.stack) || !row.Number(n, at.stack)) return;
+    const Layer l = LayerNow(canvas);
+    const float gap = c->half + std::round(0.14f * static_cast<float>(at.place)) + 0.5f * row.wide;
+    Move(s.pop, l.x0 + (at.right ? c->middle - gap : c->middle + gap) * l.ux, l.y0 - (c->top + 0.5f * c->row.high) * l.uy, l.ux, l.uy);
+    if (!PutRow(ctx, s.pop, root, s.source, s.popNumber, row, -0.5f * row.wide, 0.5f * row.high, ToneOf(owner), 255, twist_digits::ChainVisible(text), Pane(text).ScaleY().Get(),
+                static_cast<float>(Pane(text).Alpha().Get()) / 255.0f))
+        return;
+    for (const uint32_t at32 : {kTextBoxColorTop, kTextBoxColorBottom}) Memory::Write32(text + at32, Memory::Read32(text + at32) & 0xFFFFFF00u);
+}
+// Where a display's clock and team scores are: top middle, the scores under the clock; one player's top right.
+struct SharedSpots {
+    bool corner = false;
+    float x = 0, clockTop = 0, scoreTop = 0; // `x`: their middle, in the corner the clock's right end
+    int clock = 0, score = 0;
+};
+SharedSpots SharedOf(int display, const Canvas& canvas) {
+    Spots at;
+    for (uint32_t o = kMaxScreens; o-- > 0;) { // (a display of TV screens alone: the first player's sizes)
+        if (!g_screens[o].on) continue;
+        const Spots s = SpotsOf(o, canvas);
+        if (at.place == 0 || o == 0 || static_cast<int>(s.x / canvas.tv) == display) at = s;
+        if (static_cast<int>(s.x / canvas.tv) == display) break;
+    }
+    const float p = static_cast<float>(at.place);
+    const auto px = [p](float k) { return std::max(4, static_cast<int>(std::lround(k * p))); };
+    const int screens = at.across * at.down;
+    SharedSpots s;
+    s.corner = screens <= 1;
+    s.clock = s.corner ? at.time : px(0.36f), s.score = px(s.corner ? 0.505f : screens == 2 ? 0.6f : screens <= 4 ? 0.676f : 0.55f);
+    const float x0 = static_cast<float>(display) * canvas.tv;
+    s.x = s.corner ? x0 + canvas.tv - static_cast<float>(at.margin) : x0 + 0.5f * canvas.tv;
+    s.clockTop = s.corner ? static_cast<float>(at.margin) : std::round((screens <= 4 ? 0.19f : 0.163f) * p);
+    s.scoreTop = s.clockTop + static_cast<float>(s.clock) + std::round((s.corner ? 0.18f : screens <= 4 ? 0.19f : 0.12f) * p);
+    return s;
+}
+// The boxes of a battle's clock, scores and "+1" on a player's screen (shares of it, they may lie outside), for the name tags.
+std::array<Box, 3> BattleBoxes(uint32_t owner, const Canvas& canvas) {
+    const Spots at = SpotsOf(owner, canvas);
+    const int display = std::fmod(at.x, canvas.w) + 0.5f * at.w > canvas.tv ? 1 : 0;
+    const SharedSpots shared = SharedOf(display, canvas);
+    std::array<Box, 3> box{};
+    const float clock = ClockWide(shared.clock), score = static_cast<float>(shared.score);
+    const float middle = shared.corner ? shared.x - 0.5f * clock : shared.x, wide = 4.0f * score; // (two digits a team)
+    box[0] = Share(at, middle - 0.5f * clock, shared.clockTop, clock, static_cast<float>(shared.clock));
+    box[1] = Share(at, middle - 0.5f * wide, shared.scoreTop, wide, score);
+    if (const std::optional<Column> c = ColumnOf(owner, at)) {
+        Row row;
+        if (row.Add(11, at.stack) && row.Number(1, at.stack)) {
+            const float gap = c->half + std::round(0.14f * static_cast<float>(at.place)), x = at.right ? c->middle - gap - row.wide : c->middle + gap;
+            box[2] = Share(at, x, c->top + 0.5f * (c->row.high - row.high), row.wide, row.high);
+        }
+    }
+    return box;
+}
+int DisplayDrawn(const Canvas& canvas) { // (each has its own draw: DrawSharedHud's scissor)
+    return canvas.w > 1.5f * canvas.tv && static_cast<float>(g_scissorLeft) + 0.5f * static_cast<float>(g_scissorWidth) > g_viewportState[0] + 0.5f * g_viewportState[2] ? 1 : 0;
+}
+void DrawBattleTime(CpuContext* ctx) {
+    const Canvas canvas = CanvasNow();
+    const SharedSpots at = SharedOf(DisplayDrawn(canvas), canvas);
+    DrawClock(ctx, g_shared.time, g_shared.clock.data(), canvas, at.clock, at.x, !at.corner, at.clockTop, kTones[0]);
+}
+void DrawScores(CpuContext* ctx) {
+    const uint32_t null = FindChildPane(UIControl(g_shared.total).RootPanePointer().Get(), "race_null");
+    uint32_t source = 0;
+    for (const Screen& s : g_screens)
+        if (s.on) source = s.source;
+    if (null == 0 || source == 0) return;
+    const Canvas canvas = CanvasNow();
+    const SharedSpots at = SharedOf(DisplayDrawn(canvas), canvas);
+    const Piece* dash = Find(kPieceDigit, 12, at.score);
+    // The digits the game shows of each, left to right.
+    constexpr const char* kPanes[2][3] = {{"red_a", "red_b", "red_c"}, {"blue_a", "blue_b", "blue_c"}};
+    Row row[2];
+    bool ok = dash != nullptr;
+    for (size_t team = 0; team < 2; ++team)
+        for (const char* name : kPanes[team])
+            if (const uint32_t p = FindChildPane(null, name); p != 0 && (Pane(p).Flags().Get() & Pane::kFlagVisible) != 0) {
+                const int32_t n = NumberOf(p, g_teamKeys);
+                ok = ok && n >= 0 && row[team].Add(static_cast<uint32_t>(n), at.score);
+            }
+    if (ok) {
+        const float half = 0.5f * static_cast<float>(dash->inkW), gap = half + std::round(0.16f * static_cast<float>(at.score));
+        const uint8_t alpha = Memory::Read8(null + twist_digits::kGlbAlpha);
+        const bool shown = twist_digits::ChainVisible(null);
+        MoveTo(g_shared.total, null, canvas, std::round(at.corner ? at.x - 0.5f * ClockWide(at.clock) : at.x), at.scoreTop, 1.0f);
+        ok = PutRow(ctx, g_shared.total, null, source, g_shared.blue, row[1], gap, 0.0f, kTones[kColouredPlayers + 1], alpha, shown) &&
+             Put(ctx, g_shared.total, null, source, g_shared.dash, *dash, 0, -half, 0.0f, 1.0f, 1.0f, kTones[10], alpha, shown) &&
+             PutRow(ctx, g_shared.total, null, source, g_shared.red, row[0], -gap - row[0].wide, 0.0f, kTones[kColouredPlayers], alpha, shown);
+    }
+    for (const auto& names : kPanes)
+        for (const char* name : names)
+            if (const uint32_t p = FindChildPane(null, name); p != 0) SetClear(p, ok, false);
+    if (const uint32_t p = FindChildPane(null, "hifun"); p != 0) SetClear(p, ok, false);
 }
 // Before a control draws (CupTwistBeforeControlDraw).
 void BeforeDraw(CpuContext* ctx, uint32_t ctrl) {
     Element what = kElements;
+    if (g_battle && g_page != 0 && g_inRaceScene && (ctrl == g_shared.time || ctrl == g_shared.total) && ctrl != 0) {
+        if (!Drawing(ctx, ctrl)) return;
+        if (ctrl == g_shared.time) DrawBattleTime(ctx);
+        else DrawScores(ctx);
+        return;
+    }
     const int32_t owner = OwnerOf(ctrl, what);
     if (owner < 0 || !Drawing(ctx, ctrl)) return;
     g_drawing = ctrl;
@@ -1111,6 +1417,8 @@ void BeforeDraw(CpuContext* ctx, uint32_t ctrl) {
     if (what == kLap) DrawLap(ctx, static_cast<uint32_t>(owner)), s.lapDrawn = ++s_draws;
     if (what == kFrameNext) DrawFrame(ctx, static_cast<uint32_t>(owner));
     if (what == kTime) DrawTime(ctx, static_cast<uint32_t>(owner));
+    if (g_battle && what == kCount) DrawCount(ctx, static_cast<uint32_t>(owner));
+    if (g_battle && what == kPop) DrawPop(ctx, static_cast<uint32_t>(owner));
 }
 // The coins over the count: the stack twist_coins::Show has just put on its pane, moved so it stands `up` pixels (y down, so
 // negative) from the root; `k` pixels to one of its units. That pane is drawn first, so it is the shadow; ours over it is
@@ -1193,6 +1501,27 @@ bool ShowCount(CpuContext* ctx, uint32_t ctrl, uint32_t text, uint32_t tile, siz
     return true;
 }
 } // namespace small_hud
+
+// Where a slot's coin stack stands (the HUD layout's units), and its model's scale: across, and up.
+bool SmallHudStack(uint32_t slot, float out[2], float scale[2]) {
+    using namespace small_hud;
+    if (!g_battle || !g_coins || g_page == 0 || !OnFor(slot) || g_layer.x0 >= 0.0f) return false; // (no count drawn yet)
+    if (PaintedStacks() && twist_coins::g_atlas.image != 0) { // (DrawStack's instead: this one is far outside the picture)
+        out[0] = out[1] = 20000.0f, scale[0] = scale[1] = 0.01f;
+        return true;
+    }
+    const std::optional<Column> c = ColumnOf(slot, SpotsOf(slot, g_layerCanvas));
+    if (!c) return false;
+    // The coin at scale 1, in the layout's units: across, from its back edge to its front one, and thick (the game's own
+    // 4-player stack is .25 across and .32 up).
+    constexpr float kWide = 144.0f, kDeep = 43.6f, kThick = 14.8f, kUp = 1.28f;
+    const float wide = 0.62f * static_cast<float>(SpotsOf(slot, g_layerCanvas).place) * g_layer.ux, n = static_cast<float>(std::clamp(CountOf(g_screens[slot].point), 1, 10)); // (the game stacks ten at most)
+    scale[0] = wide / kWide;
+    scale[1] = std::min(kUp * scale[0], std::max(0.0f, c->stackRoom * g_layer.uy - kDeep * scale[0]) / (kThick * n)); // (a high one: thinner coins)
+    out[0] = g_layer.x0 + c->middle * g_layer.ux;
+    out[1] = g_layer.y0 - c->stackFoot * g_layer.uy + 0.34f * kDeep * scale[0]; // (its point: a little behind its front edge)
+    return true;
+}
 } // namespace
 
 // The race HUD's controls are built (RaceHUD::InitCtrlRaceBase): the art read, the screens noted, and every piece this race
@@ -1207,52 +1536,70 @@ void SmallHudBuilt(CpuContext* ctx, uint32_t page) {
     g_flat.clear();
     g_flat.reserve(16);
     g_seenCount = 0;
+    g_shared = {};
+    g_battle = g_coins = false;
     const uint32_t scenario = RaceScenario();
     if (!Wanted() || scenario == 0) return;
     const auto t0 = std::chrono::steady_clock::now();
     const bool grid = g_state.active;
-    uint32_t players = 0, time = 0;
+    uint32_t players = 0, time = 0, total = 0;
     for (const HudControl& c : grid ? g_hudControls : g_hud14Controls) {
         if (c.name.rfind("CtrlRaceTime", 0) == 0) time = c.ctrl;
+        if (c.name.rfind("total_point", 0) == 0) total = c.ctrl;
         if (c.owner < 0 || c.owner >= static_cast<int32_t>(kMaxScreens)) continue;
         Screen& s = g_screens[static_cast<size_t>(c.owner)];
         if (c.name.rfind("CtrlRaceRankNum", 0) == 0) s.place = c.ctrl;
         if (c.name.rfind("CtrlRaceLap", 0) == 0) s.lap = c.ctrl;
         if (c.name.rfind("CtrlRaceItemWindow", 0) == 0) s.item = c.ctrl;
+        if (c.name.rfind("CtrlRacePoint", 0) == 0) s.point = c.ctrl;
+        if (c.name.rfind("BattleAddPoint", 0) == 0) s.pop = c.ctrl;
     }
-    uint32_t position = 0, digit = 0;
+    // A picture of a battle's clock, whose first digit's texels also tell which archive its digits are from.
+    const uint32_t clock = time != 0 ? FindPaneDeep(UIControl(time).RootPanePointer().Get(), "time_01") : 0u;
+    uint32_t position = 0, digit = 0, word = 0;
     for (size_t o = 0; o < g_screens.size(); ++o) {
         Screen& s = g_screens[o];
-        if (s.place == 0 || s.lap == 0 || s.item == 0) { // (battle and time trials: the game's own)
+        const bool battle = s.place == 0 && s.lap == 0 && s.point != 0 && clock != 0; // (without a lap: battle; a lap and no place: a time trial)
+        if (s.item == 0 || (s.lap == 0 && !battle)) {
             s = {};
             continue;
         }
+        if (!battle) s.point = s.pop = 0; // (the cup twist's: ShowCount)
+        s.on = true;
+        s.source = battle ? clock : LapDigit(static_cast<uint32_t>(o));
+        if (s.source == 0) return void(g_screens = {});
+        g_battle = g_battle || battle;
         ++players;
-        if (position == 0) position = FindPaneDeep(UIControl(s.place).RootPanePointer().Get(), "position");
-        if (digit == 0) digit = FindChildPane(UIControl(s.lap).RootPanePointer().Get(), "race_null");
+        if (position == 0 && s.place != 0) position = FindPaneDeep(UIControl(s.place).RootPanePointer().Get(), "position");
+        if (digit == 0) digit = s.source;
+        if (word == 0 && !battle) word = FindChildPane(digit, "lap_text");
     }
-    if (position == 0 || digit == 0) return;
-    if (!grid && players == 1) g_screens[0].time = time;
-    if (g_letter == 0 || NumberOf(position, true) < 0) {
+    if (digit == 0) return;
+    if (g_battle) g_shared.time = time, g_shared.total = total, g_coins = mkw::RaceScenario(scenario).Settings().BattleType().Get() == 1;
+    else if (!grid && players == 1) g_screens[0].time = time;
+    if (g_letter == 0 || (position != 0 ? NumberOf(position, true) < 0 : NumberOf(digit, false) < 0 || (word != 0 && !g_wordRead))) {
         g_seenCount = 0;
-        if (!LoadNumbers() || !LoadPlaces(position)) {
+        if (!LoadNumbers() || !(position != 0 ? LoadPlaces(position) : LoadLetter(digit, word))) {
             RT_LOGF("eight-view", "race hud: the place pictures aren't as expected: the game's own HUD%c", 10);
             return;
         }
         for (size_t i = 0; i < 2; ++i)
             for (uint32_t n = 0; n < 10; ++n) {
-                const Bytes d = ReadArt(i == 0 ? 0 : g_letter, "game_image/timg/tt_d_number_3d_%02u.tpl", n);
+                const Bytes d = ReadArt(i == 0 ? 0 : g_letter, kDigitArt, n);
                 if (const auto t = Header(d); t) g_digitKeys[i].key[n] = KeyOf(d, *t), g_digitKeys[i].bytes = t->bytes;
             }
+        for (size_t i = 0; i < 2; ++i)
+            for (uint32_t n = 0; n < 10; ++n) {
+                const Bytes d = ReadArt(0, i == 0 ? "game_image/timg/tt_mario_battle_font_red_%02u.tpl" : "game_image/timg/tt_mario_battle_font_blue_%02u.tpl", n);
+                if (const auto t = Header(d); t) g_teamKeys[i].key[n] = KeyOf(d, *t), g_teamKeys[i].bytes = t->bytes;
+            }
         // The word: the picture the game shows for it.
-        const uint32_t word = FindChildPane(digit, "lap_text");
+        g_wordRead = word != 0;
         const uint32_t image = word != 0 ? ImageOf(word) : 0u;
         g_word.reset();
-        for (const char* name : {"game_image/timg/tt_lap_E.tpl", "game_image/timg/tt_lap_F.tpl", "game_image/timg/tt_lap_S.tpl", "game_image/timg/tt_lap_G.tpl",
-                                 "game_image/timg/tt_lap_I.tpl", "game_image/timg/tt_lap_J.tpl"}) {
+        for (const char* name : kWordArt) {
             const Bytes d = ReadArt(g_letter, name, 0);
-            const auto t = Header(d);
-            if (t && image != 0 && KeyOfGuest(image, t->bytes) == KeyOf(d, *t))
+            if (Shows(image, d))
                 if (const std::optional<Picture> picture = Decode(d)) g_word = SolidWord(Trace(*picture, Lettering::kWord));
         }
         if (g_word && g_word->h == 0) g_word.reset();
@@ -1278,15 +1625,26 @@ void SmallHudBuilt(CpuContext* ctx, uint32_t page) {
     const Canvas canvas = CanvasNow();
     const uint32_t laps = Laps();
     for (uint32_t o = 0; o < kMaxScreens; ++o) {
-        if (g_screens[o].place == 0) continue;
+        if (!g_screens[o].on) continue;
         const Spots at = SpotsOf(o, canvas);
-        for (uint32_t n = 1; n <= kPlaces; ++n) need(kPiecePlace, n, at.place);
-        for (uint32_t n = 1; n <= laps && laps <= 9; ++n) need(kPieceLap + laps + (at.word ? 128u : 0u), n, at.lap);
+        for (uint32_t n = 1; n <= kPlaces && g_screens[o].place != 0; ++n) need(kPiecePlace, n, at.place);
+        for (uint32_t n = 1; n <= laps && laps <= 9 && !g_battle; ++n) need(kPieceLap + laps + (at.word ? 128u : 0u), n, at.lap);
         need(kPieceFrame, 0, at.item);
         for (uint32_t n = 0; TwistShown() && n <= 5; ++n) need(kPieceCount, n, at.count);
         if (TwistShown()) need(kPieceCount, kPlusOneTile, at.stack), need(kPieceCount, kMinusOneTile, at.stack);
-        for (uint32_t n = 0; g_screens[o].time != 0 && n < kGlyphs; ++n)
-            if (n < 10 || n > 12) need(kPieceDigit, n, at.time);
+        for (uint32_t n = 0; g_screens[o].time != 0 && g_clock.Good() && n < 12; ++n) need(kPieceClock, n, at.time);
+        for (uint32_t n = 0; g_battle && n < 13; ++n) {
+            if (n < 10) need(kPieceDigit, n, at.count);
+            if (n != 10) need(kPieceDigit, n, at.stack);
+        }
+    }
+    if (g_battle && PaintedStacks()) twist_coins::MakeAtlas(ctx);
+    for (int d = 0; g_battle && d < (canvas.w > 1.5f * canvas.tv ? 2 : 1); ++d) {
+        const SharedSpots at = SharedOf(d, canvas);
+        for (uint32_t n = 0; n < 13; ++n) {
+            if (n < 12 && g_clock.Good()) need(kPieceClock, n, at.clock);
+            if (n < 10 || n == 12) need(kPieceDigit, n, at.score);
+        }
     }
     PaintPieces(todo);
     const auto t2 = std::chrono::steady_clock::now();
@@ -1314,7 +1672,8 @@ void SmallHudClearOfNumbers(uint32_t owner, float& x, float y, float hw, float h
     const small_hud::Taken& d = small_hud::g_taken[owner];
     constexpr float kGap = 0.012f;
     for (int n = 0; n < 2; ++n)
-        for (const auto& [b, inward] : {std::pair{d.place, true}, std::pair{d.lap, true}, std::pair{d.count, false}}) {
+        for (const auto& b : {d.place, d.lap, d.count}) {
+            const bool inward = b.x0 + b.x1 < 1.0f; // (it is on the left)
             if (b.x1 <= b.x0 || y + hh <= b.y0 || y - hh >= b.y1 || x + hw <= b.x0 - kGap || x - hw >= b.x1 + kGap) continue;
             x = inward ? b.x1 + kGap + hw : b.x0 - kGap - hw;
         }

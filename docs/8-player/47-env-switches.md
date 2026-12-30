@@ -141,6 +141,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_GX_DL_DIGEST` | kill |  | `runtime/src/hle/gx/gx_dl.cpp:942` (default `generation` since P14, Dec 12, 2026: unchanged display lists are not hashed; `0` hashes every call as before; `check` counts stale skips) |
 | `MKW_LOD_KART_FAR` | kill |  | `runtime/src/hle/eight_view/far_karts.part.h` |
 | `MKW_EXTRA_MIIS` | kill |  | `runtime/src/hle/eight_view/menu_character_select.part.h` (0 = the Mii buttons are for players 1-4 only, as before doc 90) |
+| `MKW_NAME_TAG_FIT` | kill |  | `runtime/src/hle/eight_view/name_tags.part.h` (0 = the name tags over other karts where the game puts them, also off the screen and over each other; doc 129) |
 | `MKW_PICK_CARDS` | kill |  | `runtime/src/hle/eight_view_layout.cpp` (0 = the pick pages' older per-page layouts instead of the one card grid) |
 | `MKW_DRIFT_SIDE_BY_SIDE` | kill |  | `runtime/src/hle/eight_view/menu_drift_select.part.h` (with the cards: `stacked` = Modern over Classic instead of side by side; with MKW_PICK_CARDS=0: `old` = side by side past 8 players only) |
 | `MKW_WIPE_TWELVE_FIX` | kill |  | `runtime/src/hle/eight_view/wipe.part.h` (0 = screens 9-12 update their wipe from players 1-8's HUD ids again) |
@@ -193,6 +194,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_TEST_JUMP_PAGE` | test |  | `runtime/src/hle/eight_view/menu_kart_select.part.h:410` |
 | `MKW_TEST_KART_DIFF` | test |  | `runtime/src/hle/eight_view/menu_kart_select.part.h:724` |
 | `MKW_TEST_MENU_PLAYERS` | test | yes | `runtime/src/hle/eight_view_mode.cpp:104` |
+| `MKW_TEST_NAME_TAG_COUNT` | diagnostic |  | `runtime/src/hle/eight_view/name_tags.part.h` (how long name tags show, how often they go or change sides, and what is past the margin; a log line every 10 s) |
 | `MKW_TEST_NATIVE_CRASH` | test |  | `runtime/src/main.cpp:1235` |
 | `MKW_TEST_NO_POSE` | test |  | `runtime/src/hle/eight_view/menu_character_select.part.h:475` |
 | `MKW_TEST_NO_VOICE` | test |  | `runtime/src/hle/eight_view/menu_character_select.part.h:456` |

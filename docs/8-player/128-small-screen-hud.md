@@ -33,7 +33,7 @@ is the player's own number.
 
 The same on every screen, also the right-hand ones: item box top left, place bottom left with the lap under it, coins and
 count bottom right. One margin, 0.24 of the place's height, from the screen's edge to the outline (the shadow is outside
-it). With one player the time stays top right in the same digits, and the minimap stays.
+it). With one player the time stays top right in the clock's digits (below), and the minimap stays.
 
 | Screens on the TV | Place height at 1080p | The word LAP |
 |---|---|---|
@@ -48,15 +48,50 @@ it). With one player the time stays top right in the same digits, and the minima
 The lap is 0.42 of the place, the count 0.68, the item box 0.98. "Race HUD size" scales all of it. The count's digits are
 centred in one column as wide as the widest, so a narrow "1" ends a little further from the edge.
 
-**No number covers another.** In the time every digit has the same room, so nothing moves as it counts: the widest digit
-with its outline and side, plus a hair. ":" and "." have theirs. The whole time is about 5.6 times its height wide and grows
-to the left. In the lap and in "+1" and "-1" the glyphs stand side by side with their whole pieces. (10, 11 and 12 are joined
+**No number covers another.** In the time every digit has the same room, so nothing moves as it counts. In the lap and in "+1" and "-1" the glyphs stand side by side with their whole pieces. (10, 11 and 12 are joined
 in the game's own pictures and stay so.)
 
 Each TV of a two-TV race uses its own grid's sizes, uneven splits too. The incoming-item badge moves sideways only as far
 as needed to clear the place, the lap and the count. The "+1" and "-1" are shown over the coins and don't rise through them.
 
-**Unchanged:** time trials (they have no place), battle, name tags, menus, results.
+**Unchanged:** menus, results.
+
+### Times
+
+Every time drawn in a race, a battle or a time trial uses the game's own upright clock digits, in our metal: straight
+sides, 45 degree corners, and the notches where two bars meet. (With the slanted race numbers, as at first, a time was hard
+to read; the user said so.) A digit always takes its whole cell, so a 1 stands at the right of its own. The colon's
+dots are a little shorter and closer together than in the picture, inside the digits' height: there they hang under it and a
+thick outline joins them, and with our thin one it read as a semicolon. The word TIME and the
+first 0 of the minutes are left out. The digits read are the ones the game drew last, so the time is one frame behind it.
+
+### Battle
+
+- **Own count** in the team's colour, 0.85 of the place's height, in the bottom corner. In sudden death the colour is the player's own, as in races.
+- **Coin Runners:** the coin stack stands on the count, 0.62 of the place's height wide; none at 0. It shows ten coins at
+  most, as the game's does. If a high one would reach the item box, its coins get thinner.
+- **"+1" / "-1"** beside the count, towards the screen's middle. It grows and fades as the game's does.
+- **Sides:** in battle only, the count and the item box are on the outer side of the TV, so on the right on its right-hand
+  screens: the clock, the scores and the map are in the middle and would be covered.
+- **Clock and team scores** once a TV, top middle, the scores under the clock: red, a light dash, blue, with the same gap on both
+  sides. With one player they are top right.
+
+| Screens on the TV | Clock height | Scores |
+|---|---|---|
+| 1 | 64 px | 0.505 of the place |
+| 2 | 0.36 of the place | 0.6 |
+| 3-4 | 0.36 | 0.676 |
+| more | 0.36 | 0.55 |
+
+**The coin stack** is the game's own 3D one, moved and sized (`SmallHudStack`, called by the stack's position hook in
+`coin_stacks.part.h`). **On two TVs** that can't work: the game draws all stacks in one layer that covers the first TV only,
+at that TV's size (with "Original" they are in the wrong places there; not changed). There the HUD draws the cup twist's stack
+pictures instead, the same coin from the disc, at the same place and size, and the 3D ones are moved out of the picture.
+
+### Time trials
+
+Item box, "LAP 1/3" alone at the bottom left (0.62 of the place's height) and the time. At the end of a lap the game holds its time
+for a moment; so does ours. The ghost's name tag, the map and the game's messages are left as they are.
 
 ## How it moves
 
@@ -99,7 +134,8 @@ Nothing of the game's is in the repo. All of it is read from the player's disc w
 - **Digits 0-9**, for the lap, the count and the time, are those same numbers (the 0 is the 10's).
 - **Suffixes** come from the split-screen places of the language the game shows.
 - **LAP** (TOUR, VUELTA) comes from the race files of that language.
-- "/", "+", "-", ":" and "." are drawn by us with the digits' lean, through the same code.
+- **The clock's digits, ":" and "."** are the game's `tt_d_number_3d_*` pictures (64 texels, the same in every language).
+- "/", "+" and "-" are drawn by us with the digits' lean, through the same code.
 
 The port runs the NTSC-U disc only: English, French and Spanish. The pictures come in three texture formats (English IA4,
 French IA8, Spanish mostly RGB5A3).
@@ -113,6 +149,8 @@ enlarged: their shapes are worked out and drawn again.
 
 - **Numbers are straight lines and sharp corners**, like the game's. The light edge in the picture gives the border. It is
   walked round, reduced to its corners, and each corner is put where its two sides meet, so none is rounded off or lost.
+- **Clock digits** may only have sides level, upright and at 45 degrees. Their dull side in the picture is told from the face by
+  its shading: a face goes up to white somewhere, a side never does.
 - **Suffixes and LAP are curves**, with their corners kept. A suffix keeps its place and size beside the number, and its
   black outline cuts into the number.
 - **Holes** are told by where they are in the picture, never by their size: 4, 6, 9, 0, A and P have one, 8 has two.
@@ -160,4 +198,5 @@ What number the lap and the timer show is read from the picture the game has put
 |---|---|
 | F10 > Players > Race HUD: New / Original | Saved as `[eight_player] new_race_hud`; from the next race |
 | `MKW_SMALL_HUD=0` or `1` | Wins over the setting for one run |
+| `--race-time-trial` | Testing (command line, with `--race=<course>`): boots into a time trial without a ghost |
 | `MKW_TEST_HUD_PLACE=1` | Testing: every 3 seconds the place is won, lost, and won twice within 6 frames |

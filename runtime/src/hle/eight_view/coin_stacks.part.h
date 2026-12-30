@@ -54,8 +54,11 @@ void ResetExtraCoinStacks() {
     g_coinStackSizes.clear();
 }
 
-// A stack drawn at `scale` times the size it was built with.
-void SizeCoinStack(uint32_t stack, float scale) {
+// The new race HUD's place and size for a slot's stack, over its own count (small_hud.part.h). False: not in use.
+bool SmallHudStack(uint32_t slot, float out[2], float scale[2]);
+
+// A stack drawn at `scale` times the size it was built with, or at `exact` (across, up).
+void SizeCoinStack(uint32_t stack, float scale, const float* exact = nullptr) {
     if (!IsGuestPointer(stack)) {
         return;
     }
@@ -70,7 +73,7 @@ void SizeCoinStack(uint32_t stack, float scale) {
         it = g_coinStackSizes.end() - 1;
     }
     for (uint32_t i = 0; i < 3; ++i) {
-        Memory::WriteFloat32(stack + kCoinStackScale + i * 4, it->built[i] * scale);
+        Memory::WriteFloat32(stack + kCoinStackScale + i * 4, exact != nullptr ? exact[i == 1 ? 1 : 0] : it->built[i] * scale);
     }
 }
 
@@ -226,7 +229,9 @@ extern "C" void CoinMgr_SetStackPosition_807ecf5c(CpuContext* ctx) {
     }
     const float in[3] = {Memory::ReadFloat32(pos), Memory::ReadFloat32(pos + 4), Memory::ReadFloat32(pos + 8)};
     float out[3] = {in[0], in[1], in[2]};
-    const bool moved = CoinStackInCell(static_cast<uint32_t>(slot), in, out);
+    float exact[2];
+    const bool ours = SmallHudStack(static_cast<uint32_t>(slot), out, exact);
+    const bool moved = ours || CoinStackInCell(static_cast<uint32_t>(slot), in, out);
     if (slot >= static_cast<int32_t>(kNativeLocals)) {
         const uint32_t stack = g_extraCoinStacks[static_cast<uint32_t>(slot - static_cast<int32_t>(kNativeLocals))];
         if (IsGuestPointer(stack)) {
@@ -235,7 +240,7 @@ extern "C" void CoinMgr_SetStackPosition_807ecf5c(CpuContext* ctx) {
             }
             Memory::Write8(stack + kCoinStackViewPosSet, 1);
             if (moved) {
-                SizeCoinStack(stack, ElementScale(static_cast<uint32_t>(slot)));
+                SizeCoinStack(stack, ElementScale(static_cast<uint32_t>(slot)), ours ? exact : nullptr);
             }
         }
         return; // the game's manager has no stack for this slot
@@ -246,7 +251,8 @@ extern "C" void CoinMgr_SetStackPosition_807ecf5c(CpuContext* ctx) {
     }
     const uint32_t mgr = ctx->gpr[3];
     if (IsGuestPointer(mgr) && static_cast<uint32_t>(slot) < Memory::Read8(mgr + kCoinMgrStackCount)) {
-        SizeCoinStack(Memory::Read32(mgr + kCoinMgrStackArray + static_cast<uint32_t>(slot) * 4), ElementScale(static_cast<uint32_t>(slot)));
+        SizeCoinStack(Memory::Read32(mgr + kCoinMgrStackArray + static_cast<uint32_t>(slot) * 4), ElementScale(static_cast<uint32_t>(slot)),
+                      ours ? exact : nullptr);
     }
     for (uint32_t i = 0; i < 3; ++i) {
         Memory::WriteFloat32(pos + i * 4, out[i]);

@@ -95,6 +95,66 @@ void TestOutlineIsSharp() {
     Grow(ring, 100, 100, Facing(box, true), 8.0f);
     Require(ring[40 * 100 + 25] != 0 && ring[40 * 100 + 40] == 0, "a hole's outline goes into the hole");
 }
+
+// A clock digit as the game draws them, 64 texels: its face runs from grey to white, black round it, one dull side.
+Picture DrawnClock(const std::vector<Loop>& out, const std::vector<Loop>& holes) {
+    constexpr int kSize = 64;
+    Mask face(size_t(kSize) * size_t(kSize), 0);
+    for (const Loop& l : out) Fill(face, kSize, kSize, l, 1);
+    for (const Loop& l : holes) Fill(face, kSize, kSize, l, 0);
+    Mask solid = Not(Over(Distance(face, kSize, kSize), 2.0f)), side(face.size(), 0);
+    for (int y = 3; y < kSize; ++y)
+        for (int x = 3; x < kSize; ++x) side[size_t(y) * kSize + size_t(x)] = face[size_t(y - 3) * kSize + size_t(x - 3)];
+    const Mask nearFace = Not(Over(Distance(face, kSize, kSize), 1.5f));
+    Sweep(solid, kSize, kSize, 3, 3);
+    Picture p;
+    p.art.Size(kSize, kSize);
+    p.alpha.assign(face.size(), 0.0f);
+    for (int y = 0; y < kSize; ++y)
+        for (int x = 0; x < kSize; ++x) {
+            const size_t k = size_t(y) * kSize + size_t(x);
+            p.alpha[k] = solid[k] != 0 ? 1.0f : 0.0f;
+            p.art.l[k] = face[k] != 0 ? 0.55f + 0.45f * std::fabs(static_cast<float>(y % 20) - 10.0f) / 10.0f : side[k] != 0 && nearFace[k] == 0 ? 0.32f : 0.02f;
+        }
+    return p;
+}
+
+void TestClockDigitsKeepTheirCell() {
+    // A digit's border with 45 degree corners and a notch each side where two bars meet; a bar with two points on the right.
+    const Loop digit{{20, 12}, {36, 12}, {44, 20}, {44, 28}, {40, 32}, {40, 34}, {44, 38}, {44, 46}, {36, 54}, {20, 54}, {12, 46}, {12, 38}, {16, 34}, {16, 32}, {12, 28}, {12, 20}};
+    const Loop upper{{21, 21}, {35, 21}, {35, 29}, {21, 29}}, lower{{21, 37}, {35, 37}, {35, 45}, {21, 45}};
+    const std::vector<Loop> one{{{39, 16}, {41, 16}, {44, 19}, {44, 29}, {41, 32}, {39, 32}, {35, 28}, {35, 20}}, {{39, 35}, {41, 35}, {44, 38}, {44, 48}, {41, 51}, {39, 51}, {35, 47}, {35, 39}}};
+    const auto mark = [](float y) { return Loop{{16, y}, {18, y}, {22, y + 4}, {22, y + 12}, {18, y + 16}, {16, y + 16}, {12, y + 12}, {12, y + 4}}; };
+    std::array<Traced, 12> art;
+    for (size_t i = 0; i < 12; ++i) {
+        const std::vector<Loop> out = i == 1 ? one : i == 10 ? std::vector<Loop>{mark(16), mark(40)} : i == 11 ? std::vector<Loop>{mark(40)} : std::vector<Loop>{digit};
+        const std::vector<Loop> holes = i == 8 ? std::vector<Loop>{upper, lower} : i == 0 || i == 6 || i == 9 ? std::vector<Loop>{lower} : std::vector<Loop>{};
+        art[i] = Trace(DrawnClock(out, holes), Lettering::kClock);
+    }
+    const Clock c = ClockOf(art);
+    Require(c.Good(), "twelve pictures make a clock");
+    for (size_t i = 0; i < 12; ++i) Require(c.glyph[i].sharp, "every clock digit is fitted, not copied");
+    Require(c.glyph[8].out.size() == 1 && c.glyph[8].holes.size() == 2, "the dull side is no part of the digit, its holes are open");
+    for (const Point p : digit) Require(Has(c.glyph[8].out, (p - Point{12, 12}) * kUp, 1.2f * kUp), "every corner and both notches are kept");
+    Require(c.glyph[8].out[0].size() == digit.size(), "and there are no others");
+    for (const Point p : one[0]) Require(Has(c.glyph[1].out, (p - Point{12, 12}) * kUp, 1.2f * kUp), "a 1 stays at the right of its cell");
+    const auto eight = Paint(ShapeOf(SolidClock(c, 8)), 64), bar = Paint(ShapeOf(SolidClock(c, 1)), 64);
+    Require(eight.inkW == bar.inkW && eight.inkH == bar.inkH, "every digit takes the same room");
+    // The colon's dots are inside the digits' height, as far from the bottom as from the top, with a small gap between.
+    const auto span = [](const Loop& l) {
+        float a = 1e9f, b = -1e9f;
+        for (const Point p : l) a = std::min(a, p.y), b = std::max(b, p.y);
+        return std::pair{a / kUp, b / kUp};
+    };
+    Require(c.glyph[kColon].out.size() == 2, "a colon is two dots");
+    const auto [t0, t1] = span(c.glyph[kColon].out[0]);
+    const auto [b0, b1] = span(c.glyph[kColon].out[1]);
+    Require(std::fabs(t0 - 4.0f) < 1.0f && std::fabs(b1 - 38.0f) < 1.0f, "the colon stands in the middle of the digits' height");
+    Require(b0 - t1 > 4.0f && b0 - t1 < 7.0f, "its dots are close together, but apart");
+    const auto [p0, p1] = span(c.glyph[kPoint].out[0]);
+    Require(std::fabs(p1 - 44.0f) < 1.0f && std::fabs((p1 - p0) - (b1 - b0)) < 0.1f, "the point stands where the picture has it, a dot of the same size");
+    Require(Paint(ShapeOf(SolidClock(c, kColon)), 64).inkW == Paint(ShapeOf(SolidClock(c, kPoint)), 64).inkW, "both signs too");
+}
 } // namespace
 
 int main() {
@@ -102,6 +162,7 @@ int main() {
         TestNumberKeepsCornersAndHole();
         TestTidy();
         TestOutlineIsSharp();
+        TestClockDigitsKeepTheirCell();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "race_hud_letters_tests: %s\n", e.what());
         return 1;

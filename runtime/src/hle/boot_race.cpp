@@ -42,6 +42,7 @@ constexpr uint32_t kGlobalContextOffset = 0x98;      // SectionMgr -> GlobalCont
 constexpr uint32_t kGlobalContextLocalPlayers = 0x124; // u32, set by the multiplayer menus
 constexpr uint32_t kFirstGcnControllerId = 0x124;
 constexpr uint32_t kSectionP1Vs = 0x20;
+constexpr uint32_t kSectionTimeTrial = 0x1F;
 // Race sections (the game's own map, Pages::Wipe::OnInit USA 0x8064E9F8 and
 // GPVSLeaderboardUpdate::GetNextPage USA 0x8085A2E4): 0x20-0x23 VS for 1-4 players, 0x24-0x27 team VS
 // for 1-4 players. After a team VS race the game shows the team totals (TeamVSLeaderboardTotal, page
@@ -51,8 +52,8 @@ constexpr uint32_t kSectionP1Vs = 0x20;
 constexpr uint32_t kSectionFirstTeamVs = 0x24;
 constexpr uint32_t kSectionLastTeamVs = 0x27;
 
-enum : uint32_t { kPlayerRealLocal = 0, kPlayerCpu = 1 };
-enum : uint32_t { kGameModeVs = 1, kGameModeBattle = 3, kCc50 = 0, kCc150 = 2, kCpuHard = 2, kItemsBalanced = 0 };
+enum : uint32_t { kPlayerRealLocal = 0, kPlayerCpu = 1, kPlayerNone = 5 };
+enum : uint32_t { kGameModeVs = 1, kGameModeTimeTrial = 2, kGameModeBattle = 3, kCc50 = 0, kCc150 = 2, kCpuHard = 2, kItemsBalanced = 0 };
 constexpr uint32_t kModeFlagTeams = 0x2;     // settings.modeFlags (+0x28)
 
 struct Racer {
@@ -81,6 +82,7 @@ bool g_cpuDriven = false;
 uint32_t g_localPlayers = 1; // --race-players=N: racers 0..N-1 are local (CPU driven)
 bool g_humanFirst = false;    // --race-human: racer 0 keeps the controller, the other locals are CPU driven
 int g_battle = -1;            // --race-battle=balloon|coin: 0 Balloon Battle, 1 Coin Runners; -1 VS
+bool g_timeTrial = false;     // --race-time-trial: one racer alone, no ghost
 
 // The section the boot races in: 1-player VS, or MKW_BOOT_SECTION (hex), a developer override for
 // the multiplayer sections.
@@ -92,7 +94,7 @@ uint32_t BootSection() {
         if (BootMenu::Requested()) {
             return kSectionMultiplayerMenus;
         }
-        return text != nullptr ? static_cast<uint32_t>(std::strtoul(text, nullptr, 16)) : kSectionP1Vs;
+        return text != nullptr ? static_cast<uint32_t>(std::strtoul(text, nullptr, 16)) : g_timeTrial ? kSectionTimeTrial : kSectionP1Vs;
     }();
     return section;
 }
@@ -201,7 +203,7 @@ void SetUpMenuScenario(uint32_t course) {
         static const bool s_bikes = EnvSwitches::Get("MKW_EXP_BOOT_BIKES") != nullptr;
         player.KartId().Set(kRacers[i].kart + (s_bikes ? 0x12u : 0u));
         player.CharacterId().Set(kRacers[i].character);
-        player.PlayerType().Set(i < g_localPlayers ? kPlayerRealLocal : kPlayerCpu);
+        player.PlayerType().Set(i < g_localPlayers ? kPlayerRealLocal : g_timeTrial ? kPlayerNone : kPlayerCpu);
         // Battle is always a team battle (team VS too when booted into a team VS section): alternate
         // blue/red, as the team menu's CPU balance does.
         player.Team().Set(BootTeams() ? i % 2 : mkw::NoTeamInVs());
@@ -211,7 +213,7 @@ void SetUpMenuScenario(uint32_t course) {
     const bool battle = g_battle >= 0;
     // Battle: 50cc (BattleModeSelect writes engine class 0), gameMode 3, battleType, teams on.
     settings.EngineClass().Set(battle ? kCc50 : kCc150);
-    settings.GameMode().Set(battle ? kGameModeBattle : kGameModeVs);
+    settings.GameMode().Set(battle ? kGameModeBattle : g_timeTrial ? kGameModeTimeTrial : kGameModeVs);
     settings.GameType().Set(0);
     settings.BattleType().Set(battle ? static_cast<uint32_t>(g_battle) : 0u);
     settings.CpuMode().Set(kCpuHard);
@@ -303,6 +305,14 @@ bool ParseArgument(std::string_view arg) {
         }
         return true;
     }
+    // --race-time-trial (test): a time trial on --race=<course> without a ghost, for one player.
+    if (arg == "--race-time-trial") {
+        g_timeTrial = true;
+        if (!g_course) {
+            g_course = kLuigiCircuit;
+        }
+        return true;
+    }
     if (arg == "--race-human") {
         g_humanFirst = true;
         return true;
@@ -361,7 +371,7 @@ extern "C" void ArgumentParser_Parse_805b9344(CpuContext* ctx) {
     }
 
     RT_LOGF("boot-race", "booting into %s with %u local racer(s) on course 0x%02X%s\n",
-            g_battle < 0 ? "VS" : g_battle == 0 ? "Balloon Battle" : "Coin Runners", g_localPlayers, *g_course,
+            g_timeTrial ? "a time trial" : g_battle < 0 ? "VS" : g_battle == 0 ? "Balloon Battle" : "Coin Runners", g_localPlayers, *g_course,
             !g_cpuDriven ? "" : g_humanFirst ? " (racer 1 on the controller, the rest CPU driven)" : " (CPU driven)");
     const uint32_t section = BootSection();
     if (BootMenu::Requested()) {

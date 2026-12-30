@@ -148,6 +148,11 @@ target_include_directories(mkw_race_hud_letters_tests PRIVATE "${MKW_TEST_RUNTIM
 target_compile_features(mkw_race_hud_letters_tests PRIVATE cxx_std_20)
 add_test(NAME mkw_race_hud_letters_tests COMMAND mkw_race_hud_letters_tests)
 
+add_executable(mkw_name_tag_fit_tests "${MKW_TEST_RUNTIME_DIR}/tests/name_tag_fit_tests.cpp")
+target_include_directories(mkw_name_tag_fit_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/src/hle/eight_view")
+target_compile_features(mkw_name_tag_fit_tests PRIVATE cxx_std_20)
+add_test(NAME mkw_name_tag_fit_tests COMMAND mkw_name_tag_fit_tests)
+
 add_executable(mkw_race_file_tests "${MKW_TEST_RUNTIME_DIR}/tests/race_file_tests.cpp")
 target_include_directories(mkw_race_file_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
 target_compile_features(mkw_race_file_tests PRIVATE cxx_std_17)
