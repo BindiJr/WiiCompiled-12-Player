@@ -27,6 +27,21 @@ void DrawPlayersSettings() {
         }
     };
     {
+        // The race HUD (doc 128): ours or the game's own, from the next race.
+        const char* env = EnvSwitches::Get("MKW_SMALL_HUD");
+        const bool locked = env != nullptr && *env != 0;
+        const bool on = RuntimeConfigFile::EightPlayerNewRaceHud();
+        ImGui::BeginDisabled(locked);
+        ImGui::SetNextItemWidth(Scaled(140.0f));
+        if (ImGui::BeginCombo("Race HUD", on ? "New" : "Original")) {
+            for (const bool value : {true, false})
+                if (ImGui::Selectable(value ? "New" : "Original", value == on)) RuntimeConfigFile::SetEightPlayerNewRaceHud(value);
+            ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
+        if (locked) ImGui::TextDisabled("Set for this run by MKW_SMALL_HUD=%s (not saved).", env);
+    }
+    {
         // Race HUD size (doc 40 H1): one factor on the item, lap and place sizes at every player count; applies at once.
         static const uint32_t kSizes[] = {85, 100, 120, 140};
         const char* sizeEnv = EnvSwitches::Get("MKW_HUD_SIZE");

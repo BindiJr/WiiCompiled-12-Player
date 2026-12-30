@@ -67,6 +67,7 @@ bool EightPlayerSettingSixScreen() { return RuntimeConfigFile::EightPlayerSixScr
 bool EightPlayerSettingBattle() { return RuntimeConfigFile::EightPlayerBattle(); }
 bool EightPlayerSettingSoloTesting() { return RuntimeConfigFile::EightPlayerSoloTesting(); }
 uint32_t EightPlayerSettingSoloPlayer() { return RuntimeConfigFile::EightPlayerSoloPlayer(); }
+bool EightPlayerSettingNewRaceHud() { return RuntimeConfigFile::EightPlayerNewRaceHud(); }
 uint32_t EightPlayerSettingHudSize() { return RuntimeConfigFile::EightPlayerHudSize(); }
 // For hle/unlock_all.cpp, which doesn't include runtime_config.h either.
 bool GameSettingUnlockAll() { return RuntimeConfigFile::UnlockAll(); }

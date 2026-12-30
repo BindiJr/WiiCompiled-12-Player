@@ -267,6 +267,7 @@ float ItemAlertScale() {
     return kItemAlertScale * grid * HudSizeFactor();
 }
 
+void SmallHudClearOfNumbers(uint32_t owner, float& x, float y, float hw, float hh); // small_hud.part.h
 void DrawPlayerLayerWithSmallAlerts(CpuContext* ctx) {
     const uint32_t pass = ctx->gpr[4];
     struct Saved {
@@ -303,8 +304,14 @@ void DrawPlayerLayerWithSmallAlerts(CpuContext* ctx) {
             const float margin = kItemAlertMargin * sv.v[2] * k;
             const float wx = rx + ix * k; // icon centre in layer units
             const float wy = ry + iy * k;
-            const float cx = std::clamp(wx, -halfW + margin, halfW - margin);
+            float cx = std::clamp(wx, -halfW + margin, halfW - margin);
             const float cy = std::clamp(wy, -halfH + margin, halfH - margin);
+            if (pass >= 2 && pass < 2 + kMaxScreens) { // (its layer is the screen's: 2 + screen)
+                constexpr float kInk = 0.62f; // the badge's disc in its box
+                float share = (cx + halfW) / (2.0f * halfW);
+                SmallHudClearOfNumbers(pass - 2, share, (cy + halfH) / (2.0f * halfH), kInk * margin / (2.0f * halfW), kInk * margin / (2.0f * halfH));
+                cx = share * 2.0f * halfW - halfW;
+            }
             rx += cx - wx;
             ry += cy - wy;
         }

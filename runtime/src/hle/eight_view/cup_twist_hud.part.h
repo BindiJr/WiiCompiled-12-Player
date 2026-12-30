@@ -149,6 +149,7 @@ constexpr uint32_t kTextBoxLength = 0xFE;   // u16
 
 #include "cup_twist_coins.part.h" // the coin stack: Coin Runners' own coins
 #include "cup_twist_digits.part.h" // the count's digits and its "+1" / "-1", in the lap counter's finish
+#include "small_hud.part.h" // the race HUD: the place, lap, count, item frame and one-player timer
 
 // Each frame (CtrlRaceNameBalloon::UpdatePosition): the balloon's name text becomes "name <coin>N" (the player's tag,
 // else the character's name; ShowNameTag's player rule), set again when the count changes.
@@ -754,6 +755,7 @@ void SetTwistText(CpuContext* ctx, uint32_t ctrl, uint32_t pane, const char* pan
 // count and pop-up shown in the lap counter's finish (twist_digits), their own text kept but drawn clear; the coin
 // stack over the count.
 void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl) {
+    small_hud::BeforeDraw(ctx, ctrl); // (the new race HUD: the place, lap, item frame and timer)
     if (!TwistShown()) return;
     int32_t owner = -1;
     bool pop = false;
@@ -840,6 +842,7 @@ void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl) {
     // 1.5 times it there, about the height the count had in Coin Runners' text (conductor, Dec 24).
     constexpr float kCompactDigits = 1.5f;
     const float digitScale = HudGrid(owner).compact ? kCompactDigits : 1.0f;
+    if (small_hud::ShowCount(ctx, ctrl, pane, tile, o, pop)) return;
     if (!twist_digits::Show(ctx, ctrl, pane, LapDigitOf(owner), tile, centreX, o, pop, digitScale)) {
         // (Without the digits: the text as the game draws it.)
         Memory::Write32(pane + kTextBoxColorTop, Memory::Read32(pane + kTextBoxColorTop) | 0xFFu);
@@ -853,6 +856,7 @@ void CupTwistBeforeControlDraw(CpuContext* ctx, uint32_t ctrl) {
     }
 }
 
-void CupTwistAfterControlDraw(CpuContext* /*ctx*/, uint32_t ctrl, const ev::SavedRegs& /*before*/) {
+void CupTwistAfterControlDraw(CpuContext* ctx, uint32_t ctrl, const ev::SavedRegs& /*before*/) {
+    small_hud::AfterDraw(ctx, ctrl);
     if (TwistShown()) ProbeColours(ctrl);
 }
