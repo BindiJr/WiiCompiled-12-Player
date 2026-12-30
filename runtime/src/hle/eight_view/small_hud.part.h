@@ -766,6 +766,7 @@ const Sheet* SheetFor(uint32_t kind, float ph) {
 
 // ---- the panes ----
 constexpr const char* kName = "small_hud";
+constexpr uint8_t kPassesAlpha = 0x02; // nw4r::lyt::Pane's flag: its alpha is its children's too
 struct Pair {
     uint32_t shade = 0, light = 0;
 };
@@ -839,7 +840,8 @@ bool Put(CpuContext* ctx, uint32_t ctrl, uint32_t parent, uint32_t source, Pair&
         p.TransY().Set(y + 0.5f * s.inkH * unit);
         p.ScaleX().Set(1.0f);
         p.ScaleY().Set(1.0f);
-        p.Alpha().Set(255);
+        // (The layout works the drawn alpha out again after this: a parent that doesn't pass its own on, like the flash, has it copied.)
+        p.Alpha().Set((Pane(parent).Flags().Get() & kPassesAlpha) != 0 ? 255 : Pane(parent).Alpha().Get());
         Memory::Write8(pane + twist_digits::kGlbAlpha, alpha);
         const float tx = static_cast<float>(light ? s.lx : s.x), ty = static_cast<float>(light ? s.ly : s.y);
         const float u0 = tx / static_cast<float>(sheet.w), u1 = (tx + pw) / static_cast<float>(sheet.w);
@@ -974,8 +976,8 @@ void DrawPlace(CpuContext* ctx, uint32_t owner) {
         ok = Put(ctx, s.place, position, position, s.panes[kPlace], *sheet, slot, x, b.y0, unit, colour, colour,
                  Memory::Read8(position + twist_digits::kGlbAlpha), twist_digits::ChainVisible(position));
         if (g_state.active) g_drawn[owner].place = InCell(owner, s.place, x, x + wide, b.y0, b.y0 + slot.inkH * unit), g_drawn[owner].on = true;
-        // The game's flash when a place is won or lost: a white ghost of the number, growing and fading. Its white and part of
-        // its fade are its material's colours, so ours takes them every time; its shade alone, or it would fade half as much.
+        // The game's flash when a place is won or lost: a white ghost of the number, growing and fading. Its white is its
+        // material's colours, so ours takes them; its shade alone, or it would be drawn twice as strong.
         if (ok && flash != 0) {
             const uint8_t a = Pane(flash).Alpha().Get();
             if (a != 0) {
@@ -985,6 +987,7 @@ void DrawPlace(CpuContext* ctx, uint32_t owner) {
                         twist_digits::ChainVisible(flash))) {
                     const uint32_t from = Memory::Read32(flash + 0x28), to = Memory::Read32(ghost.shade + 0x28);
                     if (IsGuestPointer(from) && IsGuestPointer(to)) twist_coins::Copy(to + twist_digits::kMatColours, from + twist_digits::kMatColours, twist_digits::kMatColoursSize);
+                    Pane(ghost.shade).Alpha().Set(static_cast<uint8_t>(0.6f * a)); // (the game's ghost is see-through inside its edge, ours is solid)
                     Pane light(ghost.light);
                     light.Flags().Set(static_cast<uint8_t>(light.Flags().Get() & ~Pane::kFlagVisible));
                 }
