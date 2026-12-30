@@ -140,6 +140,19 @@ void TestClockDigitsKeepTheirCell() {
     for (const Point p : one[0]) Require(Has(c.glyph[1].out, (p - Point{12, 12}) * kUp, 1.2f * kUp), "a 1 stays at the right of its cell");
     const auto eight = Paint(ShapeOf(SolidClock(c, 8)), 64), bar = Paint(ShapeOf(SolidClock(c, 1)), 64);
     Require(eight.inkW == bar.inkW && eight.inkH == bar.inkH, "every digit takes the same room");
+    // The colon's dots are inside the digits' height, as far from the bottom as from the top, with a small gap between.
+    const auto span = [](const Loop& l) {
+        float a = 1e9f, b = -1e9f;
+        for (const Point p : l) a = std::min(a, p.y), b = std::max(b, p.y);
+        return std::pair{a / kUp, b / kUp};
+    };
+    Require(c.glyph[kColon].out.size() == 2, "a colon is two dots");
+    const auto [t0, t1] = span(c.glyph[kColon].out[0]);
+    const auto [b0, b1] = span(c.glyph[kColon].out[1]);
+    Require(std::fabs(t0 - 4.0f) < 1.0f && std::fabs(b1 - 38.0f) < 1.0f, "the colon stands in the middle of the digits' height");
+    Require(b0 - t1 > 4.0f && b0 - t1 < 7.0f, "its dots are close together, but apart");
+    const auto [p0, p1] = span(c.glyph[kPoint].out[0]);
+    Require(std::fabs(p1 - 44.0f) < 1.0f && std::fabs((p1 - p0) - (b1 - b0)) < 0.1f, "the point stands where the picture has it, a dot of the same size");
     Require(Paint(ShapeOf(SolidClock(c, kColon)), 64).inkW == Paint(ShapeOf(SolidClock(c, kPoint)), 64).inkW, "both signs too");
 }
 } // namespace

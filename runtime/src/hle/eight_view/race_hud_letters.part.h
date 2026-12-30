@@ -632,6 +632,14 @@ struct Clock {
     bool Good() const { return high > 0.0f; }
 };
 constexpr int kColon = 10, kPoint = 11;
+// A sign's dot made to reach from `top` to `bottom`: its points as they are, only its straight sides get shorter.
+void Between(Loop& dot, float top, float bottom) {
+    float y0 = dot[0].y, y1 = dot[0].y;
+    for (const Point p : dot) y0 = std::min(y0, p.y), y1 = std::max(y1, p.y);
+    const float middle = 0.5f * (y0 + y1);
+    for (Point& p : dot) p.y += p.y < middle ? top - y0 : bottom - y1;
+}
+constexpr float kDotsApart = 0.13f; // of the digits' height: between the colon's two dots
 // From the twelve pictures, all drawn at one place in theirs.
 Clock ClockOf(const std::array<Traced, 12>& pictures) {
     constexpr size_t kHoles[12] = {1, 0, 0, 0, 0, 0, 1, 0, 2, 1, 0, 0};
@@ -651,6 +659,18 @@ Clock ClockOf(const std::array<Traced, 12>& pictures) {
     for (size_t i = 0; i < 12; ++i) {
         c.glyph[i] = Moved(c.glyph[i], {i < 10 ? at[i].x - at[8].x : 0.5f * (c.sign - right(i)), at[i].y - at[8].y}, 1.0f);
         c.low = std::max(c.low, at[i].y - at[8].y + c.glyph[i].high), c.glyph[i].high = c.high;
+    }
+    // The picture's colon hangs under the digits, and its two dots are held together by a thick outline. With our thin one it
+    // read as a semicolon: here it is as far from the digits' bottom as from their top. The "." has dots of the same size.
+    std::vector<Loop>&colon = c.glyph[kColon].out, &point = c.glyph[kPoint].out;
+    if (colon.size() == 2 && point.size() == 1) {
+        const auto ends = [](const Loop& l) {
+            const auto [a, b] = std::minmax_element(l.begin(), l.end(), [](Point p, Point q) { return p.y < q.y; });
+            return std::pair{a->y, b->y};
+        };
+        if (ends(colon[1]).first < ends(colon[0]).first) std::swap(colon[0], colon[1]);
+        const float top = ends(colon[0]).first, tall = 0.5f * (c.high - 2.0f * top - kDotsApart * c.high), foot = ends(point[0]).second;
+        Between(colon[0], top, top + tall), Between(colon[1], c.high - top - tall, c.high - top), Between(point[0], foot - tall, foot);
     }
     return c;
 }

@@ -60,7 +60,9 @@ as needed to clear the place, the lap and the count. The "+1" and "-1" are shown
 
 Every time drawn in a race, a battle or a time trial uses the game's own upright clock digits, in our metal: straight
 sides, 45 degree corners, and the notches where two bars meet. (With the slanted race numbers, as at first, a time was hard
-to read; the user said so.) A digit always takes its whole cell, so a 1 stands at the right of its own. The word TIME and the
+to read; the user said so.) A digit always takes its whole cell, so a 1 stands at the right of its own. The colon's
+dots are a little shorter and closer together than in the picture, inside the digits' height: there they hang under it and a
+thick outline joins them, and with our thin one it read as a semicolon. The word TIME and the
 first 0 of the minutes are left out. The digits read are the ones the game drew last, so the time is one frame behind it.
 
 ### Battle
