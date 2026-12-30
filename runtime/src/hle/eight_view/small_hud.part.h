@@ -983,7 +983,10 @@ void DrawPlace(CpuContext* ctx, uint32_t owner) {
             if (a != 0) {
                 Pair& ghost = s.panes[kFlash];
                 const uint32_t top = Memory::Read32(flash + twist_coins::kPicVtxColours), bottom = Memory::Read32(flash + twist_coins::kPicVtxColours + 8);
-                if (Put(ctx, s.place, flash, flash, ghost, *sheet, slot, x, b.y0, unit, top, bottom, Memory::Read8(flash + twist_digits::kGlbAlpha),
+                // (it grows from its pane's origin, where the game's number is centred: ours kept centred on our number)
+                const float k = std::max(0.1f, Pane(flash).ScaleX().Get() / std::max(0.1f, Pane(position).ScaleX().Get()));
+                const float gx = (x + 0.5f * wide) / k - 0.5f * wide, half = 0.5f * slot.inkH * unit, gy = (b.y0 + half) / k - half;
+                if (Put(ctx, s.place, flash, flash, ghost, *sheet, slot, gx, gy, unit, top, bottom, Memory::Read8(flash + twist_digits::kGlbAlpha),
                         twist_digits::ChainVisible(flash))) {
                     const uint32_t from = Memory::Read32(flash + 0x28), to = Memory::Read32(ghost.shade + 0x28);
                     if (IsGuestPointer(from) && IsGuestPointer(to)) twist_coins::Copy(to + twist_digits::kMatColours, from + twist_digits::kMatColours, twist_digits::kMatColoursSize);
