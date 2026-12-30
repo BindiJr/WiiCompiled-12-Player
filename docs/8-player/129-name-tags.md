@@ -1,92 +1,94 @@
 # 129. Name tags that can be read whole
 
-Built on `w/name-tags` (from `w/small-screen-hud`), Dec 30, 2026. The look is the game's: white name, the racer's coloured
-line to the kart, coins and portrait. Only where the tag goes is new.
+Built on `w/name-tags`, then `w/battle-look`, Dec 30, 2026 (round 3). The look is the game's: white name, the racer's
+coloured line to the kart, coins and portrait. The placing follows the game's too: a tag is one rigid picture on its kart.
 
 ## What the game does
 
-- **Who gets one:** `RaceBalloons::Update` (USA `807E6D04`) goes through the other racers. One is left out when it is
-  behind the camera, too far away, or its kart is outside a share of the screen's width. With no tag free, the nearest win.
-- **Where:** `CtrlRaceNameBalloon::UpdatePosition` (USA `807E6A6C`) puts the tag's root on the kart. The name is always up
-  and to the right of it, in the layout itself.
-- **When it fades:** only when its racer drops out of the list. Fade in and out are 30 frames, 8.5 of 255 each.
-
-Nothing looks at the height, the name's width, the HUD or another tag. That works with one full-width screen. In a
-12-player cell a tag is half the cell wide, so it ran off the right side or the top, under the item frame, and over the
-other tag.
+- **One rigid picture.** Name, portrait and line sit at fixed offsets from `chara_name_null`, which rides on the kart. The
+  line never bends, stretches or turns. The tag is always up and to the right.
+- **Size** by the number of screens (`InitSelf`, USA `807E58A0`): 1.0 / 0.9 / 0.7 for 1 / 2 / 3-4.
+- **How many:** 3 with one player; 4 in all in multiplayer, dealt out over the screens (2 each at 2 players, 1 at 4).
+- **Who gets one:** `RaceBalloons::Update` (USA `807E6D04`). The nearest racers win, and a tag keeps its racer until that
+  one is behind the camera, more than 7500 away or off the sides. Fades are 30 frames.
+- **Where:** `CtrlRaceNameBalloon::UpdatePosition` (USA `807E6A6C`) puts the tag's root on the kart. Nothing looks at the
+  height, the name's width, the HUD or another tag. In a 12-player cell nearly every tag ran off the right side or the top.
 
 ## What ours does
 
-Who gets a tag, its size at each player count, its root on the kart and the game's own fade stay. The rule is
-`name_tag_fit.h`, which knows nothing of the game; `name_tags.part.h` gives it the tags and the HUD and moves the panes.
-The game's own spot is a tag's home, and it stays there whenever that is clear. Otherwise, in order:
+The rule is `name_tag_fit.h`, which knows nothing of the game; `name_tags.part.h` gives it the tags and the HUD and sets the
+panes. Two earlier rounds slid the tag along its cell on a line that bent after it. That looked unnatural and is gone.
 
-1. **Inside.** It slides left, right, up or down until name, coins and portrait are inside the HUD's own margin (0.24 of the place number's
-   height, 23 px at 12 players on one 1080p TV) on all four sides, in line with the item frame and the coins.
-2. **Clear of the HUD.** Item frame (while it shows), place, lap, coins, "+1", timer, minimap; in battle and with the
-   original HUD, that HUD's own numbers and item window.
-3. **Clear of nearer tags.** The nearer kart's tag goes first. Two karts at about the same distance don't take turns.
-4. **Smaller.** 90%, then 80%, only when there is no clear spot at full size.
-5. **Faded out.** When there is no spot at 80% either, or the kart itself is off the screen.
+1. **Rigid.** The foot is on the kart every frame and the whole tag moves with it. No sliding, bending or shrinking.
+2. **Two shapes:** the game's (up and to the right) and its exact mirror. Only the line's picture is flipped; name, coins
+   and portrait read the same way. The line's dark edge is on its underside, so it is there on both.
+3. **The side** is chosen when the tag comes up: the game's if that fits, else the mirror. It keeps it while it fits. When it
+   no longer does, the tag fades out and comes up on the other side; it never swings across.
+4. **To fit** is to be inside the margin, clear of the HUD (item frame while it shows, place, lap, coins, "+1", timer,
+   minimap; in battle and with the original HUD, that HUD's own) and clear of a nearer kart's tag. The margin is the HUD's
+   own at the sides and the bottom and a quarter of that at the top, at every player count.
+5. **Neither side fits:** it fades out, and comes back once it has fitted for a while.
+6. **One tag a screen from 5 players,** kept until it drops out. 1-4 players have the game's number.
 
-Of the clear spots it takes the nearest one, with a price on covering the player's own kart and the road ahead more than
-home would, and on a line that crosses another name. Never on the kart it names, and never under it.
+| Hold times (60ths of a second) | |
+|---|---|
+| fades out / in | 8 / 15 |
+| to stay, it has to fit now and where it will be in | 8 |
+| to come up, the same with 2% of the screen's width to spare | 40 |
+| and to have fitted for: first time / after a fade / after a stay shorter than 90 | 6 / 30 / 90 |
 
-**Steady.** A tag keeps its spot until that is no longer clear, goes home once home has been clear for half a second, and
-eases over in a few frames. Pushed against something, it stays where it is on the screen and the line follows the kart.
+Longer or shorter times made little difference to how often a tag goes: most go because their kart left the band where a
+tag fits.
 
-**The line.** The level part moves with the name. The slanted part is a pane of its own (`tag_line`, a copy of the line's
-picture made when the page is built), from the kart to the level part, at the game's slant where that fits. A tag at home
-is drawn exactly as before, with that pane hidden. The level part ends at the margin instead of running on to the edge.
+**The flatter tag (cells in more than two columns).** The game's shape doesn't fit between a kart and the top of a 12-player
+cell: one was shown 1.5% of the time. So the slanted part is 12 units lower at the same slope, the portrait is 29 units
+instead of 40, standing on the line, and the names all start at the bend, with the level part ending where the content does.
+The line is three panes there: `line` (the foot), `tag_bend`, `tag_level`. Its size is 0.55 (0.65 at 3x2 cells). Letters of
+0.60 and 0.65 showed for less of the time. 1-4 players, and 2x2 cells on two TVs, have the game's size, slant and portrait.
 
-**Portraits with a cut side.** Bowser's, Donkey Kong's and Funky Kong's pictures stop in a straight line at the shoulder. The
-last 12 of their 64 texels fade out, on tags only (`Soften`): the portrait ends sooner and a pane with the rest of the same
-picture goes to clear. Dry Bowser's picture has the same cut and is left as it is.
+**Portraits with a cut side.** Bowser's, Dry Bowser's, Donkey Kong's and Funky Kong's pictures stop in a straight line at the
+shoulder. The last 12 of their 64 texels fade out, on tags only (`Soften`).
 
-**The first frame.** The game's fade moves on while the tag draws, so a tag that had just come up drew once, at 9 of 255,
-where its last racer's had been, off the screen even. It starts one frame later now, in its place.
+**The first frame.** The game's fade moves on while the tag draws, so a tag that had just come up drew once, faintly, where its
+last racer's had been. It starts one frame later, in its place.
 
 **When.** Just before the first tag of a screen draws, once per race frame. It only writes panes; the race doesn't see it.
 
-A name's width is where the game put its letters, not its text box: names are at the right of a box most are shorter than.
+With "Race HUD: Original", 1-4 players have the game's own tags and placing.
 
 ## Counts
 
-Luigi Circuit, CPUs driving, the same race with the old placing and ours. Share of the frames in which a tag showed:
+The same races three ways: the game's placing, round 2 (the tag that slid along its cell), and now. Luigi Circuit and a
+balloon battle, CPUs driving, 30 s (4 players 100 s). "Shown" is the share of the frames in which a screen had a kart to
+name and showed a tag. "Gone" and "turned" are per screen per minute; "turned" is the same kart's tag back on the other side.
 
-| | cut off | on the HUD | on another tag |
+| | shown: game / round 2 / now | gone: game / round 2 / now | turned now | shown for, now (average) | drawn past the margin: game / now |
+|---|---|---|---|---|---|
+| 12 players, one TV | 98% / 87% / 43% | 34 / 28 / 11 | 1.7 | 1.6 s | 95% / 0 of 7097 |
+| 8 players, one TV | 94% / 87% / 47% | 30 / 23 / 11 | 0.8 | 1.2 s | 67% / 0 of 4974 |
+| 4 players | 94% / 92% / 66% | 16 / 15 / 12 | 3.1 | 1.7 s | 29% / 0 of 9784 |
+| 1 player | 99% / 99% / 81% | 50 / 48 / 42 | 16 | 1.2 s | 9% / 0 of 1888 |
+| balloon battle, 12 players | 96% / 59% / 24% | 78 / 27 / 6 | 0.2 | 0.8 s | 95% / 0 of 4124 |
+
+One player has up to three tags on the screen, so its "gone" and "turned" are for three. A few tags show for only some frames,
+when their kart is hit or goes behind the camera. It takes 0.005 (1 player) to 0.03 ms (12) a frame with the counting on.
+
+Size of the flat tag, the recorded positions of those races, with the first try at the hold times (12 / 8 / battle 12):
+
+| 0.65 | 0.60 | 0.55 | 0.50 |
 |---|---|---|---|
-| 12 players, one TV (30 s) | 85% -> 0 | 16% -> 0.5% | 22% -> 0.9% |
-| 8 players (30 s) | 78% -> 0 | 12% -> 0.4% | 15% -> 0.5% |
-| 4 players (100 s) | 26% -> 0 | 3.9% -> 0.1% | 0 -> 0 |
-| 1 player (20 s) | 8.8% -> 0 | 2.9% -> 0.2% | 9.7% -> 0.5% |
-| balloon battle, 12 players (30 s) | 84% -> 0 | 10% -> 1.4% | 5.3% -> 1.2% |
-
-These are from before the HUD's margin. With it, the same races, and what the wider margin costs (30 s; 4 players 100 s):
-
-| | tags that can be read | smaller | no room | past the margin, every frame drawn |
-|---|---|---|---|---|
-| 12 players, one TV | 16297 -> 13824 | 5020 -> 5031 | 3268 -> 5827 | 0 of 18514 |
-| 12 players, two TVs | 17228 now | 3336 now | 1877 now | 0 of 21868 |
-| 8 players | 7520 -> 7437 | 659 -> 1049 | 279 -> 340 | 0 of 10030 |
-| 4 players | 11775 -> 11775 | 0 -> 0 | 112 -> 112 | 0 of 13461 |
-| balloon battle, 12 players (its HUD changed too) | 6184 -> 5221 | 1171 -> 1019 | 1665 -> 2586 | 0 of 9545 |
-
-What is left is a tag passing something for a few frames on its way to a new spot, or fading out over it. At 12 players a tag
-changes its spot about every 2.7 s on each screen, and 0.031 ms a frame goes to all of it with the counting on (0.015 with
-the old placing). No player count needed the portrait dropped.
+| 40 / 40 / 23% | 48 / 45 / 26% | 53 / 52 / 28% | 57 / 56 / 30% |
 
 ## Known
 
-- The minimap counts as its picture's square less a tenth all round. On a narrow course a tag can move or fade beside it
-  without touching the track.
-- Two tags that change places cross for a few frames.
+- A kart in the middle of a narrow cell, or high up in it, has no tag: neither side has room.
+- The minimap counts as its picture's square less a tenth all round.
 
 ## Switches
 
 - `MKW_NAME_TAG_FIT=0`: the game's own placing.
-- `MKW_TEST_NAME_TAG_COUNT=1`: every 10 seconds of the race, how many tags were past the margin (also from what was really drawn, on
-  every frame however faint, with the first few named), on the HUD or on each other, how
-  many had no room, how often one changed its spot, and the time it took. Works with the old placing too.
+- `MKW_TEST_NAME_TAG_COUNT=1`: every 10 seconds of the race: how much of the time each screen with a kart to name showed a tag, how
+  often tags went or changed sides, how long they stayed, why there was none, what was past the margin (from what was really
+  drawn, every frame however faint), and the time it took. Works with the game's placing too.
 
 The rule's unit test is `runtime/tests/name_tag_fit_tests.cpp`.
