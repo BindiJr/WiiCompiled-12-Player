@@ -40,7 +40,29 @@ is drawn exactly as before, with that pane hidden.
 
 **When.** Just before the first tag of a screen draws, once per race frame. It only writes panes; the race doesn't see it.
 
-MEASURED
+A name's width is where the game put its letters, not its text box: names are at the right of a box most are shorter than.
+
+## Counts
+
+Luigi Circuit, CPUs driving, the same race with the old placing and ours. Share of the frames in which a tag showed:
+
+| | cut off | on the HUD | on another tag |
+|---|---|---|---|
+| 12 players, one TV (30 s) | 85% -> 0 | 16% -> 0.5% | 22% -> 0.9% |
+| 8 players (30 s) | 78% -> 0 | 12% -> 0.4% | 15% -> 0.5% |
+| 4 players (100 s) | 26% -> 0 | 3.9% -> 0.1% | 0 -> 0 |
+| 1 player (20 s) | 8.8% -> 0 | 2.9% -> 0.2% | 9.7% -> 0.5% |
+| balloon battle, 12 players (30 s) | 84% -> 0 | 10% -> 1.4% | 5.3% -> 1.2% |
+
+What is left is a tag passing something for a few frames on its way to a new spot, or fading out over it. At 12 players a tag
+changes its spot about every 2.7 s on each screen, and 0.031 ms a frame goes to all of it with the counting on (0.015 with
+the old placing). No player count needed the portrait dropped.
+
+## Known
+
+- The minimap counts as its picture's square less a tenth all round. On a narrow course a tag can move or fade beside it
+  without touching the track.
+- Two tags that change places cross for a few frames.
 
 ## Switches
 

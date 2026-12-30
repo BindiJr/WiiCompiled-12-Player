@@ -19,14 +19,6 @@ bool On() {
     }();
     return on;
 }
-// MKW_NAME_TAG_FIT=2, to compare: no portrait at 7 players and up (the grids that show players' tags only).
-bool NoPortrait() {
-    static const bool on = [] {
-        const char* v = EnvSwitches::Get("MKW_NAME_TAG_FIT");
-        return v != nullptr && *v == '2';
-    }();
-    return on && g_hudPage != 0 && HudGrid().compact;
-}
 // MKW_TEST_NAME_TAG_COUNT=1: every 10 s, how many tags were cut off, on the HUD or on each other (with the old placing too).
 bool Counting() {
     static const bool on = EnvSwitches::Get("MKW_TEST_NAME_TAG_COUNT") != nullptr;
@@ -39,7 +31,7 @@ struct Child {
     bool text = false;
 };
 struct Control {
-    uint32_t ctrl = 0, foot = 0, line = 0, stick = 0, portrait = 0;
+    uint32_t ctrl = 0, foot = 0, line = 0, stick = 0;
     std::array<Child, 4> child{}; // the name, the portrait, and a level or a wheel by it
     uint32_t children = 0;
     float lineX = 0, lineY = 0, lineW = 0, lineH = 0;
@@ -343,7 +335,6 @@ void PlaceScreen(uint32_t owner, uint32_t pass) {
         const bool live = racer >= 0 && racer < static_cast<int32_t>(mkw::kRacerCount) && c.scale > 0 && IsGuestPointer(views) &&
                           UIControl(c.ctrl).Hidden().Get() == 0 && foot.Alpha().Get() > 0;
         if (!live) continue;
-        if (c.portrait != 0 && NoPortrait()) small_hud::Show(c.portrait, false);
         c.shape.body = BodyOf(c);
         if (c.shape.body.x1 < c.shape.body.x0) continue;
         control[controls] = &c;
@@ -398,7 +389,6 @@ void NameTagBuilt(CpuContext* ctx, uint32_t balloon) {
         const uint32_t p = FindChildPane(c.foot, name);
         if (p != 0) c.child[c.children++] = {p, Pane(p).TransX().Get(), Pane(p).TransY().Get(), KindOf(p) == PaneKind::Text};
     }
-    c.portrait = FindChildPane(c.foot, "chara");
     const Pane line(c.line);
     c.lineX = line.TransX().Get(), c.lineY = line.TransY().Get(), c.lineW = line.Width().Get(), c.lineH = line.Height().Get();
     // Its slanted part's ends, where its picture has them: the players' (150 texels over 196 units), or the one with a level.
