@@ -81,6 +81,7 @@ struct RuntimeUserConfig {
     std::optional<bool> eightPlayerBattle;           // battle: Balloon Battle and Coin Runners for 5-8
     std::optional<bool> eightPlayerSoloTesting;      // solo_testing: CPUs play players 2-8 (one person tests)
     std::optional<uint32_t> eightPlayerSoloPlayer;   // solo_player: with solo testing, race as player 1-12
+    std::optional<bool> eightPlayerNewRaceHud;       // new_race_hud: the race HUD drawn by us (doc 128), off = the game's own
     std::optional<uint32_t> eightPlayerHudSize;      // hud_size: race HUD size in percent, 85/100/120/140 (doc 40 H1)
     std::optional<bool> unlockAll; // [game] unlock_all: every cup, character and vehicle shows as unlocked
     std::optional<bool> debugOverlay;
@@ -644,6 +645,7 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     config.showFps = FindConfigValue<bool>(document, "video", "show_fps");
     config.eightPlayerSpectatorScreens = FindConfigValue<bool>(document, "eight_player", "spectator_screens");
     config.eightPlayerSpectatorPads = FindConfigValue<bool>(document, "eight_player", "spectator_pads");
+    config.eightPlayerNewRaceHud = FindConfigValue<bool>(document, "eight_player", "new_race_hud");
     config.eightPlayerSixScreen = FindConfigValue<bool>(document, "eight_player", "six_screen");
     config.eightPlayerTwoScreenPreview = FindConfigValue<bool>(document, "eight_player", "two_screen_preview");
     config.eightPlayerBattle = FindConfigValue<bool>(document, "eight_player", "battle");
@@ -1060,6 +1062,11 @@ inline bool SetEightPlayerTwoScreenPreview(bool value) {
 inline bool SetEightPlayerBattle(bool value) {
     Mutable().eightPlayerBattle = value;
     return WriteSetting("eight_player", "battle", value ? "true" : "false");
+}
+
+inline bool SetEightPlayerNewRaceHud(bool value) {
+    Mutable().eightPlayerNewRaceHud = value;
+    return WriteSetting("eight_player", "new_race_hud", value ? "true" : "false");
 }
 
 inline bool SetEightPlayerHudSize(uint32_t value) {
@@ -1620,6 +1627,11 @@ inline bool EightPlayerTwoScreenPreview(bool fallback = false) {
 inline bool EightPlayerBattle(bool fallback = true) {
     return Get().eightPlayerBattle.value_or(fallback);
 }
+// The new race HUD ([eight_player] new_race_hud, doc 128) or the game's own.
+inline bool EightPlayerNewRaceHud(bool fallback = true) {
+    return Get().eightPlayerNewRaceHud.value_or(fallback);
+}
+
 // The race HUD size in percent ([eight_player] hud_size, doc 40 H1): 100 is the game's own size.
 inline uint32_t EightPlayerHudSize(uint32_t fallback = 100) {
     return Get().eightPlayerHudSize.value_or(fallback);

@@ -370,7 +370,7 @@ extern "C" void RaceHUD_InitCtrlRaceBase_80857cc0(CpuContext* ctx) {
     if (!g_hudControls.empty() && !SmallSplit()) {
         MeasureHudControls(); // hud_layout.part.h: each control's drawn box, at the layouts' rest values
     }
-    SmallHudBuilt(ctx, page); // small_hud.part.h: 5 players and up
+    SmallHudBuilt(ctx, page); // small_hud.part.h: the new race HUD
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80857CC0, RaceHUD_InitCtrlRaceBase_80857cc0, "RaceHUD_InitCtrlRaceBase_80857cc0");
 

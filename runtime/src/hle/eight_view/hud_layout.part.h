@@ -392,9 +392,6 @@ bool Inside(const LayerBox& a, const LayerBox& safe) {
     return a.x0 >= safe.x0 - 0.01f && a.x1 <= safe.x1 + 0.01f && a.y0 >= safe.y0 - 0.01f && a.y1 <= safe.y1 + 0.01f;
 }
 
-} // namespace
-bool SmallHudOn(uint32_t owner); // small_hud.part.h
-namespace {
 // Solves slot `owner`'s cell. `have` says which elements are there (their boxes measured and base scales seen).
 std::array<SolvedElem, 3> SolveCell(uint32_t owner, const Rect& cell, const std::array<const InkBox*, 3>& box,
                                     const std::array<float, 3>& base, bool* fits, bool* stacked, bool battle = false) {
@@ -402,9 +399,7 @@ std::array<SolvedElem, 3> SolveCell(uint32_t owner, const Rect& cell, const std:
     const float gap = g_hudTune.gapShare * cell.h;
     const bool outerLeft = HudColumns(owner) == 3 || HudColumnSide(owner) < 0;
     const float left = cell.x, right = cell.x + cell.w, top = cell.top, bottom = cell.top - cell.h;
-    // (The small HUD's solid numbers sit lower: 0.028 of the cell, the mockup's.)
-    const float below = SmallHudOn(owner) ? std::max(4.0f, 0.028f * cell.h) : margin;
-    const LayerBox safe{left + margin, right - margin, bottom + below, top - margin};
+    const LayerBox safe{left + margin, right - margin, bottom + margin, top - margin};
     const float element = ElementScale(owner) * HudSizeFactor(); // the HUD size setting (hud.part.h)
     // The compact grids' lap is "1/3" at 0.85 of the place (user, Dec 9); the 6-screen grid keeps "LAP 1/3" at the
     // element size, as before.
