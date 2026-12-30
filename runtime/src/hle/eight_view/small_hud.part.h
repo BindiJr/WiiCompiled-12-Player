@@ -1276,7 +1276,11 @@ void DrawCount(CpuContext* ctx, uint32_t owner) {
                 twist_digits::ChainVisible(text), Bounce(s.countWas)))
         return;
     for (const uint32_t at32 : {kTextBoxColorTop, kTextBoxColorBottom}) Memory::Write32(text + at32, Memory::Read32(text + at32) & 0xFFFFFF00u);
-    const float tall = c->row.high + (c->stack ? c->stackFoot - c->top + 0.62f * static_cast<float>(at.place) : 0.0f);
+    float tall = c->row.high;
+    if (c->stack) { // (the stack's height over its width: the coin's depth and each one's thickness, SmallHudStack)
+        const float coins = static_cast<float>(std::min(CountOf(s.point), 10));
+        tall += c->top - c->stackFoot + std::min(c->stackRoom, 0.62f * static_cast<float>(at.place) * (0.303f + 0.132f * coins));
+    }
     g_taken[owner].count = Share(at, c->middle - c->half, c->top + c->row.high - tall, 2.0f * c->half, tall), g_taken[owner].on = true;
 }
 // "+1" / "-1", beside the count on the side of the screen's middle. It grows and fades as the game's does.
@@ -1332,6 +1336,25 @@ SharedSpots SharedOf(int display, const Canvas& canvas) {
     s.clockTop = s.corner ? static_cast<float>(at.margin) : std::round((screens <= 4 ? 0.19f : 0.163f) * p);
     s.scoreTop = s.clockTop + static_cast<float>(s.clock) + std::round((s.corner ? 0.18f : screens <= 4 ? 0.19f : 0.12f) * p);
     return s;
+}
+// The boxes of a battle's clock, scores and "+1" on a player's screen (shares of it, they may lie outside), for the name tags.
+std::array<Box, 3> BattleBoxes(uint32_t owner, const Canvas& canvas) {
+    const Spots at = SpotsOf(owner, canvas);
+    const int display = std::fmod(at.x, canvas.w) + 0.5f * at.w > canvas.tv ? 1 : 0;
+    const SharedSpots shared = SharedOf(display, canvas);
+    std::array<Box, 3> box{};
+    const float clock = ClockWide(shared.clock), score = static_cast<float>(shared.score);
+    const float middle = shared.corner ? shared.x - 0.5f * clock : shared.x, wide = 4.0f * score; // (two digits a team)
+    box[0] = Share(at, middle - 0.5f * clock, shared.clockTop, clock, static_cast<float>(shared.clock));
+    box[1] = Share(at, middle - 0.5f * wide, shared.scoreTop, wide, score);
+    if (const std::optional<Column> c = ColumnOf(owner, at)) {
+        Row row;
+        if (row.Add(11, at.stack) && row.Number(1, at.stack)) {
+            const float gap = c->half + std::round(0.14f * static_cast<float>(at.place)), x = at.right ? c->middle - gap - row.wide : c->middle + gap;
+            box[2] = Share(at, x, c->top + 0.5f * (c->row.high - row.high), row.wide, row.high);
+        }
+    }
+    return box;
 }
 int DisplayDrawn(const Canvas& canvas) { // (each has its own draw: DrawSharedHud's scissor)
     return canvas.w > 1.5f * canvas.tv && static_cast<float>(g_scissorLeft) + 0.5f * static_cast<float>(g_scissorWidth) > g_viewportState[0] + 0.5f * g_viewportState[2] ? 1 : 0;

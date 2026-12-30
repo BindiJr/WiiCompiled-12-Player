@@ -138,13 +138,16 @@ name_tag::Screen ScreenOf(uint32_t owner, float halfW, float halfH, uint32_t now
         const float margin = static_cast<float>(at.margin);
         if (ItemShown(hud.item)) {
             const float size = static_cast<float>(at.item);
-            take(small_hud::Share(at, at.x + margin, at.y + margin, size, size));
+            take(small_hud::Share(at, at.right ? at.x + at.w - margin - size : at.x + margin, at.y + margin, size, size));
         }
-        if (hud.time != 0) { // "0:00.000" with the wide digits (DrawTime)
-            const float w = 5.6f * static_cast<float>(at.time);
+        if (hud.time != 0) { // "0:00.000" (DrawTime)
+            const float w = small_hud::ClockWide(at.time);
             take(small_hud::Share(at, at.x + at.w - margin - w, at.y + margin, w, static_cast<float>(at.time)));
         }
-        if (t.on && t.count.x1 > t.count.x0) { // the "+1" over the coins (ShowCount): its room is kept
+        if (small_hud::g_battle) { // the clock, the scores, and room for the "+1"
+            for (const small_hud::Box& b : small_hud::BattleBoxes(owner, canvas))
+                if (b.x1 > 0.0f && b.x0 < 1.0f && b.y1 > 0.0f && b.y0 < 1.0f) take(b);
+        } else if (t.on && t.count.x1 > t.count.x0) { // the "+1" over the coins (ShowCount): its room is kept
             if (const small_hud::Piece* p = small_hud::Find(small_hud::kPieceCount, small_hud::kPlusOneTile, at.stack); p != nullptr) {
                 const float w = static_cast<float>(p->inkW), h = static_cast<float>(p->inkH), place = static_cast<float>(at.place);
                 const float top = at.y + at.h - margin - static_cast<float>(at.count + at.stack) - 1.05f * h - 0.09f * place;
@@ -158,6 +161,7 @@ name_tag::Screen ScreenOf(uint32_t owner, float halfW, float halfH, uint32_t now
         if (b.owner >= 0 && b.owner != static_cast<int32_t>(owner)) continue;
         if (b.item && !ItemShown(b.ctrl)) continue;
         if (b.time && small_hud::OnFor(owner) && small_hud::g_screens[owner].time != 0) continue; // (the new HUD's own timer is taken above; the game's control still holds its old digits)
+        if (small_hud::g_battle && small_hud::OnFor(owner) && (b.ctrl == small_hud::g_shared.time || b.ctrl == small_hud::g_shared.total)) continue;
         for (size_t i = 0; i < b.box.size(); ++i) {
             if (b.at[i] == 0 || now + 1 - b.at[i] > 4) continue; // (not drawn now)
             const small_hud::Box in{(b.box[i].x0 - left) / w, (b.box[i].x1 - left) / w, (b.box[i].y0 - low) / h, (b.box[i].y1 - low) / h};
