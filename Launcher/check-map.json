@@ -223,7 +223,7 @@
     {"files": ["runtime/src/hle/eight_view/wipe.part.h"], "need": [["FE2", "FE8"], ["FE12"]]},
     {"files": ["runtime/src/hle/eight_view/lakitu.part.h", "runtime/src/hle/eight_view/screen_caps.part.h", "runtime/src/hle/eight_view/model_visibility.part.h"], "need": [["M9"], ["M2"]]},
     {"files": ["runtime/src/hle/eight_view/tv_*", "runtime/src/hle/eight_view_tv_board*"], "need": [["M6TV"], ["M10", "M11"], ["TWIST2"]]},
-    {"files": ["runtime/src/hle/eight_view/name_balloons.part.h"], "need": [["FETAG12"], ["C12", "B12"]]},
+    {"files": ["runtime/src/hle/eight_view/name_balloons.part.h", "runtime/src/hle/eight_view/name_tags.part.h", "runtime/src/hle/eight_view/name_tag_fit.h"], "need": [["FETAG12"], ["C12", "B12"]]},
     {"files": ["runtime/src/hle/eight_view/coin_matrix.part.h", "runtime/src/hle/eight_view/coin_piles.part.h"], "need": [["C8M"]]},
     {"files": ["runtime/src/hle/eight_view/coin_stacks.part.h"], "need": [["C8"], ["C12"]]},
     {"files": ["runtime/src/hle/eight_view/items.part.h"], "need": [["C12", "B12"], ["TWIST2"]]},
