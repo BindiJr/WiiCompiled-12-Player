@@ -44,6 +44,14 @@ struct OutsideState {
 // The race's state and what our own code has counted, in 32 bits.
 uint32_t WholeHash() { return race_recorder::StateHashNow() * 31u + RaceStatsHash(); }
 
+// The menus' and the HUD's own memory: everything SectionMgr::LoadSection allocates (the section, its pages, their layouts),
+// a stretch of each of the scene's heaps. Their update runs between race steps and no step writes there (section 6), so
+// they stay in the present: a page that has added up the results or opened the pause menu doesn't do it again.
+std::vector<std::pair<uint32_t, uint32_t>>& MenuMemory() {
+    static auto& ranges = *new std::vector<std::pair<uint32_t, uint32_t>>;
+    return ranges;
+}
+
 // What a rollback leaves in the present: OS low memory and the threads, and all of the sound library's memory (section 5).
 std::vector<std::pair<uint32_t, uint32_t>> PresentRanges() {
     std::vector<std::pair<uint32_t, uint32_t>> out = ExcludedRanges(1);
@@ -55,6 +63,7 @@ std::vector<std::pair<uint32_t, uint32_t>> PresentRanges() {
     // so they stay as one piece; a race step writes only the sound library's part of it.
     out.emplace_back(0x80280000u, 0x80390400u);
     out.emplace_back(0x90000000u, 0x90379000u);
+    out.insert(out.end(), MenuMemory().begin(), MenuMemory().end());
     const uint32_t archive = music_log::ArchivePlayer();
     if (!mkw::IsGuestPointer(archive)) {
         return out;
@@ -132,6 +141,7 @@ struct RollbackProbe {
     uint32_t every = 60;
     bool stay = false;
     bool fast = false;
+    bool late = false; // the wrong guess is really played (drawn, heard, seen by the HUD), and put right <steps> steps later
     bool rightOnly = false; // "same": no wrong guess: the rerun must then need no new sound at all
     bool oldSound = false; // the sounds go back too (what happened before they were handled)
     bool checkSounds = false; // "links": check every sound handle after each part
@@ -159,6 +169,7 @@ RollbackProbe& Probe() {
             x->every = std::max(every, x->steps + 1);
             x->stay = std::strstr(text, "stay") != nullptr;
             x->fast = x->steps != 0 && std::strstr(text, "fast") != nullptr;
+            x->late = std::strstr(text, "late") != nullptr;
             x->rightOnly = std::strstr(text, "same") != nullptr;
             x->checkSounds = std::strstr(text, "links") != nullptr;
             x->oldSound = std::strstr(text, "oldsound") != nullptr;
@@ -332,18 +343,19 @@ struct StepSave {
     }
 };
 
-// "audit=<file>": which memory a race step changes, and which changes between steps (sound, drawing, controllers), of the
-// game's and of our own program's. Writes <file>: lines "<g|h> <s|o|b> <address> <words>", for the game's memory (g) by
-// address and our program's data section (h) by offset from its start; s = changed in steps, o = between them, b = both.
+// "audit=<file>": which memory of the game's and of our own program's changes in race steps (1), in the menus' and HUD's
+// update (2: the rest of RaceScene::OnCalc) and elsewhere (4: drawing, sound, controllers). Writes <file>: lines
+// "<g|h> <kinds, added up> <address> <words>", for the game's memory (g) by address and our program's data section (h) by
+// offset from its start; "p <id> <address> 0" lines are the section's pages.
 struct Audit {
     std::string path;
     std::vector<uint32_t> pages;
     std::vector<uint8_t> last;      // the tracked pages at the last look
-    std::vector<uint8_t> marks;     // per word of those pages: 1 step, 2 between
+    std::vector<uint8_t> marks;     // per word of those pages: 1 step, 2 menus and HUD, 4 elsewhere
     uint8_t* own = nullptr;
     size_t ownSize = 0;
     std::vector<uint8_t> ownLast, ownMarks;
-    uint32_t looks = 0;
+    uint32_t looks = 0, over = 0;
 
     void FindOwn() {
 #if defined(_WIN32)
@@ -388,7 +400,10 @@ struct Audit {
         for (size_t off = 0; off < ownSize; off += 4096) {
             Mark(ownLast.data() + off, own + off, ownMarks.data() + off / 4, std::min<size_t>(4096, ownSize - off), kind);
         }
-        if (++looks == 3600) {
+        ++looks;
+        const mkw::Raceinfo info = mkw::Raceinfo::Get();
+        over += info && info.RaceStage().Get() == mkw::Raceinfo::kStageFinished;
+        if (looks % 1800 == 0 || over == 180) {
             Write();
         }
     }
@@ -403,7 +418,7 @@ struct Audit {
                 const size_t from = i;
                 while (i < words && m[i] == kind) ++i;
                 if (kind != 0) {
-                    std::fprintf(f, "%c %c %08X %zu%c", what, kind == 1 ? 's' : kind == 2 ? 'o' : 'b', base + static_cast<uint32_t>(from * 4), i - from, 10);
+                    std::fprintf(f, "%c %u %08X %zu%c", what, static_cast<unsigned>(kind), base + static_cast<uint32_t>(from * 4), i - from, 10);
                 }
             }
         };
@@ -411,12 +426,25 @@ struct Audit {
             runs('g', pages[i], marks.data() + i * kRollPage / 4, kRollPage / 4);
         }
         runs('h', 0, ownMarks.data(), ownMarks.size());
+        const mkw::SectionMgr menus = mkw::SectionMgr::Get();
+        std::fprintf(f, "p 0 %08X 0%cp 0 %08X 0%c", menus.Address(), 10, menus.Section().Address(), 10);
+        for (uint32_t id = 0; id < 211; ++id) {
+            if (const uint32_t page = menus.Section().Page(id); page != 0) std::fprintf(f, "p %u %08X 0%c", id, page, 10);
+        }
         std::fclose(f);
         RT_LOGF("rollback", "audit written%c", 10);
     }
 };
 
+Audit& TheAudit() {
+    static Audit& audit = *new Audit;
+    return audit;
+}
+
 struct FastProbe {
+    int32_t lastStage = -1;
+    bool over = false; // the race has ended for everyone: no more going back
+    std::array<std::array<uint8_t, kStateBytes>, mkw::kRacerCount> held{}; // what each player pressed last, as far as a guess knows
     bool tracking = false;
     uint32_t steps = 0, sinceBack = 0, rounds = 0, same = 0, guessesSeen = 0;
     std::array<StepSave, 64> saves; // by step number
@@ -424,7 +452,7 @@ struct FastProbe {
     std::array<uint32_t, 64> hashes{};
     std::vector<int64_t> saveUs, backUs, wholeUs, startUs;
     std::vector<uint8_t> full1, full2;
-    uint32_t checkFrom = 0;
+    uint32_t checkFrom = 0, endedAt = 0;
 };
 
 template <typename Step>
@@ -432,14 +460,32 @@ void FastRollbackStep(CpuContext* ctx, Step&& step) {
     static FastProbe& f = *new FastProbe;
     const RollbackProbe& p = Probe();
     const mkw::Raceinfo raceinfo = mkw::Raceinfo::Get();
-    if (!raceinfo || static_cast<int32_t>(raceinfo.RaceStage().Get()) != 2) {
+    const int32_t stage = raceinfo ? static_cast<int32_t>(raceinfo.RaceStage().Get()) : -1;
+    if (stage < f.lastStage || stage < 0) { // another race: start over
         if (f.tracking) {
             GuestFlat::StopTrackingWrites();
             f.tracking = false;
         }
         f.steps = f.sinceBack = 0;
+        f.over = false;
+    }
+    f.lastStage = stage;
+    // From the countdown on: the flyover's end (a button, or its test switch) comes from outside the race steps, and nobody
+    // drives yet. Until every step that could be undone is one after the race's end: the results may be added up now.
+    if (!f.over && stage == static_cast<int32_t>(mkw::Raceinfo::kStageFinished) && f.endedAt != 0 && f.steps >= f.endedAt + p.steps) {
+        f.over = true;
+        RT_LOGF("rollback", "the race is over: no more going back (%u of %u rounds the same)%c", f.same, f.rounds, 10);
+        GuestFlat::StopTrackingWrites();
+        f.tracking = false;
+    }
+    if (stage < 0 || ((stage == 0 || f.over) && p.audit.empty())) {
         step();
         return;
+    }
+    if (stage != static_cast<int32_t>(mkw::Raceinfo::kStageFinished)) {
+        f.endedAt = 0;
+    } else if (f.endedAt == 0) {
+        f.endedAt = f.steps + 1;
     }
     uint8_t* const m1 = Memory::GetPointer(Memory::kMem1CachedBase, Memory::kMem1Size);
     uint8_t* const m2 = Memory::GetPointer(Memory::kMem2CachedBase, Memory::kMem2Size);
@@ -477,9 +523,9 @@ void FastRollbackStep(CpuContext* ctx, Step&& step) {
         f.full2 = {};
     }
     if (!p.audit.empty()) {
-        static Audit& audit = *new Audit;
+        Audit& audit = TheAudit();
         audit.path = p.audit;
-        audit.Look(2);
+        audit.Look(4);
         step();
         audit.Look(1);
         ++f.steps;
@@ -504,6 +550,16 @@ void FastRollbackStep(CpuContext* ctx, Step&& step) {
     f.saves[at].Take();
     f.pads[at].Take();
     f.saveUs.push_back(UsSince(t));
+    const bool guessed = p.late && f.steps >= p.steps && f.sinceBack + p.steps >= p.every;
+    std::array<std::array<uint8_t, kStateBytes>, mkw::kRacerCount> pressed{};
+    EachHuman([&](uint32_t i, const mkw::input::RaceInputState& s) {
+        pressed[i] = ReadInput(s);
+        if (guessed) {
+            WriteInput(s, f.held[i]);
+        } else {
+            f.held[i] = pressed[i];
+        }
+    });
     const auto run = [&](uint32_t number, bool rerun) {
         sound.step = number;
         sound.rerun = rerun;
@@ -516,6 +572,9 @@ void FastRollbackStep(CpuContext* ctx, Step&& step) {
     };
     run(f.steps, false);
     f.hashes[at] = WholeHash();
+    if (guessed) { // the next controller update compares with what was really pressed (which button is newly down)
+        EachHuman([&](uint32_t i, const mkw::input::RaceInputState& s) { WriteInput(s, pressed[i]); });
+    }
     ++f.steps;
     if (++f.sinceBack < p.every || f.steps < p.steps) {
         return;
@@ -528,7 +587,7 @@ void FastRollbackStep(CpuContext* ctx, Step&& step) {
     const uint32_t first = f.steps - p.steps;
     uint32_t firstWrong = 0;
     for (const bool wrongGuess : {true, false}) {
-        if (wrongGuess && p.rightOnly) {
+        if (wrongGuess && (p.rightOnly || p.late)) {
             continue;
         }
         firstWrong = 0;
@@ -560,9 +619,13 @@ void FastRollbackStep(CpuContext* ctx, Step&& step) {
             const uint32_t slot = (first + k) % 64;
             firstWrong = hashes[slot] != f.hashes[slot] ? k + 1 : firstWrong;
         }
-        f.guessesSeen += wrongGuess && firstWrong != 0 ? 1 : 0;
+        f.guessesSeen += (wrongGuess || p.late) && firstWrong != 0 ? 1 : 0;
     }
-    padsTruth.PutBack();
+    if (p.late) {
+        firstWrong = 0; // (what ran first was the guess: only the race without rollbacks can say whether this is right)
+    } else {
+        padsTruth.PutBack();
+    }
     f.same += firstWrong == 0 ? 1 : 0;
     *ctx = after;
     if (firstWrong != 0) {
@@ -686,3 +749,56 @@ void RollbackStep(CpuContext* ctx, Step&& step) {
 }
 
 } // namespace
+
+// Around SectionMgr::LoadSection (dynamic_aspect.cpp): the blocks it takes from the scene's heaps (USA addresses, a probe).
+void RollbackSectionLoad(bool done) {
+    if (Probe().steps == 0) {
+        return;
+    }
+    static std::set<uint32_t> s_before;
+    std::map<uint32_t, uint32_t> fresh; // first byte, last
+    if (!done) {
+        s_before.clear();
+        MenuMemory().clear();
+    }
+    const uint32_t system = Memory::Read32(0x80381C48u);
+    const uint32_t scenes = mkw::IsGuestPointer(system) ? Memory::Read32(system + 84) : 0;
+    const uint32_t scene = mkw::IsGuestPointer(scenes) ? Memory::Read32(scenes + 12) : 0;
+    for (uint32_t i = 0; i < 3 && mkw::IsGuestPointer(scene); ++i) {
+        const uint32_t egg = Memory::Read32(scene + 3216 + i * 4);
+        const uint32_t heap = mkw::IsGuestPointer(egg) ? Memory::Read32(egg + 16) : 0;
+        if (!mkw::IsGuestPointer(heap) || Memory::Read32(heap) != 0x45585048u) { // "EXPH": +0x44 its first used block
+            continue;
+        }
+        // MEMiExpHeapMBlockHead: +0 "UD", +4 its size, +12 the next one; the data follows at +16.
+        for (uint32_t b = Memory::Read32(heap + 0x44); mkw::IsGuestPointer(b) && Memory::Read16(b) == 0x5544u; b = Memory::Read32(b + 12)) {
+            if (!done) {
+                s_before.insert(b);
+            } else if (s_before.count(b) == 0) {
+                fresh[b] = b + 16 + Memory::Read32(b + 4);
+            }
+        }
+    }
+    for (const auto& [from, to] : fresh) {
+        if (!MenuMemory().empty() && from >= MenuMemory().back().second && from - MenuMemory().back().second < 64) {
+            MenuMemory().back().second = to;
+        } else {
+            MenuMemory().emplace_back(from, to);
+        }
+    }
+    if (done) {
+        RT_LOGF("rollback", "the section takes %zu blocks in %zu stretches%c", fresh.size(), MenuMemory().size(), 10);
+        for (const auto& [from, to] : MenuMemory()) {
+            if (to - from >= 0x1000) {
+                RT_LOGF("rollback", "  menu memory %08X-%08X%c", from, to, 10);
+            }
+        }
+    }
+}
+
+// After RaceScene::OnCalc (split_screen_experiment.cpp): the race step, if any, and the menus' and HUD's update are done.
+void RollbackAfterCalc() {
+    if (!Probe().audit.empty() && TheAudit().looks != 0) {
+        TheAudit().Look(2);
+    }
+}

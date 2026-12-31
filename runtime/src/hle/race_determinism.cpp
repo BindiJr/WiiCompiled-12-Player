@@ -25,6 +25,7 @@
 #include "race_rollback_sound.h"
 
 #include <map>
+#include <set>
 #include <algorithm>
 #include <array>
 #include <chrono>

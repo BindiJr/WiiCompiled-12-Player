@@ -38,6 +38,7 @@ if (-not $Run) {
     return
 }
 . (Join-Path $PSScriptRoot 'Test-Slot.ps1')
+New-Item -ItemType Directory -Force $OutDir | Out-Null
 $trace = Join-Path $OutDir "$Run.trace"
 Remove-Item -LiteralPath $trace, (Join-Path $OutDir "$Run.log") -ErrorAction SilentlyContinue
 $vars = @{

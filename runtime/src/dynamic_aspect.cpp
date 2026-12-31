@@ -235,6 +235,7 @@ bool MkwWidescreenForSceneLoad() {
     return SceneWidescreen();
 }
 
+void RollbackSectionLoad(bool done); // race_rollback.part.h (MKW_ROLLBACK_TEST)
 // SectionMgr::LoadSection: a menu's or a race's scene is about to be made (the old one gone). Menus in a window narrower
 // than 16:9 take the 4:3 layout before their pages are built; anything else (every race) the layout it always had.
 // (0x3F-0x43 the title and main menu, 0x45-0x5F the pages after them; 0x44 is the attract demo.) Kept for the whole
@@ -255,7 +256,9 @@ extern "C" void SectionMgr_LoadSection_80634fbc(CpuContext* ctx) {
         RT_LOG(RT_TAG_RUNTIME) << "section 0x" << std::hex << next << std::dec << (in43 ? ": the 4:3 menu layout" : ": the 16:9 layout")
                                << " (window " << g_surfaceAspect << ")" << std::endl;
     }
+    RollbackSectionLoad(false);
     MKW_GUEST_NEXT(80634FBC)(ctx);
+    RollbackSectionLoad(true);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80634FBC, SectionMgr_LoadSection_80634fbc, "SectionMgr_LoadSection_80634fbc");
 
