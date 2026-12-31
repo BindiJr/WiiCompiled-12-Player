@@ -71,7 +71,9 @@ our own typeface instead (`hud_typeface.h`, the same letters as the places' "th"
 the tags are built: 2-5 ms and 0.4-1.3 MB at 1080 lines. `name_letters.part.h` points each letter of a name at it; nothing else in the
 game uses the sheet. Where each letter stands, its outline, colour, squeezing and fades are the game's. Measured on the
 game's own cells: capitals 26.5 dots, 0.5 dot heavier on each side than the typeface, a 3 dot outline, and g, j, p, q and y
-squeezed so their tails stay clear of the line. Accents, Japanese and the button and coin signs stay the game's.
+squeezed so their tails stay clear of the line. The 61 accented letters of Western Europe are on a second sheet, found by the
+font's own map; accented capitals are squeezed to fit over the line as the game's are. Japanese and the button and coin
+signs stay the game's. Accents can come from a Mii's name only: the port always plays in English, and a tag's keyboard has none.
 
 ## Switches
 
