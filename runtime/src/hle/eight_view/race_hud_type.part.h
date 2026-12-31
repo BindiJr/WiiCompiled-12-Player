@@ -4,7 +4,7 @@
 //
 // The typeface has the shapes of the game's own; the game draws its letters a little heavier, so here every side is moved out.
 
-const hud_typeface::Glyph* TypeOf(char c) {
+const hud_typeface::Glyph* TypeOf(char16_t c) {
     for (const hud_typeface::Glyph& g : hud_typeface::glyphs)
         if (g.code == c) return &g;
     return nullptr;
@@ -57,12 +57,12 @@ Bounds BoundsOf(const Letters& l) {
 }
 // `text` side by side, `apart` more than the typeface sets it, each side moved out by `heavier` (of a capital's height).
 // Empty where a letter is missing.
-Letters Typeset(const char* text, float heavier, float apart = 0.0f) {
+Letters Typeset(std::u16string_view text, float heavier, float apart = 0.0f) {
     Letters l;
     l.high = 1000.0f, l.sharp = false;
     float x = 0.0f;
-    for (; *text != 0; ++text) {
-        const hud_typeface::Glyph* g = TypeOf(*text);
+    for (const char16_t c : text) {
+        const hud_typeface::Glyph* g = TypeOf(c);
         if (g == nullptr) return {};
         for (Loop& loop : LinesOf(*g)) {
             loop = MovedOut(loop, 1000.0f * heavier);
@@ -74,12 +74,15 @@ Letters Typeset(const char* text, float heavier, float apart = 0.0f) {
     return l;
 }
 
-// A place's suffix in our letters, where the game's (`tail`, from its picture) stands, as tall and its letters as far apart; as it is where the game's
-// isn't those letters (other languages have their own). `like`: how much of the two is the same.
+// A place's suffix `text` in our letters, where the game's (`tail`, from its picture) stands, as tall and its letters as far apart; as it is where the game's
+// isn't those letters (the Spanish dot and ring). `like`: how much of the two is the same.
 constexpr float kSuffixHeavier = 0.035f, kSuffixLike = 0.70f;
-Letters SuffixOver(const Letters& tail, int place, float& like) {
+constexpr std::u16string_view SuffixText(int place, bool french) {
+    if (french) return place == 1 ? u"er" : u"e";
+    return place == 1 ? u"st" : place == 2 ? u"nd" : place == 3 ? u"rd" : u"th";
+}
+Letters SuffixOver(const Letters& tail, std::u16string_view text, float& like) {
     const Bounds to = BoundsOf(tail);
-    const char* const text = place == 1 ? "st" : place == 2 ? "nd" : place == 3 ? "rd" : "th";
     Letters l = Typeset(text, kSuffixHeavier);
     Bounds from = BoundsOf(l);
     like = 0.0f;
@@ -100,29 +103,46 @@ Letters SuffixOver(const Letters& tail, int place, float& like) {
 // The game's text font holds each letter in a cell 51 dots tall: white, in a black outline. Ours stand in the same cells, so
 // the game's spacing, squeezing, colours and fades stay as they are. All in its dots, from its own cells:
 constexpr float kCellTall = 51.0f, kCellCap = 26.5f, kCellBase = 40.5f, kCellHeavier = 0.5f, kCellLine = 3.05f;
-// How far down the letters with a tail go: the game squeezes them, so that a name stays clear of the line under it.
-constexpr float TailEnds(char c) { return c == 'g' ? 45.0f : c == 'y' ? 44.0f : c == 'p' || c == 'q' ? 42.0f : c == 'j' ? 41.0f : 0.0f; }
+// The rows the tallest letters fill (0: as they are). The game squeezes them: those with a tail, so that a name stays clear
+// of the line under it, and capitals with an accent, so that they fit.
+struct Rows {
+    float top = 0, bottom = 0;
+};
+constexpr Rows RowsOf(char16_t c) {
+    switch (c) {
+    case u'g': return {0, 45};
+    case u'y': case u'\u00FD': case u'\u00FF': return {0, 44};
+    case u'p': case u'q': return {0, 42};
+    case u'j': return {0, 41};
+    case u'\u00C7': return {16, 47}; // C cedilla
+    case u'\u0178': return {11, 0};
+    case u'\u00C6': case u'\u00D0': case u'\u00D7': case u'\u00D8': return {};
+    default: return c >= 0xC0 && c <= 0xDD ? Rows{11, 0} : Rows{};
+    }
+}
 struct CellArt { // brightness and cover
     int w = 0, h = 0;
     std::vector<uint8_t> light, cover;
 };
 // `c` in a cell `wide` dots wide, at `k` pixels a dot.
-CellArt CellOf(char c, float wide, float k) {
+CellArt CellOf(char16_t c, float wide, float k) {
     constexpr int kFine = 4;
     CellArt a;
-    Letters l = Typeset(std::array<char, 2>{c, 0}.data(), 0.0f);
+    Letters l = Typeset({&c, 1}, 0.0f);
     if (l.out.empty()) return a;
     a.w = static_cast<int>(std::ceil(wide * k)) + 1, a.h = static_cast<int>(std::ceil(kCellTall * k)) + 1;
     const int w = a.w * kFine, h = a.h * kFine;
     const float scale = kCellCap / 1000.0f * k * kFine;
     const Bounds b = BoundsOf(l);
-    // (its ink in the middle of the cell, half a dot to the right as the game's)
-    l = Moved(l, {0.5f * (wide + 1.0f) * k * kFine / scale - 0.5f * (b.x0 + b.x1), kCellBase * k * kFine / scale}, scale);
+    // (its ink in the middle of the cell, half a dot to the right as the game's; a C cedilla's cell has room at its right)
+    l = Moved(l, {(0.5f * (wide + 1.0f) - (c == u'\u00C7' ? 2.5f : 0.0f)) * k * kFine / scale - 0.5f * (b.x0 + b.x1), kCellBase * k * kFine / scale}, scale);
     const Bounds at = BoundsOf(l);
-    const float ends = (TailEnds(c) - kCellHeavier) * k * kFine, squeeze = TailEnds(c) > 0.0f ? (ends - at.y0) / (at.y1 - at.y0) : 1.0f;
+    const Rows rows = RowsOf(c);
+    const float y0 = rows.top > 0.0f ? (rows.top + kCellHeavier) * k * kFine : at.y0, y1 = rows.bottom > 0.0f ? (rows.bottom - kCellHeavier) * k * kFine : at.y1;
+    const float squeeze = (y1 - y0) / (at.y1 - at.y0);
     for (std::vector<Loop>* v : {&l.out, &l.holes})
         for (Loop& loop : *v)
-            for (Point& p : loop) p = Point{p.x, at.y0 + (p.y - at.y0) * squeeze} - Point{0.5f, 0.5f}; // (a whole number is a sample's middle)
+            for (Point& p : loop) p = Point{p.x, y0 + (p.y - at.y0) * squeeze} - Point{0.5f, 0.5f}; // (a whole number is a sample's middle)
     Mask face(size_t(w) * size_t(h), 0);
     for (const Loop& p : l.out) Fill(face, w, h, p, 1);
     for (const Loop& p : l.holes) Fill(face, w, h, p, 0);

@@ -222,11 +222,11 @@ bool LoadPlaces(uint32_t position) {
         std::array<std::optional<Picture>, kPlaces> picture;
         for (uint32_t n = 1; n <= kPlaces; ++n)
             if (!(picture[n - 1] = Decode(ReadArt(lang.letter, lang.split, n)))) return false; // (their light edge is white all round)
-        std::array<float, kPlaces> like{}; // (English: our own letters over the picture's)
+        std::array<float, kPlaces> like{}; // (our own letters over the picture's)
         InParallel(kPlaces, [&](size_t i) {
             // ("st" is as dark as its 1's side; the French "er" has a hole that only the outline tells from its shading.)
             g_place[i].tail = FitTail(Trace(*picture[i], i == 0 && lang.one == kTt ? Lettering::kEdged : Lettering::kOutlined), g_place[i].number.high);
-            if (lang.one == kTt) g_place[i].tail = SuffixOver(g_place[i].tail, static_cast<int>(i) + 1, like[i]);
+            g_place[i].tail = SuffixOver(g_place[i].tail, SuffixText(static_cast<int>(i) + 1, lang.letter == 'Q' || lang.letter == 'F'), like[i]);
         });
         RT_LOGF("eight-view", "race hud: suffixes %.2f %.2f %.2f %.2f like the pictures'%c", like[0], like[1], like[2], like[3], 10);
         for (const PlaceArt& p : g_place)
