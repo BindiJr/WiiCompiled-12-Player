@@ -154,6 +154,10 @@ void TestClockDigitsKeepTheirCell() {
     const auto [p0, p1] = span(c.glyph[kPoint].out[0]);
     Require(std::fabs(p1 - 44.0f) < 1.0f && std::fabs((p1 - p0) - (b1 - b0)) < 0.1f, "the point stands where the picture has it, a dot of the same size");
     Require(Paint(ShapeOf(SolidClock(c, kColon)), 64).inkW == Paint(ShapeOf(SolidClock(c, kPoint)), 64).inkW, "both signs too");
+    // A lap's digits: as tall as each other, without the empty side of a 1's cell. Our slash is as tall, and leans.
+    const auto lapEight = Paint(ShapeOf(SolidLap(c, 8)), 64), lapOne = Paint(ShapeOf(SolidLap(c, 1)), 64), slash = Paint(ShapeOf(SolidLap(c, kSlash)), 64);
+    Require(lapOne.inkW * 3 < lapEight.inkW * 2, "a lap's 1 is only as wide as its bar");
+    Require(slash.inkW > lapOne.inkW && slash.inkW < 2 * lapEight.inkW, "the slash leans, no wider than the digits allow");
 }
 } // namespace
 

@@ -12,6 +12,9 @@ the same space at the side on every screen.
 
 ## What it looks like
 
+- **Sizes in steps** (Dec 31, the user: ours had no typographic hierarchy). The place 1, the coins' count 0.50, the lap 0.46, its total
+  and the word LAP 0.32. The game's own are 0.38 and 0.26 for the lap; ours are a little larger, for the small screens.
+- **White suffixes:** "st", "nd", "rd", "th" are white, so the number is read first.
 - **Face:** one top-to-bottom metal curve with light brushed streaks, in the player's or team's own HUD colour.
 - **Edges:** a thin light rim, brighter at the top; a dark steel side with a trace of the colour; a thin black outline.
 - **Shadow:** soft, about half black, down and to the left. The item frame and the coins have it too.
@@ -31,8 +34,9 @@ is the player's own number.
 
 ## Where things are
 
-The same on every screen, also the right-hand ones: item box top left, place bottom left with the lap under it, coins and
-count bottom right. One margin, 0.24 of the place's height, from the screen's edge to the outline (the shadow is outside
+Item box top left, place bottom left with the lap under it, coins and count bottom right. **On the right-hand screens of a TV
+with 2 or more columns it is the mirror image**: the shared map lies over the middle ones, and covered player
+2's place at 4 players and player 3's at 8 and player 7's at 10-12. It is the same where there is no map (9 players, a cup twist). One margin, 0.24 of the place's height, from the screen's edge to the outline (the shadow is outside
 it). With one player the time stays top right in the clock's digits (below), and the minimap stays.
 
 | Screens on the TV | Place height at 1080p | The word LAP |
@@ -45,10 +49,11 @@ it). With one player the time stays top right in the clock's digits (below), and
 | 3x3 | 108 | yes |
 | 4x3 | 98 | no |
 
-The lap is 0.42 of the place, the count 0.68, the item box 0.98. "Race HUD size" scales all of it. The count's digits are
+The item box is 0.98 of the place; a lap that stands alone (time trials) is 0.62, down to its total's foot. "Race HUD size" scales all of it. The count's digits are
 centred in one column as wide as the widest, so a narrow "1" ends a little further from the edge.
 
-**No number covers another.** In the time every digit has the same room, so nothing moves as it counts. In the lap and in "+1" and "-1" the glyphs stand side by side with their whole pieces. (10, 11 and 12 are joined
+**No number covers another.** In the time every digit has the same room, so nothing moves as it counts. The lap is in the clock's upright digits too, as in the game,
+each only as wide as itself, with a slash of ours made of two pointed bars. In "+1" and "-1" the glyphs stand side by side with their whole pieces. (10, 11 and 12 are joined
 in the game's own pictures and stay so.)
 
 Each TV of a two-TV race uses its own grid's sizes, uneven splits too. The incoming-item badge moves sideways only as far
@@ -131,11 +136,11 @@ Nothing of the game's is in the repo. All of it is read from the player's disc w
 
 - **Numbers 1-12** come from the Spanish split-screen places ("2.º"), where nothing lies over the number; the 8 from the
   French ones, because the Spanish 8 has a break in its light edge. This is the same in every language.
-- **Digits 0-9**, for the lap, the count and the time, are those same numbers (the 0 is the 10's).
+- **Digits 0-9**, for the count and the scores, are those same numbers (the 0 is the 10's).
 - **Suffixes** come from the split-screen places of the language the game shows.
 - **LAP** (TOUR, VUELTA) comes from the race files of that language.
 - **The clock's digits, ":" and "."** are the game's `tt_d_number_3d_*` pictures (64 texels, the same in every language).
-- "/", "+" and "-" are drawn by us with the digits' lean, through the same code.
+- "+" and "-" are drawn by us with the digits' lean, through the same code; the lap's "/" in the clock digits' style.
 
 The port runs the NTSC-U disc only: English, French and Spanish. The pictures come in three texture formats (English IA4,
 French IA8, Spanish mostly RGB5A3).
@@ -178,7 +183,7 @@ kept for the next race. Nothing is allocated during the race.
 blue is the level (0 is the black outline) and alpha is the cover. The pane's material mixes the player's three colours from
 it in three stages. So a piece is one pane with its shadow in it, where it was three.
 
-**The place** has its shadow apart and isn't one of the game's panes, because the game spins and shrinks that whole branch
+**The place** has its shadow apart, its suffix's face a third time for the white, and isn't one of the game's panes, because the game spins and shrinks that whole branch
 at a change. It is drawn after the control (or after the lap, when that comes later, so it always lies over it), with one
 pane moved about by `Brush`: flat at rest, and for the plate with a perspective of its own. The sides are the number's outline
 drawn 3 to about 18 times from back to front.
