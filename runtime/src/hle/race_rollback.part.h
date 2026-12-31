@@ -1,0 +1,306 @@
+// Rollback probe (docs/8-player/130-rollback.md), part of race_determinism.cpp. Off unless MKW_ROLLBACK_TEST is set.
+//
+// Online rollback goes back a few steps when a guessed input was wrong and runs them again before the next picture.
+// MKW_ROLLBACK_TEST=<steps>[,<every>[,stay]] tries exactly that inside a real race, once every <every> steps (60):
+// save, let <steps> steps run as usual, go back, run them with wrong inputs (a wrong guess), go back again, run them with
+// the right inputs and no drawing, and compare every byte with what really happened. Then the real memory is put back, or with "stay" the race carries on
+// from the rerun.
+namespace {
+
+constexpr size_t kRollPage = 4096;
+
+// Race state that our own code keeps outside the game's memory: a rollback has to take it back too.
+struct OutsideState {
+    uint32_t seedCount = 0; // the next time-seeded generator's seed (MKW_RACE_DETERMINISTIC)
+    std::vector<TracedRandom> randoms;
+    static OutsideState Now() { return {s_seedCount, TracedRandoms()}; }
+    void PutBack() const {
+        s_seedCount = seedCount;
+        TracedRandoms() = randoms;
+    }
+};
+
+// What the controller update leaves for a step: every player's holder and the controllers behind them. It runs between
+// steps, so going back would forget which buttons were held (a held one would look newly pressed). A real rollback runs
+// that update again; here each step gets what it had. The CPU drivers' holders are the step's own work: not touched.
+struct PadState {
+    std::vector<uint8_t> bytes;
+    template <typename F>
+    static void Each(F&& f) {
+        const mkw::input::Manager input = mkw::input::Manager::Get();
+        const mkw::Raceinfo raceinfo = mkw::Raceinfo::Get();
+        if (!input || !raceinfo) {
+            return;
+        }
+        constexpr uint32_t kAi = 948, kAiEnd = kAi + mkw::kRacerCount * mkw::input::Manager::kAiHolderSize, kEnd = 0x4158;
+        f(input.Address(), kAi);
+        f(input.Address() + kAiEnd, kEnd - kAiEnd);
+        const uint32_t vtable = mkw::input::ControllerHolder(input.RealHolder(0).Address()).Vtable().Get();
+        for (uint32_t i = 0, racers = RaceRacers(); i < racers && raceinfo.Player(i); ++i) {
+            const mkw::input::ControllerHolder holder(raceinfo.Player(i).ControllerHolder().Get());
+            if (holder && holder.Vtable().Get() == vtable) {
+                f(holder.Address(), mkw::input::RealControllerHolder::kSize);
+                // Players 5-12's controllers are our own, outside the manager.
+                const uint32_t controller = mkw::input::RealControllerHolder(holder.Address()).Controller().Get();
+                if (mkw::IsGuestPointer(controller) && (controller < input.Address() || controller >= input.Address() + kEnd)) {
+                    f(controller, mkw::input::GcnController::kSize);
+                }
+            }
+        }
+    }
+    void Take() {
+        bytes.clear();
+        Each([this](uint32_t a, uint32_t n) {
+            const uint8_t* m = Memory::GetPointer(a, n);
+            bytes.insert(bytes.end(), m, m + n);
+        });
+    }
+    void PutBack() const {
+        size_t at = 0;
+        Each([this, &at](uint32_t a, uint32_t n) {
+            if (at + n <= bytes.size()) {
+                std::memcpy(Memory::GetPointer(a, n), bytes.data() + at, n);
+            }
+            at += n;
+        });
+    }
+};
+
+struct RollbackProbe {
+    uint32_t steps = 0; // 0: off
+    uint32_t every = 60;
+    bool stay = false;
+    uint32_t raceStep = 0;
+    uint32_t at = 0;    // steps run since the save
+    bool saved = false;
+    std::vector<uint8_t> start1, start2, truth1, truth2;
+    OutsideState outside;
+    std::vector<uint8_t> known1, known2; // pages any window has changed so far (what a real save would copy)
+    std::vector<uint8_t> pool;
+    std::vector<PadState> pads; // before each real step
+    std::vector<uint32_t> hashes; // after each real step
+    uint32_t rounds = 0, same = 0, guessesSeen = 0;
+    std::vector<int64_t> stepUs, rerunUs, saveUs, restoreUs;
+};
+
+RollbackProbe& Probe() {
+    static RollbackProbe& p = *[] {
+        auto* x = new RollbackProbe;
+        if (const char* text = EnvSwitches::Get("MKW_ROLLBACK_TEST"); text != nullptr) {
+            unsigned steps = 0, every = 60;
+            std::sscanf(text, "%u,%u", &steps, &every);
+            x->steps = std::min(steps, 60u);
+            x->every = std::max(every, x->steps + 1);
+            x->stay = std::strstr(text, "stay") != nullptr;
+        }
+        return x;
+    }();
+    return p;
+}
+
+using RollClock = std::chrono::steady_clock;
+int64_t UsSince(RollClock::time_point t) {
+    return std::chrono::duration_cast<std::chrono::microseconds>(RollClock::now() - t).count();
+}
+
+uint32_t ReadBe(const uint8_t* b) {
+    return uint32_t{b[0]} << 24 | uint32_t{b[1]} << 16 | uint32_t{b[2]} << 8 | b[3];
+}
+
+// Marks the pages that differ and returns how many of them were not known yet.
+size_t LearnPages(const std::vector<uint8_t>& before, const uint8_t* now, std::vector<uint8_t>& known) {
+    known.resize(before.size() / kRollPage);
+    size_t fresh = 0;
+    for (size_t p = 0; p < known.size(); ++p) {
+        if (!known[p] && std::memcmp(before.data() + p * kRollPage, now + p * kRollPage, kRollPage) != 0) {
+            known[p] = 1;
+            ++fresh;
+        }
+    }
+    return fresh;
+}
+
+// What a save (or a restore) of only the known pages costs.
+int64_t TimeKnownCopy(RollbackProbe& p, uint8_t* m1, uint8_t* m2, size_t& pages) {
+    pages = 0;
+    for (const auto* known : {&p.known1, &p.known2}) {
+        pages += static_cast<size_t>(std::count(known->begin(), known->end(), uint8_t{1}));
+    }
+    p.pool.resize(pages * kRollPage);
+    const auto t = RollClock::now();
+    size_t slot = 0;
+    for (const auto& [known, mem] : {std::pair{&p.known1, m1}, std::pair{&p.known2, m2}}) {
+        for (size_t i = 0; i < known->size(); ++i) {
+            if ((*known)[i]) {
+                std::memcpy(p.pool.data() + slot++ * kRollPage, mem + i * kRollPage, kRollPage);
+            }
+        }
+    }
+    return UsSince(t);
+}
+
+// Logs where the rerun's memory differs from the real run's, as ranges (gaps under 64 bytes joined).
+size_t LogDifferences(const std::vector<uint8_t>& truth, const uint8_t* now, uint32_t base,
+                      const std::vector<std::pair<uint32_t, uint32_t>>& excluded, uint32_t round, bool list) {
+    size_t words = 0;
+    uint32_t from = 0, to = 0;
+    size_t inRange = 0;
+    int logged = 0;
+    const auto flush = [&] {
+        if (inRange != 0 && list && from >= 0x80400000u && logged++ < 3000) {
+            RT_LOGF("rollback", "round %u differs: 0x%08X-0x%08X, %zu words, first real %08X rerun %08X%c", round, from, to, inRange,
+                    ReadBe(truth.data() + (from - base)), ReadBe(now + (from - base)), 10);
+        }
+        inRange = 0;
+    };
+    for (size_t page = 0; page < truth.size(); page += kRollPage) {
+        if (std::memcmp(truth.data() + page, now + page, kRollPage) == 0) {
+            continue;
+        }
+        for (size_t off = page; off < page + kRollPage; off += 4) {
+            if (std::memcmp(truth.data() + off, now + off, 4) == 0) {
+                continue;
+            }
+            const uint32_t a = base + static_cast<uint32_t>(off);
+            if (std::any_of(excluded.begin(), excluded.end(), [a](const auto& r) { return a >= r.first && a < r.second; })) {
+                continue;
+            }
+            ++words;
+            if (inRange != 0 && a - to > 64) {
+                flush();
+            }
+            if (inRange == 0) {
+                from = a;
+            }
+            ++inRange;
+            to = a + 4;
+        }
+    }
+    flush();
+    return words;
+}
+
+void LogTimes(const char* what, std::vector<int64_t> us) {
+    if (us.empty()) {
+        return;
+    }
+    std::sort(us.begin(), us.end());
+    RT_LOGF("rollback", "%s: median %lld us, 95%% under %lld, longest %lld (%zu)%c", what, static_cast<long long>(us[us.size() / 2]),
+            static_cast<long long>(us[us.size() * 95 / 100]), static_cast<long long>(us.back()), us.size(), 10);
+}
+
+template <typename F>
+void EachHuman(F&& f) {
+    const mkw::Raceinfo raceinfo = mkw::Raceinfo::Get();
+    const uint32_t vtable = mkw::input::ControllerHolder(mkw::input::Manager::Get().RealHolder(0).Address()).Vtable().Get();
+    for (uint32_t i = 0, racers = RaceRacers(); i < racers && raceinfo.Player(i); ++i) {
+        if (const mkw::input::RaceInputState state = HumanInput(raceinfo, i, vtable)) {
+            f(i, state);
+        }
+    }
+}
+
+// One race step under the probe; `step` runs the game's own.
+template <typename Step>
+void RollbackStep(CpuContext* ctx, Step&& step) {
+    RollbackProbe& p = Probe();
+    const mkw::Raceinfo raceinfo = mkw::Raceinfo::Get();
+    if (p.steps == 0 || !raceinfo || static_cast<int32_t>(raceinfo.RaceStage().Get()) != 2) {
+        p.raceStep = 0;
+        p.saved = false;
+        step();
+        return;
+    }
+    uint8_t* const m1 = Memory::GetPointer(Memory::kMem1CachedBase, Memory::kMem1Size);
+    uint8_t* const m2 = Memory::GetPointer(Memory::kMem2CachedBase, Memory::kMem2Size);
+    if (!p.saved && ++p.raceStep % p.every == 0) {
+        p.start1.assign(m1, m1 + Memory::kMem1Size);
+        p.start2.assign(m2, m2 + Memory::kMem2Size);
+        p.outside = OutsideState::Now();
+        p.pads.assign(p.steps, {});
+        p.hashes.clear();
+        p.at = 0;
+        p.saved = true;
+    }
+    if (!p.saved) {
+        step();
+        return;
+    }
+    p.pads[p.at].Take();
+    const CpuContext before = *ctx;
+    auto t = RollClock::now();
+    step();
+    p.stepUs.push_back(UsSince(t));
+    p.hashes.push_back(race_recorder::StateHashNow());
+    if (++p.at < p.steps) {
+        return;
+    }
+    p.saved = false;
+    ++p.rounds;
+    const CpuContext after = *ctx;
+    p.truth1.assign(m1, m1 + Memory::kMem1Size);
+    p.truth2.assign(m2, m2 + Memory::kMem2Size);
+    const size_t fresh = LearnPages(p.start1, m1, p.known1) + LearnPages(p.start2, m2, p.known2);
+    size_t pages = 0;
+    p.saveUs.push_back(TimeKnownCopy(p, m1, m2, pages));
+    const auto excluded = ExcludedRanges(1);
+    const OutsideState outsideTruth = OutsideState::Now();
+    PadState padsTruth;
+    padsTruth.Take();
+    const auto goBack = [&] {
+        RestoreRegion(p.start1, Memory::kMem1CachedBase, Memory::kMem1Size, excluded);
+        RestoreRegion(p.start2, Memory::kMem2CachedBase, Memory::kMem2Size, excluded);
+        p.outside.PutBack();
+    };
+    goBack();
+    int64_t total = 0;
+    // Runs the window again; returns the first step whose race state is not the real one's (0: all the same).
+    const auto rerun = [&](bool wrongGuess) {
+        uint32_t firstWrong = 0;
+        for (uint32_t k = 0; k < p.steps; ++k) {
+            p.pads[k].PutBack();
+            if (wrongGuess) { // everyone let go of everything
+                EachHuman([](uint32_t, const mkw::input::RaceInputState& s) { WriteInput(s, {}); });
+            }
+            *ctx = before;
+            const auto begin = RollClock::now();
+            step();
+            const int64_t us = UsSince(begin);
+            p.rerunUs.push_back(us);
+            total += us;
+            if (firstWrong == 0 && race_recorder::StateHashNow() != p.hashes[k]) {
+                firstWrong = k + 1;
+            }
+        }
+        return firstWrong;
+    };
+    // First with wrong inputs, as after a wrong guess: this must NOT match (or the comparison sees nothing), and
+    // nothing of it may be left after going back again.
+    const uint32_t guess = rerun(true);
+    p.guessesSeen += guess != 0 ? 1 : 0;
+    goBack();
+    total = 0;
+    const uint32_t firstWrong = rerun(false);
+    padsTruth.PutBack();
+    p.same += firstWrong == 0 ? 1 : 0;
+    const bool list = p.rounds == 4 || p.rounds == 12 || (firstWrong != 0 && p.rounds - p.same <= 3);
+    const size_t words = LogDifferences(p.truth1, m1, Memory::kMem1CachedBase, excluded, p.rounds, list) +
+                         LogDifferences(p.truth2, m2, Memory::kMem2CachedBase, excluded, p.rounds, list);
+    RT_LOGF("rollback", "round %u: %u steps rerun in %lld us; race %s (step %u); %zu words of memory differ; %zu pages known, %zu new%c",
+            p.rounds, p.steps, static_cast<long long>(total), firstWrong == 0 ? "THE SAME" : "DIFFERS", firstWrong, words, pages,
+            fresh, 10);
+    if (!p.stay) {
+        RestoreRegion(p.truth1, Memory::kMem1CachedBase, Memory::kMem1Size, excluded);
+        RestoreRegion(p.truth2, Memory::kMem2CachedBase, Memory::kMem2Size, excluded);
+        outsideTruth.PutBack();
+    }
+    *ctx = after;
+    if (p.rounds % 10 == 0) {
+        RT_LOGF("rollback", "%u of %u rounds the same; %u wrong guesses noticed%c", p.same, p.rounds, p.guessesSeen, 10);
+        LogTimes("a real step", p.stepUs);
+        LogTimes("a rerun step", p.rerunUs);
+        LogTimes("copying the known pages", p.saveUs);
+    }
+}
+
+} // namespace

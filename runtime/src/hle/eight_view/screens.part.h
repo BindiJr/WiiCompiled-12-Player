@@ -1082,6 +1082,7 @@ bool g_twistRace = false; // a cup twist is on in this race: read once, as the r
 // that copy, so this is the last point before RaceScene loads anything.
 void EightViewPicksBeforeInitRace(CpuContext* ctx, uint32_t racedata); // eight_view_picks.cpp
 void EightViewCpuPicksAfterInitRace(uint32_t racedata);                 // eight_view_cpu_picks.cpp
+void RaceSeedsAfterInitRace(); // race_determinism.cpp
 extern "C" void Racedata_InitRace_805302c4(CpuContext* ctx) {
     // Players 5-8's character, vehicle (eight_view_picks.cpp) into the menu scenario before it is copied.
     const uint32_t racedata = ctx->gpr[3];
@@ -1106,6 +1107,7 @@ extern "C" void Racedata_InitRace_805302c4(CpuContext* ctx) {
     if (const uint32_t scenario = RaceScenario(); scenario != 0) {
         aurora_set_view_count(mkw::RaceScenario(scenario).ScreenCount().Get());
     }
+    RaceSeedsAfterInitRace(); // MKW_RACE_SEEDS
 }
 REGISTER_NATIVE_WRAPPER_AS(0x805302C4, Racedata_InitRace_805302c4, "Racedata_InitRace_805302c4");
 

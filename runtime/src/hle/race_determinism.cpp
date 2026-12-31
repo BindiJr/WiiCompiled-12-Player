@@ -861,11 +861,28 @@ void RaceInputsAfterInputUpdate(uint32_t manager) {
     }
 }
 
+// MKW_RACE_SEEDS=<hex>,<hex>: every race's Seed1 and Seed2, which the game takes from the clock.
+void RaceSeedsAfterInitRace() {
+    const char* seeds = EnvSwitches::Get("MKW_RACE_SEEDS");
+    if (seeds == nullptr || seeds[0] == 0) {
+        return;
+    }
+    char* end = nullptr;
+    const auto first = static_cast<uint32_t>(std::strtoul(seeds, &end, 16));
+    const auto second = *end == ',' ? static_cast<uint32_t>(std::strtoul(end + 1, nullptr, 16)) : first;
+    if (const mkw::RaceScenario scenario = mkw::Racedata::Get().Race(); scenario.Valid()) {
+        scenario.Settings().Seed1().Set(first);
+        scenario.Settings().Seed2().Set(second);
+    }
+}
+
+#include "race_rollback.part.h"
+
 // The race recorder (race_recorder.cpp) only reads in these three.
 // USA 0x8054EAB4, called by RaceScene::OnCalc only: one step of the race (not while paused), before anything in it runs.
 extern "C" void RaceScene_Step_80554ad4(CpuContext* ctx) {
     race_recorder::StepBegins();
-    MKW_GUEST_NEXT(80554AD4)(ctx);
+    RollbackStep(ctx, [ctx] { MKW_GUEST_NEXT(80554AD4)(ctx); });
     race_recorder::StepEnded();
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80554AD4, RaceScene_Step_80554ad4, "RaceScene_Step_80554ad4");
