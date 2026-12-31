@@ -920,7 +920,8 @@ inline void PpcWritePairPsqStackInline(uint32_t addr, T first, T second)
 
 inline double PpcLoadPairPsqFloatStackInline(uint32_t addr)
 {
-    return PpcBitCastToDoubleInline(PpcLoadPairPsqFloatBitsPackedInline(MemoryInline::ReadStack64(addr)));
+    // The same direct path as any other paired float load; it stays in the vector registers.
+    return PpcLoadPairPsqFloatFastInline(addr);
 }
 
 inline double PpcLoadSinglePsqFloatStackInline(uint32_t addr)
