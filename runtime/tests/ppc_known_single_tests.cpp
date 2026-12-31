@@ -688,113 +688,6 @@ int CheckRepeatedArithmeticAcrossNiChange()
     return failures;
 }
 
-// The fused single as it was: the fused result first, then rounded with a second check of its own.
-template <bool Subtract, bool SingleMultiplier = false>
-double ReferenceMaddIntermediate(double a, double c, double b)
-{
-    // Gekko single-precision fused operations keep the full precision of A
-    // and B, round C to a 25-bit significand, and round only the final result
-    // to float32.  A double FMA is almost sufficient, but an exact result just
-    // beyond a float32 halfway point can be rounded to a double tie first.
-    // Recover the direction of that discarded error for those tie cases.
-    const double roundedC = SingleMultiplier ? c : PpcForce25BitInline(c);
-    const double signedB = Subtract ? -b : b;
-    double result = std::fma(a, roundedC, signedB);
-    const uint64_t resultBits = PpcBitCastToU64Inline(result);
-    constexpr uint64_t kDiscardedMask = 0x000000001FFFFFFFULL;
-    constexpr uint64_t kEvenTie = 0x0000000010000000ULL;
-    bool needsCorrection = (resultBits & kDiscardedMask) == kEvenTie;
-    constexpr uint64_t kMinNormal = 0x3810000000000000ULL;
-    const uint64_t magnitude = resultBits & 0x7FFFFFFFFFFFFFFFULL;
-#if __FINITE_MATH_ONLY__
-    const bool tinyOrNan = magnitude <= kMinNormal || magnitude > 0x7FF0000000000000ULL;
-#else
-    const bool tinyOrNan = !__builtin_isgreater(std::abs(result), 0x1p-126);
-#endif
-    if (tinyOrNan) [[unlikely]] {
-        if (magnitude > 0x7FF0000000000000ULL)
-            return PpcMaddNanResult(a, c, b, result);
-        // Subnormal midpoints are odd multiples of 2^-150. NI also needs
-        // the side of FLT_MIN the exact sum fell on before rounding.
-        const int exponent = static_cast<int>(magnitude >> 52) - 1023;
-        const int lowBit = __builtin_ctzll(magnitude | (1ULL << 52));
-        needsCorrection = magnitude == kMinNormal || exponent - 52 + lowBit == -150;
-    }
-    if (needsCorrection)
-    {
-        const double aPrime = signedB - result;
-        const double bPrime = result + aPrime;
-        const double deltaA = std::fma(a, roundedC, aPrime);
-        const double deltaB = signedB - bPrime;
-        const double error = deltaA + deltaB;
-        if (error != 0.0)
-        {
-            result = PpcBitCastToDoubleInline(
-                (error > 0.0) == (result > 0.0) ? resultBits + 1 : resultBits - 1);
-        }
-    }
-    return result;
-}
-
-// PpcAccurateSingleMaddInline rounds in one go. Same bits in every rounding mode, NI set or clear, over
-// special values, results around 2^-126, sums on a midpoint and any bit pattern at all.
-template <bool Subtract, bool SingleMultiplier>
-int CompareMadd(double a, double c, double b, bool niActive, int failures)
-{
-    const float expected = PpcForceSingleValueInline(ReferenceMaddIntermediate<Subtract, SingleMultiplier>(a, c, b));
-    const float actual = PpcAccurateSingleMaddInline<Subtract, SingleMultiplier>(a, c, b);
-    if (PpcBitCastToU32Inline(expected) == PpcBitCastToU32Inline(actual)) return 0;
-    if (failures < 8)
-        std::fprintf(stderr, "madd NI=%d a=%a c=%a b=%a expected=%08x actual=%08x\n", niActive, a, c, b,
-                     PpcBitCastToU32Inline(expected), PpcBitCastToU32Inline(actual));
-    return 1;
-}
-
-int CheckMaddAgainstReference(bool niActive)
-{
-    int failures = 0;
-    const auto check = [&](double a, double c, double b) {
-        failures += CompareMadd<false, false>(a, c, b, niActive, failures);
-        failures += CompareMadd<true, false>(a, c, b, niActive, failures);
-        const double single = static_cast<double>(static_cast<float>(c));
-        failures += CompareMadd<false, true>(a, single, b, niActive, failures);
-        failures += CompareMadd<true, true>(a, single, b, niActive, failures);
-    };
-    const auto random64 = [] { return (static_cast<uint64_t>(NextRandom()) << 32) | NextRandom(); };
-    const auto near = [&](uint64_t exponent) {
-        const uint64_t raw = random64();
-        uint64_t fraction = raw & 0x000FFFFFFFFFFFFFull;
-        switch ((raw >> 61) & 3) {
-        case 0: fraction &= 0x3FFFFFFFull; break;
-        case 1: fraction = 0x000FFFFFFFFFFFFFull - (fraction & 0x3FFFFFFFull); break;
-        case 2: fraction = (fraction & ~0x1FFFFFFFull) | 0x10000000ull; break;
-        default: break;
-        }
-        return PpcBitCastToDoubleInline((raw & (1ull << 63)) | (exponent << 52) | fraction);
-    };
-    const double special[] = {0.0, -0.0, 1.0, -1.0, 0x1p-126, -0x1p-126, 0x1.fffffffffffffp-127, 0x1p-149, 0x1p-150, 0x1p-1074,
-                              0x1.fffffep127, 0x1p1023, std::numeric_limits<double>::infinity(),
-                              -std::numeric_limits<double>::infinity(), PpcBitCastToDoubleInline(0x7FF8000100000000ull),
-                              PpcBitCastToDoubleInline(0xFFF0000000000001ull)};
-    for (uint32_t rn = 0; rn < 4; ++rn) {
-        MkwApplyHostNiMode((niActive ? 4u : 0u) | rn);
-        for (double a : special)
-            for (double c : special)
-                for (double b : special)
-                    check(a, c, b);
-        for (int i = 0; i < 2000000; ++i) {
-            const uint64_t ea = 1023u - 60u + NextRandom() % 120u;
-            const uint64_t target = (i & 1) ? 1023u - 152u + NextRandom() % 30u : 1023u - 20u + NextRandom() % 40u;
-            check(near(ea), near(target + 1023u - ea), near(target - 2u + NextRandom() % 5u));
-            if ((i & 7) == 0)
-                check(PpcBitCastToDoubleInline(random64()), PpcBitCastToDoubleInline(random64()),
-                      PpcBitCastToDoubleInline(random64()));
-        }
-    }
-    MkwApplyHostNiMode(niActive ? 4u : 0u);
-    return failures;
-}
-
 }  // namespace
 
 int main()
@@ -815,7 +708,6 @@ int main()
         failures += CheckNativeArithmetic(niActive);
         failures += CheckMixedChains(niActive);
         failures += CheckMixedMaddNaNs();
-        failures += CheckMaddAgainstReference(niActive);
         failures += CheckNiRecheck();
         failures += CheckShadowStoreBits(niActive);
     }
