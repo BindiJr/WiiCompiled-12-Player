@@ -821,7 +821,7 @@ Solid SolidPlace(const PlaceArt& a) {
     Sweep(under, w, h, static_cast<int>(std::lround(0.004f * high)), static_cast<int>(std::lround(0.060f * high)));
     for (const int k : Specks(under, w, h, 0.004f * high * high)) under[size_t(k)] = 1;
     for (size_t i = 0; i < d.size(); ++i) {
-        s.face[i] = letters[i] != 0 || (s.face[i] != 0 && ring[i] == 0) ? 1 : 0;
+        s.face[i] = letters[i] != 0 ? 2 : s.face[i] != 0 && ring[i] == 0 ? 1 : 0; // (2: the suffix)
         if (under[i] != 0) s.solid[i] = 1, s.side[i] = 0.45f;
     }
     return Trimmed(s);
@@ -838,6 +838,32 @@ Solid SolidClock(const Clock& c, int glyph) {
     const int line = static_cast<int>(std::ceil(kOutlineWide * c.high)), margin = MarginOf(c.high), room = 2 * line + static_cast<int>(std::lround(kDeep * c.high));
     const int w = static_cast<int>(std::ceil(glyph < 10 ? c.digit : c.sign)) + room, h = static_cast<int>(std::ceil(c.low)) + room, at = margin - line;
     return Cropped(PlateOf(c.glyph[size_t(glyph)], margin, at + w + margin, at + h + margin), at, at, at + w, at + h);
+}
+// The same without the empty sides of its cell (a 1's), for a lap: every digit as tall. kSlash: ours, two pointed bars one
+// over the other as the digits are made of, as heavy as the 1's.
+constexpr int kSlash = 12;
+Solid SolidLap(const Clock& c, int glyph) {
+    const int rows = static_cast<int>(std::ceil(c.high)) + 2 * static_cast<int>(std::ceil(kOutlineWide * c.high)) + static_cast<int>(std::lround(kDeep * c.high));
+    if (glyph != kSlash) {
+        Solid s = SolidClock(c, glyph);
+        s.line = 1.4f; // (small on screen: its black line as heavy as the game's)
+        return Trimmed(s, 0, std::min(rows, s.h));
+    }
+    float x0 = 1e9f, x1 = 0.0f;
+    for (const Loop& p : c.glyph[1].out)
+        for (const Point q : p) x0 = std::min(x0, q.x), x1 = std::max(x1, q.x);
+    const float t = 0.62f * std::clamp(x1 - x0, 0.10f * c.high, 0.26f * c.high), lean = 0.42f; // (half its weight; across for each down)
+    Letters l;
+    l.high = c.high, l.sharp = true;
+    const float gap = 0.035f * c.high, mid = 0.5f * c.high;
+    const auto bar = [&](float top, float bottom) {
+        const auto at = [&](float y, float dx) { return Point{t + lean * (c.high - y) + dx, y}; };
+        l.out.push_back({at(top, 0), at(top + t, t), at(bottom - t, t), at(bottom, 0), at(bottom - t, -t), at(top + t, -t)});
+    };
+    bar(0.0f, mid - 0.5f * gap), bar(mid + 0.5f * gap, c.high);
+    Solid s = SolidGlyph(l, rows);
+    s.line = 1.4f;
+    return s;
 }
 int GlyphRows(float high) { return static_cast<int>(std::lround((1.0f + 2.0f * kOutlineWide + kDeep) * high)); }
 // LAP and its like: the picture's own outline and side, every border made smooth. (It is a third of the places' height: drawn

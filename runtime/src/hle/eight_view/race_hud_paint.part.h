@@ -9,6 +9,7 @@ struct Shape {                         // a piece ready to paint, at kUp samples
     int w = 0, h = 0;
     std::vector<float> face, solid;    // texels inside (+) or outside (-) the face's edge and the whole piece's
     std::vector<float> side;           // how lit the side is, 1 as a plain one
+    Mask tail;                         // the suffix's face
     float top = 0, bottom = 1;         // the face's rows
     float line = 1, rim = 1;           // its black lines' and light edge's weight
 };
@@ -26,6 +27,8 @@ Shape ShapeOf(const Solid& from) {
             if (from.face[k] != 0) top = std::min(top, y), bottom = std::max(bottom, y);
         }
     const std::vector<float> fi = Distance(Not(face), w, h), fo = Distance(face, w, h), si = Distance(Not(solid), w, h);
+    s.tail.resize(from.face.size());
+    for (size_t k = 0; k < from.face.size(); ++k) s.tail[k] = from.face[k] == 2 ? 1 : 0;
     s.face.resize(from.face.size()), s.solid.resize(from.face.size());
     for (int y = 0; y < s.h; ++y)
         for (int x = 0; x < s.w; ++x) {
@@ -44,10 +47,10 @@ struct Tile {
     int w = 0, h = 0;             // pixels, with room for the shadow
     int inkX = 0, inkY = 0;       // the piece's corner in it
     int inkW = 0, inkH = 0;       // the piece's own size: to its outline, without the shadow
-    std::vector<float> lit, rim, level, cover, shadow;
+    std::vector<float> lit, rim, level, cover, shadow, tail; // (tail: how much of a pixel is the suffix's face)
     void Size(int ww, int hh) {
         w = ww, h = hh;
-        for (std::vector<float>* v : {&lit, &rim, &level, &cover, &shadow}) v->assign(size_t(w) * size_t(h), 0.0f);
+        for (std::vector<float>* v : {&lit, &rim, &level, &cover, &shadow, &tail}) v->assign(size_t(w) * size_t(h), 0.0f);
     }
 };
 struct Mixed { // the samples of one pixel: their average is exact in any three colours
@@ -129,6 +132,7 @@ Tile Paint(const Shape& s, int high) {
     for (int y = 0; y < high; ++y)
         for (int x = 0; x < t.inkW; ++x) {
             Mixed mix;
+            float tail = 0.0f;
             for (int j = 0; j < n; ++j)
                 for (int i = 0; i < n; ++i) {
                     const float fx = (static_cast<float>(x) + (static_cast<float>(i) + 0.5f) / static_cast<float>(n)) * stepX;
@@ -137,6 +141,7 @@ Tile Paint(const Shape& s, int high) {
                     if (s.solid[k] < 0.0f) continue;
                     const float down = std::clamp((fy - s.top) / (s.bottom - s.top), 0.0f, 1.0f);
                     if (s.face[k] > 0.0f) {
+                        tail += s.tail[k] != 0 ? 1.0f : 0.0f;
                         const float r = Ramp(std::clamp(down + 0.05f * fx / static_cast<float>(s.w) - 0.02f, 0.0f, 1.0f)) *
                                         (1.0f + 0.03f * streaks.At(fx / static_cast<float>(s.h), fy / static_cast<float>(s.h)));
                         const float band = kBandToRim * std::clamp((r - 1.0f) * 4.4f, 0.0f, 0.75f);
@@ -148,6 +153,7 @@ Tile Paint(const Shape& s, int high) {
                     }
                 }
             mix.Set(t, size_t(y + t.inkY) * size_t(t.w) + size_t(x + t.inkX), static_cast<float>(n * n));
+            t.tail[size_t(y + t.inkY) * size_t(t.w) + size_t(x + t.inkX)] = tail / static_cast<float>(n * n);
         }
     Cast(t, t.cover, -kShadowX * hf, kShadowY * hf, blur);
     return t;
