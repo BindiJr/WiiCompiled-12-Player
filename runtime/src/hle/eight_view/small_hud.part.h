@@ -257,7 +257,7 @@ constexpr uint32_t kPiecePlace = 1, kPieceCount = 2, kPieceFrame = 3, kPieceDigi
 constexpr uint32_t kPlusOneTile = 6, kMinusOneTile = 7; // of kPieceCount, after 0-5
 // One piece at one size: an RGBA8 texture of how each pixel is mixed (race_hud_paint.part.h's Tile). The place's is two, one
 // above the other: its shadow, and the number without it. The others have theirs in it.
-constexpr int kShadow = 0, kInk = 1; // the place's layers
+constexpr int kShadow = 0, kInk = 1, kTail = 2; // the place's layers (kTail: its suffix's face alone)
 struct Piece {
     uint32_t kind = 0, n = 0;
     int px = 0;                          // its height on screen
@@ -286,7 +286,7 @@ bool TakeArena(CpuContext* ctx, uint32_t bytes, uint32_t& arena) {
     return false;
 }
 void Encode(const Tile& t, Piece& p) {
-    p.w = t.w, p.h = t.h, p.inkX = t.inkX, p.inkY = t.inkY, p.inkW = t.inkW, p.inkH = t.inkH, p.layers = p.kind == kPiecePlace ? 2 : 1;
+    p.w = t.w, p.h = t.h, p.inkX = t.inkX, p.inkY = t.inkY, p.inkW = t.inkW, p.inkH = t.inkH, p.layers = p.kind == kPiecePlace ? 3 : 1;
     p.texW = (static_cast<uint32_t>(t.w) + 3u) & ~3u, p.texH = (static_cast<uint32_t>(p.layers * t.h) + 3u) & ~3u;
     p.texels.assign(size_t(p.texW) * p.texH * 4, 0);
     const auto b = [](float f) { return static_cast<uint8_t>(std::lround(std::clamp(f, 0.0f, 1.0f) * 255.0f)); };
@@ -294,16 +294,18 @@ void Encode(const Tile& t, Piece& p) {
         for (uint32_t y = 0; y < static_cast<uint32_t>(t.h); ++y)
             for (uint32_t x = 0; x < static_cast<uint32_t>(t.w); ++x) {
                 const size_t o = size_t(y) * size_t(t.w) + x;
-                const float under = p.layers == 1 || layer == kShadow ? t.shadow[o] : 0.0f, ink = p.layers == 1 || layer == kInk ? t.cover[o] : 0.0f;
+                const float under = p.layers == 1 || layer == kShadow ? t.shadow[o] : 0.0f, ink = p.layers == 1 || layer == kInk ? t.cover[o] : layer == kTail ? t.tail[o] : 0.0f;
                 const float alpha = ink + under * (1.0f - ink);
                 const uint32_t Y = y + layer * static_cast<uint32_t>(t.h);
                 const size_t tile = (size_t(Y / 4) * (p.texW / 4) + x / 4) * 64, in = ((Y % 4) * 4 + x % 4) * 2;
                 p.texels[tile + in] = b(alpha), p.texels[tile + in + 1] = b(t.lit[o]);
-                p.texels[tile + 32 + in] = b(t.rim[o]), p.texels[tile + 32 + in + 1] = b(alpha > 0.0f ? t.level[o] * ink / alpha : 0.0f);
+                p.texels[tile + 32 + in] = b(t.rim[o]), p.texels[tile + 32 + in + 1] = b(layer == kTail ? 1.0f : alpha > 0.0f ? t.level[o] * ink / alpha : 0.0f);
             }
 }
-// The lap counter: "1/3", with the word before it at 0.74 of its height, its top 0.22 down.
-constexpr float kWordTall = 0.74f, kWordDown = 0.22f, kWordGap = 0.12f;
+// The sizes go in steps, as the game's do: the place 1, the coins' count 1/2, the lap 0.46 in the clock's upright digits, its
+// total and the word 0.32, the total a little lower than the lap.
+constexpr float kTotalTall = 0.70f, kTotalDown = 0.36f, kTotalIn = 0.02f; // of the lap digit's height
+constexpr float kWordGap = 0.16f;
 void PaintPieces(const std::vector<Piece*>& todo) {
     // (By shape: the same one at other sizes is worked out once.)
     std::vector<std::vector<Piece*>> groups;
@@ -315,7 +317,7 @@ void PaintPieces(const std::vector<Piece*>& todo) {
     InParallel(groups.size(), [&](size_t i) {
         const uint32_t kind = groups[i][0]->kind;
         const int n = static_cast<int>(groups[i][0]->n);
-        Shape shape, word;
+        Shape shape, word, small, slash;
         if (kind == kPiecePlace) {
             shape = ShapeOf(SolidPlace(g_place[size_t(n) - 1]));
         } else if (kind == kPieceCount) {
@@ -325,19 +327,34 @@ void PaintPieces(const std::vector<Piece*>& todo) {
         } else if (kind == kPieceClock) {
             shape = ShapeOf(SolidClock(g_clock, n));
         } else if (kind >= kPieceLap) {
-            shape = ShapeOf(Compose(g_glyph, {n, 10, static_cast<int>((kind & 127u) - kPieceLap)}));
+            const int total = static_cast<int>((kind & 127u) - kPieceLap);
+            const bool upright = g_clock.Good(); // (the lap in the clock's digits, as the game's)
+            shape = ShapeOf(upright ? SolidLap(g_clock, n) : Compose(g_glyph, {n}));
+            if (upright) slash = ShapeOf(SolidLap(g_clock, kSlash)), small = ShapeOf(SolidLap(g_clock, total));
+            else small = ShapeOf(Compose(g_glyph, {10, total}));
             if ((kind & 128u) != 0) word = ShapeOf(*g_word);
         }
         for (Piece* p : groups[i]) {
             if (kind == kPieceFrame) {
                 Encode(PaintFrame(p->px), *p);
-            } else if (word.h > 0) {
-                const float h = static_cast<float>(p->px);
-                const Tile digits = Paint(shape, p->px), w = Paint(word, static_cast<int>(std::lround(kWordTall * h)));
-                const int over = w.inkW + static_cast<int>(std::lround(kWordGap * h));
-                Tile both = Beside(digits, w, -over, static_cast<int>(std::lround(kWordDown * h)));
-                both.inkX -= over, both.inkW = digits.inkW + over;
-                Encode(both, *p);
+            } else if (small.h > 0) {
+                // (The piece's height is the total's foot: the digit is 1 / (kTotalTall + kTotalDown) of it.)
+                const float h = static_cast<float>(p->px) / (kTotalTall + kTotalDown);
+                const int low = static_cast<int>(std::lround(kTotalTall * h));
+                const Tile digit = Paint(shape, static_cast<int>(std::lround(h)));
+                Tile rest = Paint(small, low);
+                if (slash.h > 0) {
+                    const Tile first = Paint(slash, low);
+                    rest = Beside(first, rest, first.inkW, 0);
+                }
+                Tile all = Beside(digit, rest, digit.inkW + static_cast<int>(std::lround(kTotalIn * h)), p->px - rest.inkH);
+                if (word.h > 0) {
+                    const Tile w = Paint(word, static_cast<int>(std::lround(kTotalTall * h)));
+                    const int over = w.inkW + static_cast<int>(std::lround(kWordGap * h)), wide = all.inkW + over;
+                    all = Beside(all, w, -over, static_cast<int>(std::lround((1.0f - kTotalTall) * h)));
+                    all.inkX -= over, all.inkW = wide;
+                }
+                Encode(all, *p);
             } else {
                 Encode(Paint(shape, p->px), *p);
             }
@@ -625,9 +642,9 @@ struct Spots {
     float x = 0, y = 0, w = 0, h = 0;    // the player's screen
     int place = 0, lap = 0, count = 0, item = 0, stack = 0, margin = 0, time = 0;
     bool word = false;                   // "LAP" before the lap
-    bool right = false;                  // a battle's count and item window are on the right: away from the TV's middle
+    bool right = false;                  // its numbers are on the right: away from the TV's middle, where the shared map, clock and scores are
     int across = 1, down = 1;            // screens side by side, and above each other, on the display
-    float PlaceTop() const { return y + h - static_cast<float>(margin + lap + place) - std::round(0.05f * static_cast<float>(place)); }
+    float PlaceTop() const { return y + h - static_cast<float>(margin + lap + place) - std::round(0.10f * static_cast<float>(place)); }
 };
 Rect CellShare(uint32_t owner) { // of a layer from -1 to 1 both ways
     if (g_state.active) return CellInLayer(owner, 1.0f, 1.0f);
@@ -647,10 +664,12 @@ Spots SpotsOf(uint32_t owner, const Canvas& c) {
                          : down <= 2 ? (across <= 3 ? 126.0f : 112.0f) : (across <= 3 ? 108.0f : 98.0f);
     const float p = std::min({at1080 * c.h / 1080.0f * HudSizeFactor(), s.h / 3.05f, s.w / 3.2f});
     const auto px = [&](float k) { return std::max(4, static_cast<int>(std::lround(k * p))); };
-    s.place = px(1.0f), s.lap = px(0.42f), s.count = px(0.68f), s.item = px(0.98f), s.stack = px(0.56f), s.margin = px(0.24f), s.time = px(64.0f / 190.0f);
+    s.place = px(1.0f), s.lap = px(0.46f * (kTotalTall + kTotalDown)), s.count = px(0.50f), s.item = px(0.98f), s.stack = px(0.56f), s.margin = px(0.24f), s.time = px(64.0f / 190.0f);
     s.across = across, s.down = down;
     if (g_battle) s.count = px(0.85f), s.right = std::fmod(s.x, c.tv) + 0.5f * s.w > 0.55f * c.tv;
     else if (g_screens[owner].place == 0) s.lap = px(0.62f); // (a time trial: it stands alone)
+    // (A race too: the shared map lies over the middle screens. Also without a map, so a place is where it always is.)
+    if (!g_battle && across >= 2) s.right = std::fmod(s.x, c.tv) + 0.5f * s.w > 0.55f * c.tv;
     s.word = across <= 3 && g_word.has_value();
     return s;
 }
@@ -920,7 +939,7 @@ void DrawNumber(CpuContext* ctx, const NumberDraw& d) {
     const float cx = Memory::ReadFloat32(d.null + twist_digits::kGlbMtx + 12), cy = Memory::ReadFloat32(d.null + twist_digits::kGlbMtx + 28); // where the number's middle is
     const float k = static_cast<float>(d.at.place) / static_cast<float>(d.shown->px), ux = k * l.ux, uy = k * l.uy;
     const float high = static_cast<float>(d.shown->inkH);
-    const auto shift = [&](const Piece& p) { return 0.5f * static_cast<float>(p.inkW - d.wide) * ux; }; // (they share their left edge, not their middle)
+    const auto shift = [&](const Piece& p) { return 0.5f * static_cast<float>(p.inkW - d.wide) * (d.at.right ? -ux : ux); }; // (they share their left edge, not their middle)
     const Tone& tone = ToneOf(d.owner);
     // Nothing of it outside the player's own screen.
     const int32_t sl = g_scissorLeft, st = g_scissorTop, sw = g_scissorWidth, sh = g_scissorHeight;
@@ -988,6 +1007,11 @@ void DrawNumber(CpuContext* ctx, const NumberDraw& d) {
         else brush.LookFlat(x, y, ux, uy, 3.0f);
         brush.Picture(face, kInk, {Mix(tone.deep, kWhite, p.glow), Mix(tone.lit, kWhite, p.glow), Mix(tone.rim, kWhite, p.glow), {}});
         brush.Draw(t, 0.0f, p.scale, p.scale, 1.0f);
+        // (The suffix is white.)
+        if (turn.on) brush.Look(x, y, ux, uy, 10.5f);
+        else brush.LookFlat(x, y, ux, uy, 3.5f);
+        brush.Picture(face, kTail, {{214, 217, 224}, {250, 250, 252}, kWhite, {}});
+        brush.Draw(t, 0.0f, p.scale, p.scale, 1.0f);
         if (p.shine > -1.0f) {
             brush.Look(x, y, ux, uy, 11.0f);
             brush.Picture(face, kInk, {kWhite, kWhite, kWhite, {}});
@@ -1048,7 +1072,7 @@ void DrawPlace(CpuContext* ctx, uint32_t owner) {
         // (The root at the number's middle.)
         const float k = static_cast<float>(at.place) / static_cast<float>(piece->px);
         const float w = static_cast<float>(piece->inkW) * k, h = static_cast<float>(piece->inkH) * k;
-        const float left = at.x + static_cast<float>(at.margin), top = at.PlaceTop();
+        const float left = at.right ? at.x + at.w - static_cast<float>(at.margin) - w : at.x + static_cast<float>(at.margin), top = at.PlaceTop();
         MoveTo(s.place, null, canvas, left + 0.5f * w, top + 0.5f * h, 1.0f);
         const auto find = [&](int32_t number) { return number > 0 ? Find(kPiecePlace, static_cast<uint32_t>(number), at.place) : nullptr; };
         // (One pane, never shown by the layout itself: DrawNumber draws with it.)
@@ -1082,7 +1106,8 @@ void DrawLap(CpuContext* ctx, uint32_t owner) {
         if (const Piece* piece = Find(kPieceLap + laps + (at.word ? 128u : 0u), static_cast<uint32_t>(n), at.lap); piece != nullptr) {
             Note(s.lapWas, n);
             const float k = static_cast<float>(at.lap) / static_cast<float>(piece->px);
-            const float left = at.x + static_cast<float>(at.margin), top = at.y + at.h - static_cast<float>(at.margin + at.lap);
+            const float left = at.right ? at.x + at.w - static_cast<float>(at.margin) - static_cast<float>(piece->inkW) * k : at.x + static_cast<float>(at.margin);
+            const float top = at.y + at.h - static_cast<float>(at.margin + at.lap);
             MoveTo(s.lap, digit, canvas, left, top, 1.0f);
             ok = Put(ctx, s.lap, digit, digit, s.panes[kLap], *piece, 0, 0.0f, 0.0f, k, k, ToneOf(owner), Memory::Read8(digit + twist_digits::kGlbAlpha),
                      twist_digits::ChainVisible(digit), Scaled(Bounce(s.lapWas)));
@@ -1444,15 +1469,17 @@ bool ShowCount(CpuContext* ctx, uint32_t ctrl, uint32_t text, uint32_t tile, siz
     const Layer l = LayerNow(canvas);
     const Piece *five = Find(kPieceCount, 5, at.count), *piece = Find(kPieceCount, tile, pop ? at.stack : at.count);
     if (five == nullptr || piece == nullptr) return false;
-    const float margin = static_cast<float>(at.margin), right = at.x + at.w - margin, bottom = at.y + at.h - margin;
-    const float column = right - std::round(0.5f * std::max(static_cast<float>(five->inkW), static_cast<float>(at.stack)));
-    const float stackTop = bottom - static_cast<float>(at.count) - std::round(0.03f * static_cast<float>(at.place));
+    const float margin = static_cast<float>(at.margin), bottom = at.y + at.h - margin;
+    // (`edge`: the column's outer side, `in`: the way from there into the screen.)
+    const float edge = at.right ? at.x + margin : at.x + at.w - margin, in = at.right ? 1.0f : -1.0f;
+    const float column = edge + in * std::round(0.5f * std::max(static_cast<float>(five->inkW), static_cast<float>(at.stack)));
+    const float stackTop = bottom - static_cast<float>(at.count) - std::round(0.05f * static_cast<float>(at.place));
     const Tone& tone = ToneOf(owner);
     if (pop) {
         // Its middle a little over the highest stack. It grows and fades as the game's text does, but stays there: the
         // game's rises through the coins.
         const float w = static_cast<float>(piece->inkW), h = static_cast<float>(piece->inkH);
-        const float x = std::min(column, right - 0.5f * w), y = stackTop - static_cast<float>(at.stack) - 0.55f * h - 0.06f * static_cast<float>(at.place);
+        const float x = at.right ? std::max(column, edge + 0.5f * w) : std::min(column, edge - 0.5f * w), y = stackTop - static_cast<float>(at.stack) - 0.55f * h - 0.06f * static_cast<float>(at.place);
         Move(ctrl, l.x0 + x * l.ux, l.y0 - y * l.uy, l.ux, l.uy);
         Motion motion = Scaled(Pane(text).ScaleY().Get());
         motion.alpha = static_cast<float>(Pane(text).Alpha().Get()) / 255.0f;
@@ -1466,14 +1493,14 @@ bool ShowCount(CpuContext* ctx, uint32_t ctrl, uint32_t text, uint32_t tile, siz
         const float slideX = placeNull != 0 ? Pane(placeNull).TransX().Get() * Pane(placeRoot).ScaleX().Get() : 0.0f;
         const float slideY = placeNull != 0 ? Pane(placeNull).TransY().Get() * Pane(placeRoot).ScaleY().Get() : 0.0f;
         const Pane n(null);
-        const float mid = tile == 0 ? right - 0.5f * static_cast<float>(piece->inkW) : column;
+        const float mid = tile == 0 ? edge + in * 0.5f * static_cast<float>(piece->inkW) : column;
         Move(ctrl, l.x0 + mid * l.ux + slideX - n.TransX().Get() * k * l.ux, l.y0 - y * l.uy + slideY - n.TransY().Get() * k * l.uy, k * l.ux, k * l.uy);
         const float w = static_cast<float>(piece->inkW), u = static_cast<float>(at.count) / static_cast<float>(piece->px) / k;
         const uint8_t alpha = Memory::Read8(null + twist_digits::kGlbAlpha);
         if (!Put(ctx, ctrl, null, digit, s.panes[kCount], *piece, 0, -0.5f * w * u, 0.0f, u, u, tone, alpha, twist_digits::ChainVisible(text), Scaled(bounce))) return false;
         DrawCoins(ctx, ctrl, null, s, tile, k, stackTop - y, bounce);
-        const float wide = 2.0f * (right - column), tall = tile == 0 ? static_cast<float>(at.count) : bottom - stackTop + static_cast<float>(at.stack);
-        g_taken[owner].count = Share(at, right - wide, bottom - tall, wide, tall);
+        const float wide = 2.0f * std::fabs(edge - column), tall = tile == 0 ? static_cast<float>(at.count) : bottom - stackTop + static_cast<float>(at.stack);
+        g_taken[owner].count = Share(at, at.right ? edge : edge - wide, bottom - tall, wide, tall);
     }
     Memory::Write32(text + kTextBoxColorTop, Memory::Read32(text + kTextBoxColorTop) & 0xFFFFFF00u);
     Memory::Write32(text + kTextBoxColorBottom, Memory::Read32(text + kTextBoxColorBottom) & 0xFFFFFF00u);
