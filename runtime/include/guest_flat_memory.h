@@ -71,6 +71,19 @@ void RegisterExecutableRange(uint32_t start, uint32_t end);
 
 FaultCounters Counters();
 
+// Write tracking for rollback (docs/8-player/130): the pages of the range become read-only in the guest view, and the
+// first write to each keeps a copy of it as it was and opens it again. Executable and deferred pages are left alone.
+// Only translated code's writes are seen: our own code writes through the host view.
+struct WrittenPages {
+    std::vector<uint32_t> pages;     // guest addresses, in the order they were first written
+    std::vector<uint8_t> before;     // their 4 KiB as they were, in the same order
+};
+void TrackWrites(uint32_t address, size_t length);
+// Adds a page our own code writes, as if it had been written now.
+void NoteWrite(uint32_t address);
+void StopTrackingWrites();
+const WrittenPages& TrackedWrites(); // (read it on the game thread, between steps)
+
 // Starts trapping translated accesses below kNullGuardSize when that range is mapped (it stays
 // armed across re-initialization). Each trapping page is opened on its first fault.
 void ArmNullGuard();

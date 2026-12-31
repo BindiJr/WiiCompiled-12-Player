@@ -2,16 +2,16 @@
 #   .\Launcher\Test-Rollback.ps1 -ExeDir <build> [-Steps 6] [-Every 60] [-Course 02] [-Ticks 3000]
 # Runs the same 12-player race with scripted pads twice, side by side: once as it is, and once going back <Steps> steps
 # every <Every> steps, with wrong inputs first, then the right ones, and carrying on from the rerun. Then compares every
-# tick of the two races (places, inputs, positions, random numbers). -Timing runs the second one alone, for its times.
+# tick of the two races (places, inputs, positions, random numbers). -Fast saves and goes back as a real rollback would. -Timing runs the second one alone, for its times.
 param([Parameter(Mandatory = $true)][string]$ExeDir, [int]$Steps = 6, [int]$Every = 60, [string]$Course = '02', [int]$Players = 12,
-    [int]$Ticks = 3000, [int]$Mode = 0, [int]$Seed = 7, [int]$RunTimeout = 200, [switch]$Timing, [switch]$Back,
+    [int]$Ticks = 3000, [int]$Mode = 0, [int]$Seed = 7, [int]$RunTimeout = 200, [switch]$Timing, [switch]$Back, [switch]$Fast,
     [string]$OutDir = (Join-Path $env:TEMP 'mkw-rollback'), [string]$Run = '', [string]$Set = '')
 $ErrorActionPreference = 'Stop'
 if (-not $Run) {
     New-Item -ItemType Directory -Force $OutDir | Out-Null
     $runs = if ($Timing) { @('rollback') } else { @('plain', 'rollback') }
     $jobs = foreach ($r in $runs) {
-        $a = @{ ExeDir = $ExeDir; Steps = $Steps; Every = $Every; Course = $Course; Players = $Players; Ticks = $Ticks; Mode = $Mode; Seed = $Seed; RunTimeout = $RunTimeout; Back = $Back; OutDir = $OutDir; Run = $r; Set = $Set }
+        $a = @{ ExeDir = $ExeDir; Steps = $Steps; Every = $Every; Course = $Course; Players = $Players; Ticks = $Ticks; Mode = $Mode; Seed = $Seed; RunTimeout = $RunTimeout; Back = $Back; Fast = $Fast; OutDir = $OutDir; Run = $r; Set = $Set }
         Start-Job -ScriptBlock { param($file, $a) & $file @a } -ArgumentList $PSCommandPath, $a
         Start-Sleep -Seconds 3 # (two runs starting at the same moment can trip Test-Slot)
     }
@@ -20,7 +20,7 @@ if (-not $Run) {
     if (Test-Path (Join-Path $OutDir 'rollback.log')) {
         $lines = @(Select-String -LiteralPath (Join-Path $OutDir 'rollback.log') -Pattern '\[rollback\]' | ForEach-Object Line)
         $lines | Where-Object { $_ -match 'DIFFERS' } | Select-Object -First 5
-        $lines | Where-Object { $_ -match 'rounds the same|median' } | Select-Object -Last 4
+        $lines | Where-Object { $_ -match 'rounds the same|median|missed$|tracking on' } | Select-Object -Last 9
     }
     if ($Timing) { return }
     $x = [IO.File]::ReadAllLines((Join-Path $OutDir 'plain.trace')); $y = [IO.File]::ReadAllLines((Join-Path $OutDir 'rollback.trace'))
@@ -45,14 +45,14 @@ $vars = @{
     MKW_TEST_FRONT_END_MODE = "$Mode"; MKW_TEST_PADS = '9999999:1:A'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_SKIP_INTRO = '1'
     MKW_RACE_DETERMINISTIC = '1'; MKW_RACE_SEEDS = '74A1B095,1234567'; MKW_TEST_DRIVE = "$Seed,$Players"; MKW_RACE_STATE_TRACE = $trace
 }
-if ($Run -eq 'rollback') { $vars['MKW_ROLLBACK_TEST'] = "$Steps,$Every$(if (-not $Back) { ',stay' })" }
+if ($Run -eq 'rollback') { $vars['MKW_ROLLBACK_TEST'] = "$Steps,$Every$(if (-not $Back) { ',stay' })$(if ($Fast) { ',fast' })" }
 foreach ($pair in @($Set -split ';' | Where-Object { $_ })) { $at = $pair.IndexOf('='); $vars[$pair.Substring(0, $at)] = $pair.Substring($at + 1) }
 $slot = Enter-TestSlot -Kind PassFail
 $proc = $null; $dir = $null; $why = 'timed out'
 try {
     $dir = New-TestCopy -ExeDir $ExeDir -Name "rollback-$Run" -ShaderCacheFrom (Join-Path $env:LOCALAPPDATA 'Programs\WiiCompiled\MergePlay')
     $began = Get-Date
-    $proc = Start-TestGame -Dir $dir -Arguments @('--headless', "--race=$Course") -Env $vars
+    $proc = Start-TestGame -Dir $dir -Arguments @('--headless', "--race=0x$Course") -Env $vars
     while (((Get-Date) - $began).TotalSeconds -lt $RunTimeout) {
         if ($proc.HasExited) { $why = "the game ended by itself (exit code $($proc.ExitCode))"; break }
         Start-Sleep -Seconds 1

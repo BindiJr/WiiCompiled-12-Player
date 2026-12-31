@@ -819,6 +819,81 @@ void UnprotectDeferredRange(uint32_t address, size_t length) {
     ProtectGuestRange(first, last - first, kProtReadWrite);
 }
 
+namespace {
+std::vector<uint8_t>& TrackedPages() { // 1: read-only until its first write
+    static std::vector<uint8_t> pages(1u << 20, 0);
+    return pages;
+}
+std::atomic<bool> g_trackingWrites{false};
+WrittenPages& Written() {
+    static WrittenPages& written = *new WrittenPages;
+    return written;
+}
+// Keeps the page as it is now and opens it. StateMutex is held.
+bool OpenTrackedPageLocked(uint32_t page) {
+    if (TrackedPages()[page] == 0) {
+        return false;
+    }
+    TrackedPages()[page] = 0;
+    const uint8_t* now = g_base + static_cast<uint64_t>(page) * kHostPageSize;
+    Written().pages.push_back(page << 12);
+    Written().before.insert(Written().before.end(), now, now + kHostPageSize);
+    ProtectGuestRange(static_cast<uint64_t>(page) * kHostPageSize, kHostPageSize, kProtReadWrite);
+    return true;
+}
+} // namespace
+
+void TrackWrites(uint32_t address, size_t length) {
+    if (RequiresCheckedAccess() || !g_initialized) return;
+    std::lock_guard<std::mutex> lock(StateMutex());
+    g_trackingWrites.store(true, std::memory_order_release);
+    Written().pages.reserve(16384);
+    Written().before.reserve(size_t{8192} * kHostPageSize);
+    const uint32_t first = address >> 12;
+    const uint32_t end = static_cast<uint32_t>((static_cast<uint64_t>(address) + length) >> 12);
+    const auto usable = [](uint32_t page) {
+        const uint64_t a = static_cast<uint64_t>(page) << 12;
+        return ExecutableProtectedPages()[page] == 0 &&
+               std::none_of(DeferredRanges().begin(), DeferredRanges().end(),
+                            [a](const GuardedRange& r) { return a < r.end && a + kHostPageSize > r.start; });
+    };
+    for (uint32_t page = first; page < end;) {
+        if (!usable(page)) {
+            ++page;
+            continue;
+        }
+        const uint32_t from = page;
+        while (page < end && usable(page)) {
+            TrackedPages()[page++] = 1;
+        }
+        ProtectGuestRange(static_cast<uint64_t>(from) * kHostPageSize, static_cast<uint64_t>(page - from) * kHostPageSize, kProtRead);
+    }
+}
+
+void NoteWrite(uint32_t address) {
+    std::lock_guard<std::mutex> lock(StateMutex());
+    OpenTrackedPageLocked(address >> 12);
+}
+
+void StopTrackingWrites() {
+    std::lock_guard<std::mutex> lock(StateMutex());
+    if (!g_trackingWrites.exchange(false)) return;
+    auto& pages = TrackedPages();
+    for (uint32_t page = 0; page < pages.size();) {
+        const uint32_t from = page;
+        while (page < pages.size() && pages[page] != 0) pages[page++] = 0;
+        if (page > from) {
+            ProtectGuestRange(static_cast<uint64_t>(from) * kHostPageSize, static_cast<uint64_t>(page - from) * kHostPageSize, kProtReadWrite);
+        } else {
+            ++page;
+        }
+    }
+    Written().pages.clear();
+    Written().before.clear();
+}
+
+const WrittenPages& TrackedWrites() { return Written(); }
+
 void RegisterExecutableRange(uint32_t start, uint32_t end) {
     if (RequiresCheckedAccess() || end <= start) return;
     std::lock_guard<std::mutex> lock(StateMutex());
@@ -892,6 +967,12 @@ bool HandleAccessViolation(void* faultAddress, bool isWrite) noexcept {
 
     // Truncation maps a fault in either wrap alias onto the guest address it stands for.
     const uint32_t guestAddress = static_cast<uint32_t>(fault - base);
+
+    // 0) Write tracking: the first write to a page.
+    if (isWrite && g_trackingWrites.load(std::memory_order_acquire)) {
+        std::lock_guard<std::mutex> lock(StateMutex());
+        if (OpenTrackedPageLocked(guestAddress >> 12)) return true;
+    }
 
     // 1) Deferred (EFB) read: materialize the pending copy and drop the trap for the whole 4 KiB page span,
     //    not just the registered range, since protection is page-granular. Leaving a range registered but

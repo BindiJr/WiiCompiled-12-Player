@@ -11,6 +11,7 @@
 #include "hle/input/pad_hle.h"
 #include "env_switches.h"
 #include "guest_abi/guest_region.h"
+#include "guest_flat_memory.h"
 #include "guest_function_imports.h"
 #include "memory.h"
 #include "mkw/guest_addresses.h"
@@ -26,6 +27,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 

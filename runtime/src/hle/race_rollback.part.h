@@ -4,7 +4,7 @@
 // MKW_ROLLBACK_TEST=<steps>[,<every>[,stay]] tries exactly that inside a real race, once every <every> steps (60):
 // save, let <steps> steps run as usual, go back, run them with wrong inputs (a wrong guess), go back again, run them with
 // the right inputs and no drawing, and compare every byte with what really happened. Then the real memory is put back, or with "stay" the race carries on
-// from the rerun.
+// from the rerun. With "fast" it saves and goes back the way a real rollback would, and times that.
 namespace {
 
 constexpr size_t kRollPage = 4096;
@@ -70,6 +70,7 @@ struct RollbackProbe {
     uint32_t steps = 0; // 0: off
     uint32_t every = 60;
     bool stay = false;
+    bool fast = false;
     uint32_t raceStep = 0;
     uint32_t at = 0;    // steps run since the save
     bool saved = false;
@@ -92,6 +93,7 @@ RollbackProbe& Probe() {
             x->steps = std::min(steps, 60u);
             x->every = std::max(every, x->steps + 1);
             x->stay = std::strstr(text, "stay") != nullptr;
+            x->fast = x->steps != 0 && std::strstr(text, "fast") != nullptr;
         }
         return x;
     }();
@@ -200,10 +202,181 @@ void EachHuman(F&& f) {
     }
 }
 
+// "fast": the save and restore a real rollback would use. Every step is saved first: the pages the race has written so
+// far (GuestFlat::TrackWrites finds them), our own state and the pads.
+struct StepSave {
+    size_t pages = 0;
+    std::vector<uint8_t> data;
+    OutsideState outside;
+    void Take() {
+        const GuestFlat::WrittenPages& w = GuestFlat::TrackedWrites();
+        pages = w.pages.size();
+        if (data.size() < pages * kRollPage) {
+            data.resize((pages + 256) * kRollPage);
+        }
+        for (size_t i = 0; i < pages; ++i) {
+            std::memcpy(data.data() + i * kRollPage, Memory::GetPointer(w.pages[i], kRollPage), kRollPage);
+        }
+        outside = OutsideState::Now();
+    }
+    // Pages first written after this save go back to what they were before that write.
+    void PutBack() const {
+        const GuestFlat::WrittenPages& w = GuestFlat::TrackedWrites();
+        const auto excluded = ExcludedRanges(1);
+        for (size_t i = 0; i < w.pages.size(); ++i) {
+            const uint8_t* from = i < pages ? data.data() + i * kRollPage : w.before.data() + i * kRollPage;
+            const uint32_t a = w.pages[i], b = a + static_cast<uint32_t>(kRollPage);
+            uint8_t* to = Memory::GetPointer(a, kRollPage);
+            uint32_t cur = a;
+            while (cur < b) {
+                uint32_t stop = b;
+                bool skip = false;
+                for (const auto& [ea, eb] : excluded) {
+                    if (cur >= ea && cur < eb) {
+                        skip = true;
+                        stop = std::min(stop, eb);
+                    } else if (ea > cur && ea < stop) {
+                        stop = ea;
+                    }
+                }
+                if (!skip) {
+                    std::memcpy(to + (cur - a), from + (cur - a), stop - cur);
+                }
+                cur = stop;
+            }
+        }
+        outside.PutBack();
+    }
+};
+
+struct FastProbe {
+    bool tracking = false;
+    uint32_t steps = 0, sinceBack = 0, rounds = 0, same = 0, guessesSeen = 0;
+    std::array<StepSave, 64> saves; // by step number
+    std::array<PadState, 64> pads;
+    std::array<uint32_t, 64> hashes{};
+    std::vector<int64_t> saveUs, backUs, wholeUs, startUs;
+    std::vector<uint8_t> full1, full2;
+    uint32_t checkFrom = 0;
+};
+
+template <typename Step>
+void FastRollbackStep(CpuContext* ctx, Step&& step) {
+    static FastProbe& f = *new FastProbe;
+    const RollbackProbe& p = Probe();
+    const mkw::Raceinfo raceinfo = mkw::Raceinfo::Get();
+    if (!raceinfo || static_cast<int32_t>(raceinfo.RaceStage().Get()) != 2) {
+        if (f.tracking) {
+            GuestFlat::StopTrackingWrites();
+            f.tracking = false;
+        }
+        f.steps = f.sinceBack = 0;
+        step();
+        return;
+    }
+    uint8_t* const m1 = Memory::GetPointer(Memory::kMem1CachedBase, Memory::kMem1Size);
+    uint8_t* const m2 = Memory::GetPointer(Memory::kMem2CachedBase, Memory::kMem2Size);
+    if (!f.tracking) {
+        const auto t = RollClock::now();
+        GuestFlat::TrackWrites(Memory::kMem1CachedBase, Memory::kMem1Size);
+        GuestFlat::TrackWrites(Memory::kMem2CachedBase, Memory::kMem2Size);
+        f.tracking = true;
+        RT_LOGF("rollback", "write tracking on in %lld us%c", static_cast<long long>(UsSince(t)), 10);
+    }
+    // Now and then (it costs far more than the rollback): did anything change that the tracking did not see?
+    if (f.full1.empty() && f.steps % 300 == 299) {
+        f.full1.assign(m1, m1 + Memory::kMem1Size);
+        f.full2.assign(m2, m2 + Memory::kMem2Size);
+        f.checkFrom = f.steps;
+    } else if (!f.full1.empty() && f.steps == f.checkFrom + 60) {
+        std::vector<uint8_t> known(1u << 20, 0);
+        for (const uint32_t page : GuestFlat::TrackedWrites().pages) {
+            known[page >> 12] = 1;
+        }
+        uint32_t missed = 0;
+        for (const auto& [full, now, base] : {std::tuple{&f.full1, m1, Memory::kMem1CachedBase}, std::tuple{&f.full2, m2, Memory::kMem2CachedBase}}) {
+            for (size_t off = 0; off < full->size(); off += kRollPage) {
+                const uint32_t a = base + static_cast<uint32_t>(off);
+                if (known[a >> 12] == 0 && std::memcmp(full->data() + off, now + off, kRollPage) != 0) {
+                    GuestFlat::NoteWrite(a);
+                    if (++missed <= 40) {
+                        RT_LOGF("rollback", "the tracking missed page 0x%08X%c", a, 10);
+                    }
+                }
+            }
+        }
+        RT_LOGF("rollback", "step %u: %zu pages tracked, %u missed%c", f.steps, GuestFlat::TrackedWrites().pages.size(), missed, 10);
+        f.full1 = {};
+        f.full2 = {};
+    }
+    const CpuContext before = *ctx;
+    const uint32_t at = f.steps % 64;
+    auto t = RollClock::now();
+    f.saves[at].Take();
+    f.pads[at].Take();
+    f.saveUs.push_back(UsSince(t));
+    step();
+    f.hashes[at] = race_recorder::StateHashNow();
+    ++f.steps;
+    if (++f.sinceBack < p.every || f.steps < p.steps) {
+        return;
+    }
+    f.sinceBack = 0;
+    ++f.rounds;
+    const CpuContext after = *ctx;
+    PadState padsTruth;
+    padsTruth.Take();
+    const uint32_t first = f.steps - p.steps;
+    uint32_t firstWrong = 0;
+    for (const bool wrongGuess : {true, false}) {
+        firstWrong = 0;
+        const auto whole = RollClock::now();
+        f.saves[first % 64].PutBack();
+        f.backUs.push_back(UsSince(whole));
+        std::array<uint32_t, 64> hashes{};
+        for (uint32_t k = 0; k < p.steps; ++k) {
+            const uint32_t slot = (first + k) % 64;
+            if (k != 0) {
+                f.saves[slot].Take();
+            }
+            f.pads[slot].PutBack();
+            if (wrongGuess) {
+                EachHuman([](uint32_t, const mkw::input::RaceInputState& s) { WriteInput(s, {}); });
+            }
+            *ctx = before;
+            step();
+            hashes[slot] = race_recorder::StateHashNow();
+        }
+        f.wholeUs.push_back(UsSince(whole));
+        for (uint32_t k = p.steps; k-- > 0;) {
+            const uint32_t slot = (first + k) % 64;
+            firstWrong = hashes[slot] != f.hashes[slot] ? k + 1 : firstWrong;
+        }
+        f.guessesSeen += wrongGuess && firstWrong != 0 ? 1 : 0;
+    }
+    padsTruth.PutBack();
+    f.same += firstWrong == 0 ? 1 : 0;
+    *ctx = after;
+    if (firstWrong != 0) {
+        RT_LOGF("rollback", "round %u at step %u: race DIFFERS from step %u%c", f.rounds, f.steps, firstWrong, 10);
+    }
+    if (f.rounds % 10 == 0) {
+        RT_LOGF("rollback", "%u of %u rounds the same; %u wrong guesses noticed; %zu pages%c", f.same, f.rounds, f.guessesSeen,
+                GuestFlat::TrackedWrites().pages.size(), 10);
+        LogTimes("saving a step", f.saveUs);
+        LogTimes("going back", f.backUs);
+        LogTimes("a whole rollback (back, then every step saved and rerun)", f.wholeUs);
+    }
+}
+
 // One race step under the probe; `step` runs the game's own.
 template <typename Step>
 void RollbackStep(CpuContext* ctx, Step&& step) {
     RollbackProbe& p = Probe();
+    if (p.fast) {
+        FastRollbackStep(ctx, step);
+        return;
+    }
     const mkw::Raceinfo raceinfo = mkw::Raceinfo::Get();
     if (p.steps == 0 || !raceinfo || static_cast<int32_t>(raceinfo.RaceStage().Get()) != 2) {
         p.raceStep = 0;

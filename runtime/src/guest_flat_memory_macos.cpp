@@ -169,6 +169,13 @@ uint8_t* HostPointer(uint32_t a) {
 
 void ProtectDeferredRange(uint32_t, size_t) {}
 void UnprotectDeferredRange(uint32_t, size_t) {}
+void TrackWrites(uint32_t, size_t) {} // (rollback research, Windows and Linux only so far)
+void NoteWrite(uint32_t) {}
+void StopTrackingWrites() {}
+const WrittenPages& TrackedWrites() {
+    static const WrittenPages none;
+    return none;
+}
 void RegisterExecutableRange(uint32_t, uint32_t) {}
 FaultCounters Counters() { return {}; }
 void ArmNullGuard() {}
