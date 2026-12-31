@@ -19,6 +19,12 @@
 #include "race_recorder.h"
 #include "runtime_log.h"
 
+#include "cup_twist.h"
+#include "gx_guest_write.h"
+#include "music_log.h"
+#include "race_rollback_sound.h"
+
+#include <map>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -30,6 +36,14 @@
 #include <tuple>
 #include <unordered_map>
 #include <vector>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+extern "C" IMAGE_DOS_HEADER __ImageBase; // (race_rollback.part.h reads our data section)
+#endif
 
 namespace {
 
@@ -878,6 +892,7 @@ void RaceSeedsAfterInitRace() {
     }
 }
 
+#include "race_rollback_sound.part.h"
 #include "race_rollback.part.h"
 
 // The race recorder (race_recorder.cpp) only reads in these three.

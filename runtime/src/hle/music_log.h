@@ -12,6 +12,7 @@ struct Menus {
     bool operator==(const Menus& o) const { return tvs == o.tvs && mode == o.mode && std::strcmp(page, o.page) == 0; }
 };
 void SetArchivePlayer(uint32_t archivePlayer); // the game's nw4r::snd::SoundArchivePlayer, from its sound starts
+uint32_t ArchivePlayer(); // 0 until a sound has been started
 void Step(uint32_t section, const Menus& menus); // each pad read
 std::string Now();                               // "85 playing, 86 prepared, silent" (for tests)
 } // namespace music_log

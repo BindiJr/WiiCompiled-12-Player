@@ -38,6 +38,8 @@
 #include "race_recorder.h"
 #include "vr.h"
 
+#include <vector>
+#include <type_traits>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -761,6 +763,30 @@ void Finish(uint32_t scenarioAddress) {
 
 } // namespace
 } // namespace race_stats
+
+// For a rollback (race_rollback.part.h): what the race has counted so far, taken (load false) or put back. The event list
+// only grows, so its length (in g) is enough: a rerun writes over the rest.
+void RaceStatsState(std::vector<uint8_t>& bytes, bool load) {
+    static_assert(std::is_trivially_copyable_v<race_stats::State>);
+    if (load) {
+        std::memcpy(&race_stats::g, bytes.data(), sizeof(race_stats::g));
+        race_stats::g_ended = bytes[sizeof(race_stats::g)] != 0;
+    } else {
+        bytes.resize(sizeof(race_stats::g) + 1);
+        std::memcpy(bytes.data(), &race_stats::g, sizeof(race_stats::g));
+        bytes[sizeof(race_stats::g)] = race_stats::g_ended;
+    }
+}
+uint32_t RaceStatsHash() { // the counts and the last events
+    uint32_t h = 2166136261u;
+    const auto add = [&h](const void* p, size_t n) {
+        for (const auto* b = static_cast<const uint8_t*>(p); n-- != 0; ++b) h = (h ^ *b) * 16777619u;
+    };
+    add(&race_stats::g, sizeof(race_stats::g));
+    const uint32_t count = race_stats::g.count, from = count > 64 ? count - 64 : 0;
+    add(race_stats::g_events + from, (count - from) * sizeof(race_stats::Event));
+    return h;
+}
 
 bool RaceStatsOn() { return race_stats::Mode() != 0; }
 void RaceStatsOnPointsUpdated(uint32_t scenario) { // results_export.cpp's UpdatePoints hook

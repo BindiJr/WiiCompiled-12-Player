@@ -885,7 +885,12 @@ extern "C" void SoundArchivePlayer_SetupSoundImpl_800a1820(CpuContext* ctx) {
     music_log::SetArchivePlayer(archivePlayer);
     const uint32_t entryLr = static_cast<uint32_t>(ctx->lr);
     const uint32_t entrySp = ctx->gpr[1];
+    if (rollback_sound::Answer(ctx)) {
+        return;
+    }
+    const uint32_t handle = ctx->gpr[4], actor = ctx->gpr[7];
     MKW_GUEST_NEXT(800A1820)(ctx);
+    rollback_sound::Started(handle, soundId, actor, ctx->gpr[3]);
     // MKW_TEST_SOUNDLOG: every sound started (the menus' sounds, voices and music; for comparing our front end's
     // sounds with the game's pages), the first 3000.
     static const bool s_soundLog = EnvSwitches::Get("MKW_TEST_SOUNDLOG") != nullptr;

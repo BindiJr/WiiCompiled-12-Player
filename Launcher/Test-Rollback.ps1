@@ -3,15 +3,16 @@
 # Runs the same 12-player race with scripted pads twice, side by side: once as it is, and once going back <Steps> steps
 # every <Every> steps, with wrong inputs first, then the right ones, and carrying on from the rerun. Then compares every
 # tick of the two races (places, inputs, positions, random numbers). -Fast saves and goes back as a real rollback would. -Timing runs the second one alone, for its times.
+# -More same: no wrong guess first, so the rerun must need no new sound. -More oldsound: the sounds go back too (for comparison).
 param([Parameter(Mandatory = $true)][string]$ExeDir, [int]$Steps = 6, [int]$Every = 60, [string]$Course = '02', [int]$Players = 12,
     [int]$Ticks = 3000, [int]$Mode = 0, [int]$Seed = 7, [int]$RunTimeout = 200, [switch]$Timing, [switch]$Back, [switch]$Fast,
-    [string]$OutDir = (Join-Path $env:TEMP 'mkw-rollback'), [string]$Run = '', [string]$Set = '')
+    [string]$OutDir = (Join-Path $env:TEMP 'mkw-rollback'), [string]$Run = '', [string]$Set = '', [string]$More = '')
 $ErrorActionPreference = 'Stop'
 if (-not $Run) {
     New-Item -ItemType Directory -Force $OutDir | Out-Null
     $runs = if ($Timing) { @('rollback') } else { @('plain', 'rollback') }
     $jobs = foreach ($r in $runs) {
-        $a = @{ ExeDir = $ExeDir; Steps = $Steps; Every = $Every; Course = $Course; Players = $Players; Ticks = $Ticks; Mode = $Mode; Seed = $Seed; RunTimeout = $RunTimeout; Back = $Back; Fast = $Fast; OutDir = $OutDir; Run = $r; Set = $Set }
+        $a = @{ ExeDir = $ExeDir; Steps = $Steps; Every = $Every; Course = $Course; Players = $Players; Ticks = $Ticks; Mode = $Mode; Seed = $Seed; RunTimeout = $RunTimeout; Back = $Back; Fast = $Fast; OutDir = $OutDir; Run = $r; Set = $Set; More = $More }
         Start-Job -ScriptBlock { param($file, $a) & $file @a } -ArgumentList $PSCommandPath, $a
         Start-Sleep -Seconds 3 # (two runs starting at the same moment can trip Test-Slot)
     }
@@ -45,7 +46,7 @@ $vars = @{
     MKW_TEST_FRONT_END_MODE = "$Mode"; MKW_TEST_PADS = '9999999:1:A'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_SKIP_INTRO = '1'
     MKW_RACE_DETERMINISTIC = '1'; MKW_RACE_SEEDS = '74A1B095,1234567'; MKW_TEST_DRIVE = "$Seed,$Players"; MKW_RACE_STATE_TRACE = $trace
 }
-if ($Run -eq 'rollback') { $vars['MKW_ROLLBACK_TEST'] = "$Steps,$Every$(if (-not $Back) { ',stay' })$(if ($Fast) { ',fast' })" }
+if ($Run -eq 'rollback') { $vars['MKW_ROLLBACK_TEST'] = "$Steps,$Every$(if (-not $Back) { ',stay' })$(if ($Fast) { ',fast' })$(if ($More) { ",$More" })" }
 foreach ($pair in @($Set -split ';' | Where-Object { $_ })) { $at = $pair.IndexOf('='); $vars[$pair.Substring(0, $at)] = $pair.Substring($at + 1) }
 $slot = Enter-TestSlot -Kind PassFail
 $proc = $null; $dir = $null; $why = 'timed out'

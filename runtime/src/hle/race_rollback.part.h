@@ -7,6 +7,10 @@
 // from the rerun. With "fast" it saves and goes back the way a real rollback would, and times that.
 uint32_t EightViewFinishedPads(); // eight_view/race_input.part.h
 void EightViewSetFinishedPads(uint32_t mask);
+uint64_t EightViewDriverRandom();
+void EightViewSetDriverRandom(uint64_t state);
+void RaceStatsState(std::vector<uint8_t>& bytes, bool load); // race_stats.cpp
+uint32_t RaceStatsHash();
 
 namespace {
 
@@ -17,13 +21,64 @@ struct OutsideState {
     uint32_t seedCount = 0; // the next time-seeded generator's seed (MKW_RACE_DETERMINISTIC)
     std::vector<TracedRandom> randoms;
     uint32_t finishedPads = 0; // players 5-12 past the line: the CPU drives them
-    static OutsideState Now() { return {s_seedCount, TracedRandoms(), EightViewFinishedPads()}; }
+    uint64_t driverRandom = 0; // the drivers' idle looks
+    std::vector<uint8_t> stats, twist; // the race's statistics and the cup twist's coins: an undone hit never happened
+    static OutsideState Now() {
+        OutsideState o{s_seedCount, TracedRandoms(), EightViewFinishedPads(), EightViewDriverRandom(), {}, {}};
+        RaceStatsState(o.stats, false);
+        cup_twist::RollbackState(o.twist, false);
+        return o;
+    }
     void PutBack() const {
         s_seedCount = seedCount;
         TracedRandoms() = randoms;
         EightViewSetFinishedPads(finishedPads);
+        EightViewSetDriverRandom(driverRandom);
+        std::vector<uint8_t> bytes = stats;
+        RaceStatsState(bytes, true);
+        bytes = twist;
+        cup_twist::RollbackState(bytes, true);
     }
 };
+
+// The race's state and what our own code has counted, in 32 bits.
+uint32_t WholeHash() { return race_recorder::StateHashNow() * 31u + RaceStatsHash(); }
+
+// What a rollback leaves in the present: OS low memory and the threads, and all of the sound library's memory (section 5).
+std::vector<std::pair<uint32_t, uint32_t>> PresentRanges() {
+    std::vector<std::pair<uint32_t, uint32_t>> out = ExcludedRanges(1);
+    if (!Sounds().on) {
+        return out;
+    }
+    // USA addresses (a probe). The main program's data and the memory the system set aside before the game's heaps: sound,
+    // disc, Bluetooth, controllers, graphics. They hold on to each other (the music is read from the disc while it plays),
+    // so they stay as one piece; a race step writes only the sound library's part of it.
+    out.emplace_back(0x80280000u, 0x80390400u);
+    out.emplace_back(0x90000000u, 0x90379000u);
+    const uint32_t archive = music_log::ArchivePlayer();
+    if (!mkw::IsGuestPointer(archive)) {
+        return out;
+    }
+    out.emplace_back(archive, archive + 0x250);
+    static uint32_t s_for = 0;
+    static std::pair<uint32_t, uint32_t> s_heap;
+    if (const uint32_t players = Memory::Read32(archive + 52); s_for != players) { // the sound heap: the frame heap the players are in
+        s_for = players;
+        for (uint32_t h = players & ~3u, left = 0x400000; left != 0; h -= 4, left -= 4) { // MEMHeapHead: +0 "FRMH", +24 its first byte, +28 its end
+            if (Memory::Read32(h) == 0x46524D48u && Memory::Read32(h + 24) <= players && Memory::Read32(h + 28) > players) {
+                s_heap = {h, Memory::Read32(h + 28)};
+                Sounds().heapStart = h;
+                Sounds().heapEnd = s_heap.second;
+                RT_LOGF("rollback", "sound heap %08X-%08X stays in the present%c", s_heap.first, s_heap.second, 10);
+                break;
+            }
+        }
+    }
+    if (s_heap.second != 0) {
+        out.push_back(s_heap);
+    }
+    return out;
+}
 
 // What the controller update leaves for a step: every player's holder and the controllers behind them. It runs between
 // steps, so going back would forget which buttons were held (a held one would look newly pressed). A real rollback runs
@@ -77,6 +132,10 @@ struct RollbackProbe {
     uint32_t every = 60;
     bool stay = false;
     bool fast = false;
+    bool rightOnly = false; // "same": no wrong guess: the rerun must then need no new sound at all
+    bool oldSound = false; // the sounds go back too (what happened before they were handled)
+    bool checkSounds = false; // "links": check every sound handle after each part
+    std::string audit; // the file to write (nothing goes back then)
     uint32_t raceStep = 0;
     uint32_t at = 0;    // steps run since the save
     bool saved = false;
@@ -100,6 +159,13 @@ RollbackProbe& Probe() {
             x->every = std::max(every, x->steps + 1);
             x->stay = std::strstr(text, "stay") != nullptr;
             x->fast = x->steps != 0 && std::strstr(text, "fast") != nullptr;
+            x->rightOnly = std::strstr(text, "same") != nullptr;
+            x->checkSounds = std::strstr(text, "links") != nullptr;
+            x->oldSound = std::strstr(text, "oldsound") != nullptr;
+            if (const char* file = std::strstr(text, "audit="); file != nullptr) {
+                x->audit = file + 6; // (the rest of the text)
+                x->fast = true;
+            }
         }
         return x;
     }();
@@ -214,6 +280,7 @@ struct StepSave {
     size_t pages = 0;
     std::vector<uint8_t> data;
     OutsideState outside;
+    SoundLinks sounds;
     void Take() {
         const GuestFlat::WrittenPages& w = GuestFlat::TrackedWrites();
         pages = w.pages.size();
@@ -224,15 +291,22 @@ struct StepSave {
             std::memcpy(data.data() + i * kRollPage, Memory::GetPointer(w.pages[i], kRollPage), kRollPage);
         }
         outside = OutsideState::Now();
+        if (Sounds().on) {
+            sounds = SoundLinks::Now();
+        }
     }
     // Pages first written after this save go back to what they were before that write.
-    void PutBack() const {
+    void PutBack(uint32_t step) const {
         const GuestFlat::WrittenPages& w = GuestFlat::TrackedWrites();
-        const auto excluded = ExcludedRanges(1);
+        const auto excluded = PresentRanges();
         for (size_t i = 0; i < w.pages.size(); ++i) {
             const uint8_t* from = i < pages ? data.data() + i * kRollPage : w.before.data() + i * kRollPage;
             const uint32_t a = w.pages[i], b = a + static_cast<uint32_t>(kRollPage);
             uint8_t* to = Memory::GetPointer(a, kRollPage);
+            if (std::memcmp(to, from, kRollPage) == 0) {
+                continue;
+            }
+            GxGuestWrite::NotifyWrite(a, kRollPage); // the drawing's caches: this changed
             uint32_t cur = a;
             while (cur < b) {
                 uint32_t stop = b;
@@ -252,6 +326,93 @@ struct StepSave {
             }
         }
         outside.PutBack();
+        if (Sounds().on) {
+            sounds.PutBack(step);
+        }
+    }
+};
+
+// "audit=<file>": which memory a race step changes, and which changes between steps (sound, drawing, controllers), of the
+// game's and of our own program's. Writes <file>: lines "<g|h> <s|o|b> <address> <words>", for the game's memory (g) by
+// address and our program's data section (h) by offset from its start; s = changed in steps, o = between them, b = both.
+struct Audit {
+    std::string path;
+    std::vector<uint32_t> pages;
+    std::vector<uint8_t> last;      // the tracked pages at the last look
+    std::vector<uint8_t> marks;     // per word of those pages: 1 step, 2 between
+    uint8_t* own = nullptr;
+    size_t ownSize = 0;
+    std::vector<uint8_t> ownLast, ownMarks;
+    uint32_t looks = 0;
+
+    void FindOwn() {
+#if defined(_WIN32)
+        const auto* base = reinterpret_cast<const uint8_t*>(&__ImageBase);
+        const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
+        const IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(nt);
+        for (unsigned i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section) {
+            if (std::memcmp(section->Name, ".data", 6) == 0) {
+                own = const_cast<uint8_t*>(base) + section->VirtualAddress;
+                ownSize = section->Misc.VirtualSize & ~size_t{3};
+                RT_LOGF("rollback", "our data section: at +0x%X, %zu bytes%c", static_cast<unsigned>(section->VirtualAddress), ownSize, 10);
+            }
+        }
+#endif
+    }
+    static void Mark(uint8_t* last, const uint8_t* now, uint8_t* marks, size_t size, uint8_t kind) {
+        if (std::memcmp(last, now, size) == 0) {
+            return;
+        }
+        for (size_t w = 0; w < size / 4; ++w) {
+            if (std::memcmp(last + w * 4, now + w * 4, 4) != 0) {
+                marks[w] |= kind;
+            }
+        }
+        std::memcpy(last, now, size);
+    }
+    void Look(uint8_t kind) {
+        if (own == nullptr) {
+            FindOwn();
+            ownLast.assign(own, own + ownSize);
+            ownMarks.assign(ownSize / 4, 0);
+        }
+        const GuestFlat::WrittenPages& w = GuestFlat::TrackedWrites();
+        for (size_t i = pages.size(); i < w.pages.size(); ++i) { // new since the last look: compare with before the write
+            pages.push_back(w.pages[i]);
+            last.insert(last.end(), w.before.begin() + static_cast<ptrdiff_t>(i * kRollPage), w.before.begin() + static_cast<ptrdiff_t>((i + 1) * kRollPage));
+            marks.resize(marks.size() + kRollPage / 4, 0);
+        }
+        for (size_t i = 0; i < pages.size(); ++i) {
+            Mark(last.data() + i * kRollPage, Memory::GetPointer(pages[i], kRollPage), marks.data() + i * kRollPage / 4, kRollPage, kind);
+        }
+        for (size_t off = 0; off < ownSize; off += 4096) {
+            Mark(ownLast.data() + off, own + off, ownMarks.data() + off / 4, std::min<size_t>(4096, ownSize - off), kind);
+        }
+        if (++looks == 3600) {
+            Write();
+        }
+    }
+    void Write() const {
+        std::FILE* f = std::fopen(path.c_str(), "w");
+        if (f == nullptr) {
+            return;
+        }
+        const auto runs = [f](char what, uint32_t base, const uint8_t* m, size_t words) {
+            for (size_t i = 0; i < words;) {
+                const uint8_t kind = m[i];
+                const size_t from = i;
+                while (i < words && m[i] == kind) ++i;
+                if (kind != 0) {
+                    std::fprintf(f, "%c %c %08X %zu%c", what, kind == 1 ? 's' : kind == 2 ? 'o' : 'b', base + static_cast<uint32_t>(from * 4), i - from, 10);
+                }
+            }
+        };
+        for (size_t i = 0; i < pages.size(); ++i) {
+            runs('g', pages[i], marks.data() + i * kRollPage / 4, kRollPage / 4);
+        }
+        runs('h', 0, ownMarks.data(), ownMarks.size());
+        std::fclose(f);
+        RT_LOGF("rollback", "audit written%c", 10);
     }
 };
 
@@ -315,14 +476,43 @@ void FastRollbackStep(CpuContext* ctx, Step&& step) {
         f.full1 = {};
         f.full2 = {};
     }
+    if (!p.audit.empty()) {
+        static Audit& audit = *new Audit;
+        audit.path = p.audit;
+        audit.Look(2);
+        step();
+        audit.Look(1);
+        ++f.steps;
+        return;
+    }
+    SoundSide& sound = Sounds();
+    sound.on = !p.oldSound;
     const CpuContext before = *ctx;
     const uint32_t at = f.steps % 64;
+    if (p.checkSounds) CheckHandles("the time before");
+    // No sound may ever be further back than it was.
+    static std::map<uint32_t, std::pair<uint32_t, uint32_t>> s_played; // sound -> its start, frames
+    EachSound([&](uint32_t s) {
+        auto& [serial, frames] = s_played[s];
+        const uint32_t now = Memory::Read32(s + 136), id = Memory::Read32(s + 144) ^ (sound.on ? sound.serials[s] << 16 : 0u);
+        sound.wentBack += serial == id && now < frames;
+        serial = id;
+        frames = now;
+    });
     auto t = RollClock::now();
     f.saves[at].Take();
     f.pads[at].Take();
     f.saveUs.push_back(UsSince(t));
-    step();
-    f.hashes[at] = race_recorder::StateHashNow();
+    const auto run = [&](uint32_t number, bool rerun) {
+        sound.step = number;
+        sound.rerun = rerun;
+        sound.inStep = true;
+        step();
+        sound.inStep = sound.rerun = false;
+        if (p.checkSounds) CheckHandles(rerun ? "a rerun" : "the real run");
+    };
+    run(f.steps, false);
+    f.hashes[at] = WholeHash();
     ++f.steps;
     if (++f.sinceBack < p.every || f.steps < p.steps) {
         return;
@@ -335,9 +525,13 @@ void FastRollbackStep(CpuContext* ctx, Step&& step) {
     const uint32_t first = f.steps - p.steps;
     uint32_t firstWrong = 0;
     for (const bool wrongGuess : {true, false}) {
+        if (wrongGuess && p.rightOnly) {
+            continue;
+        }
         firstWrong = 0;
         const auto whole = RollClock::now();
-        f.saves[first % 64].PutBack();
+        f.saves[first % 64].PutBack(first);
+        if (p.checkSounds) CheckHandles("going back");
         f.backUs.push_back(UsSince(whole));
         std::array<uint32_t, 64> hashes{};
         for (uint32_t k = 0; k < p.steps; ++k) {
@@ -350,8 +544,13 @@ void FastRollbackStep(CpuContext* ctx, Step&& step) {
                 EachHuman([](uint32_t, const mkw::input::RaceInputState& s) { WriteInput(s, {}); });
             }
             *ctx = before;
-            step();
-            hashes[slot] = race_recorder::StateHashNow();
+            run(first + k, true);
+            hashes[slot] = WholeHash();
+        }
+        if (sound.on) {
+            *ctx = after;
+            EndSoundRerun(ctx);
+            if (p.checkSounds) CheckHandles("the end of the rerun");
         }
         f.wholeUs.push_back(UsSince(whole));
         for (uint32_t k = p.steps; k-- > 0;) {
@@ -369,6 +568,7 @@ void FastRollbackStep(CpuContext* ctx, Step&& step) {
     if (f.rounds % 10 == 0) {
         RT_LOGF("rollback", "%u of %u rounds the same; %u wrong guesses noticed; %zu pages%c", f.same, f.rounds, f.guessesSeen,
                 GuestFlat::TrackedWrites().pages.size(), 10);
+        LogSounds();
         LogTimes("saving a step", f.saveUs);
         LogTimes("going back", f.backUs);
         LogTimes("a whole rollback (back, then every step saved and rerun)", f.wholeUs);

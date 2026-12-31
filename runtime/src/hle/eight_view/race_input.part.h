@@ -121,6 +121,8 @@ uint32_t EightViewFinishedPads() {
     }
     return mask;
 }
+uint64_t EightViewDriverRandom() { return g_driverAnimationRandom; } // driver_random.part.h: the drivers' idle looks
+void EightViewSetDriverRandom(uint64_t state) { g_driverAnimationRandom = state; }
 void EightViewSetFinishedPads(uint32_t mask) {
     for (size_t i = 0; i < g_extraPads.size(); ++i) {
         g_extraPads[i].finished = (mask >> i & 1u) != 0;
