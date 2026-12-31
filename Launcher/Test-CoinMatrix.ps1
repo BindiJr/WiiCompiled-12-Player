@@ -28,8 +28,11 @@ param(
     [int]$EndRaceAfter = 40,
     [int]$Timeout = 220,
     [int]$MinBad = 2,
-    # The own stack's height on screen per model unit in the 4-player reference (the "~H" of coinhud lines)
-    [double]$RefStackSize = 0.0028, # measured Dec 6, 2026 (4 players, Delfino Pier)
+    # The own stack's height on screen per model unit (the "~H" of coinhud lines) for each coin in it, in the 4-player
+    # reference: the game's model grows by the same step with every coin
+    [double]$RefStackSize = 0.0014, # measured Dec 6, 2026 (4 players, Delfino Pier: 0.0028 with 2 coins)
+    # the same with the new race HUD (on by default since Dec 30, 2026), in its 4x2 grid
+    [double]$NewHudStackSize = 0.00118, # measured Dec 31, 2026 (8 players, every count from 1 to 5)
     [double]$SizeTolerance = 0.15,
     [double]$MaxBadShare = 0.25,
     # copy the whole Config.toml of -ExeDir instead of clean settings
@@ -238,7 +241,7 @@ if ($hud.Count -gt 0) {
             }
             & $note "screen $n does not show its own stack beside its count" (-not $ok)
             $sized = @($own | Where-Object { $_.Size -ge 0 })
-            if ($sized.Count -gt 0) { $sizes += $sized[0].Size }
+            if ($sized.Count -gt 0) { $sizes += $sized[0].Size / [math]::Min($h.Coins, 10) } # (ten coins at most in a stack)
         } else {
             & $note "screen $n shows its own stack with 0 coins" ($own.Count -gt 0)
         }
@@ -246,7 +249,8 @@ if ($hud.Count -gt 0) {
         & $note "screen $n shows another screen's stack" ($foreign.Count -gt 0)
     }
     Write-Host ("Own coin HUD: {0} samples, {1} screens ({2}x{3})" -f $hud.Count, $nScreens, $cols, $rows)
-    # The own stacks' size: the 4-player reference's (-RefStackSize, the median there) times the HUD's element
+    # The own stacks' size for each coin. The new race HUD ("race hud: N screens, place P px") has a size of its own,
+    # known here for 4x2 only. The game's own HUD: the 4-player reference's (-RefStackSize, the median there) times the HUD's element
     # scale in the grid, as the count is drawn: the game logs it from the grid table ("coinhud: grid CxR element
     # S", screens.part.h kGrids); builds before that line get the scales of the time (0.62 in 4x2, 0.72 in 3x2).
     # Medians: a stack grows and shrinks for a moment when its coins change.
@@ -254,15 +258,18 @@ if ($hud.Count -gt 0) {
         $sorted = @($sizes | Sort-Object)
         $median = $sorted[[int]($sorted.Count / 2)]
         $gridElement = 0.0
+        $newHud = $false
         foreach ($line in [IO.File]::ReadLines($Log)) {
             $g = [regex]::Match($line, 'coinhud: grid \d+x\d+ element ([\d.]+)')
-            if ($g.Success) { $gridElement = [double]$g.Groups[1].Value; break }
+            if ($g.Success) { $gridElement = [double]$g.Groups[1].Value }
+            if ($line -match 'race hud: \d+ screens, place \d+ px') { $newHud = $true }
         }
         $element = if ($cols -eq 2) { 1.0 } elseif ($gridElement -gt 0) { $gridElement } else { switch ($cols) { 3 { 0.72 } default { 0.62 } } }
-        $want = $RefStackSize * $element
-        Write-Host ("  own stack size on screen: median {0:N4} (min {1:N4}, max {2:N4}); want {3:N4}" -f $median, $sorted[0], $sorted[-1], $want)
-        if ($RefStackSize -gt 0 -and [math]::Abs($median - $want) -gt $SizeTolerance * $want) {
-            $failures += "screen stacks are not sized like their counts (median {0:N4}, want {1:N4})" -f $median, $want
+        $want = if (-not $newHud) { $RefStackSize * $element } elseif ($cols -eq 4 -and $rows -eq 2) { $NewHudStackSize } else { 0.0 }
+        Write-Host ("  own stack size a coin on screen ({0} race HUD): median {1:N5} (min {2:N5}, max {3:N5}); want {4}" -f
+            $(if ($newHud) { 'new' } else { "the game's" }), $median, $sorted[0], $sorted[-1], $(if ($want -gt 0) { '{0:N5}' -f $want } else { 'not known' }))
+        if ($want -gt 0 -and [math]::Abs($median - $want) -gt $SizeTolerance * $want) {
+            $failures += "screen stacks are not sized like their counts (a coin: median {0:N5}, want {1:N5})" -f $median, $want
         }
     }
     foreach ($key in ($hudN.Keys | Sort-Object)) {
