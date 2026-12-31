@@ -3,7 +3,8 @@
 // What was heard can't be unheard, and the music must not jump back. So the sound library's memory (its heap, its
 // player, the system's own data) is never taken back; the race's objects are, and they point at sounds through handles
 // and lists. After going back:
-// - a sound that played then and still does gets the handles and the list it had then; one that has ended since is let go;
+// - a sound that played then and still does gets the handles and the list it had then; one that has ended since is let go,
+//   and if it ended by itself the rerun can't start it over (it finds the handle empty earlier than the first run did);
 // - a sound started in the undone steps waits. When the rerun starts the same one for the same actor, it gets that one,
 //   already playing; what nobody asked for again fades out in 3 frames;
 // - a sound started between steps (nothing reruns that) gets its links back once the rerun is over: its actor may be
@@ -36,7 +37,7 @@ struct SoundStart {
 };
 
 struct SoundLink {
-    uint32_t sound = 0, serial = 0, handle = 0, tempHandle = 0, actor = 0, list = 0;
+    uint32_t sound = 0, serial = 0, handle = 0, tempHandle = 0, actor = 0, list = 0, id = 0;
 };
 
 struct SoundSide {
@@ -48,6 +49,10 @@ struct SoundSide {
     uint32_t lastSerial = 0;
     std::unordered_map<uint32_t, uint32_t> serials; // a sound object is used again and again: which start is it now
     std::vector<SoundStart> log, undone;
+    std::vector<SoundLink> ended;   // played at the moment gone back to, over by now, and not because a step stopped them
+    std::vector<uint32_t> stopped;  // the starts a step has stopped
+    std::vector<std::pair<uint32_t, uint32_t>> before; // sound, start: what played before the step
+    bool say = false;               // log every sound a rerun starts or fades
     std::vector<SoundLink> waiting; // started between steps: their links, for after the rerun
     // counts
     uint32_t starts = 0, between = 0, asked = 0, adopted = 0, refusedAgain = 0, endedAlready = 0, fresh = 0, faded = 0, letGo = 0,
@@ -108,7 +113,7 @@ struct SoundLinks {
     std::vector<SoundLink> links; // a list's sounds in the list's order
     static SoundLink Of(uint32_t s, uint32_t list) {
         const auto it = Sounds().serials.find(s);
-        return {s, it == Sounds().serials.end() ? 0 : it->second, Memory::Read32(s + 8), Memory::Read32(s + 12), Memory::Read32(s + 20), list};
+        return {s, it == Sounds().serials.end() ? 0 : it->second, Memory::Read32(s + 8), Memory::Read32(s + 12), Memory::Read32(s + 20), list, Memory::Read32(s + 144)};
     }
     static SoundLinks Now() {
         SoundLinks out;
@@ -156,6 +161,9 @@ struct SoundLinks {
                 LetGo(l.handle, l.sound);
                 LetGo(l.tempHandle, l.sound);
                 ++side.letGo;
+                if (std::find(side.stopped.begin(), side.stopped.end(), l.serial) == side.stopped.end()) {
+                    side.ended.push_back(l);
+                }
                 continue;
             }
             WriteLink(l.sound + 8, l.handle);
@@ -188,6 +196,26 @@ bool PlaysNow(uint32_t sound, uint32_t serial) {
     return found && it != Sounds().serials.end() && it->second == serial;
 }
 
+// Around every step: which sounds does the game itself stop? (+123: told to stop, fading out)
+void SoundsBeforeStep() {
+    auto& before = Sounds().before;
+    before.clear();
+    EachSound([&](uint32_t s) {
+        if (Memory::Read8(s + 123) == 0) before.emplace_back(s, Sounds().serials[s]);
+    });
+}
+void SoundsAfterStep() {
+    SoundSide& side = Sounds();
+    std::vector<uint32_t> now;
+    EachSound([&](uint32_t s) { now.push_back(s); });
+    for (const auto& [s, serial] : side.before) {
+        if (std::find(now.begin(), now.end(), s) == now.end() || side.serials[s] != serial || Memory::Read8(s + 123) != 0) {
+            side.stopped.push_back(serial);
+        }
+    }
+    if (side.stopped.size() > 1024) side.stopped.erase(side.stopped.begin(), side.stopped.begin() + 512);
+}
+
 // The rerun is over: what the undone steps started and nobody asked for again never happened.
 void EndSoundRerun(CpuContext* ctx) {
     SoundSide& side = Sounds();
@@ -218,11 +246,13 @@ void EndSoundRerun(CpuContext* ctx) {
     side.waiting.clear();
     for (const SoundStart& s : side.undone) {
         if (s.sound != 0 && PlaysNow(s.sound, s.serial)) {
+            if (side.say) RT_LOGF("rollback", "faded: sound %u of actor %08X, started at step %u, %u frames ago%c", s.id, s.actor, s.step, Memory::Read32(s.sound + 136), 10);
             fade(s.sound);
         }
     }
     *ctx = saved;
     side.undone.clear();
+    side.ended.clear();
     // Every link must hold from both ends, or the library walks into memory that isn't its own.
     EachSound([&](uint32_t s) {
         for (const uint32_t at : {8u, 12u}) {
@@ -275,6 +305,13 @@ bool Answer(CpuContext* ctx) {
     const uint32_t handle = ctx->gpr[4], id = ctx->gpr[5], actor = ctx->gpr[7];
     const auto it = std::find_if(side.undone.begin(), side.undone.end(), [&](const SoundStart& s) { return s.id == id && s.actor == actor; });
     if (it == side.undone.end()) {
+        const auto over = std::find_if(side.ended.begin(), side.ended.end(), [&](const SoundLink& l) { return l.id == id && l.actor == actor; });
+        if (over != side.ended.end()) {
+            ++side.endedAlready;
+            ctx->gpr[3] = 1; // refused, as for a full player: a sound that is held is asked for again next step
+            return true;
+        }
+        if (side.say) RT_LOGF("rollback", "new: sound %u of actor %08X handle %08X at step %u%c", id, actor, handle, side.step, 10);
         return false; // new in this run of the step (Started counts it)
     }
     SoundStart s = *it;
@@ -318,7 +355,9 @@ void Started(uint32_t handle, uint32_t id, uint32_t actor, uint32_t result) {
         side.serials[s.sound] = s.serial;
         s.list = Memory::Read32(s.sound + 24);
     }
-    ++(!side.inStep ? side.between : side.rerun ? side.fresh : side.starts);
+    if (!side.rerun || result == 0) { // (a held sound the player has no room for is asked for every step)
+        ++(!side.inStep ? side.between : side.rerun ? side.fresh : side.starts);
+    }
     if (side.log.size() > 4096) {
         side.log.erase(side.log.begin(), side.log.begin() + 2048);
     }

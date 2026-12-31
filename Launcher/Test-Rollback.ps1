@@ -59,13 +59,20 @@ try {
         Start-Sleep -Seconds 1
         if (Test-Path -LiteralPath $trace) {
             $tail = @(Get-Content -LiteralPath $trace -Tail 2)
-            if ($tail.Count -gt 0 -and $tail[0] -match '^(\d+) (\d+) (\d) ' -and ([int]$Matches[2] -ge $Ticks -or [int]$Matches[3] -ge 4)) { $why = ''; break }
+            if ($tail.Count -gt 0 -and $tail[0] -match '^(\d+) (\d+) (\d) ' -and ([int]$Matches[2] -ge $Ticks -or [int]$Matches[3] -ge 4)) {
+                $why = ''
+                if ([int]$Matches[3] -ge 4) { # the race is over: its statistics are written a moment later
+                    for ($i = 0; $i -lt 25 -and -not (Get-ChildItem (Join-Path $dir 'UserData\Stats\races') -Recurse -Filter *.jsonl -ErrorAction SilentlyContinue); ++$i) { Start-Sleep -Seconds 1 }
+                }
+                break
+            }
         }
     }
 } finally {
     Stop-TestGame $proc | Out-Null
     if ($dir) {
         $log = Get-ChildItem -LiteralPath (Join-Path $dir 'UserData\Logs') -Recurse -Filter 'console.log' -ErrorAction SilentlyContinue | Select-Object -First 1
+        Get-ChildItem (Join-Path $dir 'UserData\Stats\races') -Recurse -Filter *.jsonl -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { Copy-Item $_.FullName (Join-Path $OutDir "$Run.stats.jsonl") -Force }
         if ($log) { Copy-Item -LiteralPath $log.FullName -Destination (Join-Path $OutDir "$Run.log") -Force }
     }
     Exit-TestSlot $slot | Out-Null

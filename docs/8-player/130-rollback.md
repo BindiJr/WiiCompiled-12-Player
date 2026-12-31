@@ -11,13 +11,13 @@ again before the next picture. This is about that part, on one PC. There is no n
 | The same inputs give the same race | yes, on one PC (doc 29) |
 | Go back a few steps and run them again, exactly | **yes**: section 3 |
 | Fast enough to fit in a frame | **yes on this PC**: 7 steps back in 3.6 ms of a 16.7 ms frame (section 4) |
-| Nothing left over from a wrong guess | the race: yes. Sounds, effects, the race's statistics: not handled (section 5) |
+| Nothing left over from a wrong guess | **yes**: the race, its statistics, the cup coins and the sounds (section 5; the sounds were counted, not listened to) |
 | Two different PCs get the same race | **never tested** |
 | Guessing inputs, sending them, connecting | not started |
 
 ## 2. How the test works
 
-`MKW_ROLLBACK_TEST=<steps>[,<every>][,stay][,fast]` (`runtime/src/hle/race_rollback.part.h`), inside a real race, around
+`MKW_ROLLBACK_TEST=<steps>[,<every>][,stay][,fast][,same][,oldsound][,links]` (`runtime/src/hle/race_rollback.part.h`), inside a real race, around
 `RaceScene_Step` (PAL 80554AD4), which is the whole race: karts, items, course objects, CPU drivers, Lakitu (doc 64).
 Every <every> steps it goes back <steps> steps, runs them **with wrong inputs** (everyone lets go), goes back again and
 runs them with the right ones. The wrong run has to be noticed, or the comparison would see nothing. With `stay` the
@@ -74,12 +74,43 @@ Running a step again is about 0.3 ms of that (0.75 at the 95% mark). With a seco
 The tracking sees only the translated game's writes. Our own code writes another way: 3 or 4 pages were missed in the first
 5 seconds of a race (mostly system data), and one more later in two of the races. The test finds and adds them; real use needs them added up front.
 
-## 5. Next, in this order
+## 5. Sounds and statistics
+
+**Which values of our own a step changes** was measured, not guessed: `MKW_ROLLBACK_TEST=7,10,audit=<file>` compares the
+program's whole data section and every tracked page of the game's memory before and after each step, and writes down what
+changed in steps, between them, or both. (Names: link the program again with `-Wl,-Map`; the .pdb has no private names.)
+Outside caches and drawing that left the race statistics, the cup twist's coins and the driver animations' generator. All
+three are in the save now. It sees the data section only, not memory our code allocates.
+
+**Sounds stay in the present** (`race_rollback_sound.part.h`). Before this, every playing sound jumped back 7 frames at every
+rollback, the music too: 2,216 jumps in 100 rollbacks. Now:
+
+- The system libraries' memory never goes back: the main program's data, the memory set aside before the game's heaps
+  and the sound heap. It has to be one piece. Keeping only a part broke Bluetooth or the voices, and once froze the game,
+  probably over the music's disc reads. A race step writes only the sound library's part of it (from the audit).
+- The race's objects do go back, and hold sounds by handles and lists. Those links are saved each step and repaired.
+- When the rerun starts a sound the undone steps had started (same sound, same actor), it gets that one, already playing.
+  What nobody asks for again fades out in 3 frames. A sound that ended by itself meanwhile isn't started over.
+
+| Check | Result |
+| --- | --- |
+| Whole race, Luigi Circuit, 12,197 ticks | 1,150 of 1,150 (the statistics are part of the comparison); karts identical |
+| Its statistics file against the plain race's (1,287 events, 12 racers) | identical but for the clock time in its name |
+| Its sounds | 0 went back, 0 broken links; reruns asked for 7,251 starts: 1,741 had it already, 4,513 were refused as they should, 844 new, 824 faded |
+| Moonview Highway, Daisy Circuit, Balloon Battle, Coin Runners, about 1,800 ticks each | 140, 140, 140 and 130 rollbacks, all right; karts identical; 0 sounds went back, 0 broken links |
+| Time | a whole rollback 4.6 ms median, 5.8 at 95%, longest 11.2; Moonview 5.5, 6.8 and 13.8. All with a second game beside it |
+
+New and faded sounds are expected there: every rollback begins with a wrong guess. With no wrong guess (`same`, 100
+rollbacks) nearly all are one sound, 416, an item's own.
+
+Not covered: nobody has **listened** (the test games are silent); a sound that a wrong guess stopped starts from its
+beginning or not at all; the addresses are the USA version's; effects go back with the race but were not looked at.
+
+## 6. Next, in this order
 
 1. **Two PCs.** Record a race here, play it back on another PC, compare. Mark is away until about January. If two PCs
    don't agree, nothing after this works. The Mac (doc 126) would be a harder second case: another processor.
-2. **Undone moments:** sounds that already started, effects, and the race's statistics and events, which our own code
-   writes down during a step and would write twice. Every value our code keeps between steps needs a look.
+2. **Listen to it** in a real game with rollbacks on, and look at the effects.
 3. **The start, the finish and pausing.** The test only goes back between GO and the end of the race.
 4. **Input delay first.** Everyone sends inputs and the game waits a few frames: no going back needed, the same
    connection code, and already playable with a good connection. Rollback then goes on top.

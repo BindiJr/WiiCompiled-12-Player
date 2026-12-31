@@ -487,6 +487,7 @@ void FastRollbackStep(CpuContext* ctx, Step&& step) {
     }
     SoundSide& sound = Sounds();
     sound.on = !p.oldSound;
+    sound.say = p.checkSounds;
     const CpuContext before = *ctx;
     const uint32_t at = f.steps % 64;
     if (p.checkSounds) CheckHandles("the time before");
@@ -507,7 +508,9 @@ void FastRollbackStep(CpuContext* ctx, Step&& step) {
         sound.step = number;
         sound.rerun = rerun;
         sound.inStep = true;
+        if (sound.on) SoundsBeforeStep();
         step();
+        if (sound.on) SoundsAfterStep();
         sound.inStep = sound.rerun = false;
         if (p.checkSounds) CheckHandles(rerun ? "a rerun" : "the real run");
     };
