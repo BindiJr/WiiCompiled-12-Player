@@ -245,7 +245,7 @@ to the built value times that scale (z is not a depth for this layer: dividing t
 **The test.** The same switch logs `coinhud` lines (each screen's stacks with where they land, and every count
 slot's value). `Launcher/Test-CoinMatrix.ps1` checks per screen: the count shows its racer's coins; its own stack
 is drawn while it has coins, in its own part of the frame, lower half, outer side; none at 0 coins; no other
-screen's stack in its part; the stacks' median size is the 4-player one times the element scale. 4 players PASS
+screen's stack in its part; the stacks' median size for each coin is the 4-player one times the element scale, or with the new race HUD its own (known for 4x2). 4 players PASS
 (unchanged), 8 players PASS after the fix (FAIL before); the user approved it in play (Dec 6). `-MenuPlayers 6`
 runs the 3×2 grid (not run yet).
 
