@@ -10,10 +10,14 @@ const outlines = new Map(), glyphs = new Map(), pairs = new Map();
 
 for (const [, id, body] of header.matchAll(/Command (\w+)\[\] = \{([^;]+)\};/g)) {
     const commands = [];
+    const code = String.fromCharCode(Number(id.slice(4)));
+    const holes = 'B8&'.includes(code) ? 2 : 'ADOPQR0469abdegopq'.includes(code) ? 1 : 0;
+    const detached = 'ij!?:'.includes(code) ? 1 : 0;
     let open = false, start, x, y, area, contours = 0;
     for (const line of body.trim().split('\n')) {
         const [, op, args] = line.trim().match(/^\{'([MLQZ])'([,\d -]*)\},$/);
         const v = args.split(',').slice(1).map(Number);
+        assert(v.every(n => Number.isInteger(n) && n >= -32768 && n <= 32767));
         assert.equal(v.length, { M: 2, L: 2, Q: 4, Z: 0 }[op]);
         assert.equal(open, op !== 'M', id + ' has an unclosed or missing contour');
         commands.push(op + v.join(' '));
@@ -31,23 +35,31 @@ for (const [, id, body] of header.matchAll(/Command (\w+)\[\] = \{([^;]+)\};/g))
         x = u;
         y = w;
         if (op === 'Z') {
-            // The only enclosed space in this set is the second contour of d.
-            const hole = id === 'd' && contours === 1;
+            const hole = contours > 0 && contours <= holes;
             assert(hole ? area < 0 : area > 0, id + ' has invalid winding');
             contours++;
             open = false;
         }
     }
     assert(!open);
-    assert.equal(contours, id === 'd' ? 2 : 1);
+    assert.equal(contours, 1 + holes + detached);
     outlines.set(id, commands.join(' '));
 }
-for (const [, c, width, id] of header.matchAll(/\{'(.)', (\d+), (\w+), sizeof\(/g)) {
+for (const [, encoded, width, id] of header.matchAll(/\{'(\\'|.)', (\d+), (\w+), (?:sizeof\(|0\})/g)) {
+    const c = encoded.slice(-1);
+    if (id === 'nullptr') {
+        assert.equal(c, ' ');
+        glyphs.set(c, { advance: Number(width), d: '' });
+        continue;
+    }
+    assert.equal(id, 'ink_' + c.charCodeAt(0));
     assert(outlines.has(id) && !glyphs.has(c) && Number(width) > 0);
     glyphs.set(c, { advance: Number(width), d: outlines.get(id) });
 }
-assert.equal(glyphs.size, outlines.size);
-for (const c of 'stndrh') assert(glyphs.has(c));
+assert.equal(glyphs.size, outlines.size + 1);
+const repertoire = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,'-&!?:/+()";
+assert.equal(glyphs.size, repertoire.length);
+for (const c of repertoire) assert(glyphs.has(c));
 for (const [, a, b, adjustment] of header.matchAll(/\{'(.)', '(.)', (-?\d+)\}/g)) {
     assert(glyphs.has(a) && glyphs.has(b) && !pairs.has(a+b));
     pairs.set(a+b, Number(adjustment));
@@ -59,18 +71,20 @@ function draw(text, cap) {
     assert(Number.isFinite(cap) && cap > 0);
     let x = 0, prev = '', paths = '';
     for (const c of text) {
-        if (c === ' ') { x += 360; prev = ''; continue; } // proof gap only
         const g = glyphs.get(c);
         assert(g, 'Unknown letter ' + c);
         x += pairs.get(prev+c) || 0;
-        paths += '<path transform="translate(' + x + ' 0)" d="' + g.d + '"/>\n';
+        if (g.d) paths += '<path transform="translate(' + x + ' 0)" d="' + g.d + '"/>\n';
         x += g.advance;
         prev = c;
     }
-    const width = Math.ceil((x+200)*cap/1000), height = Math.ceil(1300*cap/1000);
+    const width = Math.ceil((x+300)*cap/1000), height = Math.ceil(1550*cap/1000);
     return '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height +
         '">\n<rect width="100%" height="100%" fill="black"/>\n<g fill="white" transform="scale(' +
-        cap/1000 + ') translate(100 1100)">\n' + paths + '</g>\n</svg>\n';
+        cap/1000 + ') translate(150 1170)">\n' + paths + '</g>\n</svg>\n';
 }
-if (require.main === module) process.stdout.write(draw(process.argv[2] || 'st nd rd th', Number(process.argv[3] || 240)));
+if (require.main === module) {
+    const sample = 'Toad  Funky Kong  Baby Mario  King Boo  Dry Bowser';
+    process.stdout.write(draw(process.argv[2] || sample, Number(process.argv[3] || 240)));
+}
 module.exports = { glyphs, pairs, draw };
