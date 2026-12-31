@@ -604,7 +604,7 @@ MKW_PPC_COLD_LEAF inline double PpcMaddNanResult(double a, double c, double b, d
 }
 
 template <bool Subtract, bool SingleMultiplier = false>
-inline double PpcAccurateSingleMaddIntermediateInline(double a, double c, double b)
+inline float PpcAccurateSingleMaddInline(double a, double c, double b)
 {
     // Gekko single-precision fused operations keep the full precision of A
     // and B, round C to a 25-bit significand, and round only the final result
@@ -627,12 +627,14 @@ inline double PpcAccurateSingleMaddIntermediateInline(double a, double c, double
 #endif
     if (tinyOrNan) [[unlikely]] {
         if (magnitude > 0x7FF0000000000000ULL)
-            return PpcMaddNanResult(a, c, b, result);
+            return static_cast<float>(PpcMaddNanResult(a, c, b, result));
         // Subnormal midpoints are odd multiples of 2^-150. NI also needs
         // the side of FLT_MIN the exact sum fell on before rounding.
         const int exponent = static_cast<int>(magnitude >> 52) - 1023;
         const int lowBit = __builtin_ctzll(magnitude | (1ULL << 52));
         needsCorrection = magnitude == kMinNormal || exponent - 52 + lowBit == -150;
+        if (!needsCorrection)
+            return PpcForceSingleValueInline(result);
     }
     if (needsCorrection)
     {
@@ -646,8 +648,10 @@ inline double PpcAccurateSingleMaddIntermediateInline(double a, double c, double
             result = PpcBitCastToDoubleInline(
                 (error > 0.0) == (result > 0.0) ? resultBits + 1 : resultBits - 1);
         }
+        return PpcForceSingleValueSlowInline(result);
     }
-    return result;
+    // Above 2^-126 there is nothing left to flush.
+    return static_cast<float>(result);
 }
 
 inline double PpcFmulsInline(double a, double c)
@@ -757,27 +761,23 @@ inline double PpcFnmsubInline(double a, double c, double b)
 
 inline double PpcFmaddsInline(double a, double c, double b)
 {
-    return static_cast<double>(
-        PpcForceSingleValueInline(PpcAccurateSingleMaddIntermediateInline<false>(a, c, b)));
+    return static_cast<double>(PpcAccurateSingleMaddInline<false>(a, c, b));
 }
 
 inline double PpcFmsubsInline(double a, double c, double b)
 {
-    return static_cast<double>(
-        PpcForceSingleValueInline(PpcAccurateSingleMaddIntermediateInline<true>(a, c, b)));
+    return static_cast<double>(PpcAccurateSingleMaddInline<true>(a, c, b));
 }
 
 inline double PpcFnmaddsInline(double a, double c, double b)
 {
-    const float result = PpcForceSingleValueInline(
-        PpcAccurateSingleMaddIntermediateInline<false>(a, c, b));
+    const float result = PpcAccurateSingleMaddInline<false>(a, c, b);
     return static_cast<double>(std::isnan(result) ? result : -result);
 }
 
 inline double PpcFnmsubsInline(double a, double c, double b)
 {
-    const float result = PpcForceSingleValueInline(
-        PpcAccurateSingleMaddIntermediateInline<true>(a, c, b));
+    const float result = PpcAccurateSingleMaddInline<true>(a, c, b);
     return static_cast<double>(std::isnan(result) ? result : -result);
 }
 
@@ -1380,8 +1380,7 @@ inline float PpcFdivsSingleInline(A a, B b)
 template <bool Subtract, bool Negate, bool SingleMultiplier>
 inline float PpcRoundedMaddInline(double a, double c, double b)
 {
-    const float result = PpcForceSingleValueInline(
-        PpcAccurateSingleMaddIntermediateInline<Subtract, SingleMultiplier>(a, c, b));
+    const float result = PpcAccurateSingleMaddInline<Subtract, SingleMultiplier>(a, c, b);
     if constexpr (Negate)
         return std::isnan(result) ? result : -result;
     return result;
