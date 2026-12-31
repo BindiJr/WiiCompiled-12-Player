@@ -137,7 +137,10 @@ Nothing of the game's is in the repo. All of it is read from the player's disc w
 - **Numbers 1-12** come from the Spanish split-screen places ("2.º"), where nothing lies over the number; the 8 from the
   French ones, because the Spanish 8 has a break in its light edge. This is the same in every language.
 - **Digits 0-9**, for the count and the scores, are those same numbers (the 0 is the 10's).
-- **Suffixes** come from the split-screen places of the language the game shows.
+- **Suffixes** come from the split-screen places of the language the game shows. "st", "nd", "rd" and "th" are then set in our
+  own typeface (`hud_typeface.h`, `race_hud_type.part.h`) where the picture's stand: as tall, as far apart, each side 3.5% of a
+  capital's height heavier than the typeface, which is the game's weight. They are 92% the same shape as the picture's. A
+  suffix that isn't those letters (French, Spanish: below 70%) keeps its picture's.
 - **LAP** (TOUR, VUELTA) comes from the race files of that language.
 - **The clock's digits, ":" and "."** are the game's `tt_d_number_3d_*` pictures (64 texels, the same in every language).
 - "+" and "-" are drawn by us with the digits' lean, through the same code; the lap's "/" in the clock digits' style.
@@ -170,7 +173,7 @@ unit test `race_hud_letters_tests.cpp` checks it on a made-up letter.
 
 ## How it draws
 
-- `race_hud_letters.part.h`: the shapes.
+- `race_hud_letters.part.h`: the shapes. `hud_typeface.h`: our own letters, drawn by hand; `race_hud_type.part.h`: set in lines, and as cells of the text font.
 
 - `race_hud_paint.part.h`: the painting. The finish, on those shapes.
 - `small_hud.part.h`: which pieces, where, and how they hang on the game's panes.

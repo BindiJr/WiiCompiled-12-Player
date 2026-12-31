@@ -10,7 +10,9 @@
 #include <vector>
 
 namespace {
+#include "hud_typeface.h"
 #include "race_hud_letters.part.h"
+#include "race_hud_type.part.h"
 #include "race_hud_paint.part.h"
 
 void Require(bool condition, const char* message) {
@@ -159,6 +161,36 @@ void TestClockDigitsKeepTheirCell() {
     Require(lapOne.inkW * 3 < lapEight.inkW * 2, "a lap's 1 is only as wide as its bar");
     Require(slash.inkW > lapOne.inkW && slash.inkW < 2 * lapEight.inkW, "the slash leans, no wider than the digits allow");
 }
+
+void TestOurLetters() {
+    for (int c = 0x20; c < 0x7F; ++c) {
+        const hud_typeface::Glyph* g = TypeOf(static_cast<char>(c));
+        if (g == nullptr || g->count == 0) continue;
+        for (const Loop& l : LinesOf(*g)) Require(l.size() >= 3 && std::fabs(Area(l)) > 100.0f, "every line of a letter closes round something");
+    }
+    Require(Typeset("e", 0.02f).holes.size() == 1 && Typeset("8", 0.02f).holes.size() == 2 && Typeset("i", 0.02f).out.size() == 2, "holes and dots are kept apart");
+    Require(Typeset("\x7f", 0.0f).out.empty(), "a letter we don't have is none");
+    // The game's "th", wider apart than the typeface sets it: ours is as tall, as wide, and its two letters don't touch.
+    const Letters game = Moved(Typeset("th", 0.05f, 0.12f), {700.0f, 300.0f}, 0.2f);
+    float like = 0;
+    const Letters ours = SuffixOver(game, 9, like);
+    const Bounds a = BoundsOf(game), b = BoundsOf(ours);
+    Require(like > 0.85f && ours.out.size() == 2 && ours.holes.empty(), "it is taken for ours");
+    Require(std::fabs(a.x0 - b.x0) < 2 && std::fabs(a.x1 - b.x1) < 2 && std::fabs(a.y0 - b.y0) < 2 && std::fabs(a.y1 - b.y1) < 2, "it stands where the game's does");
+    Bounds t, h;
+    t.Take(ours.out[0]), h.Take(ours.out[1]);
+    Require(h.x0 - t.x1 > 4.0f, "there is a black line between its letters");
+    Letters other = Typeset("o", 0.05f); // (another language's)
+    Require(SuffixOver(other, 9, like).out.size() == 1 && like < kSuffixLike, "another language keeps its own");
+    // A cell of the text font: white inside, black round it, clear at its corners.
+    const CellArt m = CellOf('M', 33.0f, 2.0f);
+    const auto at = [&](float x, float y) { return size_t(y * 2) * size_t(m.w) + size_t(x * 2); };
+    Require(m.w >= 66 && m.h >= 102 && m.cover[0] == 0 && m.light[at(6, 30)] > 250 && m.cover[at(6, 30)] > 250, "its stem is white");
+    Require(m.cover[at(2.5f, 30)] > 200 && m.light[at(2.5f, 30)] < 40 && m.cover[at(16, 48)] == 0, "and has a black outline");
+    const CellArt g = CellOf('g', 25.0f, 2.0f);
+    Require(std::all_of(g.cover.begin() + 98 * g.w, g.cover.end(), [](uint8_t v) { return v == 0; }), "a tail stays clear of the line under a name");
+    Require(CellOf(' ', 10.0f, 2.0f).w == 0, "a space has nothing to draw");
+}
 } // namespace
 
 int main() {
@@ -167,6 +199,7 @@ int main() {
         TestTidy();
         TestOutlineIsSharp();
         TestClockDigitsKeepTheirCell();
+        TestOurLetters();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "race_hud_letters_tests: %s\n", e.what());
         return 1;

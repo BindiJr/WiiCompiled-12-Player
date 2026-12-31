@@ -17,6 +17,7 @@
 //     changes when the game's does, in the language the game shows.
 //   - Where: the control's root pane is moved for its own draw and put back after it.
 // F10 > Players > "Race HUD": New or Original, from the next race. MKW_SMALL_HUD=0 or 1 wins for a run.
+#include "hud_typeface.h" // our own letters
 bool EightPlayerSettingNewRaceHud(); // split_screen_experiment.cpp: [eight_player] new_race_hud
 extern "C" void GX__SetProjection_8017301c(uint32_t matrix, uint32_t type);
 extern "C" void GX__SetProjectionv_80173080(uint32_t vector);
@@ -25,6 +26,7 @@ namespace {
 namespace small_hud {
 using twist_coins::Bytes;
 #include "race_hud_letters.part.h"
+#include "race_hud_type.part.h"
 #include "race_hud_paint.part.h"
 
 bool Wanted() {
@@ -220,10 +222,13 @@ bool LoadPlaces(uint32_t position) {
         std::array<std::optional<Picture>, kPlaces> picture;
         for (uint32_t n = 1; n <= kPlaces; ++n)
             if (!(picture[n - 1] = Decode(ReadArt(lang.letter, lang.split, n)))) return false; // (their light edge is white all round)
+        std::array<float, kPlaces> like{}; // (English: our own letters over the picture's)
         InParallel(kPlaces, [&](size_t i) {
             // ("st" is as dark as its 1's side; the French "er" has a hole that only the outline tells from its shading.)
             g_place[i].tail = FitTail(Trace(*picture[i], i == 0 && lang.one == kTt ? Lettering::kEdged : Lettering::kOutlined), g_place[i].number.high);
+            if (lang.one == kTt) g_place[i].tail = SuffixOver(g_place[i].tail, static_cast<int>(i) + 1, like[i]);
         });
+        RT_LOGF("eight-view", "race hud: suffixes %.2f %.2f %.2f %.2f like the pictures'%c", like[0], like[1], like[2], like[3], 10);
         for (const PlaceArt& p : g_place)
             if (p.tail.out.empty()) return false;
         g_placeKeys = keys, g_letter = lang.letter;
