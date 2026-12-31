@@ -5,6 +5,9 @@
 // save, let <steps> steps run as usual, go back, run them with wrong inputs (a wrong guess), go back again, run them with
 // the right inputs and no drawing, and compare every byte with what really happened. Then the real memory is put back, or with "stay" the race carries on
 // from the rerun. With "fast" it saves and goes back the way a real rollback would, and times that.
+uint32_t EightViewFinishedPads(); // eight_view/race_input.part.h
+void EightViewSetFinishedPads(uint32_t mask);
+
 namespace {
 
 constexpr size_t kRollPage = 4096;
@@ -13,10 +16,12 @@ constexpr size_t kRollPage = 4096;
 struct OutsideState {
     uint32_t seedCount = 0; // the next time-seeded generator's seed (MKW_RACE_DETERMINISTIC)
     std::vector<TracedRandom> randoms;
-    static OutsideState Now() { return {s_seedCount, TracedRandoms()}; }
+    uint32_t finishedPads = 0; // players 5-12 past the line: the CPU drives them
+    static OutsideState Now() { return {s_seedCount, TracedRandoms(), EightViewFinishedPads()}; }
     void PutBack() const {
         s_seedCount = seedCount;
         TracedRandoms() = randoms;
+        EightViewSetFinishedPads(finishedPads);
     }
 };
 
@@ -25,6 +30,7 @@ struct OutsideState {
 // that update again; here each step gets what it had. The CPU drivers' holders are the step's own work: not touched.
 struct PadState {
     std::vector<uint8_t> bytes;
+    std::vector<std::pair<uint32_t, uint32_t>> parts; // address and size: a player who finishes drops out of the list
     template <typename F>
     static void Each(F&& f) {
         const mkw::input::Manager input = mkw::input::Manager::Get();
@@ -50,19 +56,19 @@ struct PadState {
     }
     void Take() {
         bytes.clear();
+        parts.clear();
         Each([this](uint32_t a, uint32_t n) {
             const uint8_t* m = Memory::GetPointer(a, n);
             bytes.insert(bytes.end(), m, m + n);
+            parts.emplace_back(a, n);
         });
     }
     void PutBack() const {
         size_t at = 0;
-        Each([this, &at](uint32_t a, uint32_t n) {
-            if (at + n <= bytes.size()) {
-                std::memcpy(Memory::GetPointer(a, n), bytes.data() + at, n);
-            }
+        for (const auto& [a, n] : parts) {
+            std::memcpy(Memory::GetPointer(a, n), bytes.data() + at, n);
             at += n;
-        });
+        }
     }
 };
 

@@ -113,6 +113,20 @@ extern "C" void RaceinfoPlayer_EndRace_805347f4(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x805347F4, RaceinfoPlayer_EndRace_805347f4, "RaceinfoPlayer_EndRace_805347f4");
 
+// Which of players 5-12's pads are past the line, a bit each: going back in time takes it back (race_rollback.part.h).
+uint32_t EightViewFinishedPads() {
+    uint32_t mask = 0;
+    for (size_t i = 0; i < g_extraPads.size(); ++i) {
+        mask |= g_extraPads[i].finished ? 1u << i : 0u;
+    }
+    return mask;
+}
+void EightViewSetFinishedPads(uint32_t mask) {
+    for (size_t i = 0; i < g_extraPads.size(); ++i) {
+        g_extraPads[i].finished = (mask >> i & 1u) != 0;
+    }
+}
+
 void EightViewPicksApplyDrift(CpuContext* ctx, uint32_t holder, uint32_t slot); // eight_view_picks.cpp
 namespace SimpleControls { // input/simple_controls.h
 void SetPortRacer(uint32_t port, uint32_t racer, bool simple, bool bike);

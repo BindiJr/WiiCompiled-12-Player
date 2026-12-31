@@ -10,7 +10,7 @@ again before the next picture. This is about that part, on one PC. There is no n
 | --- | --- |
 | The same inputs give the same race | yes, on one PC (doc 29) |
 | Go back a few steps and run them again, exactly | **yes**: section 3 |
-| Fast enough to fit in a frame | **yes on this PC**: 7 steps back in 3.9 ms of a 16.7 ms frame (section 4) |
+| Fast enough to fit in a frame | **yes on this PC**: 7 steps back in 3.6 ms of a 16.7 ms frame (section 4) |
 | Nothing left over from a wrong guess | the race: yes. Sounds, effects, the race's statistics: not handled (section 5) |
 | Two different PCs get the same race | **never tested** |
 | Guessing inputs, sending them, connecting | not started |
@@ -35,7 +35,20 @@ and compares every tick: places, progress, inputs, positions, random numbers.
   **players 5-12's controller objects**, which are ours and not in the manager. Without them a held button counts as
   newly pressed after going back. (A real rollback would run the controller update again instead.)
 
-RESULTS_TABLE
+- **Which of players 5-12 have finished** (`g_extraPads[].finished`). Found by a full race: 3 of 1,960 rollbacks came out
+  wrong, each with a player crossing the line inside it. Fixed, and the race below ran after the fix.
+
+All with 12 scripted human racers, going back 7 steps, wrong guess first, carrying on from the rerun:
+
+| Race | Rollbacks right | Against the same race without rollbacks |
+| --- | --- | --- |
+| Mushroom Gorge, 26 s, every 10 steps | 160 of 160 | every kart identical |
+| Moonview Highway (traffic), 33 s | 200 of 200 | every kart identical |
+| Coin Runners (slow save), 25 s | 40 of 40 | every kart identical |
+| Balloon Battle, 25 s | 150 of 150 | every kart identical |
+| **Luigi Circuit, whole race with finishes, 12,081 ticks** | **1,150 of 1,150** | every kart, place and finish identical |
+
+Every wrong guess was noticed. Each was the same kind of guess (everyone lets go).
 
 What still differs is outside the race. `80864D50` picks which voice line a character says. `8084CCAC` and `8053D844` are not
 draws at all: those generators are long gone and their memory was used again (the values are stick positions and a
@@ -47,17 +60,19 @@ could matter some day even though no race parted here.
 
 `fast` saves and goes back the way real rollback would. At race start all of the game's memory becomes read-only
 (`GuestFlat::TrackWrites`); the first write to each 4 KB page keeps a copy and opens it. After that a save copies only
-those pages: about 1,800 (7 MB). 12 racers, 12 screens, the user's PC, other test games running beside it:
+those pages: about 1,800 (7 MB). 12 racers, 12 screens, the user's PC, nothing else running:
 
 | | median | 95% under | longest |
 | --- | --- | --- | --- |
-| Saving one step (every step, always) | 0.52 ms | 1.25 | 2.3 |
-| Going back | 0.35 ms | 0.55 | 0.75 |
-| Running one step again | 0.27 ms | 0.75 | 1.3 |
-| **All of a 7-step rollback** (back, then each step saved and run) | **3.9 ms** | 4.9 | 5.6 |
+| Saving one step (every step, always) | 0.29 ms | 0.94 | 3.5 |
+| Going back | 0.34 ms | 0.40 | 0.46 |
+| **All of a 7-step rollback** (back, then each step saved and run) | **3.6 ms** | 4.1 | 4.8 |
 
-The tracking sees only the translated game's writes. Our own code writes another way: 4 pages were missed in the first
-5 seconds of a race (thread and system data), none after. The test finds and adds them; real use needs them added up front.
+Running a step again is about 0.3 ms of that (0.75 at the 95% mark). With a second game beside it, Moonview took 5.2 ms
+(9.1 at 95%). Not measured: how much of the frame is left with 1 or 2 screens, or a slower PC.
+
+The tracking sees only the translated game's writes. Our own code writes another way: 3 or 4 pages were missed in the first
+5 seconds of a race (mostly system data), and one more later in two of the races. The test finds and adds them; real use needs them added up front.
 
 ## 5. Next, in this order
 
