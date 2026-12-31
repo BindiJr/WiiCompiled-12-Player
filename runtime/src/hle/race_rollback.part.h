@@ -52,6 +52,20 @@ std::vector<std::pair<uint32_t, uint32_t>>& MenuMemory() {
     return ranges;
 }
 
+// Sorted, and neighbours (a block's head apart at most) made one.
+void JoinRanges(std::vector<std::pair<uint32_t, uint32_t>>& ranges, uint32_t gap) {
+    std::sort(ranges.begin(), ranges.end());
+    std::vector<std::pair<uint32_t, uint32_t>> joined;
+    for (const auto& r : ranges) {
+        if (!joined.empty() && r.first <= joined.back().second + gap) {
+            joined.back().second = std::max(joined.back().second, r.second);
+        } else {
+            joined.push_back(r);
+        }
+    }
+    ranges = std::move(joined);
+}
+
 // What a rollback leaves in the present: OS low memory and the threads, and all of the sound library's memory (section 5).
 std::vector<std::pair<uint32_t, uint32_t>> PresentRanges() {
     std::vector<std::pair<uint32_t, uint32_t>> out = ExcludedRanges(1);
@@ -141,6 +155,8 @@ struct RollbackProbe {
     uint32_t every = 60;
     bool stay = false;
     bool fast = false;
+    bool watch = false; // says which menu and HUD memory a step or going back changes (it should be none)
+    bool cameras = true; // the cameras are rerun too ("nocam" leaves them out)
     bool late = false; // the wrong guess is really played (drawn, heard, seen by the HUD), and put right <steps> steps later
     bool rightOnly = false; // "same": no wrong guess: the rerun must then need no new sound at all
     bool oldSound = false; // the sounds go back too (what happened before they were handled)
@@ -169,6 +185,8 @@ RollbackProbe& Probe() {
             x->every = std::max(every, x->steps + 1);
             x->stay = std::strstr(text, "stay") != nullptr;
             x->fast = x->steps != 0 && std::strstr(text, "fast") != nullptr;
+            x->watch = std::strstr(text, "watch") != nullptr;
+            x->cameras = std::strstr(text, "nocam") == nullptr;
             x->late = std::strstr(text, "late") != nullptr;
             x->rightOnly = std::strstr(text, "same") != nullptr;
             x->checkSounds = std::strstr(text, "links") != nullptr;
@@ -309,7 +327,8 @@ struct StepSave {
     // Pages first written after this save go back to what they were before that write.
     void PutBack(uint32_t step) const {
         const GuestFlat::WrittenPages& w = GuestFlat::TrackedWrites();
-        const auto excluded = PresentRanges();
+        auto excluded = PresentRanges();
+        JoinRanges(excluded, 0);
         for (size_t i = 0; i < w.pages.size(); ++i) {
             const uint8_t* from = i < pages ? data.data() + i * kRollPage : w.before.data() + i * kRollPage;
             const uint32_t a = w.pages[i], b = a + static_cast<uint32_t>(kRollPage);
@@ -320,16 +339,10 @@ struct StepSave {
             GxGuestWrite::NotifyWrite(a, kRollPage); // the drawing's caches: this changed
             uint32_t cur = a;
             while (cur < b) {
-                uint32_t stop = b;
-                bool skip = false;
-                for (const auto& [ea, eb] : excluded) {
-                    if (cur >= ea && cur < eb) {
-                        skip = true;
-                        stop = std::min(stop, eb);
-                    } else if (ea > cur && ea < stop) {
-                        stop = ea;
-                    }
-                }
+                // The first range that ends after `cur`: we are in it, or it is the next one.
+                const auto r = std::partition_point(excluded.begin(), excluded.end(), [cur](const auto& e) { return e.second <= cur; });
+                const bool skip = r != excluded.end() && r->first <= cur;
+                const uint32_t stop = r == excluded.end() ? b : std::min(b, skip ? r->second : r->first);
                 if (!skip) {
                     std::memcpy(to + (cur - a), from + (cur - a), stop - cur);
                 }
@@ -347,6 +360,10 @@ struct StepSave {
 // update (2: the rest of RaceScene::OnCalc) and elsewhere (4: drawing, sound, controllers). Writes <file>: lines
 // "<g|h> <kinds, added up> <address> <words>", for the game's memory (g) by address and our program's data section (h) by
 // offset from its start; "p <id> <address> 0" lines are the section's pages.
+void CheckMenuMemory();
+template <typename F> void EachSceneBlock(F&& f);
+uint32_t LastTaken();
+
 struct Audit {
     std::string path;
     std::vector<uint32_t> pages;
@@ -436,6 +453,36 @@ struct Audit {
     }
 };
 
+// "watch": the menus' and HUD's memory must be the same before and after a step, and before and after going back.
+struct MenuWatch {
+    std::vector<uint8_t> before;
+    uint32_t said = 0;
+    template <typename F> static void Each(F&& f) {
+        for (const auto& [from, to] : MenuMemory()) {
+            f(from, Memory::GetPointer(from, to - from), static_cast<size_t>(to - from));
+        }
+    }
+    void Start() {
+        before.clear();
+        Each([&](uint32_t, const uint8_t* now, size_t size) { before.insert(before.end(), now, now + size); });
+    }
+    void Compare(const char* what, uint32_t step) {
+        size_t at = 0;
+        Each([&](uint32_t from, const uint8_t* now, size_t size) {
+            for (size_t w = 0; said < 400 && w + 4 <= size && std::memcmp(before.data() + at, now, size) != 0; w += 4) {
+                if (std::memcmp(before.data() + at + w, now + w, 4) != 0) {
+                    uint32_t was = 0;
+                    std::memcpy(&was, before.data() + at + w, 4);
+                    RT_LOGF("rollback", "watch: %s of step %u changed %08X: %08X to %08X%c", what, step, from + static_cast<uint32_t>(w),
+                            __builtin_bswap32(was), Memory::Read32(from + static_cast<uint32_t>(w)), 10);
+                    ++said;
+                }
+            }
+            at += size;
+        });
+    }
+};
+
 Audit& TheAudit() {
     static Audit& audit = *new Audit;
     return audit;
@@ -494,6 +541,7 @@ void FastRollbackStep(CpuContext* ctx, Step&& step) {
         GuestFlat::TrackWrites(Memory::kMem1CachedBase, Memory::kMem1Size);
         GuestFlat::TrackWrites(Memory::kMem2CachedBase, Memory::kMem2Size);
         f.tracking = true;
+        CheckMenuMemory();
         RT_LOGF("rollback", "write tracking on in %lld us%c", static_cast<long long>(UsSince(t)), 10);
     }
     // Now and then (it costs far more than the rollback): did anything change that the tracking did not see?
@@ -565,7 +613,14 @@ void FastRollbackStep(CpuContext* ctx, Step&& step) {
         sound.rerun = rerun;
         sound.inStep = true;
         if (sound.on) SoundsBeforeStep();
+        static MenuWatch& watch = *new MenuWatch;
+        if (p.watch) watch.Start();
+        const uint32_t taken = LastTaken();
         step();
+        if (static uint32_t s_said = 0; taken != LastTaken() && ++s_said <= 10) {
+            RT_LOGF("rollback", "A STEP TOOK MEMORY from the scene's heaps (step %u): going back leaks it%c", number, 10);
+        }
+        if (p.watch) watch.Compare(rerun ? "a rerun" : "the real run", number);
         if (sound.on) SoundsAfterStep();
         sound.inStep = sound.rerun = false;
         if (p.checkSounds) CheckHandles(rerun ? "a rerun" : "the real run");
@@ -608,6 +663,10 @@ void FastRollbackStep(CpuContext* ctx, Step&& step) {
             *ctx = before;
             run(first + k, true);
             hashes[slot] = WholeHash();
+            if (p.cameras && k + 1 < p.steps) { // CameraLink::UpdateAllCameras (USA): GameScene::calc runs it after every step, for the last one too
+                ctx->gpr[12] = ctx->ctr = 0x80596AB8u;
+                InvokeIndirectCpu(0x80596AB8u, ctx);
+            }
         }
         if (sound.on) {
             *ctx = after;
@@ -634,6 +693,9 @@ void FastRollbackStep(CpuContext* ctx, Step&& step) {
     if (f.rounds % 10 == 0) {
         RT_LOGF("rollback", "%u of %u rounds the same; %u wrong guesses noticed; %zu pages%c", f.same, f.rounds, f.guessesSeen,
                 GuestFlat::TrackedWrites().pages.size(), 10);
+        uint32_t blocks = 0, bytes = 0;
+        EachSceneBlock([&](uint32_t, uint32_t size) { ++blocks, bytes += size; });
+        RT_LOGF("rollback", "the scene's heaps: %u blocks, %u bytes used%c", blocks, bytes, 10);
         LogSounds();
         LogTimes("saving a step", f.saveUs);
         LogTimes("going back", f.backUs);
@@ -748,7 +810,104 @@ void RollbackStep(CpuContext* ctx, Step&& step) {
     }
 }
 
+// The scene's heaps (USA addresses, a probe). "EXPH": +0x3C the first free block, +0x40 the last, +0x44 the first used
+// one, +0x48 the last. A block's head: +0 "UD" or "FR", +4 its size, +8 the one before, +12 the next; its data at +16.
+template <typename F>
+void EachSceneHeap(F&& f) {
+    const uint32_t system = Memory::Read32(0x80381C48u);
+    const uint32_t scenes = mkw::IsGuestPointer(system) ? Memory::Read32(system + 84) : 0;
+    const uint32_t scene = mkw::IsGuestPointer(scenes) ? Memory::Read32(scenes + 12) : 0;
+    for (uint32_t i = 0; i < 3 && mkw::IsGuestPointer(scene); ++i) {
+        const uint32_t egg = Memory::Read32(scene + 3216 + i * 4);
+        const uint32_t heap = mkw::IsGuestPointer(egg) ? Memory::Read32(egg + 16) : 0;
+        if (!mkw::IsGuestPointer(heap) || Memory::Read32(heap) != 0x45585048u) { // "EXPH": +0x44 its first used block
+            continue;
+        }
+        f(heap);
+    }
+}
+
+// Their used blocks: f(the block's head, its data's size).
+template <typename F>
+void EachSceneBlock(F&& f) {
+    EachSceneHeap([&](uint32_t heap) {
+        for (uint32_t b = Memory::Read32(heap + 0x44); mkw::IsGuestPointer(b) && Memory::Read16(b) == 0x5544u; b = Memory::Read32(b + 12)) {
+            f(b, Memory::Read32(b + 4));
+        }
+    });
+}
+
+// What the heaps know of who has what. A piece the HUD takes in the middle of a race stays, so the heap must not forget
+// it either: undone, it would give the same memory to the next one. (No race step takes memory from these heaps.)
+void KeepHeapBooks(std::vector<std::pair<uint32_t, uint32_t>>& out) {
+    EachSceneHeap([&](uint32_t heap) {
+        out.emplace_back(heap, heap + 0x54);
+        for (uint32_t b = Memory::Read32(heap + 0x3C); mkw::IsGuestPointer(b) && Memory::Read16(b) == 0x4652u; b = Memory::Read32(b + 12)) {
+            out.emplace_back(b, b + 16);
+        }
+    });
+}
+uint32_t LastTaken() { // changes with every block taken or given back
+    uint32_t sum = 0;
+    EachSceneHeap([&](uint32_t heap) {
+        for (uint32_t at = 0x3C; at <= 0x48; at += 4) {
+            sum = sum * 31 + Memory::Read32(heap + at);
+        }
+    });
+    return sum;
+}
+
+// As the race starts: is a piece of the layouts (its first words are of nw4r::lyt's classes) outside what stays in the
+// present? One that is would be half undone: its list of children or animations may then never end (a frozen game).
+void CheckMenuMemory() {
+    const auto piece = [](uint32_t v) { return v >= 0x8026F300u && v < 0x8026F600u; };
+    auto& menu = MenuMemory(); // (the kept pieces came one by one: neighbours, a block's head apart, become one stretch)
+    std::sort(menu.begin(), menu.end());
+    JoinRanges(menu, 63);
+    KeepHeapBooks(menu);
+    const auto& kept = menu;
+    uint32_t inside = 0, outside = 0;
+    std::map<uint32_t, uint32_t> kinds;
+    EachSceneBlock([&](uint32_t b, uint32_t size) {
+        const uint32_t v = size >= 4 ? Memory::Read32(b + 16) : 0;
+        if (!piece(v)) {
+            return;
+        }
+        ++kinds[v];
+        const bool in = std::any_of(kept.begin(), kept.end(), [&](const auto& r) { return b + 16 >= r.first && b + 16 + size <= r.second; });
+        ++(in ? inside : outside);
+        if (!in && outside <= 20) {
+            RT_LOGF("rollback", "NOT KEPT: a layout piece at %08X, %u bytes, class %08X%c", b + 16, size, v, 10);
+        }
+    });
+    RT_LOGF("rollback", "layout pieces: %u stay in the present, %u don't; %zu classes%c", inside, outside, kinds.size(), 10);
+}
+
 } // namespace
+
+void RollbackKeep(uint32_t address, uint32_t size) {
+    if (Probe().steps != 0 && mkw::IsGuestPointer(address)) {
+        const mkw::Raceinfo info = mkw::Raceinfo::Get();
+        const int32_t stage = info ? static_cast<int32_t>(info.RaceStage().Get()) : -1;
+        for (const auto& [from, to] : MenuMemory()) {
+            if (address < to && from < address + size) {
+                RT_LOGF("rollback", "GIVEN TWICE: %08X, %u bytes, stage %d, is in %08X-%08X%c", address, size, stage, from, to, 10);
+            }
+        }
+        if (stage >= 1) {
+            RT_LOGF("rollback", "a HUD piece made in the race: %08X, %u bytes, %s a step%c", address, size, Sounds().inStep ? "in" : "between", 10);
+        }
+        MenuMemory().emplace_back(address, address + size);
+        if (Memory::Read16(address - 16) == 0x5544u) { // its head, and the one before it, which now points at it
+            MenuMemory().emplace_back(address - 16, address);
+            if (const uint32_t last = Memory::Read32(address - 8); mkw::IsGuestPointer(last)) {
+                MenuMemory().emplace_back(last, last + 16);
+            }
+        }
+        KeepHeapBooks(MenuMemory());
+        JoinRanges(MenuMemory(), 0);
+    }
+}
 
 // Around SectionMgr::LoadSection (dynamic_aspect.cpp): the blocks it takes from the scene's heaps (USA addresses, a probe).
 void RollbackSectionLoad(bool done) {
@@ -761,24 +920,13 @@ void RollbackSectionLoad(bool done) {
         s_before.clear();
         MenuMemory().clear();
     }
-    const uint32_t system = Memory::Read32(0x80381C48u);
-    const uint32_t scenes = mkw::IsGuestPointer(system) ? Memory::Read32(system + 84) : 0;
-    const uint32_t scene = mkw::IsGuestPointer(scenes) ? Memory::Read32(scenes + 12) : 0;
-    for (uint32_t i = 0; i < 3 && mkw::IsGuestPointer(scene); ++i) {
-        const uint32_t egg = Memory::Read32(scene + 3216 + i * 4);
-        const uint32_t heap = mkw::IsGuestPointer(egg) ? Memory::Read32(egg + 16) : 0;
-        if (!mkw::IsGuestPointer(heap) || Memory::Read32(heap) != 0x45585048u) { // "EXPH": +0x44 its first used block
-            continue;
+    EachSceneBlock([&](uint32_t b, uint32_t size) {
+        if (!done) {
+            s_before.insert(b);
+        } else if (s_before.count(b) == 0) {
+            fresh[b] = b + 16 + size;
         }
-        // MEMiExpHeapMBlockHead: +0 "UD", +4 its size, +12 the next one; the data follows at +16.
-        for (uint32_t b = Memory::Read32(heap + 0x44); mkw::IsGuestPointer(b) && Memory::Read16(b) == 0x5544u; b = Memory::Read32(b + 12)) {
-            if (!done) {
-                s_before.insert(b);
-            } else if (s_before.count(b) == 0) {
-                fresh[b] = b + 16 + Memory::Read32(b + 4);
-            }
-        }
-    }
+    });
     for (const auto& [from, to] : fresh) {
         if (!MenuMemory().empty() && from >= MenuMemory().back().second && from - MenuMemory().back().second < 64) {
             MenuMemory().back().second = to;

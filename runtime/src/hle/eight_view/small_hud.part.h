@@ -286,7 +286,10 @@ bool TakeArena(CpuContext* ctx, uint32_t bytes, uint32_t& arena) {
     const bool open = IsGuestPointer(heap) && (Memory::Read16(heap + 28) & 1u) == 0;
     const uint32_t room = open ? twist_coins::HeapCall(ctx, heap, 36, 4) : 0u;
     if (room > bytes * 3) arena = twist_coins::HeapAlloc(ctx, heap, bytes, 32);
-    if (IsGuestPointer(arena)) return true;
+    if (IsGuestPointer(arena)) {
+        RollbackKeep(arena, bytes);
+        return true;
+    }
     RT_LOGF("eight-view", "race hud: no memory for its pictures (heap %08X %s, %u free, %u wanted): the game's own HUD%c", heap, open ? "open" : "locked", room, bytes, 10);
     return false;
 }

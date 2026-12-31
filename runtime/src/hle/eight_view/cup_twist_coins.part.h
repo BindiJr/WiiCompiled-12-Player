@@ -542,6 +542,7 @@ uint32_t LytAlloc(CpuContext* ctx, uint32_t size) {
     MKW_GUEST_FUNC(80199B98)(ctx); // MEM::AllocFromAllocator
     const uint32_t p = ctx->gpr[3];
     *ctx = saved;
+    RollbackKeep(p, size);
     return IsGuestPointer(p) ? p : 0u;
 }
 void Copy(uint32_t to, uint32_t from, uint32_t n) {

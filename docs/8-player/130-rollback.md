@@ -106,12 +106,64 @@ rollbacks) nearly all are one sound, 416, an item's own.
 Not covered: nobody has **listened** (the test games are silent); a sound that a wrong guess stopped starts from its
 beginning or not at all; the addresses are the USA version's; effects go back with the race but were not looked at.
 
-## 6. Next, in this order
+## 6. The start, the finish, pausing and the HUD
+
+**Real guesses** (`late`, with `-Fast`). The test now does what an online game would: for the last 7 steps before each rollback
+every player's buttons are guessed (what they last pressed), and that is really played, drawn and heard. Then the race goes
+back and reruns those steps with the right buttons. A race's buttons are recorded first (`MKW_RACE_RECORD`) and played back
+(`MKW_RACE_PLAY`) in both runs: scripted drivers steer by what they see, so they would react to the guess. The race may
+differ from the plain one only while a guess plays (6 ticks at most here), never after its correction.
+
+**Where it goes back.** From the countdown until 7 steps after the race has ended for everyone. Not in the flyover: its end
+comes from outside the race steps. Not in the results: they add up points and write files.
+
+**The menus and the HUD stay in the present.** Their update runs between steps, and no step writes in their memory (`watch` says
+so if one does). Undone, the results page added up the points and wrote the statistics twice. What stays:
+
+- everything `SectionMgr::LoadSection` takes from the scene's heaps;
+- our own pieces, made later (`RollbackKeep`, from `LytAlloc` and `TakeArena`). Half undone, a list of animations never ended
+  and the game froze;
+- the heaps' own books. A coin counter's stack is first made in the middle of a race; with the books undone the heap gave the
+  same memory to the next piece, and the game crashed two laps later.
+
+The log says so if a layout piece is left out (`NOT KEPT`), memory is given twice (`GIVEN TWICE`) or a step takes memory from
+these heaps (`A STEP TOOK MEMORY`). None of them came up in the last runs.
+
+**The cameras are rerun** after every rerun step but the last (`CameraLink::UpdateAllCameras`; `nocam` leaves them out): they
+follow the karts from outside the step, so without it every picture lagged behind.
+
+| Check (12 players, real guesses, a rollback of 7 steps every 10) | Result |
+| --- | --- |
+| Whole race, Luigi Circuit, countdown to finish | 1,182 rollbacks; differs only while a guess plays; the last tick is the same |
+| Its statistics file (1,300 lines) | identical but for the clock time; the race's end and its results written once |
+| A pause in the middle (pad 5 presses Start, the menu closes again) | the menu opens and closes, the race goes on as in the plain one |
+| Balloon Battle, about 1,150 ticks | differs only while a guess plays |
+| Pictures, two sets of 10 steps | first set: 0.4-0.6% of the pixels differ. Second: 1.7-6.3%, most of it one screen where the guess missed a mushroom, the rest item boxes and drivers |
+| Time | a whole rollback 5.0 ms median, 8.5 at 95%, longest 28.5, with another game beside it; not timed alone |
+
+Not covered: what the HUD showed because of a wrong guess (a place, a hit, a finish) isn't taken back, it shows the right thing
+when it next looks; two PCs; nobody has listened; more than one course and one battle with real guesses.
+
+## 7. What Nintendo's online mode does
+
+Read from the translated game (USA addresses).
+
+| Moment | Nintendo | For us |
+| --- | --- | --- |
+| Start | `Raceinfo::Update` (8052E66C) holds the countdown until its flag +46 is set. `PacketMgr::UpdateAsRacer` (8064FCC8) sets it once everyone is connected and a start timer has run out; each console takes the smallest timer of all | set the same flag when every PC is ready; rollback begins at the countdown |
+| Pause | the online HUD pages have no pause page (`GetPausePageId` is -1; 24 in a normal VS race) | no pausing online |
+| Falling behind | `ProcessLagFrames` (80650678): a console more than one frame behind another asks the scene for a catch-up (+9529) and counts 2 frames on | the same, or slow the one ahead a little |
+| Finish | `GMDataOnlineVS::CanRaceEnd` (8053A4D4): over when at most one connected racer hasn't finished | end only on steps nobody can undo any more, then results |
+| Someone leaves | `SetPlayerDisconnected` (8052F23C) only marks them; the race's own update takes them out | send it as an input of one agreed step, so every PC does it on the same one |
+
+Not read: the end-of-race countdown and waiting pages, and the item messages (their karts are not in step with each other, so
+items need agreeing on; ours are, so they don't).
+
+## 8. Next, in this order
 
 1. **Two PCs.** Record a race here, play it back on another PC, compare. Mark is away until about January. If two PCs
    don't agree, nothing after this works. The Mac (doc 126) would be a harder second case: another processor.
 2. **Listen to it** in a real game with rollbacks on, and look at the effects.
-3. **The start, the finish and pausing.** The test only goes back between GO and the end of the race.
-4. **Input delay first.** Everyone sends inputs and the game waits a few frames: no going back needed, the same
+3. **Input delay first.** Everyone sends inputs and the game waits a few frames: no going back needed, the same
    connection code, and already playable with a good connection. Rollback then goes on top.
-5. Guessing (keep pressing what was pressed last), the connection itself, someone dropping out.
+4. Guessing over a real connection (the guess itself works, section 6), someone dropping out, and Nintendo's start flag (section 7).

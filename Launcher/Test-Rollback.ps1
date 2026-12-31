@@ -3,6 +3,7 @@
 # Runs the same 12-player race with scripted pads twice, side by side: once as it is, and once going back <Steps> steps
 # every <Every> steps, with wrong inputs first, then the right ones, and carrying on from the rerun. Then compares every
 # tick of the two races (places, inputs, positions, random numbers). -Fast saves and goes back as a real rollback would. -Timing runs the second one alone, for its times.
+# -More late: the guesses are really played and put right later; play back recorded inputs in both runs (doc 130 section 6).
 # -More same: no wrong guess first, so the rerun must need no new sound. -More oldsound: the sounds go back too (for comparison).
 param([Parameter(Mandatory = $true)][string]$ExeDir, [int]$Steps = 6, [int]$Every = 60, [string]$Course = '02', [int]$Players = 12,
     [int]$Ticks = 3000, [int]$Mode = 0, [int]$Seed = 7, [int]$RunTimeout = 200, [switch]$Timing, [switch]$Back, [switch]$Fast,
