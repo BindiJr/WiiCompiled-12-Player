@@ -7,6 +7,7 @@
 // right edge is mirrored (name_tag_fit.h). With up to four screens the tags are the game's own, whichever race HUD is on.
 // MKW_NAME_TAG_FIT=0: the game's own tags on every screen.
 #include "name_tag_fit.h"
+#include "name_letters.part.h" // the names' letters
 namespace {
 namespace name_tags {
 constexpr uint32_t kFootPane = 0x180, kRacer = 376, kViews = 380; // CtrlRaceNameBalloon; kViews: its screen's RaceBalloons
@@ -342,6 +343,7 @@ void NameTagBuilt(CpuContext* ctx, uint32_t balloon) {
     const uint32_t section = mkw::SectionMgr::Get().Section().Address();
     if (section != s_section || g_placed || Of(balloon) != nullptr) g_placed = false, g_controls.clear(), g_tags = {}, g_tally = {}, g_grid = Grid(), g_on = WantOn(), g_flat = g_on ? Flat() : 0.0f; // (a new race's page)
     s_section = section;
+    if (const uint32_t foot = Memory::Read32(balloon + kFootPane); IsGuestPointer(foot)) name_letters::Built(ctx, balloon, FindChildPane(foot, "chara_name"), section);
     if (!On() && !Counting()) return;
     Control c;
     c.ctrl = balloon;
@@ -405,6 +407,7 @@ void NameTagScaled(uint32_t balloon, float scale) {
 // Before any control draws.
 void NameTagBeforeDraw(CpuContext* ctx, uint32_t ctrl) {
     using namespace name_tags;
+    name_letters::BeforeDraw(ctrl);
     if (g_controls.empty() || !g_inRaceScene) return;
     const uint32_t pass = ctx->gpr[4];
     if (pass != g_pass) g_pass = pass, g_due = true;

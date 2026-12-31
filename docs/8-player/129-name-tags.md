@@ -16,7 +16,7 @@ coloured line to the kart, coins and portrait. The placing follows the game's to
 
 ## What ours does (5 or more players)
 
-With 1-4 players the tags are the game's own in every way, with either race HUD (the user's choice, Dec 30, 2026).
+With 1-4 players the tags are the game's own, with either race HUD (the user's choice, Dec 30, 2026), but for the letters (below).
 
 The placing is the game's too; a small screen only gets a smaller, flatter tag, and one of them. The rule is
 `name_tag_fit.h`, which knows nothing of the game; `name_tags.part.h` gives it the tags and sets the panes.
@@ -64,7 +64,18 @@ to name and showed a tag. "Cut" is the share of the tags shown that had more tha
 
 It takes 0.01 ms a frame.
 
+## The names' letters (every player count, with the new race HUD)
+
+The game's text font has capitals 27 dots tall, stretched at one player and shrunk by half at twelve. The names are drawn from
+our own typeface instead (`hud_typeface.h`, the same letters as the places' "th"), on a sheet made for the window's size as
+the tags are built: 2-5 ms and 0.4-1.3 MB at 1080 lines. `name_letters.part.h` points each letter of a name at it; nothing else in the
+game uses the sheet. Where each letter stands, its outline, colour, squeezing and fades are the game's. Measured on the
+game's own cells: capitals 26.5 dots, 0.5 dot heavier on each side than the typeface, a 3 dot outline, and g, j, p, q and y
+squeezed so their tails stay clear of the line. Accents, Japanese and the button and coin signs stay the game's.
+
 ## Switches
+
+- `MKW_NAME_LETTERS=0`: the names in the game's letters.
 
 - `MKW_NAME_TAG_FIT=0`: the game's own tags at every player count.
 - `MKW_TEST_NAME_TAG_COUNT=1`: a log line every 10 seconds of the race with the counts above. Works with the game's tags too.
