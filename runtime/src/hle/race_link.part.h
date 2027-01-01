@@ -1,9 +1,11 @@
 // Two games playing one race (docs/8-player/130-rollback.md section 8), part of race_determinism.cpp. Off unless
 // MKW_ROLLBACK_LINK is set: side=<0|1>,port=<ours>,peer=<theirs>[,own=1][,delay=<steps>][,guess=<steps>][,lag=<ms>]
-// [,jitter=<ms>][,loss=<percent>][,slow=0][,agree=1][,back=1][,trace=<file>] (both games on this PC). agree=1: each game has its own six
+// [,host=<the other PC's address; none: on this PC>][,jitter=<ms>][,loss=<percent>][,slow=0][,agree=1][,back=1]
+// [,part=<step>][,bend=1][,drop=1][,trace=<file>]. drop: two of this game's people leave before the first race. part: from that step on this game's race is another one (the test of LinkPart);
+// bend: this game's camera angles are off by the last bit, as another processor's could be. agree=1: each game has its own
 // players in the menus, and the race begins from what both agreed on (race_link_plan.h).
 //
-// Both games run the whole race; each drives half of the racers and sends their inputs. An input counts <delay> steps
+// Both games run the whole race; each drives its own players' racers and sends their inputs (CPUs drive the same in both). An input counts <delay> steps
 // after it was pressed, so with a fast enough connection it is there in time. Where it is not, the step runs with a guess
 // (that racer goes on holding what it held), at most <guess> steps past what is known; past that the game waits. When the
 // true input comes and is another, the race goes back to that step and runs again (race_rollback.part.h).
@@ -31,7 +33,8 @@ struct LinkOffer {
     uint32_t magic = kMagic, size = 0, session = 0;
     RaceLinkWord word;
     uint32_t seed1 = 0, seed2 = 0, count = 0; // game 1's count
-    std::array<char, 256> game{};             // GameName()
+    std::array<char, 256> game{};             // GameNameFor()
+    uint64_t files = 0;                       // race_link_files.h
     RaceLinkOffer offer;
 };
 
@@ -44,6 +47,15 @@ struct LinkTable {
     RaceLinkEnd end;
 };
 
+// Two races that have parted: the checksums of the first step that differs, by part (StateWords: the generator, each racer),
+// so both games can say where. Sent a few times.
+struct LinkParts {
+    static constexpr uint32_t kMagic = 0x50524B4Du;
+    uint32_t magic = kMagic, session = 0, race = 0, step = 0;
+    std::array<uint32_t, 13> sums{};
+    uint32_t coins = 0, stats = 0;
+};
+
 struct RaceLink {
     bool on = false;
     uint32_t side = 0, delay = 3, guess = 7, lag = 0, jitter = 0, loss = 0;
@@ -52,7 +64,8 @@ struct RaceLink {
     std::FILE* trace = nullptr;
 
     // before a race (agree=1)
-    bool agree = false, refused = false, testBack = false, testLeave = false;
+    uint32_t first = 6, humans = 12; // game 1's players are racers 1 to `first`, game 2's from there to `humans`
+    bool agree = false, tooMany = false, refused = false, otherFiles = false, testBack = false, testLeave = false, testDrop = false;
     RaceLinkMeeting meeting;                      // about the race to come
     LinkOffer offer, theirOffer, last;            // ours and theirs for it; our last word about the race before
     bool lastNeeded = false;                      // the other game isn't in that race yet
@@ -90,6 +103,12 @@ struct RaceLink {
     float ahead = 0;                       // steps we are ahead of the other game, averaged
     bool standing = false;                 // no race step in this frame (LinkHolds)
     bool holdOne = false;                  // stand still for a frame: the other game is behind
+    std::array<race_recorder::StateWords, 128> words; // what each step's checksum is made of
+    std::array<uint32_t, 128> coins{};
+    uint32_t partAt = 0;                   // the test: this game's race is made another from here on
+    bool bend = false, compared = false;
+    LinkParts parts, theirParts;
+    uint32_t partsSent = 0;
     uint32_t sinceSlow = 0, desyncs = 0, theirSettled = 0;
 
     // the line
@@ -104,7 +123,9 @@ struct RaceLink {
     std::array<uint32_t, 33> depth{};
     std::vector<int64_t> wholeUs;
 
-    bool Ours(uint32_t racer) const { return (racer >= mkw::kRacerCount / 2) == (side == 1); }
+    bool Of(uint32_t game, uint32_t racer) const { return racer < humans && (racer >= first) == (game == 1); }
+    bool Ours(uint32_t racer) const { return Of(side, racer); }
+    bool Theirs(uint32_t racer) const { return Of(1 - side, racer); }
 };
 
 bool s_linkOpen = false;
@@ -129,18 +150,25 @@ RaceLink& Link() {
         l->own = number("own=", 0) != 0;
         l->agree = number("agree=", 0) != 0;
         l->testBack = number("back=", 0) != 0;
+        l->testDrop = number("drop=", 0) != 0;
+        l->partAt = number("part=", 0);
+        l->bend = number("bend=", 0) != 0;
         l->random ^= l->side * 0x9E3779B9u;
         l->session = std::random_device{}() | 1u;
         if (const char* file = std::strstr(text, "trace="); file != nullptr) { // (the rest of the text)
             l->trace = std::fopen(file + 6, "w");
         }
-        l->on = race_link_socket::Open(static_cast<uint16_t>(number("port=", 0)), static_cast<uint16_t>(number("peer=", 0)));
+        std::string host;
+        if (const char* at = std::strstr(text, "host="); at != nullptr) {
+            host.assign(at + 5, std::strcspn(at + 5, ","));
+        }
+        l->on = race_link_socket::Open(static_cast<uint16_t>(number("port=", 0)), static_cast<uint16_t>(number("peer=", 0)), host.c_str());
         if (l->on && l->agree) {
             s_linkOpen = true;
             std::atexit(RaceLinkBye); // (a closed window skips these: PrepareForAuroraWindowClose)
         }
-        RT_LOGF("race-link", "%s: side %u, %u steps of delay, %u of guessing, our messages take %u+%u ms, %u%% lost%c",
-                l->on ? "on" : "CANNOT OPEN THE PORT", l->side, l->delay, l->guess, l->lag, l->jitter, l->loss, 10);
+        RT_LOGF("race-link", "%s (the other game: %s): side %u, %u steps of delay, %u of guessing, our messages take %u+%u ms, %u%% lost%c",
+                l->on ? "on" : "CANNOT OPEN THE PORT, or not a home network's address", host.empty() ? "on this PC" : host.c_str(), l->side, l->delay, l->guess, l->lag, l->jitter, l->loss, 10);
         return l;
     }();
     return link;
@@ -256,6 +284,19 @@ void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
         }
         return;
     }
+    if (LinkParts p; size == sizeof(p) && std::memcmp(bytes, &p.magic, sizeof(p.magic)) == 0) {
+        std::memcpy(&p, bytes, sizeof(p));
+        if (LinkHeard(l, p.session) && p.race == l.race) {
+            l.theirParts = p;
+        }
+        return;
+    }
+    if (size >= 4 && size != sizeof(LinkOffer) && std::memcmp(bytes, &LinkOffer::kMagic, 4) == 0) { // (another build's)
+        if (!std::exchange(l.refused, true)) {
+            RT_LOGF("race-link", "NO RACE: the other game's messages are another build's%c", 10);
+        }
+        return;
+    }
     if (LinkOffer o; size == sizeof(o) && std::memcmp(bytes, &o.magic, sizeof(o.magic)) == 0) {
         std::memcpy(&o, bytes, sizeof(o));
         if (o.size == sizeof(o) && LinkHeard(l, o.session)) {
@@ -316,7 +357,7 @@ void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
     StepInputs last{};
     for (uint32_t s = h.from; s < h.from + h.count; ++s) {
         for (uint32_t i = 0; i < mkw::kRacerCount; ++i) {
-            if (l.Ours(i)) {
+            if (!l.Theirs(i)) {
                 continue;
             }
             if (at + 3 > size) {
@@ -338,7 +379,7 @@ void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
                 l.inputs.resize(s + 1);
             }
             for (uint32_t i = 0; i < mkw::kRacerCount; ++i) {
-                if (!l.Ours(i)) {
+                if (l.Theirs(i)) {
                     l.inputs[s][i] = last[i];
                 }
             }
@@ -401,7 +442,7 @@ void LinkAlone(RaceLink& l, CpuContext* ctx, const char* why) {
     }
     uint32_t theirs = 0;
     for (uint32_t i = 0; i < mkw::kRacerCount; ++i) {
-        theirs |= l.Ours(i) ? 0u : 1u << i;
+        theirs |= l.Theirs(i) ? 1u << i : 0u;
     }
     EightViewCpuTakes(ctx, theirs);
 }
@@ -427,6 +468,7 @@ bool LinkHolds(CpuContext* ctx) {
             l.met = l.over = l.alone = l.tracking = false;
             l.step = l.ours = l.theirs = l.theyHave = l.settled = l.theirSettled = 0;
             l.ahead = 0;
+            l.desyncs = 0, l.compared = false, l.parts = {}, l.theirParts = {};
             l.inputs.clear(), l.used.clear(), l.hashes.clear(), l.statHashes.clear(), l.theirHashes.clear(), l.stages.clear();
             l.race += l.agree ? 0 : 1; // (else RaceLinkAgree's)
         }
@@ -498,13 +540,69 @@ StepInputs LinkInputs(const RaceLink& l, uint32_t s) {
     StepInputs in = l.inputs[s];
     if (s >= l.theirs) {
         for (uint32_t i = 0; i < mkw::kRacerCount; ++i) {
-            if (!l.Ours(i)) {
+            if (l.Theirs(i)) {
                 in[i] = l.theirs != 0 ? l.inputs[l.theirs - 1][i] : RacerInput{};
                 in[i][mkw::input::RaceInputState(0x80000000u).Trick().Address() - mkw::input::RaceInputState(0x80000000u).Data()] = 0;
             }
         }
     }
     return in;
+}
+
+// The two races are no longer the same: writes down what this game's last steps were made of ("parted-race<n>-step<n>.txt"
+// beside the log; Test-Link -Compare reads both) and tells the other game, so both can say which racers differ first.
+void LinkPart(RaceLink& l, uint32_t step) {
+    const auto& at = l.words[step % l.words.size()];
+    l.parts = {};
+    l.parts.session = l.session, l.parts.race = l.race, l.parts.step = step;
+    const auto sum = [&at](uint32_t from, uint32_t to) {
+        uint32_t s = race_file::kFnvStart;
+        for (uint32_t w = from; w < to && w < at.words.size(); ++w) s = (s ^ at.words[w]) * 16777619u;
+        return s;
+    };
+    l.parts.sums[0] = sum(0, at.from[0]);
+    for (uint32_t i = 0; i < mkw::kRacerCount; ++i) l.parts.sums[i + 1] = sum(at.from[i], at.from[i + 1]);
+    l.parts.coins = l.coins[step % l.coins.size()];
+    l.parts.stats = l.statHashes[step];
+    l.partsSent = 0;
+    const std::filesystem::path file =
+        RuntimeCrash::RunLogDirectory() / ("parted-race" + std::to_string(l.race) + "-step" + std::to_string(step) + ".txt");
+    std::ofstream out(file);
+    for (uint32_t s = step - std::min(step, 20u); s < l.hashes.size() && s <= step + 5; ++s) {
+        const auto& w = l.words[s % l.words.size()];
+        uint32_t racer = 0;
+        out << s << " coins " << l.coins[s % l.coins.size()] << " stats " << l.statHashes[s] << '\n' << s << " generator";
+        for (uint32_t k = 0; k < w.words.size(); ++k) {
+            while (racer < mkw::kRacerCount && w.from[racer] == k) out << '\n' << s << " racer " << ++racer;
+            char text[12];
+            std::snprintf(text, sizeof(text), " %08X", w.words[k]);
+            out << text;
+        }
+        out << '\n';
+    }
+    RT_LOGF("race-link", "what our race was made of: %s%c", RuntimeConfigFile::PathToUtf8(file.filename()).c_str(), 10);
+}
+// Once both have said their parts of it. (The games may first notice at different steps: the earlier one counts for both.)
+void LinkParted(RaceLink& l) {
+    if (l.desyncs == 0) return;
+    if (l.partsSent < 120 && ++l.partsSent % 8 == 1) {
+        std::vector<uint8_t> bytes(sizeof(l.parts));
+        std::memcpy(bytes.data(), &l.parts, sizeof(l.parts));
+        LinkPost(l, std::move(bytes));
+    }
+    if (l.compared || l.theirParts.race != l.race || l.theirParts.magic != LinkParts::kMagic || l.theirParts.session == 0) return;
+    if (l.theirParts.step != l.parts.step) {
+        if (l.theirParts.step < l.parts.step && l.step < l.theirParts.step + l.words.size()) LinkPart(l, l.theirParts.step);
+        return;
+    }
+    l.compared = true;
+    std::string what = l.parts.sums[0] != l.theirParts.sums[0] ? " the random generator," : "";
+    for (uint32_t i = 0; i < mkw::kRacerCount; ++i) {
+        if (l.parts.sums[i + 1] != l.theirParts.sums[i + 1]) what += " racer " + std::to_string(i + 1) + ",";
+    }
+    if (l.parts.coins != l.theirParts.coins) what += " which coins the screens show,";
+    if (l.parts.stats != l.theirParts.stats) what += " the statistics,";
+    RT_LOGF("race-link", "the races part at step %u by:%s%c", l.parts.step, what.empty() ? " nothing looked at" : what.c_str(), 10);
 }
 
 // Which coin groups the first 4 screens show, as the coin manager's update in this step read it (it decides which may move).
@@ -540,7 +638,15 @@ void LinkStep(CpuContext* ctx, Step&& step) {
         *ctx = before;
         g_coinsInView = 0;
         RunRollbackStep(s, rerun, step);
+        if (l.partAt != 0 && s == l.partAt) { // (the test)
+            if (const uint32_t random = Memory::Read32(raceinfo.Address() + 4); mkw::IsGuestPointer(random)) {
+                const mkw::Random r(random);
+                r.StateLow().Set(r.StateLow().Get() ^ 1u);
+            }
+        }
         l.hashes[s] = race_recorder::StateHashNow() * 31u + g_coinsInView;
+        race_recorder::StateWordsNow(l.words[s % l.words.size()]);
+        l.coins[s % l.coins.size()] = g_coinsInView;
         l.statHashes[s] = RaceStatsHash();
         l.stages[s] = static_cast<uint8_t>(raceinfo.RaceStage().Get());
         if (l.trace != nullptr) {
@@ -603,8 +709,10 @@ void LinkStep(CpuContext* ctx, Step&& step) {
         const uint32_t theirs = l.theirHashes[s_compared];
         if (theirs != 0 && theirs != l.hashes[s_compared] && ++l.desyncs <= 5) {
             RT_LOGF("race-link", "DIFFERENT RACES at step %u: %08X here, %08X there%c", s_compared, l.hashes[s_compared], theirs, 10);
+            if (l.desyncs == 1) LinkPart(l, s_compared);
         }
     }
+    LinkParted(l);
     if (l.trace != nullptr && l.step % 60 == 0) {
         std::fflush(l.trace);
     }

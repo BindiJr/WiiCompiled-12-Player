@@ -17,11 +17,14 @@
 #include "mkw/guest_addresses.h"
 #include "mkw/guest_types.h"
 #include "race_recorder.h"
+#include "runtime_config.h"
 #include "runtime_log.h"
+#include "system_bridge.h"
 
 #include "cup_twist.h"
 #include "gx_guest_write.h"
 #include "music_log.h"
+#include "net/race_link_files.h"
 #include "net/race_link_socket.h"
 #include "race_link_plan.h"
 
@@ -38,6 +41,8 @@ void EightViewSetDriverRandom(uint64_t state); // eight_view/race_input.part.h
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <cstdlib>
 #include <cstring>
 #include <random>
@@ -928,7 +933,7 @@ void RaceLinkBye() noexcept; // race_link_notice.h
 #include "race_link_meeting.h"
 #include "race_link.part.h"
 
-// The half of the 12 screens this game shows when it plays with another (screens.part.h), or -1.
+// The half of the screens this game shows when it plays with another (screens.part.h), or -1.
 int32_t EightViewLinkedHalf() { return Link().on && Link().own && (!Link().agree || Link().together) ? static_cast<int32_t>(Link().side) : -1; }
 // Whether the race stands still in this frame, waiting for the other game: what follows a step (the cameras, what each
 // screen shows) must then not move on either, or the two games' next steps would begin from different cameras.
@@ -937,17 +942,31 @@ bool EightViewLinkOn() { return Link().on; }
 
 bool RaceLinkAgrees() { return Link().on && Link().agree && !Link().absent; }
 uint32_t RaceLinkSide() { return Link().side; }
+bool RaceLinkTogether() { return Link().on && Link().agree && Link().together; }
 bool RaceLinkRefused() { return Link().refused; }
-bool RaceLinkAgree(const RaceLinkOffer& ours, RaceLinkOffer& theirs) {
+bool RaceLinkOtherFiles() { return Link().otherFiles; }
+// A camera angle as both games must have it: worked out with this processor's own tangent, whose last bits may differ.
+float RaceLinkSameAngle(float degrees) {
+    if (!Link().on) return degrees;
+    if (Link().bend) degrees = std::nextafter(degrees, 1000.0f);
+    return std::round(degrees * 4096.0f) / 4096.0f;
+}
+bool RaceLinkTooMany() { return Link().tooMany; }
+bool RaceLinkAgree(RaceLinkOffer& ours, RaceLinkOffer& theirs) {
     RaceLink& l = Link();
     if (l.refused) {
         return false;
+    }
+    const race_link_files::Sums* const files = race_link_files::Ready();
+    if (files == nullptr) {
+        return false; // (a second or so after the start)
     }
     if (l.offerWait++ == 0) { // this game's people have just got ready
         std::random_device random;
         l.offer.size = sizeof(LinkOffer);
         l.offer.seed1 = random(), l.offer.seed2 = random(), l.offer.count = random() & 0xFFFFFu;
-        std::snprintf(l.offer.game.data(), l.offer.game.size(), "%s", race_recorder::GameName().c_str());
+        std::snprintf(l.offer.game.data(), l.offer.game.size(), "%s", race_recorder::GameNameFor(files->program).c_str());
+        l.offer.files = files->race;
         l.offer.offer = ours;
         l.meeting.Offer();
         RT_LOGF("race-link", "race %u: our players are ready; asking the other game%c", l.meeting.Plan(), 10);
@@ -955,6 +974,22 @@ bool RaceLinkAgree(const RaceLinkOffer& ours, RaceLinkOffer& theirs) {
     if (l.meeting.Heard() && std::strcmp(l.theirOffer.game.data(), l.offer.game.data()) != 0) {
         l.refused = true;
         RT_LOGF("race-link", "NO RACE: the games aren't the same. Here: %s. There: %s%c", l.offer.game.data(), l.theirOffer.game.data(), 10);
+        return false;
+    }
+    if (l.meeting.Heard() && l.theirOffer.files != l.offer.files) {
+        l.refused = l.otherFiles = true;
+        RT_LOGF("race-link", "NO RACE: the course files aren't the same (%016llX here, %016llX there)%c", static_cast<unsigned long long>(l.offer.files),
+                static_cast<unsigned long long>(l.theirOffer.files), 10);
+        race_link_files::LogEach();
+        return false;
+    }
+    // (Both games see the same two offers, so neither starts. Someone goes back to Join and leaves: another offer.)
+    const uint32_t here = l.offer.offer.players, there = l.theirOffer.offer.players;
+    l.tooMany = l.meeting.Heard() && here + there > kRaceLinkAll;
+    if (l.tooMany || (l.meeting.Heard() && (there == 0 || there > kRaceLinkSeats))) {
+        if (l.offerWait % 600 == 1) {
+            RT_LOGF("race-link", "race %u: %u players here and %u there, it takes %u%c", l.meeting.Plan(), here, there, kRaceLinkAll, 10);
+        }
         return false;
     }
     if (!l.meeting.Starts()) {
@@ -969,11 +1004,14 @@ bool RaceLinkAgree(const RaceLinkOffer& ours, RaceLinkOffer& theirs) {
     l.heardAt = RollClock::now();
     const LinkOffer& first = l.side == 0 ? l.offer : l.theirOffer;
     s_agreed = {true, first.seed1, first.seed2, first.count};
+    ours = l.offer.offer;
     theirs = l.theirOffer.offer;
+    l.first = l.side == 0 ? here : there;
+    l.humans = here + there;
     for (RaceLinkSeat& seat : theirs.seats) {
         seat.name.back() = 0;
     }
-    RT_LOGF("race-link", "race %u: agreed (seeds %08X %08X, counter %u)%c", l.meeting.Plan(), s_agreed.seed1, s_agreed.seed2, s_agreed.count, 10);
+    RT_LOGF("race-link", "race %u: agreed (%u and %u players, seeds %08X %08X, counter %u)%c", l.meeting.Plan(), l.first, l.humans - l.first, s_agreed.seed1, s_agreed.seed2, s_agreed.count, 10);
     l.last = l.offer;
     l.last.word = l.meeting.Start();
     l.lastNeeded = true;
@@ -1005,6 +1043,7 @@ bool RaceLinkTestBack() {
     return true;
 }
 bool RaceLinkTestEarly() { return Link().testBack && Link().meeting.Plan() == 1 && !Link().meeting.Wants(); }
+bool RaceLinkTestDrop() { return Link().testDrop && Link().meeting.Plan() <= 2; }
 bool RaceLinkTestLeave() { return std::exchange(Link().testLeave, false); }
 void RaceLinkWithdraw() {
     Link().meeting.TakeBack();
@@ -1040,6 +1079,9 @@ void RaceLinkKeepTalking(bool racing) {
     RaceLink& l = Link();
     if (!l.on || !l.agree) {
         return;
+    }
+    if (!racing) {
+        race_link_files::Start();
     }
     const auto say = [&l](const LinkOffer& o) {
         std::vector<uint8_t> bytes(sizeof(o));

@@ -959,7 +959,7 @@ void RotateDisplayCameras() {
 }
 
 void RotateTvCamera() {
-    if (g_tvFirst >= g_state.screens || !g_state.assigned) {
+    if (g_tvFirst >= g_state.screens || !g_state.assigned || EightViewLinkOn()) { // (two linked games: LinkedTvCameras)
         return;
     }
     const uint32_t scenario = RaceScenario();

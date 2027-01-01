@@ -180,7 +180,7 @@ bool PodiumFromPage(CpuContext* ctx) {
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
         if ((g_fe.joined >> p & 1u) != 0 && std::find(stayed.begin(), stayed.end(), g_cup.id[p]) != stayed.end()) g_hop.stayed |= 1u << p;
     }
-    g_fe.players = std::clamp<uint32_t>(JoinedCount(), 2, kMaxLocals);
+    g_fe.players = std::clamp<uint32_t>(JoinedCount(), FewestHere(), kMaxLocals);
     const uint32_t mode = g_fe.mode; // (the rules may have been changed since)
     g_fe.mode = cup.battle ? std::max(mode, 2u) : cup.teams ? 1u : 0u;
     g_fe.teams = g_fe.mode != 0;

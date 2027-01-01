@@ -1,6 +1,13 @@
 # Two games on this PC play one race over a (simulated) connection (docs/8-player/130-rollback.md section 8, MKW_ROLLBACK_LINK).
 #   .\Launcher\Test-Link.ps1 -ExeDir <build> [-Delay 3] [-Guess 7] [-Lag 40] [-Jitter 10] [-Loss 3] [-Course 08] [-Ticks 9999]
-# Each game drives six of the 12 racers with its own scripted pads and gets the other six over the connection. -Lag is one
+# Two PCs: the same build and -Port on both, -PeerHost <the other PC's address> with -Side 0 on one and -Side 1 on the other, started
+# within a minute of each other; then side0.* and side1.* into one folder, and -Compare -OutDir <it>. Windows asks about
+# the firewall the first time (private networks: allow); every test copy is a new program to it, so only use -PeerHost with someone
+# at the PC. Without -Side it is both games on this PC over that address (this PC's own). -Part <step>: game 2's race is another from there on, and both must
+# say so and where. -Bend: game 2's camera angles are off by the last bit, which must not matter. -OtherFiles: game 2 has another course file: no race.
+# Each game drives its own racers with its own scripted pads and gets the other game's over the connection: six each, or with
+# -Agree as -Split '8,2' says (1 to 8 each; CPUs take the rest of the 12 unless game 1's rules have none; 13 or more: no race).
+# -Drop: the last of game 1's people leaves while it waits for game 2, and the next one in the middle of the vote. -Lag is one
 # way, in ms; -Guess 0 is input delay alone. Then every settled step of both games is compared: inputs, places, positions
 # and a checksum of the race. -Fast 3 runs quicker than real time (divide the lag by as much); a whole race takes the scripted
 # drivers about 13,000 steps, two and a half minutes that way. -Own: each game shows its own six players only; -Pictures
@@ -15,10 +22,14 @@
 # seconds, quits the race, or is closed after it or while everyone votes for the next course; the other one must finish the race and go on. -Differ: game 2 has a mod game 1 hasn't: no race.
 param([Parameter(Mandatory = $true)][string]$ExeDir, [int]$Delay = 3, [int]$Guess = 7, [int]$Lag = 0, [int]$Jitter = 0, [int]$Loss = 0,
     [string]$Course = '08', [int]$Players = 12, [int]$Ticks = 999999, [int]$Mode = 0, [int]$Fast = 0, [int]$RunTimeout = 240, [int]$Port = 47110,
-    [string]$OutDir = (Join-Path $env:TEMP 'mkw-link'), [int]$Side = -1, [string]$Set = '', [string]$Shape1 = '', [switch]$Own, [switch]$Agree, [int]$Races = 1, [switch]$Differ, [ValidateSet('', 'kill', 'close', 'freeze', 'quit', 'menu', 'vote')][string]$Leave = '', [int]$Leaver = 2, [string]$Pictures = '', [switch]$Mixed, [switch]$InOrder, [switch]$NightEnd)
+    [string]$OutDir = (Join-Path $env:TEMP 'mkw-link'), [int]$Side = -1, [string]$Set = '', [string]$Shape1 = '', [switch]$Own, [switch]$Agree, [int]$Races = 1, [switch]$Differ, [ValidateSet('', 'kill', 'close', 'freeze', 'quit', 'menu', 'vote')][string]$Leave = '', [int]$Leaver = 2, [string]$Pictures = '', [switch]$Mixed, [switch]$InOrder, [switch]$NightEnd,
+    [string]$Split = '6,6', [switch]$Drop, [string]$PeerHost = '', [switch]$Compare, [int]$Part = 0, [switch]$Bend, [switch]$OtherFiles)
 $ErrorActionPreference = 'Stop'
+$here = @($Split -split ',' | ForEach-Object { [int]$_ }); $first = $here[0]; if ($Drop) { $here[0] -= 2 }; $all = $here[0] + $here[1]
+if ($Agree) { $Players = [Math]::Min($first + $here[1], 12) }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 if ($Side -lt 0) {
+    if ($Compare) { $said = @('side 0: ran to its last step') } else {
     $jobs = foreach ($s in 0, 1) {
         $a = @{} + $PSBoundParameters
         $a.Side = $s; $a.OutDir = $OutDir
@@ -28,9 +39,10 @@ if ($Side -lt 0) {
     $said = @($jobs | Wait-Job | Receive-Job)
     $said
     $jobs | Remove-Job
+    }
     foreach ($s in 0, 1) {
         Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern '\[race-link\]|whole rollback between|NOT KEPT|GIVEN TWICE|TOOK MEMORY' -ErrorAction SilentlyContinue |
-            ForEach-Object Line | Where-Object { $_ -match 'DIFFERENT RACES|the start is|CANNOT|NOT KEPT|GIVEN|TOOK|waiting for' } | Select-Object -First 6 | ForEach-Object { "side ${s}: $_" }
+            ForEach-Object Line | Where-Object { $_ -match 'DIFFERENT RACES|the races part|the start is|CANNOT|NOT KEPT|GIVEN|TOOK|waiting for' } | Select-Object -First 6 | ForEach-Object { "side ${s}: $_" }
         Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'settled;|whole rollback between' -ErrorAction SilentlyContinue | ForEach-Object Line | Select-Object -Last 2 | ForEach-Object { "side ${s}: $_" }
     }
     if ($Leave) {
@@ -50,14 +62,21 @@ if ($Side -lt 0) {
         Write-Host "RESULT: game $Leaver left ($Leave); game $($stay + 1) went on" -ForegroundColor Green
         return
     }
-    if ($Differ) {
+    if ($Part) { # both must notice, soon, and name the same step and parts
+        $where = foreach ($s in 0, 1) { [string](Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'the races part at step (.*)' | Select-Object -First 1 | ForEach-Object { $_.Matches[0].Groups[1].Value }) }
+        $files = @(Get-ChildItem -LiteralPath $OutDir -Filter 'side*-parted-race*.txt')
+        "game 1: $($where[0])"; "game 2: $($where[1])"
+        if ($where[0] -match "^$Part by:.*generator" -and $where[0] -ceq $where[1] -and $files.Count -ge 2) { Write-Host 'RESULT: both games say where their races part' -ForegroundColor Green; return }
+        Write-Host "RESULT: the parted race wasn't found the same way in both ($($files.Count) files)" -ForegroundColor Red; exit 1
+    }
+    if ($Differ -or $OtherFiles -or $all -gt 12) {
         $ok = $true
         foreach ($s in 0, 1) {
             $log = Join-Path $OutDir "side$s.log"
-            $no = @(Select-String -LiteralPath $log -SimpleMatch 'NO RACE' -ErrorAction SilentlyContinue)
+            $no = @(Select-String -LiteralPath $log -SimpleMatch $(if ($all -gt 12) { 'it takes 12' } else { 'NO RACE' }) -ErrorAction SilentlyContinue)
             $started = @(Select-String -LiteralPath $log -SimpleMatch 'front end: start:' -ErrorAction SilentlyContinue)
             "side ${s}: $($no | Select-Object -First 1 | ForEach-Object Line)"
-            if ($no.Count -ne 1 -or $started.Count -ne 0) { $ok = $false }
+            if ($no.Count -lt 1 -or ($no.Count -gt 1 -and $all -le 12) -or $started.Count -ne 0) { $ok = $false }
         }
         if ($ok) { Write-Host 'RESULT: both games say they differ, and neither starts' -ForegroundColor Green; return }
         Write-Host 'RESULT: games that differ were not refused' -ForegroundColor Red; exit 1
@@ -67,12 +86,14 @@ if ($Side -lt 0) {
         $raced = foreach ($s in 0, 1) { (Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'front end: race racers: (.*)' | Select-Object -First 1).Matches.Groups[1].Value }
         $half = @($raced[0] -split ' ')
         "racers (character/vehicle): $($raced[0])"
-        if ($raced[0] -cne $raced[1] -or ($half[0..5] -join ' ') -eq ($half[6..11] -join ' ')) { Write-Host "RESULT: the games' racers differ, or game 2's are game 1's: $($raced[1])" -ForegroundColor Red; exit 1 }
-        foreach ($s in 0, 1) { # (both games have an Alex: each rates its own six only)
+        if ($raced[0] -cne $raced[1] -or ($here[0] -eq $here[1] -and ($half[0..($here[0] - 1)] -join ' ') -eq ($half[$here[0]..($all - 1)] -join ' '))) { Write-Host "RESULT: the games' racers differ, or game 2's are game 1's: $($raced[1])" -ForegroundColor Red; exit 1 }
+        foreach ($s in 0, 1) { # (both games have an Alex: each rates its own only)
             $file = Join-Path $OutDir "side$s.stats.jsonl"
             if (-not (Test-Path -LiteralPath $file)) { continue } # (not a whole race)
             $rated = @(Get-Content -LiteralPath $file | ForEach-Object { $r = $_ | ConvertFrom-Json; if ($null -ne $r.vr) { $r.racer } } | Sort-Object -Unique)
-            if (($rated -join ' ') -ne ((1..6 | ForEach-Object { $_ + 6 * $s }) -join ' ')) { Write-Host "RESULT: game $($s + 1) rated racers $rated" -ForegroundColor Red; exit 1 }
+            # (VR goes between two or more people: one alone in their game has none)
+            if ($here[$s] -eq 1 -and $rated.Count -eq 0) { "side ${s}: one player, no VR"; continue }
+            if (($rated -join ' ') -ne ((1..$here[$s] | ForEach-Object { $_ + $s * $here[0] }) -join ' ')) { Write-Host "RESULT: game $($s + 1) rated racers $rated" -ForegroundColor Red; exit 1 }
             "side ${s}: rated racers $rated"
         }
         foreach ($s in 0, 1) { Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'linked games:' | ForEach-Object { "side ${s}: $($_.Line)" } }
@@ -81,8 +102,8 @@ if ($Side -lt 0) {
         if ((@($draws[0]).Count -lt $Races -and -not $InOrder) -or ($draws[0] -join '|') -cne ($draws[1] -join '|')) { Write-Host "RESULT: the draws differ, or nobody voted; game 2's: $($draws[1] -join '; ')" -ForegroundColor Red; exit 1 }
         if ($NightEnd) {
             $ends = foreach ($s in 0, 1) { (Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'front end: the night ends after .*' | Select-Object -First 1).Line -replace '^.*front end: ' }
-            # (Each game counts its own six first: 6 there is 12 here.)
-            if ($ends[1] -match '^(.*?:|.*won by)((?: \d+)+)(.*)$') { $ends[1] = $Matches[1] + (-join (($Matches[2].Trim() -split ' ') | ForEach-Object { " $(([int]$_ + 5) % 12 + 1)" })) + $Matches[3] }
+            # (Each game counts its own players first.)
+            if ($ends[1] -match '^(.*?:|.*won by)((?: \d+)+)(.*)$') { $ends[1] = $Matches[1] + (-join (($Matches[2].Trim() -split ' ') | ForEach-Object { " $(([int]$_ + $here[0] - 1) % $all + 1)" })) + $Matches[3] }
             "the end: $($ends[0])"
             if (-not $ends[0] -or $ends[0] -cne $ends[1]) { Write-Host "RESULT: the night's end differs; game 2's: $($ends[1])" -ForegroundColor Red; exit 1 }
         }
@@ -117,6 +138,7 @@ if ($Side -lt 0) {
 }
 . (Join-Path $PSScriptRoot 'Test-Slot.ps1')
 $trace = Join-Path $OutDir "side$Side.trace"
+Get-ChildItem -LiteralPath $OutDir -Filter "side$Side-parted-race*.txt" | Remove-Item
 $dead = Join-Path $OutDir 'dead' # (one game has gone: the other needn't wait)
 Remove-Item -LiteralPath $dead, $trace, (Join-Path $OutDir "side$Side.log"), (Join-Path $OutDir "side$Side.stats.jsonl") -ErrorAction SilentlyContinue
 $vars = @{
@@ -127,13 +149,16 @@ $vars = @{
     MKW_TEST_DRIVE = "$(7 + 14 * $Side),$Players" # other drivers on each side: what the other game's racers do can only come over the line
     MKW_ROLLBACK_LINK = "side=$Side,port=$($Port + $Side),peer=$($Port + 1 - $Side),delay=$Delay,guess=$Guess,lag=$Lag,jitter=$Jitter,loss=$Loss,own=$([int][bool]$Own),trace=$trace"
 }
+$more = @(if ($PeerHost) { "host=$PeerHost" }; if ($Side -eq 1 -and $Part) { "part=$Part" }; if ($Side -eq 1 -and $Bend) { 'bend=1' }; if ($Side -eq 0 -and $Drop) { 'drop=1' }) -join ','
+if ($more) { $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace ',trace=', ",$more,trace=" }
 if ($Agree) {
     foreach ($k in 'MKW_RACE_DETERMINISTIC', 'MKW_RACE_SEEDS', 'MKW_CUP_TWIST') { $vars.Remove($k) }
-    $vars['MKW_FRONT_END_PLAYERS'] = '6'
+    $mine = if ($Side -eq 0) { $first } else { $here[1] }
+    $vars['MKW_FRONT_END_PLAYERS'] = "$mine"
     $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace ',trace=', ',agree=1,trace='
     $vars['MKW_TEST_FRONT_END_TWIST'] = "$(2 + $Side)"
     $vars['MKW_TEST_FRONT_END_VS_RULES'] = @('11', '22')[$Side]; $vars['MKW_TEST_FRONT_END_BATTLE_RULES'] = @('11', '22')[$Side]
-    $names = @(@('Alex', 'Morgan', 'Jordan', 'Riley', 'Bailey', 'DJ Max'), @('Taylor', 'Sam', 'Casey', 'Quinn', 'Alex', 'Toni'))[$Side]
+    $names = @(@('Alex', 'Morgan', 'Jordan', 'Riley', 'Bailey', 'DJ Max', 'Robin', 'Jamie'), @('Taylor', 'Sam', 'Casey', 'Quinn', 'Alex', 'Toni', 'Drew', 'Kim'))[$Side][0..($mine - 1)]
     $tags = Join-Path $OutDir "tags$Side.txt"; $k = 0; $text = "tags`t1`n"
     foreach ($n in $names) { ++$k; $text += "tag`t$n`t-1`t0`t1`t-1`npad`tplayer $k`t$n`n" }
     [IO.File]::WriteAllText($tags, $text); $vars['MKW_TEST_FRONT_END_TAGS'] = $tags
@@ -146,6 +171,11 @@ if ($Agree) {
     }
     if ($Differ -and $Side -eq 1) {
         $mods = Join-Path $OutDir 'mods'; New-Item -ItemType Directory -Force (Join-Path $mods 'another-mod') | Out-Null
+        $vars['MKW_MODS_DIR'] = $mods
+    }
+    if ($OtherFiles) { # both have the same mod by name; game 2's Luigi Circuit is another file
+        $mods = Join-Path $OutDir "mods$Side"; $race = New-Item -ItemType Directory -Force (Join-Path $mods 'a-mod\Race\Course')
+        [IO.File]::WriteAllText((Join-Path $race 'test_course.szs'), "game $Side")
         $vars['MKW_MODS_DIR'] = $mods
     }
     if ($Side -eq 1) { $vars['MKW_FRONT_END_COURSE'] = '1'; $vars['MKW_TEST_FRONT_END_MODE'] = '0' }
@@ -197,9 +227,9 @@ try {
             if (& $has $end) { $why = ''; Start-Sleep -Seconds 5; if ($Leave -eq 'quit') { Set-Content $dead $Side }; break }
             continue
         }
-        if ($Differ) {
+        if ($Differ -or $OtherFiles -or $all -gt 12) {
             $live = Get-ChildItem -LiteralPath (Join-Path $dir 'UserData\Logs') -Recurse -Filter 'console.log' -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($live -and (Select-String -LiteralPath $live.FullName -SimpleMatch 'NO RACE' -Quiet)) { $why = ''; Start-Sleep -Seconds 8; break }
+            if ($live -and (Select-String -LiteralPath $live.FullName -SimpleMatch $(if ($all -gt 12) { 'it takes 12' } else { 'NO RACE' }) -Quiet)) { $why = ''; Start-Sleep -Seconds 8; break }
             continue
         }
         $tail = @(Get-Content -LiteralPath $trace -Tail 2 -ErrorAction SilentlyContinue)
@@ -242,6 +272,7 @@ try {
     if ($dir) {
         $log = Get-ChildItem -LiteralPath (Join-Path $dir 'UserData\Logs') -Recurse -Filter 'console.log' -ErrorAction SilentlyContinue | Select-Object -First 1
         Get-ChildItem (Join-Path $dir 'UserData\Stats\races') -Recurse -Filter *.jsonl -ErrorAction SilentlyContinue | Get-Content | Set-Content (Join-Path $OutDir "side$Side.stats.jsonl") -Encoding utf8
+        if ($log) { Get-ChildItem -LiteralPath $log.DirectoryName -Filter 'parted-race*.txt' | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $OutDir "side$Side-$($_.Name)") } }
         if ($log) { Copy-Item -LiteralPath $log.FullName -Destination (Join-Path $OutDir "side$Side.log") -Force }
     }
     Exit-TestSlot $slot | Out-Null

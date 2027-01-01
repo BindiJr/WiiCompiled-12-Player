@@ -287,7 +287,7 @@ bool FrontEndOn() {
         const char* menuBoot = std::getenv("MKW_MENU_BOOT");
         g_fe.on = v != nullptr && *v != 0 ? (std::strcmp(v, "0") != 0 ? 1 : 0) : (menuBoot != nullptr && *menuBoot != 0 ? 0 : 1);
         if (g_fe.on == 1) {
-            g_fe.players = std::clamp<uint32_t>(EnvU("MKW_FRONT_END_PLAYERS", 12), 2, kMaxLocals);
+            g_fe.players = std::clamp<uint32_t>(EnvU("MKW_FRONT_END_PLAYERS", 12), RaceLinkAgrees() ? 1 : 2, kMaxLocals);
             g_fe.tvs = std::clamp<uint32_t>(EnvU("MKW_FRONT_END_TVS", g_fe.players > kEightLocals ? 2 : 1), 1, 2);
             g_fe.teams = EnvU("MKW_FRONT_END_TEAMS", 0) != 0;
             g_fe.course = EnvU("MKW_FRONT_END_COURSE", 0x08);
@@ -743,6 +743,8 @@ void LinkDrawn(uint32_t kind);   // game 1 has the course: both games' (1 by vot
 void LinkPagesLeave();
 bool LinkCourseWait();           // game 2, Courses without a vote: false once game 1's course is here
 bool LinkedSeatElsewhere(uint32_t port);
+uint32_t LinkFirst(uint32_t game); // the first seat of that game's players
+uint32_t FewestHere();             // the players it takes here: 2, or 1 with another game's
 void ReloadExtraKarts();
 uint32_t g_linkRules = 0; // frames left of "game 1 sets the rules"
 void LinkTakeBack();
@@ -992,7 +994,7 @@ void RandomTeams(uint32_t port) {
 // would read a racer that isn't there. The last pick is refused until someone switches.
 bool CpusOff();
 bool OneTeam() {
-    if (g_fe.screen != kScreenTeams || !CpusOff()) return false;
+    if (g_fe.screen != kScreenTeams || !CpusOff() || RaceLinkAgrees()) return false; // (two linked games: LinkTeams)
     uint32_t on[2] = {};
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
         if ((g_fe.joined >> p & 1u) != 0) ++on[g_fe.team[p] % 2];
@@ -1549,22 +1551,22 @@ void SetMenuState() {
     }
     g_count.choice = g_fe.tvs >= 2 ? static_cast<int32_t>(kTwoScreensButton) : static_cast<int32_t>(1 - kTwoScreensButton);
     g_count.mode = false;
-    g_screenSettings.chosen = g_fe.tvs >= 2;
+    g_screenSettings.chosen = g_fe.tvs >= 2 || LinkSeated(); // (two linked games: each is one TV of the race)
     // Racer r (the r-th joined port's player) on their port's TV: Screens' pick, else the even split, in order.
-    // 9-11 players race on 12 screens: the spare ones claim no TV (-1), and the split gives them the room that is left
+    // 6 and 7 players race on 8 screens, 9-11 on 12: the spare ones claim no TV (-1), and the split gives them the room that is left
     // (ComputeDualSplit, DualDisplayCellOf). Booked on TV 2 they counted towards its 8, and with 6 of 9, 7 of 10 or 8
-    // of 11 players there everyone's picks were dropped (FEBATTLE10, Dec 24, 2026).
-    const int8_t spare = g_fe.players > kEightLocals ? int8_t{-1} : int8_t{1};
+    // of 11 players there everyone's picks were dropped (FEBATTLE10, Dec 24, 2026); 6 players, 3 and 3, got 5 screens there (Jan 1, 2027).
     uint32_t ports = g_fe.joined;
     std::string log;
     for (uint32_t p = 0; p < kMaxLocals; ++p) {
         const uint32_t port = ports != 0 ? static_cast<uint32_t>(std::countr_zero(ports)) : PAD_MAX_CONTROLLERS;
         ports &= ports - 1;
         g_screenSettings.display[p] = port < PAD_MAX_CONTROLLERS ? static_cast<int8_t>(front_end::Tv(port))
-                                                                 : spare;
+                                                                 : int8_t{-1};
+        if (LinkSeated()) g_screenSettings.display[p] = p >= g_fe.players ? int8_t{-1} : LinkedSeatElsewhere(p) == LinkFollows() ? int8_t{0} : int8_t{1};
         if (p < g_fe.players) log += g_screenSettings.display[p] == 0 ? " 1" : " 2";
     }
-    if (g_fe.tvs >= 2) RT_LOGF("eight-view", "front end: screens: players 1-%u on TVs%s%c", g_fe.players, log.c_str(), 10);
+    if (g_screenSettings.chosen) RT_LOGF("eight-view", "front end: screens: players 1-%u on TVs%s%c", g_fe.players, log.c_str(), 10);
 }
 
 // SectionMgr::SetNextSection(mgr, section, animation) then RequestSceneChange(mgr, delay, fade colour), as
@@ -1665,7 +1667,7 @@ void StartRace(CpuContext* ctx) {
         CloseGaps();
         SeatCupPlayers();
     }
-    g_fe.players = std::clamp<uint32_t>(JoinedCount(), 2, kMaxLocals);
+    g_fe.players = std::clamp<uint32_t>(JoinedCount(), FewestHere(), kMaxLocals);
     g_fe.teams = g_fe.mode != 0;
     TagsKeepPicks();
     LoadRaceMiis(ctx);
@@ -1805,7 +1807,7 @@ void ChangeAfterOk(std::function<void()> change) {
 bool PageChanging() { return g_fe.nextIn > 0 || g_fe.hold > 0; }
 void EnterTestChars();
 bool TryStart(uint32_t port) {
-    if (JoinedCount() < 2) {
+    if (JoinedCount() < FewestHere()) {
         g_fe.refused = 90;
         Sfx(kSndCant, port);
         return false;
@@ -3364,6 +3366,8 @@ bool PicksKept() { return HopOn(); }
 bool PicksWait() { return DoneFrames() > 40; }
 std::string LinkSays() { return ::LinkSays(); }
 bool LinkFollows() { return ::LinkFollows(); }
+uint32_t FewestHere() { return ::FewestHere(); }
+uint32_t LinkFrom() { return ::LinkFollows() ? LinkFirst(1) : 0u; }
 uint32_t JoinEnds() {
     const std::lock_guard<std::mutex> lock(g_nightMutex);
     return ::JoinEnds();

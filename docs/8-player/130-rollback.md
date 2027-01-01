@@ -14,8 +14,8 @@ again before the next picture. Sections 2 to 6 are about that part; section 8 jo
 | Nothing left over from a wrong guess | **yes**: the race, its statistics, the cup coins and the sounds (section 5; the sounds were counted, not listened to) |
 | Two different PCs get the same race | **never tested** |
 | Sending inputs, waiting, guessing, going back | **yes, between two games on one PC** (section 8) |
-| Each game shows only its own players | **yes**, 12 players, six a side (section 8) |
-| The games agree on the race themselves | **yes**, six players a side, whole cups (section 8) |
+| Each game shows only its own players | **yes**, 1 to 8 a side, 12 in all (section 8) |
+| The games agree on the race themselves | **yes**, whole cups (section 8) |
 | All twelve vote for the course, in both games | **yes** (section 8) |
 | One game quits or drops out | **yes**, the other one goes on (section 8) |
 | Connecting over the internet | not started |
@@ -166,9 +166,9 @@ items need agreeing on; ours are, so they don't).
 
 ## 8. Two games, one race
 
-`MKW_ROLLBACK_LINK` (`runtime/src/hle/race_link.part.h`, its socket in `net/race_link_socket.cpp`, which only speaks to
-127.0.0.1) joins two copies of the game. Both run the whole race; each drives six of the 12 racers and gets the other
-six over the connection. Off unless the switch is set.
+`MKW_ROLLBACK_LINK` (`runtime/src/hle/race_link.part.h`, its socket in `net/race_link_socket.cpp`, which speaks to
+127.0.0.1, or with `host=` to one PC of the home network) joins two copies of the game. Both run the whole race; each drives its own people's racers and gets the other's
+over the connection. Off unless the switch is set.
 
 - **Start.** Each game stops before the first step of the countdown until it hears the other. They compare a checksum of
   the start. Settings, seeds and the cup twist are set by the test, the same on both; the flyover is every game's own.
@@ -208,7 +208,7 @@ sending its own. Inputs now go out before a game decides to wait.
 
 `own=1` (`Test-Link.ps1 -Own`). The picture is laid out as for two TVs, six screens each, and each game draws and shows
 only its half in its one window (`EightViewLinkedHalf`, aurora's `AuroraSetShownCanvasHalf`). The other half's models,
-effects and names aren't drawn and its karts' sounds aren't played as a player's. 12 players only so far.
+effects and names aren't drawn and its karts' sounds aren't played as a player's. Six a side here; other numbers below.
 
 All 12 cameras still run in both games, because the race reads them:
 
@@ -238,7 +238,7 @@ going back past it put the old layout back for good. Each saved step now knows t
 again when it was another (`MkwScreenShapes`). The comparison can't see this, only the pictures: `-Shape1 960x720,1280x720`
 changes the shape every second to meet it.
 
-**Not covered.** Both games run on the same PC from the same build. Other numbers than 12 players. What skipping half the
+**Not covered.** Both games run on the same PC from the same build. What skipping half the
 screens saves hasn't been timed.
 One side pausing leaves the other waiting (quitting: below). Nobody has played or listened.
 
@@ -279,7 +279,7 @@ happened not to show it. In the next whole race it came up seven times and both 
 game move things in memory, so it differed with everything else the same. It leaves the address out now.
 
 **Left out so far.** A Mii races as its weight class's stand-in (Baby Mario, Mario or Wario), in both games: its face would have to
-be sent too. Teams are evened out to six a side. Course and kart files aren't compared, only the mods' names.
+be sent too.
 
 ### A whole cup between the two games
 
@@ -382,12 +382,77 @@ only starts a kart's AI at the start of a race.
 Seen on the way: with CPUs in all of a cup's top three places, the ceremony's trophy looks for an effect that isn't there. The
 game logs it and goes on (backlog 4o39; not the link's).
 
+### Ready for two PCs
+
+Jan 1, tried on one PC only.
+
+- **`host=<address>`** is the other PC's. Only home network addresses are taken, and only that address and port are listened
+  to. Windows asks about its firewall the first time a program does this; every test copy is a new program to it.
+- **The same build and files.** The offer now also holds a checksum of every course, arena and shared race file as the mods leave
+  them (103 files, 0.2 to 1.5 s on its own thread, `race_link_files.cpp`). Where they differ nobody races, the page says "The other
+  game has other course files.", and both logs list every file's checksum. A playtest build is told by its program's checksum, no
+  longer by the file's time, which a copy can change.
+- **Where two races part.** At the first step that differs each game writes what its last 20 steps were made of
+  (`parted-race<n>-step<n>.txt` beside the log), and they tell each other their checksums by part: the log names the step and which
+  racers, or the random generator, differ.
+- **Another processor.** The game's own floats are exact on any (`ppc_isa_float.h`). What isn't the same everywhere: the
+  approximate square root and reciprocal instructions (74 in the program, all in drawing, menus, settings files and
+  encryption), and the tangent our camera angles are worked out with. Cameras decide who throws from the hand and
+  which coins move, so linked games round those angles to 1/4096 of a degree. `bend=1` sets one game's off by the last bit.
+
+| 12 players, six in each game's menus, game 2's angles bent, Jan 1 | Times back | A whole rollback | Result |
+| --- | --- | --- | --- |
+| Luigi Circuit, **countdown to finish at normal speed**, 45 to 60 ms one way, 2% lost | 2,104 and 3,199, 1 to 3 steps | 1.0 and 1.5 ms median, longest 3.8 | all 12,148 steps the same |
+| The first 2,548 steps, 130 to 150 ms one way, 5% lost | 672 and 553, mostly 6 | 4.4 and 4.2 ms median, longest 6.8 | the same; stood still for 61 and 97 frames |
+| Game 2's race changed on purpose at step 400 | - | - | both say step 400, the random generator |
+| Game 2 has one more course file | - | - | neither starts |
+
+The times are with both games on this PC, each drawing its own six screens. Whether a frame was late because of one wasn't measured.
+
+**With two PCs:** copy one build folder to both, then `Test-Link.ps1 -ExeDir <it> -Own -Agree -PeerHost <the other's address>
+-Side 0` on one and `-Side 1` on the other. Put both side0.* and side1.* in one folder and run `Test-Link.ps1 -ExeDir x -Agree
+-Compare -OutDir <folder>`.
+
+### Any number of players
+
+Jan 1. One to eight people in each game and twelve together at most; the rest are CPUs, or nobody, as game 1's rules say. Game 1's
+people take the first seats and game 2's the ones after them. Each game's picture is the one its own TV would have: 5 and 4 is
+five screens and a TV camera on one, a four-way split on the other.
+
+- **Too many** (7 and 7): neither starts, and both pages say "At most twelve players in both games." More than eight in one
+  game: "At most eight players here."
+- **One person is enough** to start a linked game. Alone again after the other game left, the rule is two, as ever.
+- **Teams** take six at most, and with no CPUs neither may be empty; people change over from the last seat on.
+- **Somebody leaves** while their game waits: the offer is taken back and made anew. During the vote: the two games meet again
+  without them.
+
+**Found by the tests:**
+
+- **Other CPU racers** in each game (1 and 8). When a player has a CPU's character the game gives the CPU another one at random,
+  from those the save has unlocked. Linked games swap in a fixed order.
+- **Coin Runners parted with 2 and 5.** The spare screen's TV camera picked its racer by what its director had seen, which going
+  back doesn't undo, and what a screen shows decides which coins may move. In linked games it takes turns by the race's clock.
+- **A game with one person counted two** for the next race, and its Go button looked switched off.
+
+| 20 ms lag or so, 4% of messages lost, Jan 1 | Steps compared | Result |
+| --- | --- | --- |
+| VS: 1 and 1, 3 and 3, 5 and 4, 8 and 2 | 906 to 1,927 each | the same |
+| Team VS: 1 and 8 | 1,118 | the same |
+| Coin Runners: 2 and 1, 3 and 1, 2 and 5, 5 and 5, 6 and 6 | 1,195 to 2,237 each | the same |
+| 5 and 3, three whole races over two cups, with the vote | 39,409 | the same; same places, points and totals |
+| 1 and 6, a cup, then game 1 ends the night | 24,397 | the same; the night ends in both |
+| 5 and 3, two of game 1's leave: one while it waits, one during the vote | 1,264 | agreed again each time, and the race is the same |
+| 4 and 2, game 2 killed mid-race | - | CPUs finish for the two, the night goes on alone |
+| 7 and 7 | - | neither starts |
+
+**Not tested**: no CPUs with fewer than twelve, Balloon Battle, team cups with uneven groups, and people leaving in game 2.
+
 ## 9. Next, in this order
 
-1. **Two PCs.** The same test between this PC and Mark (away until about January). If two PCs don't agree, nothing after
+1. **Two PCs.** The same test between this PC and Mark (away until about January); section 8 says how. If two PCs don't agree, nothing after
    this works. The Mac (doc 126) would be a harder second case: another processor.
 2. **Play it and listen**: one person on each side, with rollbacks happening.
-3. A real connection between two homes, more than two games, and other numbers of players.
+3. A real connection between two homes, and more than two games.
 4. **A USA game with a European one** (user's question, Jan 1; needs a European disc). First test: record a 12-player race on
    one, play the same inputs into the other, and compare. Then: the 15 USA addresses in `race_rollback.part.h` through the
    region table (both switches are off on other discs until then), a checksum that leaves out what differs by version, the

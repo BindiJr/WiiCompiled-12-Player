@@ -1,5 +1,7 @@
 #include "race_link_socket.h"
 
+#include <cstdio>
+
 #if defined(_WIN32)
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -23,16 +25,28 @@ constexpr Socket kNone = -1;
 Socket g_socket = kNone;
 sockaddr_in g_peer{};
 
-sockaddr_in Local(uint16_t port) {
+sockaddr_in Address(uint16_t port, uint32_t address) {
     sockaddr_in a{};
     a.sin_family = AF_INET;
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    a.sin_addr.s_addr = htonl(address);
     a.sin_port = htons(port);
     return a;
 }
 } // namespace
 
-bool Open(uint16_t port, uint16_t peerPort) {
+bool Open(uint16_t port, uint16_t peerPort, const char* peerHost) {
+    uint32_t peer = INADDR_LOOPBACK;
+    if (peerHost != nullptr && peerHost[0] != 0) {
+        unsigned a = 256, b = 256, c = 256, d = 256;
+        char more = 0;
+        if (std::sscanf(peerHost, "%u.%u.%u.%u%c", &a, &b, &c, &d, &more) != 4 || a > 255 || b > 255 || c > 255 || d > 255) {
+            return false;
+        }
+        peer = a << 24 | b << 16 | c << 8 | d;
+        if (!HomeAddress(peer)) {
+            return false;
+        }
+    }
 #if defined(_WIN32)
     WSADATA data;
     if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
@@ -49,8 +63,8 @@ bool Open(uint16_t port, uint16_t peerPort) {
 #else
     bool ok = ::fcntl(g_socket, F_SETFL, O_NONBLOCK) == 0;
 #endif
-    const sockaddr_in here = Local(port);
-    g_peer = Local(peerPort);
+    const sockaddr_in here = Address(port, peer >> 24 == 127 ? INADDR_LOOPBACK : INADDR_ANY);
+    g_peer = Address(peerPort, peer);
     ok = ok && ::bind(g_socket, reinterpret_cast<const sockaddr*>(&here), sizeof(here)) == 0;
     if (!ok) {
 #if defined(_WIN32)

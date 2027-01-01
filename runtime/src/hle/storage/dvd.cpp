@@ -765,6 +765,23 @@ static void BuildAndPublishRuntimeFst(size_t vanillaEntryCount) {
     }
 }
 
+// The files a race is made of, by name: every course and arena, and what all races share (race_link_files.cpp).
+std::vector<std::pair<std::string, std::filesystem::path>> DvdRaceFiles() {
+    DVDInit_8015EA1C();
+    std::vector<std::pair<std::string, std::filesystem::path>> out;
+    for (const auto& [name, entry] : g_pathToEntry) {
+        if (entry < 0 || entry >= static_cast<int32_t>(g_fileEntries.size()) || g_fileEntries[entry].isDirectory) continue;
+        std::string path = name;
+        std::transform(path.begin(), path.end(), path.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (path.empty() || path[0] != '/') path = "/" + path;
+        if (path.rfind("/race/", 0) != 0 || path.size() < 4 || path.compare(path.size() - 4, 4, ".szs") != 0) continue;
+        if (path.rfind("/race/course/", 0) != 0 && path.find('/', 6) != std::string::npos) continue; // (karts' looks)
+        out.emplace_back(path, g_fileEntries[entry].hostPath);
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 extern "C" const char* DVDResolveHostPathForTest(const char* dvdPath)
 {
     static thread_local std::string resolved; // (the front end resolves on its own threads too)
