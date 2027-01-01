@@ -731,7 +731,7 @@ void FrontEndSetsTest() {
         }
         return;
     }
-    if (f < 90 || f % 30 != 0 || PageChanging() || HopTest()) return;
+    if (f < 90 || f % 30 != 0 || PageChanging() || LinkWaiting() || HopTest()) return;
     if (g_fe.screen == 0) {
         static uint32_t s_leave = EnvU("MKW_TEST_LEAVE", 0);
         if (const uint32_t port = s_leave % 100; port > 1 && port <= PAD_MAX_CONTROLLERS) {

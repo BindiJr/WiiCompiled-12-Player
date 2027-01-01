@@ -902,6 +902,25 @@ uint32_t LastTaken() { // changes with every block taken or given back
     return sum;
 }
 
+// The sound library's list of who to tell when sound memory goes (nw4r DisposeCallbackManager, USA 0x802D1524: how many, next,
+// previous; a probe). It goes through the kept memory and one holder of a loaded bank among the game's own variables: that
+// one's links undone alone broke the list, and the game crashed as the race's scene closed (the second race of a cup).
+// f(the link's address); false: it doesn't come back to its head.
+template <typename F>
+bool EachDisposeLink(F&& f) {
+    constexpr uint32_t kList = 0x802D1524u, kEnd = kList + 4;
+    const uint32_t count = Memory::Read32(kList);
+    uint32_t n = 0, a = Memory::Read32(kEnd);
+    if (count == 0 && a == 0) return true; // (not used yet)
+    for (; a != kEnd && mkw::IsGuestPointer(a) && n < 4096; a = Memory::Read32(a), ++n) f(a);
+    return a == kEnd && n == count;
+}
+void CheckDisposeList(const char* when) {
+    if (!EachDisposeLink([](uint32_t) {})) {
+        RT_LOGF("rollback", "NOT KEPT: the sound library's list is broken %s%c", when, 10);
+    }
+}
+
 // What the sound code notes between the steps, outside the sound heap (USA addresses, a probe; no step writes it):
 // - the music player (with the two objects after it): two handles, and which one is in use. Half undone it found none free
 //   when the last lap's music was due, and crashed;
@@ -965,6 +984,16 @@ void CheckMenuMemory() {
     KeepHeapBooks(menu);
     KeepSoundBooks(menu);
     KeepWorkTextures(menu);
+    constexpr uint32_t kBank = 0x809BDC78u, kBankEnd = 0x809BDC98u; // (the holder in EachDisposeLink's list: its link at +16)
+    menu.emplace_back(kBank, kBankEnd);
+    CheckDisposeList("as the race starts");
+    const auto present = PresentRanges();
+    EachDisposeLink([&](uint32_t a) {
+        if (std::none_of(present.begin(), present.end(), [a](const auto& r) { return a >= r.first && a + 8 <= r.second; })) {
+            RT_LOGF("rollback", "NOT KEPT: a link of the sound library's list at %08X%c", a, 10);
+            menu.emplace_back(a, a + 8);
+        }
+    });
     const auto& kept = menu;
     uint32_t inside = 0, outside = 0;
     std::map<uint32_t, uint32_t> kinds;

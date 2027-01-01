@@ -8,10 +8,12 @@
 # the race begins: what its screens show must not change the race (Coin Runners moves coins nobody sees).
 # Two shapes (960x720,1280x720) change it every second for a while. -Agree: each game has its own six players and other rules
 # and names in its menus, and no seeds from here: they agree on the race themselves (game 1's rules are the ones the race must
-# have), and after a whole race each is back on its own page with its own six. -Differ: game 2 has a mod game 1 hasn't: no race.
+# have), and after a whole race each is back on its own page with its own six. -Races 3 (with -Agree): on through the
+# pages to the third race, in cups of two: the same cup, points and table in both games; game 2 once takes its "ready" back to
+# Join while it waits. -Differ: game 2 has a mod game 1 hasn't: no race.
 param([Parameter(Mandatory = $true)][string]$ExeDir, [int]$Delay = 3, [int]$Guess = 7, [int]$Lag = 0, [int]$Jitter = 0, [int]$Loss = 0,
     [string]$Course = '08', [int]$Players = 12, [int]$Ticks = 999999, [int]$Mode = 0, [int]$Fast = 0, [int]$RunTimeout = 240, [int]$Port = 47110,
-    [string]$OutDir = (Join-Path $env:TEMP 'mkw-link'), [int]$Side = -1, [string]$Set = '', [string]$Shape1 = '', [switch]$Own, [switch]$Agree, [switch]$Differ, [string]$Pictures = '')
+    [string]$OutDir = (Join-Path $env:TEMP 'mkw-link'), [int]$Side = -1, [string]$Set = '', [string]$Shape1 = '', [switch]$Own, [switch]$Agree, [int]$Races = 1, [switch]$Differ, [string]$Pictures = '')
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 if ($Side -lt 0) {
@@ -49,11 +51,19 @@ if ($Side -lt 0) {
         foreach ($s in 0, 1) { # (both games have an Alex: each rates its own six only)
             $file = Join-Path $OutDir "side$s.stats.jsonl"
             if (-not (Test-Path -LiteralPath $file)) { continue } # (not a whole race)
-            $rated = @(Get-Content -LiteralPath $file | ForEach-Object { $r = $_ | ConvertFrom-Json; if ($null -ne $r.vr) { $r.racer } } | Sort-Object)
+            $rated = @(Get-Content -LiteralPath $file | ForEach-Object { $r = $_ | ConvertFrom-Json; if ($null -ne $r.vr) { $r.racer } } | Sort-Object -Unique)
             if (($rated -join ' ') -ne ((1..6 | ForEach-Object { $_ + 6 * $s }) -join ' ')) { Write-Host "RESULT: game $($s + 1) rated racers $rated" -ForegroundColor Red; exit 1 }
             "side ${s}: rated racers $rated"
         }
         foreach ($s in 0, 1) { Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'linked games:' | ForEach-Object { "side ${s}: $($_.Line)" } }
+        if ($Races -gt 1) { # the cups as each game has them: every race's places and points by player, and the table after it
+            $cups = foreach ($s in 0, 1) {
+                , @(Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'front end: (cup \d+, race .*|cup \d+ totals:.*)' | ForEach-Object { $_.Matches[0].Groups[1].Value -replace '(?<= )\d+(?=:\d+( |$|;))', 'x' })
+            }
+            $cups[0]
+            if (@($cups[0]).Count -lt 2 * $Races -or ($cups[0] -join '|') -cne ($cups[1] -join '|')) { Write-Host "RESULT: the cups differ; game 2's:" -ForegroundColor Red; $cups[1]; exit 1 }
+            if (-not (Select-String -LiteralPath (Join-Path $OutDir 'side1.log') -SimpleMatch 'race 1: it is off' -Quiet)) { Write-Host 'RESULT: game 2 never went back to Join' -ForegroundColor Red; exit 1 }
+        }
     }
     $x = @([IO.File]::ReadAllLines((Join-Path $OutDir 'side0.trace'))); $y = @([IO.File]::ReadAllLines((Join-Path $OutDir 'side1.trace')))
     $n = [Math]::Min($x.Count, $y.Count)
@@ -67,6 +77,9 @@ if ($Side -lt 0) {
             exit 1
         }
     }
+    foreach ($s in 0, 1) {
+        if ($broken = Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -SimpleMatch 'NOT KEPT' | Select-Object -First 1) { Write-Host "RESULT: game $($s + 1): $($broken.Line)" -ForegroundColor Red; exit 1 }
+    }
     if ($said -match 'ended by itself|timed out') { Write-Host "RESULT: a game crashed or got stuck (the $n settled steps before it are the same)" -ForegroundColor Red; exit 1 }
     if ($n -lt 60) { Write-Host "RESULT: only $n steps" -ForegroundColor Red; exit 1 }
     Write-Host "RESULT: all $n settled steps the same in both games$(if ($whole) { ', to the end of the race' })" -ForegroundColor Green
@@ -74,7 +87,8 @@ if ($Side -lt 0) {
 }
 . (Join-Path $PSScriptRoot 'Test-Slot.ps1')
 $trace = Join-Path $OutDir "side$Side.trace"
-Remove-Item -LiteralPath $trace, (Join-Path $OutDir "side$Side.log"), (Join-Path $OutDir "side$Side.stats.jsonl") -ErrorAction SilentlyContinue
+$dead = Join-Path $OutDir 'dead' # (one game has gone: the other needn't wait)
+Remove-Item -LiteralPath $dead, $trace, (Join-Path $OutDir "side$Side.log"), (Join-Path $OutDir "side$Side.stats.jsonl") -ErrorAction SilentlyContinue
 $vars = @{
     MKW_BOOT_SECTION = '54'; MKW_FRONT_END = '1'; MKW_TEST_FRONT_END = '120'; MKW_TEST_FRONT_END_BACK = 'end'
     MKW_FRONT_END_PLAYERS = "$Players"; MKW_FRONT_END_TVS = '1'; MKW_FRONT_END_COURSE = "$([Convert]::ToInt32($Course, 16))"
@@ -93,6 +107,10 @@ if ($Agree) {
     $tags = Join-Path $OutDir "tags$Side.txt"; $k = 0; $text = "tags`t1`n"
     foreach ($n in $names) { ++$k; $text += "tag`t$n`t-1`t0`t1`t-1`npad`tplayer $k`t$n`n" }
     [IO.File]::WriteAllText($tags, $text); $vars['MKW_TEST_FRONT_END_TAGS'] = $tags
+    if ($Races -gt 1) {
+        $vars['MKW_TEST_FRONT_END_SETS'] = '201'; $vars['MKW_TEST_FRONT_END_PILE'] = '0' # (everyone votes for Luigi Circuit: some courses stop a scripted driver for good)
+        if ($Side -eq 1) { $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace ',trace=', ',back=1,trace=' }
+    }
     if ($Differ -and $Side -eq 1) {
         $mods = Join-Path $OutDir 'mods'; New-Item -ItemType Directory -Force (Join-Path $mods 'another-mod') | Out-Null
         $vars['MKW_MODS_DIR'] = $mods
@@ -109,7 +127,8 @@ try {
     $began = Get-Date
     $proc = Start-TestGame -Dir $dir -Arguments @('--headless', "--race=0x$Course") -Env $vars
     while (((Get-Date) - $began).TotalSeconds -lt $RunTimeout) {
-        if ($proc.HasExited) { $why = "the game ended by itself (exit code $($proc.ExitCode))"; break }
+        if ($proc.HasExited) { $why = "the game ended by itself (exit code $($proc.ExitCode))"; Set-Content $dead $Side; break }
+        if (Test-Path -LiteralPath $dead) { $why = 'stopped: the other game has gone'; break }
         Start-Sleep -Seconds 1
         if ($Differ) {
             $live = Get-ChildItem -LiteralPath (Join-Path $dir 'UserData\Logs') -Recurse -Filter 'console.log' -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -134,14 +153,16 @@ try {
             }
             if (-not $more) { $Shape1 = '' }
         }
-        if ($tail[1] -like 'over*') { # its statistics are written a moment later, and the other game may still need our last inputs
+        $live = if ($Races -gt 1) { Get-ChildItem -LiteralPath (Join-Path $dir 'UserData\Logs') -Recurse -Filter 'console.log' -ErrorAction SilentlyContinue | Select-Object -First 1 }
+        if ($live -and @(Select-String -LiteralPath $live.FullName -SimpleMatch 'the race is over at step').Count -lt $Races) { continue }
+        if ($Races -gt 1 -or $tail[1] -like 'over*') { # its statistics are written a moment later, and the other game may still need our last inputs
             $why = ''
             for ($i = 0; $i -lt 25 -and -not (Get-ChildItem (Join-Path $dir 'UserData\Stats\races') -Recurse -Filter *.jsonl -ErrorAction SilentlyContinue); ++$i) { Start-Sleep -Seconds 1 }
             Start-Sleep -Seconds 4
             if ($Agree) { # back on its page
                 $live = Get-ChildItem -LiteralPath (Join-Path $dir 'UserData\Logs') -Recurse -Filter 'console.log' | Select-Object -First 1
                 $back = $false
-                for ($i = 0; $i -lt 60 -and -not $back -and -not $proc.HasExited; ++$i) { Start-Sleep -Seconds 1; $back = Select-String -LiteralPath $live.FullName -SimpleMatch 'our page (visit 2)' -Quiet }
+                for ($i = 0; $i -lt 60 -and -not $back -and -not $proc.HasExited; ++$i) { Start-Sleep -Seconds 1; $back = Select-String -LiteralPath $live.FullName -SimpleMatch "our page (visit $($Races + 1))" -Quiet }
                 Start-Sleep -Seconds 3
                 if ($proc.HasExited) { $why = "the game ended by itself after the race (exit code $($proc.ExitCode))" } elseif (-not $back) { $why = 'timed out on the way back to its page' }
             }
@@ -153,7 +174,7 @@ try {
     Stop-TestGame $proc | Out-Null
     if ($dir) {
         $log = Get-ChildItem -LiteralPath (Join-Path $dir 'UserData\Logs') -Recurse -Filter 'console.log' -ErrorAction SilentlyContinue | Select-Object -First 1
-        Get-ChildItem (Join-Path $dir 'UserData\Stats\races') -Recurse -Filter *.jsonl -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { Copy-Item $_.FullName (Join-Path $OutDir "side$Side.stats.jsonl") -Force }
+        Get-ChildItem (Join-Path $dir 'UserData\Stats\races') -Recurse -Filter *.jsonl -ErrorAction SilentlyContinue | Get-Content | Set-Content (Join-Path $OutDir "side$Side.stats.jsonl") -Encoding utf8
         if ($log) { Copy-Item -LiteralPath $log.FullName -Destination (Join-Path $OutDir "side$Side.log") -Force }
     }
     Exit-TestSlot $slot | Out-Null

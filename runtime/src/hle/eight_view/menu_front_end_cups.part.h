@@ -49,8 +49,9 @@ void SwapCupIds(uint32_t a, uint32_t b) { std::swap(g_cup.id[a], g_cup.id[b]); }
 // again as the race starts, once the empty places have closed up (until Dec 23, 2026 the pages kept the old numbers).
 void SeatCupPlayers() {
     const std::lock_guard<std::mutex> lock(g_nightMutex);
+    const uint32_t from = LinkFollows() && !LinkSeated() ? 6 : 0; // (game 2 of two: the tables have the race's numbers, 7-12)
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-        g_cup.id[p] = (g_fe.joined >> p & 1u) != 0 ? g_night.Enter(g_cup.id[p], LinkedSeatElsewhere(p) ? std::string() : g_tags[p].name, p, g_fe.card[p]) : 0u;
+        g_cup.id[p] = (g_fe.joined >> p & 1u) != 0 ? g_night.Enter(g_cup.id[p], LinkedSeatElsewhere(p) ? std::string() : g_tags[p].name, (p + from) % PAD_MAX_CONTROLLERS, g_fe.card[p]) : 0u;
     }
 }
 
@@ -243,6 +244,10 @@ void NextRace() {
     // (Someone gone from the standings or Cup is over: too few to race, or a team with nobody.)
     if (JoinedCount() < 2) return ToJoinAgain();
     if (TeamEmpty()) return ToTeams();
+    if (LinkFollows()) { // (the cup, its twist and the course are game 1's: LinkReady)
+        g_fe.startWanted = true;
+        return;
+    }
     bool fresh = false;
     SeatCupPlayers();
     {
@@ -646,7 +651,7 @@ void CupPagePress(uint32_t port, uint16_t now) {
             Sfx(kSndOk, port);
             CupPageDone();
         }
-    } else if ((now & (PAD_BUTTON_UP | PAD_BUTTON_DOWN)) != 0 && !g_night.over) {
+    } else if ((now & (PAD_BUTTON_UP | PAD_BUTTON_DOWN)) != 0 && !g_night.over && !LinkFollows()) {
         g_cup.pick ^= 1u;
         Sfx(kSndMove, port);
     } else if (a && CupNightFinish()) { // (that press does nothing else)
@@ -661,7 +666,7 @@ void CupPagePress(uint32_t port, uint16_t now) {
 void CupClick(uint32_t button) { // (the mouse: 0 Next cup or the night's OK, 1 End the night; Back: 2, to Join first)
     if (g_fe.screen != kScreenCupOver) return;
     if (button == 1) {
-        if (g_night.over) return;
+        if (g_night.over || LinkFollows()) return;
         g_cup.pick = 1;
         return OpenAsk(Picker() % PAD_MAX_CONTROLLERS);
     }

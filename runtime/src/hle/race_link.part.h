@@ -1,6 +1,6 @@
 // Two games playing one race (docs/8-player/130-rollback.md section 8), part of race_determinism.cpp. Off unless
 // MKW_ROLLBACK_LINK is set: side=<0|1>,port=<ours>,peer=<theirs>[,own=1][,delay=<steps>][,guess=<steps>][,lag=<ms>]
-// [,jitter=<ms>][,loss=<percent>][,slow=0][,agree=1][,trace=<file>] (both games on this PC). agree=1: each game has its own six
+// [,jitter=<ms>][,loss=<percent>][,slow=0][,agree=1][,back=1][,trace=<file>] (both games on this PC). agree=1: each game has its own six
 // players in the menus, and the race begins from what both agreed on (race_link_plan.h).
 //
 // Both games run the whole race; each drives half of the racers and sends their inputs. An input counts <delay> steps
@@ -14,6 +14,16 @@ namespace {
 using RacerInput = std::array<uint8_t, kStateBytes>;
 using StepInputs = std::array<RacerInput, mkw::kRacerCount>;
 
+// Before a race (agree=1): where this game stands (race_link_meeting.h), with its people and rules.
+struct LinkOffer {
+    static constexpr uint32_t kMagic = 0x4F524B4Du;
+    uint32_t magic = kMagic, size = 0;
+    RaceLinkWord word;
+    uint32_t seed1 = 0, seed2 = 0, count = 0; // game 1's count
+    std::array<char, 256> game{};             // GameName()
+    RaceLinkOffer offer;
+};
+
 struct RaceLink {
     bool on = false;
     uint32_t side = 0, delay = 3, guess = 7, lag = 0, jitter = 0, loss = 0;
@@ -22,11 +32,12 @@ struct RaceLink {
     std::FILE* trace = nullptr;
 
     // before a race (agree=1)
-    bool agree = false, offering = false, refused = false, theirsHere = false;
-    uint32_t plans = 0; // races agreed on
-    std::vector<uint8_t> offer, theirs0; // ours, and theirs for the race to come
-    std::string game; // GameName()
-    uint32_t offerWait = 0;
+    bool agree = false, refused = false, testBack = false;
+    RaceLinkMeeting meeting;                      // about the race to come
+    LinkOffer offer, theirOffer, last;            // ours and theirs for it; our last word about the race before
+    bool lastNeeded = false;                      // the other game isn't in that race yet
+    uint32_t offerWait = 0, talk = 0;
+    RollClock::time_point heardAt{};              // when the other game last said anything
 
     // this race
     int32_t lastStage = -1;
@@ -85,6 +96,7 @@ RaceLink& Link() {
         l->slow = number("slow=", 1) != 0;
         l->own = number("own=", 0) != 0;
         l->agree = number("agree=", 0) != 0;
+        l->testBack = number("back=", 0) != 0;
         l->random ^= l->side * 0x9E3779B9u;
         if (const char* file = std::strstr(text, "trace="); file != nullptr) { // (the rest of the text)
             l->trace = std::fopen(file + 6, "w");
@@ -110,15 +122,6 @@ struct LinkHead {
     uint32_t from = 0, count = 0;
 };
 constexpr size_t kMessageRoom = 1200;
-
-// The offer before a race (agree=1).
-struct LinkOffer {
-    static constexpr uint32_t kMagic = 0x4F524B4Du;
-    uint32_t magic = kMagic, size = sizeof(LinkOffer), plan = 0;
-    uint32_t seed1 = 0, seed2 = 0, count = 0; // game 1's count
-    std::array<char, 256> game{};
-    RaceLinkOffer offer;
-};
 
 // Onto the line, late or lost as the switch says.
 void LinkPost(RaceLink& l, std::vector<uint8_t> out) {
@@ -184,9 +187,12 @@ void LinkSend(RaceLink& l) {
 void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
     if (LinkOffer o; size == sizeof(o) && std::memcmp(bytes, &o.magic, sizeof(o.magic)) == 0) {
         std::memcpy(&o, bytes, sizeof(o));
-        if (o.size == sizeof(o) && o.plan == l.plans && !l.theirsHere) { // (an older one: they haven't ours yet, and we still send it)
-            l.theirs0.assign(bytes, bytes + size);
-            l.theirsHere = true;
+        if (o.size == sizeof(o)) {
+            l.heardAt = RollClock::now();
+            if (l.meeting.Hear(o.word)) {
+                l.theirOffer = o;
+                l.theirOffer.game.back() = 0;
+            }
         }
         return;
     }
@@ -201,7 +207,7 @@ void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
     ++l.got;
     if (!l.met) {
         l.met = true;
-        l.offering = false; // they are in the race: they had it
+        l.lastNeeded = false; // they are in the race: they had it
         RT_LOGF("race-link", "race %u: the other game is here; the start is %s (%08X, %08X)%c", l.race,
                 h.startHash == l.startHash ? "the same" : "DIFFERENT", l.startHash, h.startHash, 10);
     }
@@ -300,6 +306,11 @@ bool LinkHolds() {
     if (!l.on) {
         return false;
     }
+    // (The cup's ceremony runs as a race too, game mode 11: each game's own. The race before it is still `over`, so LinkStep
+    // lets its steps be.)
+    if (const mkw::RaceScenario scenario = mkw::Racedata::Get().Race(); scenario.Valid() && scenario.Settings().GameMode().Get() == 11) {
+        return false;
+    }
     const mkw::Raceinfo raceinfo = mkw::Raceinfo::Get();
     const int32_t stage = raceinfo ? static_cast<int32_t>(raceinfo.RaceStage().Get()) : -1;
     if (stage <= 0) { // the flyover is every game's own
@@ -394,10 +405,9 @@ void LinkStep(CpuContext* ctx, Step&& step) {
         GuestFlat::TrackWrites(Memory::kMem1CachedBase, Memory::kMem1Size);
         GuestFlat::TrackWrites(Memory::kMem2CachedBase, Memory::kMem2Size);
         l.tracking = true;
+        Sounds().on = true; // (CheckMenuMemory asks what stays)
         CheckMenuMemory();
     }
-    SoundSide& sound = Sounds();
-    sound.on = true;
     const CpuContext before = *ctx;
     PadState present;
     present.Take();
@@ -486,6 +496,7 @@ void LinkStep(CpuContext* ctx, Step&& step) {
             std::fprintf(l.trace, "over %u%c", l.settled, 10);
             std::fflush(l.trace);
         }
+        CheckDisposeList("after the race");
         RT_LOGF("race-link", "the race is over at step %u%c", l.settled - 1, 10);
         LinkReport(l);
         GuestFlat::StopTrackingWrites();

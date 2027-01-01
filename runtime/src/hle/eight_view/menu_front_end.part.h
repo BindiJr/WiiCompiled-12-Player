@@ -731,6 +731,13 @@ void HopGo();
 void HopVotesBack();
 void HopLookPress(uint32_t port, bool b);
 uint32_t DoneFrames();
+bool LinkFollows(); // menu_front_end_link.part.h, as the next five
+bool LinkWaiting();
+bool LinkSeated();
+uint32_t g_linkRules = 0; // frames left of "game 1 sets the rules"
+void LinkTakeBack();
+std::string LinkSays();
+void LinkIdsToo(std::vector<uint32_t>& ids);
 #include "menu_front_end_lead.part.h"
 void ToCharacters() {
     g_fe.screen = 1;
@@ -1891,6 +1898,10 @@ void TakeClicks(bool waiting) {
     }
     for (const Click& c : clicks) {
         const uint32_t port = g_fe.mousePort;
+        if (LinkWaiting()) {
+            if (c.kind == front_end::kClickBack) LinkTakeBack();
+            break;
+        }
         if (AskOpen()) { // (the question takes them all)
             if (c.kind == front_end::kClickAsk) AskClick(c.index);
             else if (c.kind == front_end::kClickBack) AskClick(0);
@@ -2760,7 +2771,7 @@ void Step(CpuContext* ctx, uint32_t section); // title_hand_off.cpp
 // The pad read (menu_texts.part.h EightViewRouteRead, last): our page's input, taken from the game's pages.
 void EightViewFrontEndRead(PADStatus* statuses) {
     LogSectionTimes(CurrentSection());
-    RaceLinkKeepOffering(); // (two linked games)
+    RaceLinkKeepTalking(CurrentSection() != kSectionMultiMenus); // (two linked games)
     music_log::Step(CurrentSection(), MusicLogMenus());
     if (!FrontEndOn()) {
         return;
@@ -2856,6 +2867,10 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS && !waiting; ++p) {
             const uint16_t now = PadPresses(p, statuses[p], !PointerUp(p));
             if (now == 0 || g_fe.pageFrames <= 30 || typing) {
+                continue;
+            }
+            if (LinkWaiting()) { // (for the other game: only the leader's B, back to Join)
+                if ((now & PAD_BUTTON_B) != 0 && Leads(p)) LinkTakeBack();
                 continue;
             }
             if (CountdownUp()) continue; // (time is up: the picks are being taken)
@@ -2955,6 +2970,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         if (g_fe.refused > 0) {
             --g_fe.refused;
         }
+        if (g_linkRules > 0) --g_linkRules;
         // The game's pages underneath get nothing (our page has the input), but for the pad the game's reconnect window
         // waits for (PadWait).
         for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
@@ -2982,7 +2998,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             // player 1's pick is refused; one of them unpicks and moves back, player 1 picks; a picture; the rest pick.
             if (PanelScreen() && !waiting && !PickIdleTest()) PanelsTest();
         }
-        const bool done = g_fe.screen == 1 ? AllDone() : PanelScreen() && PanelsDone();
+        const bool done = LinkWaiting() ? false : g_fe.screen == 1 ? AllDone() : PanelScreen() && PanelsDone();
         g_fe.allDone = done && !waiting ? g_fe.allDone + 1 : 0;
         const uint32_t doneFrames = DoneFrames();
         if (g_fe.allDone == doneFrames && HopOn()) {
@@ -3006,8 +3022,8 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         if (g_fe.screen == 2 && !waiting) {
             DecideStep();
         }
-        if (CupScreen() && !waiting && !PageChanging()) CupPagesStep();
-        else if (CupScreen() && waiting) --g_fe.screenFrames; // (a controller gone: the page's time stands still)
+        if (CupScreen() && !waiting && !PageChanging() && !LinkWaiting()) CupPagesStep();
+        else if (CupScreen() && (waiting || LinkWaiting())) --g_fe.screenFrames; // (a controller gone: the page's time stands still)
         // A new page: presses wait while the old page goes out and the new one comes in.
         // (A row at a time, page_change.h: Join and Rules change the same way, and it takes the original's time.)
         static const bool s_rows = EnvU("MKW_FRONT_END_PAGE_ROWS", 1) != 0;
@@ -3325,6 +3341,8 @@ uint32_t CarryOnPort() { return g_padWin.asks; }
 bool CoursesBackToJoin() { return !g_fe.fromPicks; }
 bool PicksKept() { return HopOn(); }
 bool PicksWait() { return DoneFrames() > 40; }
+std::string LinkSays() { return ::LinkSays(); }
+bool LinkFollows() { return ::LinkFollows(); }
 uint32_t JoinEnds() {
     const std::lock_guard<std::mutex> lock(g_nightMutex);
     return ::JoinEnds();

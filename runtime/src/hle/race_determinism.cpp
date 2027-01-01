@@ -923,6 +923,7 @@ void RaceSeedsAfterInitRace() {
 
 #include "race_rollback_sound.part.h"
 #include "race_rollback.part.h"
+#include "race_link_meeting.h"
 #include "race_link.part.h"
 
 // The half of the 12 screens this game shows when it plays with another (screens.part.h), or -1.
@@ -934,56 +935,86 @@ bool EightViewLinkOn() { return Link().on; }
 
 bool RaceLinkAgrees() { return Link().on && Link().agree; }
 uint32_t RaceLinkSide() { return Link().side; }
+bool RaceLinkRefused() { return Link().refused; }
 bool RaceLinkAgree(const RaceLinkOffer& ours, RaceLinkOffer& theirs) {
     RaceLink& l = Link();
     if (l.refused) {
         return false;
     }
-    if (!l.offering || l.offerWait == 0) { // this game's people have just got ready
+    if (l.offerWait++ == 0) { // this game's people have just got ready
         std::random_device random;
-        LinkOffer o;
-        o.plan = l.plans;
-        o.seed1 = random(), o.seed2 = random(), o.count = random() & 0xFFFFFu;
-        l.game = race_recorder::GameName();
-        std::snprintf(o.game.data(), o.game.size(), "%s", l.game.c_str());
-        o.offer = ours;
-        l.offer.resize(sizeof(o));
-        std::memcpy(l.offer.data(), &o, sizeof(o));
-        l.offering = true;
-        RT_LOGF("race-link", "race %u: our players are ready; asking the other game%c", l.plans, 10);
+        l.offer.size = sizeof(LinkOffer);
+        l.offer.seed1 = random(), l.offer.seed2 = random(), l.offer.count = random() & 0xFFFFFu;
+        std::snprintf(l.offer.game.data(), l.offer.game.size(), "%s", race_recorder::GameName().c_str());
+        l.offer.offer = ours;
+        l.meeting.Offer();
+        RT_LOGF("race-link", "race %u: our players are ready; asking the other game%c", l.meeting.Plan(), 10);
     }
-    ++l.offerWait;
-    if (!l.theirsHere) {
+    if (l.meeting.Heard() && std::strcmp(l.theirOffer.game.data(), l.offer.game.data()) != 0) {
+        l.refused = true;
+        RT_LOGF("race-link", "NO RACE: the games aren't the same. Here: %s. There: %s%c", l.offer.game.data(), l.theirOffer.game.data(), 10);
+        return false;
+    }
+    if (!l.meeting.Starts()) {
         if (l.offerWait % 600 == 0) {
-            RT_LOGF("race-link", "race %u: the other game isn't ready yet%c", l.plans, 10);
+            RT_LOGF("race-link", "race %u: the other game isn't ready yet%c", l.meeting.Plan(), 10);
         }
         return false;
     }
-    LinkOffer mine, other;
-    std::memcpy(&mine, l.offer.data(), sizeof(mine));
-    std::memcpy(&other, l.theirs0.data(), sizeof(other));
-    other.game.back() = 0;
-    if (other.game != mine.game) {
-        l.refused = true;
-        RT_LOGF("race-link", "NO RACE: the games aren't the same. Here: %s. There: %s%c", mine.game.data(), other.game.data(), 10);
-        return false;
-    }
-    const LinkOffer& first = l.side == 0 ? mine : other;
+    const LinkOffer& first = l.side == 0 ? l.offer : l.theirOffer;
     s_agreed = {true, first.seed1, first.seed2, first.count};
-    theirs = other.offer;
+    theirs = l.theirOffer.offer;
     for (RaceLinkSeat& seat : theirs.seats) {
         seat.name.back() = 0;
     }
-    l.theirsHere = false;
+    RT_LOGF("race-link", "race %u: agreed (seeds %08X %08X, counter %u)%c", l.meeting.Plan(), s_agreed.seed1, s_agreed.seed2, s_agreed.count, 10);
+    l.last = l.offer;
+    l.last.word = l.meeting.Start();
+    l.lastNeeded = true;
     l.offerWait = 0;
-    ++l.plans;
-    RT_LOGF("race-link", "race %u: agreed (seeds %08X %08X, counter %u)%c", l.plans - 1, s_agreed.seed1, s_agreed.seed2, s_agreed.count, 10);
     return true;
 }
-void RaceLinkKeepOffering() {
+void RaceLinkTakeBack() {
     RaceLink& l = Link();
-    if (l.offering) { // (until the other game is in the race too: LinkRead)
-        LinkPost(l, l.offer);
+    l.meeting.TakeBack();
+    RT_LOGF("race-link", "race %u: taken back; the other game must know first%c", l.meeting.Plan(), 10);
+}
+bool RaceLinkTakenBack() {
+    RaceLink& l = Link();
+    const bool gone = RollClock::now() - l.heardAt > std::chrono::seconds(3); // (nobody there to start without us)
+    if (!l.refused && !gone && !l.meeting.TakenBack()) {
+        return false;
+    }
+    RT_LOGF("race-link", "race %u: it is off%s%c", l.meeting.Plan(), l.refused ? " (no race with that game)" : gone ? " (the other game isn't there)" : "", 10);
+    l.offerWait = 0;
+    return true;
+}
+bool RaceLinkTestBack() {
+    RaceLink& l = Link();
+    if (!l.testBack || l.meeting.Plan() != 1 || l.offerWait < 90) {
+        return false;
+    }
+    l.testBack = false;
+    return true;
+}
+void RaceLinkKeepTalking(bool racing) {
+    RaceLink& l = Link();
+    if (!l.on || !l.agree) {
+        return;
+    }
+    const auto say = [&l](const LinkOffer& o) {
+        std::vector<uint8_t> bytes(sizeof(o));
+        std::memcpy(bytes.data(), &o, sizeof(o));
+        LinkPost(l, std::move(bytes));
+    };
+    if (l.lastNeeded) { // (until the other game is in the race too: LinkRead)
+        say(l.last);
+    } else if (l.meeting.Wants() || l.meeting.Heard() || (!racing && ++l.talk % 8 == 0)) {
+        l.offer.size = sizeof(LinkOffer);
+        l.offer.word = l.meeting.Say();
+        say(l.offer);
+    }
+    if (l.lastNeeded || !racing) { // (in the race LinkHolds reads, between two steps)
         LinkPump(l);
     }
 }

@@ -101,6 +101,8 @@ uint32_t PickerPort(); // who leads the group (menu_front_end_lead.part.h)
 float LeaveHeld();     // their B on Join, held to leave: 0 to 1
 int LeadersPointerOn(); // the player whose box their pointer is on, not their own; -1 nobody
 uint32_t CarryOnPort();
+std::string LinkSays();  // two linked games: what the band says instead, or empty
+bool LinkFollows();      // and this is game 2: game 1's leader guides the night
 uint32_t JoinEnds(); // Join's fourth button: 0 none, 1 End cup, 2 End the night
 AskView AskNow();
 bool PicksKept();         // (from Join between races: whoever stayed is done, their B changes it)
@@ -1421,7 +1423,9 @@ void FeedMouse(Rml::Context* context) {
 
 // Changes only when the value differs (RmlUi lays out again on any change).
 bool TextFrozen(const std::string& id); // below: the title and band keep the old page's words while it goes out
-void SetText(const std::string& id, const std::string& text) {
+std::string g_linkSays; // two linked games: the band's line, whatever the page has for it
+void SetText(const std::string& id, const std::string& page) {
+    const std::string& text = id == "band" && !g_linkSays.empty() ? g_linkSays : page;
     if (TextFrozen(id)) return;
     if (Rml::Element* e = Find(id); e != nullptr && e->GetInnerRML() != text) {
         e->SetInnerRML(text);
@@ -3533,6 +3537,7 @@ std::string NightFace(const cup_score::Player& p, bool here) {
 }
 std::string NightName(const cup_score::Player& p, bool here) {
     if (!p.tag.empty()) return p.tag;
+    if (!p.elsewhere.empty()) return p.elsewhere;
     return here && front_end::CardOf(p.port) == p.card ? WhoText(p.port) : std::string(kCardArt[p.card % kCardCount].name);
 }
 // A text in a row (or on a plate): its box, its line the box's height, its size.
@@ -4277,7 +4282,7 @@ void DrawTable(bool over) {
     }
     SetClass("cuLine", "hide", !line || cards);
     if (line && !cards) SetBox("cuLine", at.x, kCupTop + canWin * (size.low + 6) - 5, w, 5);
-    for (const char* id : {"cuS", "cubtn0", "cubtn1"}) SetClass(id, "hide", !over || (id[2] == 'b' && id[5] != '0' && night.over));
+    for (const char* id : {"cuS", "cubtn0", "cubtn1"}) SetClass(id, "hide", !over || (id[2] == 'b' && id[5] != '0' && (night.over || front_end::LinkFollows())));
     const std::string cupName = "Cup " + std::to_string(cup.number);
     const char* const race = cup.battle ? "battle" : "race";
     if (!over) {
@@ -4290,7 +4295,7 @@ void DrawTable(bool over) {
             if (canWin == 1) band += ": " + RowName(table[0], night.Find(table[0]->id), table[0]->here) + " can't be caught.";
             else band += ": the top " + std::to_string(canWin) + " can still win.";
         }
-        SetText("band", band + (band.empty() ? "" : band.back() == '.' ? "  " : ".  ") + "P" + N(front_end::PickerPort() + 1) + "'s B: join or leave.");
+        SetText("band", band + (band.empty() ? "" : band.back() == '.' ? "  " : ".  ") + "P" + N(front_end::PickerPort() + (front_end::LinkFollows() ? 7 : 1)) + "'s B: join or leave.");
         FitBand(at.w + 60, 1180); // (on the dark band)
         return;
     }
@@ -4432,7 +4437,7 @@ void DrawTable(bool over) {
     SetProp("cuL1", "top", "392dp");
     const uint32_t pick = night.over ? 0u : front_end::CupOverPick();
     SetText("cubtn0", night.over ? "OK" : "Next cup");
-    for (uint32_t b = 0; b < (night.over ? 1u : 2u); ++b) {
+    for (uint32_t b = 0; b < (night.over || front_end::LinkFollows() ? 1u : 2u); ++b) {
         const int h = b == 0 ? 130 : 90; // (the two reach down to the cards' and the table's foot)
         SetClasses("cubtn" + N(b), pick == b ? "cbtn opt picked t-lit" : "cbtn opt t-dim");
         SetBox("cubtn" + N(b), at.sideX, night.over ? 762 : b == 0 ? 656 : 802, at.sideW, h);
@@ -5326,6 +5331,7 @@ bool DrawRml(bool active) {
     const uint32_t joined = front_end::Joined();
     const uint32_t count = static_cast<uint32_t>(std::popcount(joined));
     const uint32_t screen = front_end::Screen();
+    g_linkSays = front_end::LinkSays();
     ++g_draws;
     DimPage(front_end::Cover());
     if (front_end::Leaving()) {

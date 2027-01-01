@@ -381,7 +381,10 @@ void RaceTestDrive(PADStatus* statuses) {
     static bool s_racing = false;
     const mkw::Raceinfo raceinfo = mkw::Raceinfo::Get();
     const uint32_t stage = raceinfo.Valid() && raceinfo.PlayersArray() != 0 ? raceinfo.RaceStage().Get() : 0u;
-    if (stage != mkw::Raceinfo::kStageCountdown && stage != mkw::Raceinfo::kStageRace) {
+    // (A cup's ceremony runs as a race too, game mode 11: a held gas button would hide the press that leaves it.)
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    const bool ceremony = racedata.Valid() && racedata.Race().Settings().GameMode().Get() == 11;
+    if (ceremony || (stage != mkw::Raceinfo::kStageCountdown && stage != mkw::Raceinfo::kStageRace)) {
         s_racing = false;
         return;
     }
@@ -397,7 +400,6 @@ void RaceTestDrive(PADStatus* statuses) {
     if (!ReadRoute(s_route)) {
         return;
     }
-    const mkw::Racedata racedata = mkw::Racedata::Get();
     const uint32_t racers = racedata.Valid() ? Memory::Read8(racedata.Race().Address() + 4) : 0u;
     for (uint32_t i = 0; i < config.players && i < racers && i < PAD_MAX_CONTROLLERS; ++i) {
         const mkw::RaceinfoPlayer info = raceinfo.Player(i);
