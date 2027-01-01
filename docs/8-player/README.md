@@ -145,6 +145,7 @@ not reused or renumbered.
 | [130](130-rollback.md) | Rollback | Going back 7 steps and rerunning them inside a real race: exact and in 3.6 ms on one PC; what a save holds, what is left before online | merged Jan 1, switched off |
 | [131](131-two-tv-splits.md) | Two TVs: every split | All 66 splits of 2 to 12 players tested without the game, and a picture of them | merged Jan 1, 2027 |
 | [132](132-order-strip.md) | Race order strip, 14 screens, ultrawide | Everyone's face between the rows where there is no minimap; a spectator camera in every free cell; 2 players side by side on ultrawide | merged Jan 1, 2027 |
+| [133](133-menu-audit.md) | The menus for every split, and their look | Characters and Screen Settings by each TV's own players; the game's strip under the bottom words; what is left, ranked | merged Jan 1, 2027; the rest of the list in work |
 
 Other files here: `aurora-buffer-sizes.patch` and `aurora-render-worker-busy.patch` (aurora patches kept for
 reference), `51-mod-support-poc/` (proof-of-concept scripts for doc 51), no `images/` folder: game screenshots are kept out of the repo since Dec 10, 2026 (docs name the picture that was there).

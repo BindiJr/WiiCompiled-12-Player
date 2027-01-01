@@ -293,10 +293,44 @@ int main() {
         const Panels p = PanelsFor(s);
         Check("teams", s, 0, {{p.left, 178, p.w, 484}, {p.right, 178, p.w, 484}, {p.random, 720, 540, 100}, {p.ok, 720, 540, 100}}, 500);
         Check("team heads", s, 0, {{p.left + p.leftKey, 147, 64, 64}, {p.left + p.flag, 139, 78, 78}, {p.left + p.head, 144, p.headW, 68}, {p.left + p.rightKey, 147, 64, 64}}, 60);
+        for (int n = 1; n <= 11; ++n) { // Screens: a TV's cells, each with room for its player's box
+            const ScreenCells c = ScreenCellsFor(s, p, p.left, n);
+            const Rect last = ScreenCell(c, c.columns * c.rows - 1);
+            if (c.columns * c.rows < n || c.first.w < c.size + 4 || c.first.h < c.size + 4 || c.first.x < p.left + 8 || last.Right() > p.left + p.w - 8 || last.Bottom() > 656) Fail("screen cells", width, n, c.first, last);
+        }
         for (int n = 1; n <= 12; ++n) {
             const Boxes b = BoxesFor(p, n);
             const int w = b.columns * b.size + (b.columns - 1) * b.gapX, rows = (n + b.columns - 1) / b.columns;
             if (w > p.w - 16 || b.gapX < 6 || b.top + rows * b.size + (rows - 1) * b.gapY > 660) Fail("team boxes", width, n, {w, b.gapX, b.size, rows});
+        }
+    }
+    // Two TVs, every split of 2 to 12: nothing over anything; as many on each: the page with everyone in its place.
+    for (int width = 1440; width <= 4100; ++width) {
+        const Shape s = ShapeFor(static_cast<float>(width), 1080.0f);
+        if (!TvCharsFit(s)) continue;
+        for (int n = 2; n <= 12; ++n) {
+            for (int own = 1; own < n; ++own) {
+                for (const bool right : {false, true}) {
+                    const TvChars t = TvCharsFor(s, own, n - own, right, true);
+                    std::vector<Rect> all;
+                    for (uint32_t i = 0; i < 26; ++i) all.push_back(CardRect(t.c, i));
+                    for (int p = 0; p < own; ++p) all.push_back(t.own[static_cast<size_t>(p)]);
+                    for (int p = 0; p < n - own; ++p) all.push_back(t.other[static_cast<size_t>(p)]);
+                    Check(right ? "characters, TV 2" : "characters, TV 1", s, n, all, 98);
+                }
+            }
+        }
+        if (s.exact) {
+            for (const int each : {1, 2, 3, 4, 5, 6}) {
+                const Chars c = CharsFor(s, 2 * each, true);
+                const TvChars one = TvCharsFor(s, each, each, false, true), two = TvCharsFor(s, each, each, true, true);
+                bool same = true;
+                for (int p = 0; p < each; ++p) {
+                    const Rect l = PanelRect(c, 2 * each, p), r = PanelRect(c, 2 * each, each + p), a = one.own[static_cast<size_t>(p)], b = two.own[static_cast<size_t>(p)];
+                    same = same && a.x == l.x && a.y == l.y && a.w == l.w && a.h == l.h && b.x == r.x && b.y == r.y && b.w == r.w && b.h == r.h;
+                }
+                Expect(same, "two TVs, as many on each: the same places as everyone together");
+            }
         }
     }
     // 16:9, at any size: the numbers as they were.

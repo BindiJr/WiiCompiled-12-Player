@@ -76,8 +76,8 @@ std::array<uint32_t, 2> g_cardColumns{6, 6};
 void SetCardColumns(uint32_t tv, uint32_t columns) { g_cardColumns[tv % 2] = columns; }
 // 2 to 4 players (doc 119): the 12 vehicles all shown, this many a row, so the vehicle step goes up and down too; 0 with
 // more players, one vehicle at a time.
-uint32_t g_vehicleColumns = 0;
-void SetVehicleColumns(uint32_t columns) { g_vehicleColumns = columns; }
+std::array<uint32_t, 2> g_vehicleColumns{}; // (a TV's)
+void SetVehicleColumns(uint32_t tv, uint32_t columns) { g_vehicleColumns[tv % 2] = columns; }
 // The 12-wide grid's order (the user's pick, Double Dash's roster): pairs in columns, the first above the second
 // (Mario / Luigi, Peach / Daisy, Yoshi / Birdo, Toad / Toadette, the babies, Koopa / Dry Bones, Donkey / Diddy Kong,
 // Bowser / Bowser Jr., Wario / Waluigi, Rosalina / King Boo, Funky Kong / Dry Bowser). Card indices (kCards) by
@@ -699,7 +699,7 @@ bool MoveVehicle(uint32_t port, int across, int down) {
         return across != 0;
     }
     uint32_t& s = g_fe.slot[port];
-    s = static_cast<uint32_t>(front_end_layout::GarageMove(static_cast<int>(front_end::g_vehicleColumns), static_cast<int>(s % 12), across, down));
+    s = static_cast<uint32_t>(front_end_layout::GarageMove(static_cast<int>(front_end::g_vehicleColumns[front_end::Tv(port) % 2]), static_cast<int>(s % 12), across, down));
     return true;
 }
 
@@ -819,7 +819,7 @@ void CharsStep(uint32_t port, uint16_t now) {
         }
     } else if (st == kStageVehicle) {
         const bool up = (now & PAD_BUTTON_UP) != 0, down = (now & PAD_BUTTON_DOWN) != 0;
-        if (front_end::g_vehicleColumns != 0 && (left || right || up || down)) {
+        if (front_end::g_vehicleColumns[front_end::Tv(port) % 2] != 0 && (left || right || up || down)) {
             if (MoveVehicle(port, right ? 1 : left ? -1 : 0, left || right ? 0 : down ? 1 : -1)) Sfx(kSndMove, port);
         } else if (left) { StepVehicle(port, -1); Sfx(kSndLeft, port); ArrowPressed(port, false); }
         else if (right) { StepVehicle(port, 1); Sfx(kSndRight, port); ArrowPressed(port, true); }

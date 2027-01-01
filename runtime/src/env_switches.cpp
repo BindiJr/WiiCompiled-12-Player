@@ -267,6 +267,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_TEST_SCREEN_COUNT", Tier::Test},
     {"MKW_TEST_SCREEN_TVS", Tier::Test},
     {"MKW_TEST_SCREEN_WALK", Tier::Test},
+    {"MKW_TEST_SECOND_WINDOW", Tier::Test},
     {"MKW_TEST_SECTION_TIMES", Tier::Test},
     {"MKW_TEST_SHARED_PLAYER", Tier::Test},
     {"MKW_TEST_SIMPLE", Tier::Test},
