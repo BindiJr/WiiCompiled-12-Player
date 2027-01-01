@@ -1553,17 +1553,16 @@ void SetMenuState() {
     g_count.mode = false;
     g_screenSettings.chosen = g_fe.tvs >= 2 || LinkSeated(); // (two linked games: each is one TV of the race)
     // Racer r (the r-th joined port's player) on their port's TV: Screens' pick, else the even split, in order.
-    // 9-11 players race on 12 screens: the spare ones claim no TV (-1), and the split gives them the room that is left
+    // 6 and 7 players race on 8 screens, 9-11 on 12: the spare ones claim no TV (-1), and the split gives them the room that is left
     // (ComputeDualSplit, DualDisplayCellOf). Booked on TV 2 they counted towards its 8, and with 6 of 9, 7 of 10 or 8
-    // of 11 players there everyone's picks were dropped (FEBATTLE10, Dec 24, 2026).
-    const int8_t spare = g_fe.players > kEightLocals ? int8_t{-1} : int8_t{1};
+    // of 11 players there everyone's picks were dropped (FEBATTLE10, Dec 24, 2026); 6 players, 3 and 3, got 5 screens there (Jan 1, 2027).
     uint32_t ports = g_fe.joined;
     std::string log;
     for (uint32_t p = 0; p < kMaxLocals; ++p) {
         const uint32_t port = ports != 0 ? static_cast<uint32_t>(std::countr_zero(ports)) : PAD_MAX_CONTROLLERS;
         ports &= ports - 1;
         g_screenSettings.display[p] = port < PAD_MAX_CONTROLLERS ? static_cast<int8_t>(front_end::Tv(port))
-                                                                 : spare;
+                                                                 : int8_t{-1};
         if (LinkSeated()) g_screenSettings.display[p] = p >= g_fe.players ? int8_t{-1} : LinkedSeatElsewhere(p) == LinkFollows() ? int8_t{0} : int8_t{1};
         if (p < g_fe.players) log += g_screenSettings.display[p] == 0 ? " 1" : " 2";
     }
