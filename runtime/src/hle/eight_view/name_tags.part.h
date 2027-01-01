@@ -315,12 +315,18 @@ void PlaceScreen(uint32_t owner, uint32_t pass) {
     const bool left = [&] {
         if (!On()) return false;
         const int32_t shown = mine.shown.Pick(cell, tags.data(), n, mine.frame != 0 ? now - mine.frame : 1u);
-        for (uint32_t k = 0; k < controls; ++k) {
-            const Control& c = *control[k];
-            const bool it = static_cast<int32_t>(of[k]) == shown;
+        for (uint32_t k0 = 0; k0 < controls; ++k0) {
+            const Control& c = *control[k0];
+            const bool it = static_cast<int32_t>(of[k0]) == shown;
             SetAlpha(c, it ? 255.0f * mine.shown.alpha / static_cast<float>(Pane(c.foot).Alpha().Get()) : 0.0f);
             if (!it) continue;
             Apply(c, mine.shown.left);
+            // (Under the race order on the line over this screen: the whole tag as far down as that takes.)
+            const Pane foot(c.foot);
+            const float kx = foot.TransX().Get(), k = tags[of[k0]].scale, dx = mine.shown.left ? name_tag::MirrorShift(c.body) : 0.0f;
+            float top = 0.0f, bottom = 0.0f;
+            OrderStripOver(owner, (kx + k * (c.body.x0 + dx) + halfW) / (2.0f * halfW), (kx + k * (c.body.x1 + dx) + halfW) / (2.0f * halfW), top, bottom);
+            if (top > 0.0f) foot.TransY().Set(std::min(foot.TransY().Get(), halfH * (1.0f - 2.0f * top) - k * c.body.y1));
             Soften(c, mine.shown.racer, Shift(c));
         }
         for (uint32_t i = 0; i < n; ++i) alpha[i] = static_cast<int32_t>(i) == shown ? std::min(alpha[i], static_cast<uint8_t>(mine.shown.alpha)) : uint8_t{0};

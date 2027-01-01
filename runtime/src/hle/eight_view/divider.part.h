@@ -268,6 +268,8 @@ float ItemAlertScale() {
 }
 
 void SmallHudClearOfNumbers(uint32_t owner, float& x, float y, float hw, float hh); // small_hud.part.h
+void OrderStripOver(uint32_t owner, float x0, float x1, float& top, float& bottom); // order_strip.part.h
+void DrawOrderStrips(CpuContext* ctx);
 void DrawPlayerLayerWithSmallAlerts(CpuContext* ctx) {
     const uint32_t pass = ctx->gpr[4];
     struct Saved {
@@ -305,10 +307,15 @@ void DrawPlayerLayerWithSmallAlerts(CpuContext* ctx) {
             const float wx = rx + ix * k; // icon centre in layer units
             const float wy = ry + iy * k;
             float cx = std::clamp(wx, -halfW + margin, halfW - margin);
-            const float cy = std::clamp(wy, -halfH + margin, halfH - margin);
+            float cy = std::clamp(wy, -halfH + margin, halfH - margin);
             if (pass >= 2 && pass < 2 + kMaxScreens) { // (its layer is the screen's: 2 + screen)
                 constexpr float kInk = 0.62f; // the badge's disc in its box
                 float share = (cx + halfW) / (2.0f * halfW);
+                float top = 0.0f, bottom = 0.0f; // (the race order between the rows)
+                const float wide = kInk * margin / (2.0f * halfW);
+                OrderStripOver(pass - 2, share - wide, share + wide, top, bottom);
+                const float over = std::max(0.0f, 2.0f * halfH * bottom - (1.0f - kInk) * margin), under = std::max(0.0f, 2.0f * halfH * top - (1.0f - kInk) * margin);
+                cy = std::clamp(cy, -halfH + margin + over, halfH - margin - under);
                 SmallHudClearOfNumbers(pass - 2, share, (cy + halfH) / (2.0f * halfH), kInk * margin / (2.0f * halfW), kInk * margin / (2.0f * halfH));
                 cx = share * 2.0f * halfW - halfW;
             }
@@ -422,7 +429,7 @@ bool DrawTwoVerticalDivider(CpuContext* ctx) {
 // Dual display (doc 91): a page of the shared layer other than the HUD and the dividers' (results, team points, pause)
 // is being drawn: its controls are drawn once per display (wipe.part.h, DrawResultRowPerDisplay).
 bool g_perDisplayPage = false;
-extern "C" void Page_Draw_8060235c(CpuContext* ctx) {
+void DrawPage(CpuContext* ctx) {
     const HideMap14 hideMap(ctx->gpr[3]); // hud.part.h: 1-4 players, a race without a minimap
     // L3: the 2-player race side by side (hud.part.h LayoutTwoVertical, the divider above).
     if (g_hudPage == 0 && g_inRaceScene && !g_state.active && TwoPlayerVertical()) {
@@ -537,6 +544,12 @@ extern "C" void Page_Draw_8060235c(CpuContext* ctx) {
     DumpHudControls();
     DrawSharedHud(ctx);
     g_hudLogNow = false;
+}
+extern "C" void Page_Draw_8060235c(CpuContext* ctx) {
+    const uint32_t page = ctx->gpr[3], pass = ctx->gpr[4];
+    DrawPage(ctx);
+    // The race order on the lines between the rows, once they are drawn.
+    if (g_inRaceScene && page != 0 && page == g_dividerPage && IsGuestPointer(g_dividerCtrl) && Memory::Read32(g_dividerCtrl + kCtrlPass) == pass) DrawOrderStrips(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8060235C, Page_Draw_8060235c, "Page_Draw_8060235c");
 

@@ -18,9 +18,8 @@ about a dozen. 3 and 3 wasn't one of them.
 
 1. Every player has one screen, on the TV they chose, and no two screens share a place.
 2. A TV is cut into what its own players need: 1, 2, 4, 6, 8, 9 or 12 cells. A spare camera never makes it more.
-3. A TV's players are in order, its spare camera after them, one at most.
-4. No cell is empty while there is a screen to spare. There are 12 screens in all, so these splits leave cells black: 12 players
-   as 7 and 5, 9 and 3, 10 and 2 or 11 and 1, and 11 players as 10 and 1.
+3. A TV's players are in order, its spare cameras after them.
+4. No cell is empty: each free one is a spectator camera (up to 14 screens in all, doc 132).
 5. With the TVs swapped everything is the mirror image.
 6. From 5 players on a TV a cell is never narrower than 0.66 (4x2 on a 4:3 TV) or wider than 2.4, at 4:3, 16:10, 16:9 and 21:9
    (one TV: 32:9 as well, where 9 and more are in two rows). 1 to 4 on a TV are the game's own screens.
@@ -41,8 +40,7 @@ User, Jan 1: "address more than 8 and everyone on one".
 ## TV shapes
 
 The layout follows the main window's shape, 4:3 to 32:9. TV 2 gets a picture of that same shape: on a TV of another shape it has
-black bars and is never stretched (read in the code, not tried on two TVs). Still rough (doc 74): 2 players are one above the other
-on ultrawide too, and at 32:9 some of the game's own displays for 1 to 4 players stay at their 16:9 places. With two TVs of 32:9,
+black bars and is never stretched (read in the code, not tried on two TVs). Still rough (doc 74): at 32:9 some of the game's own displays for 1 to 4 players stay at their 16:9 places. With two TVs of 32:9,
 9 or more on one of them are in three rows, 2.7 to 3.6 wide.
 
 ## What it doesn't see

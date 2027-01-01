@@ -382,6 +382,8 @@ public:
     static constexpr uint32_t kPlayersOffset = 0x8;    // eight_view kPlayers, boot_race kPlayersOffset
     static constexpr uint32_t kSettingsOffset = 0xB48; // boot_race kSettingsOffset
 
+    // u8 racer count (Racedata +0x24). community name: playerCount.
+    GuestRef<uint8_t> RacerCount() const noexcept { return Field<uint8_t>(0x4); }
     // u8 screen count (eight_view_mode.cpp kScreenCount; also read as Racedata +0x25).
     // community name: hudCount.
     GuestRef<uint8_t> ScreenCount() const noexcept { return Field<uint8_t>(0x5); }

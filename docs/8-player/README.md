@@ -144,6 +144,7 @@ not reused or renumbered.
 | [129](129-name-tags.md) | Name tags that can be read whole | Why the game lets them run off the screen, and the rule that keeps them inside, clear of the HUD and of each other; counts before and after | on `w/name-tags`, not merged |
 | [130](130-rollback.md) | Rollback | Going back 7 steps and rerunning them inside a real race: exact and in 3.6 ms on one PC; what a save holds, what is left before online | merged Jan 1, switched off |
 | [131](131-two-tv-splits.md) | Two TVs: every split | All 66 splits of 2 to 12 players tested without the game, and a picture of them | on `w/split-rules` |
+| [132](132-order-strip.md) | Race order strip, 14 screens, ultrawide | Everyone's face between the rows where there is no minimap; a spectator camera in every free cell; 2 players side by side on ultrawide | on `w/order-strip` |
 
 Other files here: `aurora-buffer-sizes.patch` and `aurora-render-worker-busy.patch` (aurora patches kept for
 reference), `51-mod-support-poc/` (proof-of-concept scripts for doc 51), no `images/` folder: game screenshots are kept out of the repo since Dec 10, 2026 (docs name the picture that was there).

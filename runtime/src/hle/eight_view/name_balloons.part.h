@@ -282,10 +282,12 @@ bool EightViewSpectatorsFinished() {
 // coloured cone (the player highlight, in its HUD colour) only when the racer is a local player
 // (race scenario player +0x10 type 0). For a spectated racer the type reads local for the call,
 // as for the name balloons; its colour comes from its screen (GetHudSlotIdColor, slots 4-7).
+void OrderStripMapIcon(uint32_t racer, uint32_t pane); // order_strip.part.h
 extern "C" void CtrlRace2DMapCharacter_CalculatePosition_807eb3cc(CpuContext* ctx) {
     const uint32_t ctrl = ctx->gpr[3];
     const uint32_t racer = Memory::Read8(ctrl + 0x1B4);
     const uint32_t scenario = RaceScenario();
+    OrderStripMapIcon(racer, Memory::Read32(ctrl + kMapIconPanes));
     // Two displays: first once as a racer that is not local, to note that look for the other display's map
     // (hud.part.h, g_mapIconPlain). The function only reads the racer and writes the icon's panes, so running it
     // twice changes nothing else; the call below then leaves the icon as before.

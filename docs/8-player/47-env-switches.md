@@ -213,6 +213,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_TEST_CUP_NIGHT` | test |  | `runtime/src/hle/eight_view/menu_front_end_models.part.h` (1: Cup is over's second half from made-up results, no races, eight cases, a picture a step; 2: every frame) |
 | `MKW_TEST_CUP_NIGHT_CASES` | test |  | `runtime/src/hle/eight_view/menu_front_end_models.part.h` (which of them, bits) |
 | `MKW_NIGHT_TABLE_SQUARES` | kill | on | `runtime/src/front_end_page.cpp` (the night's table for 5 or more shows its cups as squares; 0: the last race's VR and the side plate's last three cups, as before) |
+| `MKW_ORDER_STRIP` | kill | on | `runtime/src/hle/eight_view/order_strip.part.h` (0: no race order between the rows of screens, doc 132) |
 | `MKW_TEST_ROUND_FROM_CHARS` | test |  | `runtime/src/hle/eight_view_picks.cpp:316` |
 | `MKW_TEST_SKIP_INTRO` | test | yes | `runtime/src/hle/boot_race.cpp:493` (1 = with --race=, the opening pan / menu flyover skipped the game's own way; Pre-Playtest-Check race cases) |
 | `MKW_TEST_SOUNDLOG` | diagnostic |  | `runtime/src/hle/eight_view/menu_team_select.part.h:591` |

@@ -30,6 +30,7 @@
 // coins are solid), by the mean of the count's fill (twist_digits::kFillAlpha: 0.62).
 namespace front_end_art {
 std::vector<uint8_t> ReadFile(const std::string& archive, std::string_view path); // front_end_art.cpp
+bool ReadPicture(const std::string& archive, std::string_view path, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);
 }
 
 namespace {

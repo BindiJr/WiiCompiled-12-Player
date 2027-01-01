@@ -209,6 +209,9 @@ void UpdateMkwDynamicAspectSurface(uint32_t surfaceWidth, uint32_t surfaceHeight
     ApplyEggScreenRecords(surfaceWidth, surfaceHeight);
 }
 
+// Black bars round the picture: it is 16:9 (or 4:3) whatever the window's shape.
+bool MkwForceAspectOn() { return g_forceAspect; }
+
 void SetMkwForceAspect(bool enabled) {
     g_requestedForceAspect.store(enabled, std::memory_order_release);
 }

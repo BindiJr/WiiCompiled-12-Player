@@ -116,6 +116,20 @@ float SurfaceAspectNow() {
     AuroraGetSurfaceSize(&w, &h);
     return w != 0 && h != 0 ? static_cast<float>(w) / static_cast<float>(h) : 16.0f / 9.0f;
 }
+} // namespace
+bool MkwForceAspectOn();    // dynamic_aspect.cpp
+bool MkwWidescreenInUse();
+namespace {
+// The picture's size in window pixels: the window's, less the black bars when those are on.
+void PictureSize(float& w, float& h) {
+    uint32_t sw = 0, sh = 0;
+    AuroraGetSurfaceSize(&sw, &sh);
+    w = static_cast<float>(sw), h = static_cast<float>(sh);
+    if (!MkwForceAspectOn() || sw == 0 || sh == 0) return;
+    const float shape = MkwWidescreenInUse() ? 16.0f / 9.0f : 4.0f / 3.0f;
+    if (w > h * shape) w = h * shape;
+    else h = w / shape;
+}
 // L5 dual display (docs/8-player/91-dual-display.md): MKW_DUAL_DISPLAY=1 (opt-in, off by default) splits a race's
 // screens across two displays. The race renders one double-wide image (aurora's dual canvas, two window-shaped
 // halves side by side); the player window shows the left half and the mirror window (doc 86) the right half,
@@ -1123,20 +1137,28 @@ REGISTER_NATIVE_WRAPPER_AS(0x80531F70, Racedata_GetPlayerIdOfLocalPlayer_80531f7
 // GameScreen::CalcDimensions(screen, count): add a 4x2 grid for 8 screens, (MKW_EIGHT_VIEW_SIX) a 3x2
 // grid for 6 and (MKW_TWELVE_VIEW) a 4x3 grid for 12: 152 x 152 EFB units a cell, whole units.
 constexpr float kEfbWidth = 608.0f; // the race EFB's width (its full-screen viewport is 608 x 456)
-// L3 (doc 40): MKW_TWO_PLAYER_VERTICAL=1 puts the game's own 2-player race side by side: two tall screens, left
-// and right, instead of top and bottom. Off by default. Step 1: the screens and the camera (the cells are 0.91 wide,
+// L3 (doc 40): the game's own 2-player race side by side: two tall screens, left and right, instead of top and bottom. On an
+// ultrawide picture (from 2.1 wide, doc 132; top and bottom are 4.7 wide there, with little road and the numbers far from the
+// kart); MKW_TWO_PLAYER_VERTICAL=1 always, 0 never. Step 1: the screens and the camera (the cells are 0.91 wide,
 // so the per-cell camera rule widens the view to 64 degrees across, as in 4x2); the HUD stays the game's 2-player one.
+bool g_twoWide = false; // the picture was ultrawide when the screens were last laid out
 bool TwoPlayerVertical() {
-    static const bool on = [] {
+    static const int s_always = [] {
         const char* v = EnvSwitches::Get("MKW_TWO_PLAYER_VERTICAL");
-        return v != nullptr && std::strcmp(v, "1") == 0;
+        return v == nullptr || *v == 0 ? -1 : std::strcmp(v, "1") == 0 ? 1 : 0;
     }();
-    return on;
+    return s_always >= 0 ? s_always == 1 : g_twoWide;
 }
 
 extern "C" void GameScreen_CalcDimensions_80566e38(CpuContext* ctx) {
     const uint32_t screen = ctx->gpr[3];
     const uint32_t count = ctx->gpr[4];
+    if (count == 2 && !g_state.active) {
+        float w = 0.0f, h = 0.0f;
+        PictureSize(w, h);
+        constexpr float kUltrawide = 2.1f;
+        g_twoWide = h > 0.0f && w / h >= kUltrawide;
+    }
     if (count == 2 && !g_state.active && TwoPlayerVertical()) {
         ctx->gpr[4] = 1; // full-screen layout first: the TV-mode width and height
         MKW_GUEST_NEXT(80566E38)(ctx);
