@@ -47,6 +47,7 @@ void NandCommit::WaitForPendingCommits() noexcept {}
 void FriendCodeKeyboard::HandleEvents(const AuroraEvent*) noexcept {}
 void SteamInputLayout::HandleEvents(const AuroraEvent*) {}
 void SteamInputLayout::Release() noexcept {}
+void RaceLinkBye() noexcept {}
 void settings_overlay::HandleEvents(const AuroraEvent*) noexcept {}
 void settings_overlay::ReleaseControllers() noexcept {}
 bool PerfStats::Enabled() noexcept { return false; }
