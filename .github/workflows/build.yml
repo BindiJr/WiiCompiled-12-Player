@@ -156,6 +156,7 @@ jobs:
             mkw_player_stats_tests \
             mkw_race_stats_calc_tests \
             mkw_cup_score_tests \
+            mkw_race_link_meeting_tests \
             mkw_pick_countdown_tests \
             mkw_single_instance_tests \
             mkw_group_lead_tests \

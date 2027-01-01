@@ -111,6 +111,11 @@ target_include_directories(mkw_cup_score_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/
 target_compile_features(mkw_cup_score_tests PRIVATE cxx_std_20)
 add_test(NAME mkw_cup_score_tests COMMAND mkw_cup_score_tests)
 
+add_executable(mkw_race_link_meeting_tests "${MKW_TEST_RUNTIME_DIR}/tests/race_link_meeting_tests.cpp")
+target_include_directories(mkw_race_link_meeting_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
+target_compile_features(mkw_race_link_meeting_tests PRIVATE cxx_std_20)
+add_test(NAME mkw_race_link_meeting_tests COMMAND mkw_race_link_meeting_tests)
+
 add_executable(mkw_pick_countdown_tests "${MKW_TEST_RUNTIME_DIR}/tests/pick_countdown_tests.cpp")
 target_include_directories(mkw_pick_countdown_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
 target_compile_features(mkw_pick_countdown_tests PRIVATE cxx_std_20)
