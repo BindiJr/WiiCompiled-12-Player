@@ -33,6 +33,7 @@
 #include <bit>
 #include <chrono>
 #include <functional>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <optional>

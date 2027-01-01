@@ -1,5 +1,5 @@
 // Two games playing one race (docs/8-player/130-rollback.md section 8), part of race_determinism.cpp. Off unless
-// MKW_ROLLBACK_LINK is set: side=<0|1>,port=<ours>,peer=<theirs>[,delay=<steps>][,guess=<steps>][,lag=<ms>]
+// MKW_ROLLBACK_LINK is set: side=<0|1>,port=<ours>,peer=<theirs>[,own=1][,delay=<steps>][,guess=<steps>][,lag=<ms>]
 // [,jitter=<ms>][,loss=<percent>][,slow=0][,trace=<file>] (both games on this PC).
 //
 // Both games run the whole race; each drives half of the racers and sends their inputs. An input counts <delay> steps
@@ -17,6 +17,7 @@ struct RaceLink {
     bool on = false;
     uint32_t side = 0, delay = 3, guess = 7, lag = 0, jitter = 0, loss = 0;
     bool slow = true;
+    bool own = false; // each game shows its own players only (EightViewLinkedHalf)
     std::FILE* trace = nullptr;
 
     // this race
@@ -37,6 +38,7 @@ struct RaceLink {
     RacerInput none{};
     std::array<uint8_t, mkw::kRacerCount> trick{}; // pressed while the game waited
     float ahead = 0;                       // steps we are ahead of the other game, averaged
+    bool standing = false;                 // no race step in this frame (LinkHolds)
     bool holdOne = false;                  // stand still for a frame: the other game is behind
     uint32_t sinceSlow = 0, desyncs = 0, theirSettled = 0;
 
@@ -73,6 +75,7 @@ RaceLink& Link() {
         l->jitter = number("jitter=", 0);
         l->loss = number("loss=", 0);
         l->slow = number("slow=", 1) != 0;
+        l->own = number("own=", 0) != 0;
         l->random ^= l->side * 0x9E3779B9u;
         if (const char* file = std::strstr(text, "trace="); file != nullptr) { // (the rest of the text)
             l->trace = std::fopen(file + 6, "w");
@@ -344,6 +347,9 @@ StepInputs LinkInputs(const RaceLink& l, uint32_t s) {
     return in;
 }
 
+// Which coin groups the first 4 screens show, as the coin manager's update in this step read it (it decides which may move).
+uint32_t g_coinsInView = 0;
+
 template <typename Step>
 void LinkStep(CpuContext* ctx, Step&& step) {
     RaceLink& l = Link();
@@ -373,8 +379,9 @@ void LinkStep(CpuContext* ctx, Step&& step) {
             WriteInput(holder.PreviousInput(), s != 0 ? l.used[s - 1][i] : in[i]);
         });
         *ctx = before;
+        g_coinsInView = 0;
         RunRollbackStep(s, rerun, step);
-        l.hashes[s] = race_recorder::StateHashNow();
+        l.hashes[s] = race_recorder::StateHashNow() * 31u + g_coinsInView;
         l.statHashes[s] = RaceStatsHash();
         l.stages[s] = static_cast<uint8_t>(raceinfo.RaceStage().Get());
         if (l.trace != nullptr) {
@@ -410,8 +417,7 @@ void LinkStep(CpuContext* ctx, Step&& step) {
             }
             l.pads[s % 64].PutBack();
             run(s, true);
-            ctx->gpr[12] = ctx->ctr = 0x80596AB8u; // CameraLink::UpdateAllCameras (USA): GameScene::calc runs it after every step
-            InvokeIndirectCpu(0x80596AB8u, ctx);
+            BetweenSteps(ctx, before);
         }
         *ctx = before;
         EndSoundRerun(ctx);

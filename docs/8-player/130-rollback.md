@@ -14,6 +14,7 @@ again before the next picture. Sections 2 to 6 are about that part; section 8 jo
 | Nothing left over from a wrong guess | **yes**: the race, its statistics, the cup coins and the sounds (section 5; the sounds were counted, not listened to) |
 | Two different PCs get the same race | **never tested** |
 | Sending inputs, waiting, guessing, going back | **yes, between two games on one PC** (section 8) |
+| Each game shows only its own players | **yes**, 12 players, six a side (section 8) |
 | Connecting over the internet, agreeing on the race, someone leaving | not started |
 
 ## 2. How the test works
@@ -200,8 +201,42 @@ one-PC test of section 6 could have met this too and happened not to.
 The first version stood still for good at step 0 with `guess=0`: each game waited for the other's first inputs before
 sending its own. Inputs now go out before a game decides to wait.
 
-**Not covered.** Both games run on the same PC from the same build. Both draw all 12 screens; with each showing only its
-own players, what decides by the cameras (a driver far from every camera, hidden coin groups) has to be made the same.
+### Each game shows its own six players
+
+`own=1` (`Test-Link.ps1 -Own`). The picture is laid out as for two TVs, six screens each, and each game draws and shows
+only its half in its one window (`EightViewLinkedHalf`, aurora's `AuroraSetShownCanvasHalf`). The other half's models,
+effects and names aren't drawn and its karts' sounds aren't played as a player's. 12 players only so far.
+
+All 12 cameras still run in both games, because the race reads them:
+
+- A driver near any camera throws from its hands. Distances only, so the same in both.
+- **Coin Runners moves a coin group only while none of the first 4 screens shows it.** That test uses each screen's shape,
+  so it followed the window, and a 4:3 window could have moved other coins than a 16:9 one. In linked games the test is
+  done as for 16:9 (`LinkedCameraShapes`); it takes in about twice the view, so nothing seen is missed.
+- The same test also differed between two windows of the same shape: a rerun left it out between steps, and the cameras
+  went on gliding while the race stood still for the other game. Both are put right (`BetweenSteps`,
+  `EightViewLinkStands`). The checksum now includes which coin groups each of those screens shows; without that the
+  difference didn't show until a coin happened to move.
+
+| 12 players, own screens, Dec 31 | Steps compared | Result |
+| --- | --- | --- |
+| Luigi Circuit, **countdown to finish**, game 2 at 4:3 | 11,880 | the same |
+| Coin Runners | 1,927 | the same |
+| Coin Runners, game 2 at 4:3 | 2,049 | the same |
+| Coin Runners, game 2's window changing shape every second | 1,964 | the same |
+
+**It crashed**, a few seconds into the race, in the glow around bright things. The game lends out work textures from a list
+of 128 pieces; the list's two ends stay in the present and the pieces went back, so pieces were lost until none was left.
+With all 12 screens drawn the list ends every frame in the same order, which hid it. The pieces stay in the present now
+(`KeepWorkTextures`).
+
+**Screens went black** in one run after game 2's window changed shape. The game lays its screens out once, at that moment, and
+going back past it put the old layout back for good. Each saved step now knows the shape it had, and the screens are laid out
+again when it was another (`MkwScreenShapes`). The comparison can't see this, only the pictures: `-Shape1 960x720,1280x720`
+changes the shape every second to meet it.
+
+**Not covered.** Both games run on the same PC from the same build. Other numbers than 12 players. What skipping half the
+screens saves hasn't been timed.
 One side pausing or quitting leaves the other waiting. Nobody has played or listened.
 
 ## 9. Next, in this order
@@ -209,7 +244,6 @@ One side pausing or quitting leaves the other waiting. Nobody has played or list
 1. **Two PCs.** The same test between this PC and Mark (away until about January). If two PCs don't agree, nothing after
    this works. The Mac (doc 126) would be a harder second case: another processor.
 2. **Play it and listen**: one person on each side, with rollbacks happening.
-3. Each side showing only its own players (see above).
-4. Agreeing on the race before it starts: settings, seeds, twist, who drives what; the same build on both.
-5. Someone leaving or going quiet, no pausing (section 7).
-6. A real connection between two homes, and more than two games.
+3. Agreeing on the race before it starts: settings, seeds, twist, who drives what; the same build on both.
+4. Someone leaving or going quiet, no pausing (section 7).
+5. A real connection between two homes, more than two games, and other numbers of players.

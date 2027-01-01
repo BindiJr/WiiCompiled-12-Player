@@ -407,6 +407,9 @@ extern "C" void Audio_Engine3D_UpdateAmbientParam_806f6df4(CpuContext* ctx) {
     int loudestScreen[2] = {-1, -1};
     std::array<float, kBanks> bankMax{}; // the loudest voice output of each bank's run
     for (uint32_t screen = 0; screen < g_state.screens && screen < kNativeLocals + g_extraListeners; ++screen) {
+        if (!EightViewHere(screen)) {
+            continue;
+        }
         const Pass& pass = passes[BankOf(screen)];
         const float volume = std::max(0.0f, asFloat(outWord(pass, BankSlot(screen), 0)));
         // By grid column, as the screen's own 2D sounds are panned (ColumnPan: 4x2 -1, -0.4, +0.4, +1;
@@ -489,7 +492,7 @@ extern "C" void Sound3DManager_GetAmbientPriority_8009da00(CpuContext* ctx) {
     }
     std::array<float, kMaxScreens> distance{};
     for (uint32_t i = 0; i < listeners; ++i) {
-        distance[i] = ListenerDistanceSq(ListenerAt(soundMgr, i), x, y, z);
+        distance[i] = EightViewHere(i) ? ListenerDistanceSq(ListenerAt(soundMgr, i), x, y, z) : std::numeric_limits<float>::max();
     }
     std::partial_sort(order.begin(), order.begin() + kNativeLocals, order.begin() + listeners,
                       [&](uint32_t a, uint32_t b) { return distance[a] < distance[b]; });
@@ -541,15 +544,15 @@ void AfterActorPosition(CpuContext* ctx) {
     };
     const uint32_t* bestSet = g_budgetSlots.data();
     uint32_t best = 0;
-    float bestDistance = distance(g_budgetSlots.data(), 0);
+    float bestDistance = EightViewHere(0) ? distance(g_budgetSlots.data(), 0) : std::numeric_limits<float>::max();
     for (uint32_t i = 1; i < g_budgetCount; ++i) {
-        if (const float d = distance(g_budgetSlots.data(), i); d < bestDistance) {
+        if (const float d = distance(g_budgetSlots.data(), i); EightViewHere(i) && d < bestDistance) {
             bestDistance = d;
             best = i;
         }
     }
     for (uint32_t i = 0; i < g_extraListeners; ++i) {
-        if (const float d = distance(g_extraPositions.data(), i); d < bestDistance) {
+        if (const float d = distance(g_extraPositions.data(), i); EightViewHere(kNativeLocals + i) && d < bestDistance) {
             bestDistance = d;
             bestSet = g_extraPositions.data();
             best = i;

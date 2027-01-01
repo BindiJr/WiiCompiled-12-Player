@@ -30,6 +30,7 @@ std::atomic_bool g_requestedForceAspect{false};
 bool g_policyDirty = false;
 uint32_t g_lastEggWidth43 = 0;
 uint32_t g_lastEggWidth169 = 0;
+uint32_t g_screenShapes = 0; // how often the screens were laid out again for another window shape
 
 // EGG::Screen's static canvas records (PAL). See gx_dynamic_aspect.h for the
 // record layout and the anamorphic presentation model.
@@ -163,6 +164,7 @@ void ApplyEggScreenRecords(uint32_t surfaceWidth, uint32_t surfaceHeight) {
     }
     g_lastEggWidth43 = width43;
     g_lastEggWidth169 = width169;
+    ++g_screenShapes;
     CpuContext callbackCpu = GetPersistentCpuContext();
     if (Memory::Read32(kSystemManagerInstance) != 0 && Memory::Read32(kMkwGfxDrawList) != 0) {
         InvokeIndirectCpu(kMkwUpdateAllScreens, &callbackCpu);
@@ -223,6 +225,16 @@ void SetMkwWidescreen(bool widescreen) {
 }
 
 bool MkwWidescreenInUse() { return g_widescreen; }
+
+// For a rollback (doc 130): the game lays its screens out once when the window's shape changes, so going back past that
+// moment needs it done again. Changes with every such moment.
+uint32_t MkwScreenShapes() { return g_screenShapes; }
+void LayOutMkwScreensAgain() {
+    if (Memory::Read32(kSystemManagerInstance) != 0 && Memory::Read32(kMkwGfxDrawList) != 0) {
+        CpuContext callbackCpu = GetPersistentCpuContext();
+        InvokeIndirectCpu(kMkwUpdateAllScreens, &callbackCpu);
+    }
+}
 
 bool MkwWidescreenForSceneLoad() {
     const int requested = g_requestedWidescreen.exchange(-1, std::memory_order_acq_rel);

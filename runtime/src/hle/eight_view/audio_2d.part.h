@@ -132,7 +132,14 @@ extern "C" void ItemWarningMgr_Init_806f8188(CpuContext* ctx) {
             RT_LOGF("eight-view", "item warnings: set up for %u screens (of %u)%c", count, g_state.screens, 10);
         }
     }
+    const uint32_t mgr = ctx->gpr[3];
     MKW_GUEST_NEXT(806F8188)(ctx);
+    for (uint32_t i = 0; g_state.active && mgr != 0 && mgr == g_itemWarningMgr8 && i < g_itemWarningCount; ++i) {
+        if (!EightViewHere(i)) { // (as one never set up: silent)
+            Memory::Write8(mgr + kItemWarnings + i * kItemWarningSize, 0xFF);
+            Memory::Write32(mgr + kItemWarnings + i * kItemWarningSize + 8, 0);
+        }
+    }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x806F8188, ItemWarningMgr_Init_806f8188, "ItemWarningMgr_Init_806f8188");
 
@@ -184,6 +191,19 @@ extern "C" void Audio_RSARPlayer_PlaySound_8071497c(CpuContext* ctx) {
     }
     const uint32_t sound = Memory::Read32(kRsarPlayer + 0xC);
     if (!IsGuestPointer(sound)) {
+        return;
+    }
+    if (EightViewLinkedHalf() >= 0) { // placed across this game's half; the other game's players are silent
+        const float column = ColumnPan(screen);
+        Memory::WriteFloat32(sound + kSoundPan, column);
+        if (!EightViewHere(screen)) {
+            const CpuContext saved = *ctx;
+            ctx->gpr[3] = sound;
+            ctx->gpr[4] = 0;
+            ctx->fpr[1].d = 0.0;
+            MKW_GUEST_FUNC(8008F560)(ctx); // nw4r BasicSound: set volume (no fade)
+            *ctx = saved;
+        }
         return;
     }
     const float pan = Memory::ReadFloat32(sound + kSoundPan);

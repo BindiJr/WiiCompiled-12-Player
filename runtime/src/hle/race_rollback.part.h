@@ -11,6 +11,8 @@ uint64_t EightViewDriverRandom();
 void EightViewSetDriverRandom(uint64_t state);
 void RaceStatsState(std::vector<uint8_t>& bytes, bool load); // race_stats.cpp
 uint32_t RaceStatsHash();
+uint32_t MkwScreenShapes(); // dynamic_aspect.cpp
+void LayOutMkwScreensAgain();
 
 namespace {
 
@@ -43,6 +45,22 @@ struct OutsideState {
 
 // The race's state and what our own code has counted, in 32 bits.
 uint32_t WholeHash() { return race_recorder::StateHashNow() * 31u + RaceStatsHash(); }
+
+// What the game runs between two race steps that the next step reads (USA addresses): GameScene::calc's
+// CameraLink::UpdateAllCameras, then ClipInfoMgr::Update (ScnMgrRace::CalcSelf, at the start of the next frame): what each
+// screen shows, by which Coin Runners decides which coins may move.
+void BetweenSteps(CpuContext* ctx, const CpuContext& before) {
+    *ctx = before;
+    ctx->gpr[12] = ctx->ctr = 0x80596AB8u;
+    InvokeIndirectCpu(0x80596AB8u, ctx);
+    *ctx = before;
+    if (const uint32_t clips = Memory::Read32(0x809BE738u); mkw::IsGuestPointer(clips)) {
+        ctx->gpr[3] = clips;
+        ctx->gpr[12] = ctx->ctr = 0x80783344u;
+        InvokeIndirectCpu(0x80783344u, ctx);
+    }
+    *ctx = before;
+}
 
 // The menus' and the HUD's own memory: everything SectionMgr::LoadSection allocates (the section, its pages, their layouts),
 // a stretch of each of the scene's heaps. Their update runs between race steps and no step writes there (section 6), so
@@ -314,7 +332,9 @@ struct StepSave {
     std::vector<uint8_t> data;
     OutsideState outside;
     SoundLinks sounds;
+    uint32_t shapes = 0; // MkwScreenShapes() then
     void Take() {
+        shapes = MkwScreenShapes();
         const GuestFlat::WrittenPages& w = GuestFlat::TrackedWrites();
         pages = w.pages.size();
         if (data.size() < pages * kRollPage) {
@@ -357,6 +377,10 @@ struct StepSave {
         if (Sounds().on) {
             Sounds().present = std::move(excluded);
             sounds.PutBack(step);
+        }
+        if (shapes != MkwScreenShapes()) { // the window changed its shape since
+            LayOutMkwScreensAgain();
+            RT_LOGF("rollback", "went back past a change of the window's shape: the screens are laid out again%c", 10);
         }
     }
 };
@@ -674,9 +698,8 @@ void FastRollbackStep(CpuContext* ctx, Step&& step) {
             *ctx = before;
             run(first + k, true);
             hashes[slot] = WholeHash();
-            if (p.cameras && k + 1 < p.steps) { // CameraLink::UpdateAllCameras (USA): GameScene::calc runs it after every step, for the last one too
-                ctx->gpr[12] = ctx->ctr = 0x80596AB8u;
-                InvokeIndirectCpu(0x80596AB8u, ctx);
+            if (p.cameras && k + 1 < p.steps) { // (the game itself does it after the last one)
+                BetweenSteps(ctx, before);
             }
         }
         if (sound.on) {
@@ -894,6 +917,33 @@ void KeepSoundBooks(std::vector<std::pair<uint32_t, uint32_t>>& out) {
     RT_LOGF("rollback", "sound notes: the music player %08X-%08X, %u karts%c", music, last + 936, karts, 10);
 }
 
+// EGG's work textures (the glow, blurs and light maps take and give them back while a screen is drawn): an array of pieces in
+// two lists, taken (USA 0x80382BE0) and free (0x80382BE4), linked at +48 and +52. The heads stay in the present, so the
+// pieces must too: half undone the links lose pieces, and the glow found none left (a crash within seconds). With all 12
+// screens drawn the lists ended each frame in the order they began, which hid it.
+void KeepWorkTextures(std::vector<std::pair<uint32_t, uint32_t>>& out) {
+    std::vector<uint32_t> pieces;
+    for (const uint32_t head : {0x80382BE0u, 0x80382BE4u}) {
+        for (const uint32_t link : {48u, 52u}) {
+            for (uint32_t a = Memory::Read32(head); mkw::IsGuestPointer(a) && pieces.size() < 2048; a = Memory::Read32(a + link)) {
+                pieces.push_back(a);
+            }
+        }
+    }
+    std::sort(pieces.begin(), pieces.end());
+    pieces.erase(std::unique(pieces.begin(), pieces.end()), pieces.end());
+    uint32_t size = 0xFFFFFFFFu;
+    for (size_t i = 1; i < pieces.size(); ++i) {
+        size = std::min(size, pieces[i] - pieces[i - 1]);
+    }
+    if (pieces.size() < 2 || size < 56 || size > 256 || pieces.back() - pieces.front() != size * (pieces.size() - 1)) {
+        RT_LOGF("rollback", "NOT KEPT: the work textures' list, %zu pieces, %u bytes%c", pieces.size(), size, 10);
+        return;
+    }
+    out.emplace_back(pieces.front(), pieces.back() + size);
+    RT_LOGF("rollback", "work textures: %zu pieces of %u bytes at %08X%c", pieces.size(), size, pieces.front(), 10);
+}
+
 // As the race starts: is a piece of the layouts (its first words are of nw4r::lyt's classes) outside what stays in the
 // present? One that is would be half undone: its list of children or animations may then never end (a frozen game).
 void CheckMenuMemory() {
@@ -903,6 +953,7 @@ void CheckMenuMemory() {
     JoinRanges(menu, 63);
     KeepHeapBooks(menu);
     KeepSoundBooks(menu);
+    KeepWorkTextures(menu);
     const auto& kept = menu;
     uint32_t inside = 0, outside = 0;
     std::map<uint32_t, uint32_t> kinds;

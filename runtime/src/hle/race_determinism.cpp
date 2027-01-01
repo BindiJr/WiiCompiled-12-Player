@@ -899,10 +899,17 @@ void RaceSeedsAfterInitRace() {
 #include "race_rollback.part.h"
 #include "race_link.part.h"
 
+// The half of the 12 screens this game shows when it plays with another (screens.part.h), or -1.
+int32_t EightViewLinkedHalf() { return Link().on && Link().own ? static_cast<int32_t>(Link().side) : -1; }
+// Whether the race stands still in this frame, waiting for the other game: what follows a step (the cameras, what each
+// screen shows) must then not move on either, or the two games' next steps would begin from different cameras.
+bool EightViewLinkStands() { return Link().on && Link().standing; }
+bool EightViewLinkOn() { return Link().on; }
+
 // The race recorder (race_recorder.cpp) only reads in these three.
 // USA 0x8054EAB4, called by RaceScene::OnCalc only: one step of the race (not while paused), before anything in it runs.
 extern "C" void RaceScene_Step_80554ad4(CpuContext* ctx) {
-    if (LinkHolds()) {
+    if (Link().standing = LinkHolds(); Link().standing) {
         return; // the other game's inputs aren't here yet
     }
     race_recorder::StepBegins();
@@ -938,7 +945,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x807cb198, DriverController_Near_807cb198, "DriverCo
 // coins are.
 extern "C" void CoinMgr_Update_80881994(CpuContext* ctx) {
     const uint32_t mgr = ctx->gpr[3];
-    if (race_recorder::Watching() && mkw::IsGuestPointer(mgr)) {
+    if ((race_recorder::Watching() || Link().on) && mkw::IsGuestPointer(mgr)) {
         constexpr uint32_t kHidden = 0x01010101u;
         const CpuContext saved = *ctx;
         const uint32_t groups = std::min<uint32_t>(Memory::Read8(mgr), race_file::kCoinGroups);
@@ -950,7 +957,11 @@ extern "C" void CoinMgr_Update_80881994(CpuContext* ctx) {
             ctx->gpr[3] = object;
             InvokeIndirectCpu(Memory::Read32(Memory::Read32(object) + 48), ctx); // its model (a plain getter)
             if (const uint32_t model = ctx->gpr[3]; mkw::IsGuestPointer(model)) {
-                race_recorder::CoinGroup(i, (Memory::Read32(model + 32) & kHidden) == kHidden);
+                const uint32_t hidden = Memory::Read32(model + 32) & kHidden;
+                g_coinsInView = g_coinsInView * 31u + hidden;
+                if (race_recorder::Watching()) {
+                    race_recorder::CoinGroup(i, hidden == kHidden);
+                }
             }
         }
         *ctx = saved;

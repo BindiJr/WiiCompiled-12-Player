@@ -348,6 +348,9 @@ REGISTER_NATIVE_WRAPPER_AS(0x80622764, Section_Draw_80622764, "Section_Draw_8062
 // screens draw unchanged; spectator screens draw their own layer 6-9 (see Section_Draw above).
 extern "C" void RendererRaceUIScreen_Draw_805b41ac(CpuContext* ctx) {
     const int32_t screen = g_state.active ? CurrentScreenIndex(ctx->gpr[3]) : -1;
+    if (screen >= 0 && !EightViewHere(static_cast<uint32_t>(screen))) {
+        return;
+    }
     if (screen >= static_cast<int32_t>(kNativeLocals)) {
         if (g_hudPage == 0 || IsTvScreen(static_cast<uint32_t>(screen))) {
             return;
@@ -360,6 +363,24 @@ extern "C" void RendererRaceUIScreen_Draw_805b41ac(CpuContext* ctx) {
     MKW_GUEST_NEXT(805B41AC)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x805B41AC, RendererRaceUIScreen_Draw_805b41ac, "RendererRaceUIScreen_Draw_805b41ac");
+
+// RendererRaceModels::Draw and the effects drawn after it, once per screen: not for the other linked game's players.
+bool ScreenElsewhere(uint32_t renderer) {
+    const int32_t screen = g_state.active ? CurrentScreenIndex(renderer) : -1;
+    return screen >= 0 && !EightViewHere(static_cast<uint32_t>(screen));
+}
+extern "C" void RendererRaceModels_Draw_805b4488(CpuContext* ctx) {
+    if (!ScreenElsewhere(ctx->gpr[3])) {
+        MKW_GUEST_NEXT(805B4488)(ctx);
+    }
+}
+REGISTER_NATIVE_WRAPPER_AS(0x805B4488, RendererRaceModels_Draw_805b4488, "RendererRaceModels_Draw_805b4488");
+extern "C" void RendererRaceModels_DrawEffects_805b43bc(CpuContext* ctx) {
+    if (!ScreenElsewhere(ctx->gpr[3])) {
+        MKW_GUEST_NEXT(805B43BC)(ctx);
+    }
+}
+REGISTER_NATIVE_WRAPPER_AS(0x805B43BC, RendererRaceModels_DrawEffects_805b43bc, "RendererRaceModels_DrawEffects_805b43bc");
 
 // RendererRaceUIOrtho::Draw: the full-screen shared layer (Section::Draw(0)).
 extern "C" void RendererRaceUIOrtho_Draw_805b42d8(CpuContext* ctx) {
