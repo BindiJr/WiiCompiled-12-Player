@@ -186,6 +186,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_RACE_STATE_TRACE", Tier::Diagnostic},
     {"MKW_RACE_STATS", Tier::Kill},
     {"MKW_RACE_TRACE", Tier::Diagnostic},
+    {"MKW_RECORD_SOUND", Tier::Diagnostic},
     {"MKW_RESULTS_EXPORT", Tier::Kill},
     {"MKW_ROLLBACK_LINK", Tier::Test},
     {"MKW_ROLLBACK_TEST", Tier::Test},

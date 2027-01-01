@@ -931,6 +931,7 @@ void RaceLinkBye() noexcept; // race_link_notice.h
 #include "race_rollback_sound.part.h"
 #include "race_rollback.part.h"
 #include "race_link_meeting.h"
+#include "race_link_line.h"
 #include "race_link.part.h"
 
 // The half of the screens this game shows when it plays with another (screens.part.h), or -1.
@@ -951,6 +952,7 @@ float RaceLinkSameAngle(float degrees) {
     if (Link().bend) degrees = std::nextafter(degrees, 1000.0f);
     return std::round(degrees * 4096.0f) / 4096.0f;
 }
+constexpr uint32_t kLinkCourses = 42; // 32 courses, 10 arenas
 bool RaceLinkTooMany() { return Link().tooMany; }
 bool RaceLinkAgree(RaceLinkOffer& ours, RaceLinkOffer& theirs) {
     RaceLink& l = Link();
@@ -1011,6 +1013,10 @@ bool RaceLinkAgree(RaceLinkOffer& ours, RaceLinkOffer& theirs) {
     for (RaceLinkSeat& seat : theirs.seats) {
         seat.name.back() = 0;
     }
+    // (Whatever the other game says: only what there is.)
+    theirs.rules.course = theirs.rules.course < kLinkCourses ? theirs.rules.course : 8u;
+    theirs.rules.courses %= 3, theirs.rules.twist %= 6, theirs.rules.twistRule %= 7, theirs.rules.races %= 16;
+    theirs.rules.cup = std::min(theirs.rules.cup, 9999u), theirs.rules.cupRace = std::min(theirs.rules.cupRace, 99u);
     RT_LOGF("race-link", "race %u: agreed (%u and %u players, seeds %08X %08X, counter %u)%c", l.meeting.Plan(), l.first, l.humans - l.first, s_agreed.seed1, s_agreed.seed2, s_agreed.count, 10);
     l.last = l.offer;
     l.last.word = l.meeting.Start();
@@ -1059,6 +1065,7 @@ bool RaceLinkTheirVotes(RaceLinkVotes& votes) {
         return false;
     }
     votes = l.theirTable.votes;
+    votes.course = votes.course < kLinkCourses ? votes.course : uint8_t{8};
     return true;
 }
 RaceLinkEnd RaceLinkTheirEnd() { return Link().theirTable.end; }
@@ -1108,6 +1115,8 @@ void RaceLinkKeepTalking(bool racing) {
     if (++l.noteIn % 8 == 0) { // (a paused race or a page with nothing to say: still there)
         LinkNote n;
         n.session = l.session, n.leftRace = l.leftRace;
+        n.clock = LinkClock(), n.echo = l.theirClock;
+        n.held = l.theirClock == 0 ? 0u : static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(RollClock::now() - l.theirClockAt).count());
         std::vector<uint8_t> bytes(sizeof(n));
         std::memcpy(bytes.data(), &n, sizeof(n));
         LinkPost(l, std::move(bytes));
@@ -1123,6 +1132,7 @@ void RaceLinkKeepTalking(bool racing) {
     const bool there = l.theirSession != 0 && l.theirSession != l.goneSession && !LinkSilent(l, kGoneSeconds);
     if (l.absent && there) {
         l.absent = l.gone = false;
+        l.hereAt = RollClock::now();
         RT_LOGF("race-link", "the other game is back%c", 10);
     } else if (!l.absent && !there && l.theirSession != 0) {
         l.absent = l.apart = true;
@@ -1131,6 +1141,7 @@ void RaceLinkKeepTalking(bool racing) {
         l.offerWait = 0;
         l.meeting.TakeBack();
         l.meeting.Forget();
+        race_link_socket::Forget();
         RT_LOGF("race-link", "the other game has gone; this one goes on alone%c", 10);
     }
 }
@@ -1146,6 +1157,7 @@ void RaceLinkBye() noexcept {
     }
 }
 bool RaceLinkLeftNotice() { return Link().absent && RollClock::now() - Link().absentAt < std::chrono::seconds(8); }
+bool RaceLinkHereNotice() { return Link().on && !Link().absent && Link().theirSession != 0 && RollClock::now() - Link().hereAt < std::chrono::seconds(6); }
 bool RaceLinkApart() { return Link().apart; }
 uint32_t RaceLinkTheirSession() { return Link().theirSession; }
 void RaceLinkLeaveRace() {

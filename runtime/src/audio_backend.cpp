@@ -1,9 +1,11 @@
 #include "audio_backend.h"
 
+#include "env_switches.h"
 #include "runtime_log.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 
@@ -191,6 +193,15 @@ bool AudioBackend::PushWiiAiSamplesBE16(const uint8_t* data, size_t bytes) {
     }
 
     const int lenBytes = static_cast<int>(frameCount * 2 * sizeof(int16_t));
+    // MKW_RECORD_SOUND=<file>: what the game mixes, as it is made (16-bit stereo, no header), also when nothing is heard.
+    static std::FILE* const s_record = [] {
+        const char* const file = EnvSwitches::Get("MKW_RECORD_SOUND");
+        return file != nullptr ? std::fopen(file, "wb") : nullptr;
+    }();
+    if (s_record != nullptr) {
+        std::fwrite(m_convertBuffer.data(), 1, static_cast<size_t>(lenBytes), s_record);
+        std::fflush(s_record);
+    }
     if (!QueueHasCapacityLocked(lenBytes)) {
         return true;
     }

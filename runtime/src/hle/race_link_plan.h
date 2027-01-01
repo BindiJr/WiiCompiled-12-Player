@@ -70,6 +70,7 @@ void RaceLinkKeepTalking(bool racing); // every pad read: words get lost
 // The other game quit, crashed, left the race or hasn't said a word for a while. In a race the CPU drives its players to the
 // end; in the menus this game goes on alone, and they meet again before a race if it comes back.
 bool RaceLinkLeftNotice();     // for a few seconds after it went, in the menus
+bool RaceLinkHereNotice();     // for a few seconds after it came, in the menus
 bool RaceLinkApart();          // see RaceLinkRules::apart
 uint32_t RaceLinkTheirSession(); // another number each time the other game is started
 void RaceLinkLeaveRace();      // this game's people quit the race both are in

@@ -11,14 +11,14 @@ again before the next picture. Sections 2 to 6 are about that part; section 8 jo
 | The same inputs give the same race | yes, on one PC (doc 29) |
 | Go back a few steps and run them again, exactly | **yes**: section 3 |
 | Fast enough to fit in a frame | **yes on this PC**: 7 steps back in 3.6 ms of a 16.7 ms frame (section 4) |
-| Nothing left over from a wrong guess | **yes**: the race, its statistics, the cup coins and the sounds (section 5; the sounds were counted, not listened to) |
+| Nothing left over from a wrong guess | **yes**: the race, its statistics, the cup coins and the sounds (section 5; the sounds were counted and compared, nobody has listened to a race) |
 | Two different PCs get the same race | **never tested** |
 | Sending inputs, waiting, guessing, going back | **yes, between two games on one PC** (section 8) |
 | Each game shows only its own players | **yes**, 1 to 8 a side, 12 in all (section 8) |
 | The games agree on the race themselves | **yes**, whole cups (section 8) |
 | All twelve vote for the course, in both games | **yes** (section 8) |
 | One game quits or drops out | **yes**, the other one goes on (section 8) |
-| Connecting over the internet | not started |
+| Connecting over the internet | **built for two PCs on one private network** (Tailscale and the like), tried on one PC only (section 8) |
 
 ## 2. How the test works
 
@@ -108,7 +108,12 @@ rollback, the music too: 2,216 jumps in 100 rollbacks. Now:
 New and faded sounds are expected there: every rollback begins with a wrong guess. With no wrong guess (`same`, 100
 rollbacks) nearly all are one sound, 416, an item's own.
 
-Not covered: nobody has **listened** (the test games are silent); a sound that a wrong guess stopped starts from its
+**Compared by recording** (Jan 1). `-Sound` in `Test-Rollback.ps1` and `Test-Link.ps1` records what each game mixes (`MKW_RECORD_SOUND`), and
+`Launcher/compare-sound.py` lines two recordings up. One race played back twice, 49 s on Luigi Circuit, without rollbacks and with a
+real wrong guess and 7 steps back every 10: as loud as the other (0.05 dB apart in all, half of the tenths of a second within 0.5 dB, 95% within
+2.3), nothing heard twice within 9 frames, 1 click in both (the race being loaded). A planted click and echo are found.
+
+Not covered: nobody has **listened** to a race as it is played; a sound that a wrong guess stopped starts from its
 beginning or not at all; the addresses are the USA version's; effects go back with the race but were not looked at.
 
 ## 6. The start, the finish, pausing and the HUD
@@ -447,12 +452,38 @@ five screens and a TV camera on one, a four-way split on the other.
 
 **Not tested**: no CPUs with fewer than twelve, Balloon Battle, team cups with uneven groups, and people leaving in game 2.
 
+### Two homes
+
+Jan 1, tried on one PC only. No server and no code to trade yet: both PCs are on one private network over the internet
+(Tailscale, or another of its kind), which also keeps strangers out and the traffic encrypted. `Launcher/online/Play-Online.cmd` beside
+`WiiCompiled.exe` on both PCs asks: host (shows this PC's address, if Tailscale is there) or join (asks for the host's).
+
+- **`host=any`**: this game waits to be called. It takes the first one that calls from a home or private address with a message of
+  ours, and only that one until it has gone. The other game alone needs an address. Nobody outside such networks is ever spoken to
+  or listened to (`race_link_line.h`, with its unit test).
+- **`delay=auto`**: both games measure how long messages take (`LinkNote`'s clocks) and set their own delay before each
+  race: 1 to 3 steps, by the way one way; guessing covers the rest, 7 to 12 steps.
+- The menus say "The other game is here." for a few seconds as it comes.
+- What the other game says about its rules is cut to what there is, so a broken message can't ask for a course that isn't there.
+
+| `Test-Link.ps1 -Own -Agree -Call`, Jan 1 | Delay, guessing | Result |
+| --- | --- | --- |
+| 5 and 4 players, 60 ms one way as measured, 2% lost | 3, 7 | 1,624 steps the same; 1 or 2 steps back |
+| 5 and 4, 151 ms one way, 5% lost | 3, 9 | 1,419 steps the same; 4 to 9 steps back; stood still 3 and 11 frames |
+| 3 and 3, game 2 frozen for 20 s mid-race | | both go on alone, find each other again and race |
+
+**Both need the very same build**, as before (the program's checksum): one build folder copied to both PCs. Whether two people's own builds come
+out the same wasn't looked at; if not, online needs another way to tell that two games are alike.
+
+**Not tested:** two real PCs, a real private network, Windows' firewall question, the start script with a game.
+
 ## 9. Next, in this order
 
 1. **Two PCs.** The same test between this PC and Mark (away until about January); section 8 says how. If two PCs don't agree, nothing after
    this works. The Mac (doc 126) would be a harder second case: another processor.
 2. **Play it and listen**: one person on each side, with rollbacks happening.
-3. A real connection between two homes, and more than two games.
+3. Two homes over a private network (section 8), then without one: a short code and a small server that introduces the two games. And more
+   than two games.
 4. **A USA game with a European one** (user's question, Jan 1; needs a European disc). First test: record a 12-player race on
    one, play the same inputs into the other, and compare. Then: the 15 USA addresses in `race_rollback.part.h` through the
    region table (both switches are off on other discs until then), a checksum that leaves out what differs by version, the

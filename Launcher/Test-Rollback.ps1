@@ -5,15 +5,16 @@
 # tick of the two races (places, inputs, positions, random numbers). -Fast saves and goes back as a real rollback would. -Timing runs the second one alone, for its times.
 # -More late: the guesses are really played and put right later; play back recorded inputs in both runs (doc 130 section 6).
 # -More same: no wrong guess first, so the rerun must need no new sound. -More oldsound: the sounds go back too (for comparison).
+# -Sound: plain.pcm and rollback.pcm, what each would be heard as (compare-sound.py).
 param([Parameter(Mandatory = $true)][string]$ExeDir, [int]$Steps = 6, [int]$Every = 60, [string]$Course = '02', [int]$Players = 12,
     [int]$Ticks = 3000, [int]$Mode = 0, [int]$Seed = 7, [int]$RunTimeout = 200, [switch]$Timing, [switch]$Back, [switch]$Fast,
-    [string]$OutDir = (Join-Path $env:TEMP 'mkw-rollback'), [string]$Run = '', [string]$Set = '', [string]$More = '')
+    [string]$OutDir = (Join-Path $env:TEMP 'mkw-rollback'), [string]$Run = '', [string]$Set = '', [string]$More = '', [switch]$Sound)
 $ErrorActionPreference = 'Stop'
 if (-not $Run) {
     New-Item -ItemType Directory -Force $OutDir | Out-Null
     $runs = if ($Timing) { @('rollback') } else { @('plain', 'rollback') }
     $jobs = foreach ($r in $runs) {
-        $a = @{ ExeDir = $ExeDir; Steps = $Steps; Every = $Every; Course = $Course; Players = $Players; Ticks = $Ticks; Mode = $Mode; Seed = $Seed; RunTimeout = $RunTimeout; Back = $Back; Fast = $Fast; OutDir = $OutDir; Run = $r; Set = $Set; More = $More }
+        $a = @{ ExeDir = $ExeDir; Steps = $Steps; Every = $Every; Course = $Course; Players = $Players; Ticks = $Ticks; Mode = $Mode; Seed = $Seed; RunTimeout = $RunTimeout; Back = $Back; Fast = $Fast; OutDir = $OutDir; Run = $r; Set = $Set; More = $More; Sound = $Sound }
         Start-Job -ScriptBlock { param($file, $a) & $file @a } -ArgumentList $PSCommandPath, $a
         Start-Sleep -Seconds 3 # (two runs starting at the same moment can trip Test-Slot)
     }
@@ -50,6 +51,7 @@ $vars = @{
 }
 if ($Run -eq 'rollback') { $vars['MKW_ROLLBACK_TEST'] = "$Steps,$Every$(if (-not $Back) { ',stay' })$(if ($Fast) { ',fast' })$(if ($More) { ",$More" })" }
 foreach ($pair in @($Set -split ';' | Where-Object { $_ })) { $at = $pair.IndexOf('='); $vars[$pair.Substring(0, $at)] = $pair.Substring($at + 1) }
+if ($Sound) { $vars['MKW_RECORD_SOUND'] = Join-Path $OutDir "$Run.pcm" }
 $slot = Enter-TestSlot -Kind PassFail
 $proc = $null; $dir = $null; $why = 'timed out'
 try {

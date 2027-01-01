@@ -38,6 +38,7 @@ void LinkTakeBack() {
 std::string LinkSays() {
     if (g_linkRules > 0) return "Game 1 sets the rules.";
     if (RaceLinkLeftNotice()) return "The other game has left.";
+    if (RaceLinkHereNotice() && !LinkWaiting() && !g_linkSeats) return "The other game is here.";
     if (g_linkSeats && g_linkCourse) return "Waiting for the other game.";
     if (!LinkWaiting() || g_linkBack) return {};
     if (RaceLinkOtherFiles()) return "The other game has other course files.";

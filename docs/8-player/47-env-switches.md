@@ -147,7 +147,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_WIPE_TWELVE_FIX` | kill |  | `runtime/src/hle/eight_view/wipe.part.h` (0 = screens 9-12 update their wipe from players 1-8's HUD ids again) |
 | `MKW_TWELVE_BATTLE` | kill | yes | `runtime/src/hle/eight_view/screens.part.h` (`TwelveBattleCapped`). Since Dec 11, 2026 a 9-12 player battle has 12 screens; `=0` puts the 8-screen cap back (players 9-12 sit out). Before that it was a test switch and `=1` meant 12 screens |
 | `MKW_RACE_SEEDS` | test |  | `runtime/src/hle/race_determinism.cpp` (`<hex>,<hex>`: every race's two seeds) |
-| `MKW_ROLLBACK_LINK` | test |  | `runtime/src/hle/race_link.part.h` (`side=<0 or 1>,port=,peer=[,own=1][,agree=1][,back=1][,delay=][,guess=][,lag=][,jitter=][,loss=][,slow=0][,trace=<file>]`: two games on this PC play one race; doc 130 section 8) |
+| `MKW_ROLLBACK_LINK` | test |  | `runtime/src/hle/race_link.part.h` (`side=<0 or 1>,port=,peer=[,own=1][,agree=1][,back=1][,host=<address or any>][,delay=<steps or auto>][,guess=][,lag=][,jitter=][,loss=][,slow=0][,trace=<file>]`: two games on this PC play one race; doc 130 section 8) |
 | `MKW_ROLLBACK_TEST` | test |  | `runtime/src/hle/race_rollback.part.h` (`<steps>[,<every>][,stay][,fast][,same][,late][,nocam][,oldsound][,links][,watch]`, or `<steps>,<every>,audit=<file>`: go back and rerun inside a race; doc 130) |
 | `MKW_TEST_DRIVE` | test |  | `runtime/src/hle/race_test_drive.cpp` (`<seed>[,<players>]`: scripted pads that really race; doc 130) |
 | `MKW_RESULTS_EXPORT` | kill |  | `runtime/src/hle/results_export.cpp` (0 = no Results folder files after each race; doc 94) |
@@ -222,6 +222,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_TWELVE_VIEW` | test |  | `runtime/src/hle/eight_view/screens.part.h:36` (12 screens in 4x3, doc 66 section 7) |
 | `MKW_TEST_TRIGGER_LOG` | diagnostic | yes | `runtime/src/hle/input/trigger_feel.cpp:205` |
 | `MKW_UNLOCK_ALL` | setting |  | `runtime/src/settings_overlay.cpp:1672` |
+| `MKW_RECORD_SOUND` | diagnostic |  | `runtime/src/audio_backend.cpp` (`<file>`: the sound as the game mixes it, 16-bit stereo without a header, also in silent test games; doc 130) |
 | `MKW_AUDIO_STATS` | diagnostic |  | `runtime/src/hle/eight_view/results_music.part.h:325` |
 | `MKW_CAPTURE_DIR` | diagnostic | yes | `runtime/src/frame_capture.cpp:52` |
 | `MKW_CAPTURE_FRAMES` | diagnostic |  | `runtime/src/frame_capture.cpp:103` |
