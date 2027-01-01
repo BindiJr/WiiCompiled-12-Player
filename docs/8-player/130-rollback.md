@@ -513,12 +513,27 @@ Read from the page lists of sections 0x55-0x60 and the game's messages (4000-437
 |---|---|---|---|
 | Connect, then Worldwide / Regional / Friends | "Connecting to Nintendo WFC..." | Host / Join | nothing |
 | Friends: create a room, or the roster | "See what your friends are doing." | addresses reached before | the roster could show who is hosting now |
-| Character, vehicle, drift: **before** the search | | after Join | pick while the other home is still connecting |
-| The globe, turning to each one found | "Waiting for friends..." / "Joining a friend...", "Your opponents have been chosen!" | a line on Join | a globe page |
-| Everyone's Mii and VR (section 0x58 starts here) | "{} VR" | nothing | a players page with both homes, names and VR |
+| Character, vehicle, drift: **before** the search | | the same: each home picks on its own, connected or not | nothing |
+| The globe, turning to each one found | "Waiting for friends..." / "Joining a friend...", "Your opponents have been chosen!" | the globe page, built | nothing |
+| Everyone's Mii and VR (section 0x58 starts here) | "{} VR" | the players page: names and VR, built | Mii faces |
 | Course vote, then everyone's votes and the roulette | "Vote for the next course?", "Waiting for everyone's vote..." | the same, built | nothing |
 | | "Preparing the race..." | black | the words |
-| Results, then the players page again with the new VR | | our results | back to the players page |
+| Results, then the players page again with the new VR | | our results, then the players page, built | nothing |
 | The other side gone | "You were disconnected from the other players." | our words | the game's |
+
+**The globe** (`kScreenGlobe`, `menu_front_end_link.part.h` `GlobeStep`) takes the place of whatever page was up once this game is
+ready and has waited half a second for the other one, also between races. Its band has the address, "Calling ...", the round trip, or
+why there is no race; the leader's B takes this game back to Join. **The players** (`kScreenHomes`, `ToHomes`) come as soon as both
+are ready, before the twist and Courses of every race, for 4 seconds. VR goes over with the seats (`RaceLinkSeat::vr`), -1 a guest.
+
+The globe is the game's own (`front_end_globe.cpp`): `contents/globe.arc`'s model, flattened once into a 2048 x 1024 map on a thread of
+ours (about 0.1 s) and turned on a ball 30 times a second (3-4 ms a picture on that thread, only while shown), over the stars of
+`Scene/Model/Earth.szs`. The game's GlobeScene isn't used: our section has neither its scene nor its memory. The space is cut out
+along the two bands by their own curve pictures (`Space`, `kCurveTop` ...).
+
+**The plates** are Nintendo's members' page (`common_w100_earth_mii_point_wifi`, twelve, left and right in turn): face, name, the VR in orange
+with its yellow "VR", the gold frame on those at home. Ours: the P-number beside the name, and "Guest".
+
+Open: on an ultrawide window the game's own main menu has a 16:9 backdrop with black at both sides.
 
 After 3 minutes without an answer Nintendo's pages give up (10,800 frames, `SELECTStageMgr::AfterControlUpdate`).

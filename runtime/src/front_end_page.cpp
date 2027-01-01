@@ -269,18 +269,23 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 #page.on-lobby #lobby, #page.on-chars #chars, #page.on-courses #courses, #page.on-teams #panels, #page.on-tvs #panels, #page.on-twist #twist, #page.on-ctable #ctable, #page.on-address #address, #page.on-globe #globe, #page.on-homes #homes { display: block; }
 /* (The page going out, doc 108 fix 2: shown while it slides away.) */
 #page.out-lobby #lobby, #page.out-chars #chars, #page.out-courses #courses, #page.out-panels #panels, #page.out-twist #twist, #page.out-ctable #ctable, #page.out-address #address, #page.out-globe #globe, #page.out-homes #homes { display: block; }
-/* Online's wait and its players (DrawGlobe, DrawHomes): the game's globe in its space, its white message window, and a plate a
-   player, their colour down its left edge. */
+/* Online's wait and its players (DrawGlobe, DrawHomes): the game's globe in its space, its white message window, and its
+   members' plates. */
 #space { top: 0dp; height: 1080dp; }
 #spbg { top: 80dp; height: 912dp; left: 0dp; }
 #spearth { top: 143dp; width: 792dp; height: 792dp; }
-#spdim { background-color: #00000078; }
 #gwin { left: 519dp; top: 391dp; width: 882dp; height: 272dp; border-radius: 26dp; border: 9dp #465aaa; background-color: #fcfcff; }
 #gwin .gl { left: 0dp; top: 52dp; width: 864dp; text-align: center; font-family: "KartTitle"; font-size: 75.6dp; line-height: 80dp; }
 #gwin .gd { top: 176dp; width: 24dp; height: 24dp; border-radius: 12dp; background-color: #cdd4eb; }
 #gwin .gd.on { background-color: #5a82e6; }
-.hplate { border: 4dp #e1be28; background-color: #000000a8; }
-.hplate .hs { left: 0dp; top: 0dp; bottom: 0dp; width: 20dp; }
+.hplate { background-color: #000000; }
+.hplate .hg { left: 4dp; top: 4dp; right: 4dp; bottom: 4dp; display: none; decorator: vertical-gradient(#ffea67 #c08a1c); }
+.hplate.own .hg { display: block; }
+.hplate .hi { left: 10dp; top: 10dp; right: 10dp; bottom: 10dp; decorator: vertical-gradient(#000000 #3f3f3f); }
+.hplate .hw { left: 10dp; top: 10dp; right: 10dp; height: 42dp; background-color: #ffffff12; }
+.hplate .hsh { image-color: #000000; }
+.t-vr { font-family: "KartVr"; text-align: right; }
+.t-vru { font-family: "KartVrUnit"; }
 /* Teams and Screens (front-end-2, the user's mockups): two panels, Red / Blue or Screen 1 / 2, each player's box in
    theirs (its plate in the player's colour, lit once picked; the character or the controller; the tag; A until picked). */
 .pnl { top: 178dp; width: 850dp; height: 484dp; background-color: #0000006e; border: 2dp #6e6e6e; }
@@ -3724,7 +3729,7 @@ void DrawAddress() {
     const int known = static_cast<int>(std::min<size_t>(v.known.size(), 5));
     constexpr int kGap = 12, kKeyW = 180, kKeyH = 116, kPadW = 3 * kKeyW + 2 * kGap, kListW = 700, kListGap = 48, kTop = 168, kFieldH = 104;
     const int w = known != 0 ? kListW + kListGap + kPadW : kPadW, x = 960 - w / 2, padX = x + w - kPadW, rows = kTop + kFieldH + kGap + 8;
-    PlaceFrame(w + 60);
+    PlaceFrame(std::max(w, front_end_layout::CupFor(g_shape).w) + 60); // (the title and Back keep off the curves on a wide window)
     SetText("title", "Join");
     SetBox("nfield", padX, kTop, kPadW, kFieldH);
     SetBox("ntext", 0, 0, kPadW - 4, kFieldH - 4);
@@ -3769,7 +3774,9 @@ void DrawSpace(uint32_t screen) {
     const int w = g_shape.width, left = 960 - w / 2;
     SetBox("space", left, 0, w, 1080);
     SetBox("spbg", 0, front_end_globe::kSpaceY, w, front_end_globe::kSpaceH);
-    SetSrc("spbg", front_end_globe::Space(w, kCurveTop * w / 1920, kCurveBottom * w / 1920, kCurveColumn * w / 1920));
+    // (The game squeezes its bars' curves on a narrower window; on a wider one they keep their size and stay with the middle.)
+    const int narrow = std::min(w, 1920), out = (w - narrow) / 2;
+    SetSrc("spbg", front_end_globe::Space(w, kCurveTop * narrow / 1920 + out, kCurveBottom * narrow / 1920 + out, kCurveColumn * narrow / 1920));
     SetProp("spearth", "left", std::to_string(w / 2 - 396) + "dp");
     SetProp("space", "opacity", std::to_string(shown));
 }
@@ -3787,32 +3794,44 @@ void DrawGlobe() {
     SetText("band", "");
     FitBand(front_end_layout::CupFor(g_shape).w + 60);
 }
+// The game's own members' page (Pages::VR, common_w100_earth_mii_point_wifi): a grey plate each, left and right in turn, with their
+// face, name and VR; the ones at home have the gold frame.
 std::string HomesRml() {
     std::string out;
     for (uint32_t p = 0; p < 12; ++p) {
-        out += "<div class=\"hplate hide\" id=\"hp" + N(p) + "\"><div class=\"hs\" style=\"background-color: " + Hex(kColours[p], 1, "") + ";\"></div><div class=\"t-white\" id=\"hn" + N(p) +
-               "\"></div><div class=\"t-lit\" id=\"hv" + N(p) + "\" style=\"text-align: right;\"></div></div>";
+        const std::string n = N(p);
+        out += "<div class=\"hplate hide\" id=\"hp" + n + "\"><div class=\"hg\"></div><div class=\"hi\"></div><div class=\"hw\"></div><img class=\"hsh\" id=\"hs" + n +
+               "\" src=\"\"/><img id=\"hf" + n + "\" src=\"\"/><div id=\"hn" + n + "\"></div><div id=\"ht" + n + "\" class=\"tag\"></div><div id=\"hv" + n + "\"></div><div id=\"hu" + n +
+               "\"></div></div>";
     }
     return out;
 }
 void DrawHomes(uint32_t joined) {
     const front_end_layout::CupPage at = front_end_layout::CupFor(g_shape);
-    const int count = std::max(std::popcount(joined), 1), rows = (count + 1) / 2, area = 712, top = 170;
-    const int pitch = std::min(area / rows, 176), h = pitch - 16, w = (std::min(at.w, 1800) - 40) / 2, x0 = 960 - w - 20, y0 = top + (area - rows * pitch + 16) / 2;
+    constexpr int kTop = 168, kArea = 716, kPitch = 119, kH = 104;
+    const int count = std::max(std::popcount(joined), 1), rows = (count + 1) / 2, gap = g_shape.kind == front_end_layout::Kind::Narrow ? 20 : 40;
+    const int w = (std::min(at.w, 1800) - gap) / 2, x0 = 960 - w - gap / 2, y0 = kTop + (kArea - rows * kPitch + kPitch - kH) / 2;
     PlaceFrame(at.w + 60);
     SetText("title", "Players (" + std::to_string(count) + ")");
     int k = 0;
     for (uint32_t p = 0; p < 12; ++p) {
         const bool in = (joined >> p & 1u) != 0;
-        SetClass("hp" + N(p), "hide", !in);
+        const std::string n = N(p);
+        SetClass("hp" + n, "hide", !in);
         if (!in) continue;
-        SetBox("hp" + N(p), x0 + k / rows * (w + 40), y0 + k % rows * pitch, w, h);
+        SetClass("hp" + n, "own", !front_end::SeatElsewhere(p));
+        SetBox("hp" + n, x0 + k % 2 * (w + gap), y0 + k / 2 * kPitch, w, kH);
         ++k;
+        SetSrc("hf" + n, FaceSrc(p));
+        SetSrc("hs" + n, FaceSrc(p));
+        SetBox("hs" + n, 27, 15, 80, 80);
+        SetBox("hf" + n, 22, 10, 80, 80);
         const std::string tag = front_end::TagOf(p);
         const int vr = front_end::HomesVr(p);
-        const float size = h > 110 ? 75.6f : 64.2f, small = h > 110 ? 56.7f : 50.0f;
-        players::Words("hn" + N(p), 48, h / 2 - 4, w - 48 - 300, size, "t-white", tag.empty() ? "P" + std::to_string(p + 1) : tag);
-        players::Words("hv" + N(p), w - 290, h / 2 - 4, 262, small, "t-lit", vr < 0 ? "Guest" : std::to_string(vr) + " VR");
+        players::SeatTag("ht" + n, static_cast<int>(p), 152, kH / 2 - 1);
+        players::Words("hn" + n, 208, kH / 2 - 2, w - 208 - 240, 72.0f, "t-white", tag);
+        players::Words("hv" + n, w - 232, kH / 2 - 2, 136, 72.0f, "t-vr", vr < 0 ? "" : std::to_string(vr));
+        players::Words("hu" + n, vr < 0 ? w - 196 : w - 86, vr < 0 ? kH / 2 - 2 : kH / 2 + 9, vr < 0 ? 176 : 66, vr < 0 ? 56.7f : 42.0f, vr < 0 ? "t-grey" : "t-vru", vr < 0 ? "Guest" : "VR");
     }
     SetText("band", "Your opponents have been chosen!");
     FitBand(at.w + 60);
