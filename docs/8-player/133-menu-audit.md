@@ -1,11 +1,11 @@
 # 133. The menus for every split, and their look against the game's (Jan 1, 2027)
 
-Branch `w/menu-splits`. User: with any split of players over two TVs allowed, the menus need the same flexibility, and what the
+Branches `w/menu-splits` (1 to 4) and `w/menu-look` (5 to 9). User: with any split of players over two TVs allowed, the menus need the same flexibility, and what the
 race HUD taught about matching the game goes for the menus too. Both TVs' pages were pictured at 11+1, 9+3, 7+5 and 2+1
 (`MKW_TEST_SECOND_WINDOW=1`: TV 2's picture beside TV 1's) and put beside the original's own pages. Sounds, timing and page
 changes are doc 108's; not looked at again.
 
-## Built on the branch
+## The first four
 
 | # | Page | Was | Now |
 |---|---|---|---|
@@ -16,15 +16,17 @@ changes are doc 108's; not looked at again.
 
 `MKW_FRONT_END_TV_LAYOUT=all`: 1 as it was. 4:3 and 32:9 windows keep the old Characters page.
 
-## Not built, most noticeable first
+## The rest of the list (`w/menu-look`)
 
-5. **Text sizes.** About 33 different ones in the page's styles; the original uses a handful. Steps (title, button, name, detail),
-   as on the race HUD.
-6. **Join: "No tag" twelve times.** An empty box could say nothing until someone has a name.
-7. **Courses at 9 or more players:** the vote rows are the smallest thing read from the couch, and a lone player's own row is as
-   small as the rest.
-8. **Team Settings** has boxes from the top left, as Screen Settings had.
-9. Characters' 4:3 and 32:9 pages by TV.
+| # | Page | Was | Now |
+|---|---|---|---|
+| 5 | All: text sizes | About 33 in the page's styles | Steps: 97.8, 83.1, 75.6, 64.2, 56.7, 50, 45.3, 40, 36, 30, 25 dp; 97.8 to 56.7 and 45.3 are the game's own. New text takes the nearest |
+| 6 | Join | "No tag" in every box | No plate until someone points at their own box ("Name tag") or has a name |
+| 7 | Courses, two TVs, more than 4 players | One list for everyone; one player alone on a TV had one of twelve rows, and the preview showed someone else's course | A TV with 4 or fewer of its own has their vote cards (doc 119). The other TV's votes are the numbered tabs on the courses |
+| 8 | Team Settings | Boxes from the top left | In the middle of their panel, a short row in the middle too (`PanelBox`). 2 to 4 players with CPUs: six places, as before |
+| 9 | Characters, 7 or more on a TV | The countdown would lie over the other TV's row under the cards | Under the bottom band, as on Courses with cards |
+
+Left: Characters' 4:3 and 32:9 pages by TV.
 
 ## Checks
 

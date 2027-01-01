@@ -3410,7 +3410,7 @@ std::string TagOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS && (g_fe.jo
 std::string TagBoxText(uint32_t port) {
     if (port >= PAD_MAX_CONTROLLERS) return {};
     const TagState& t = g_tags[port];
-    return t.name.empty() ? "No tag" : t.name;
+    return t.name.empty() ? "Name tag" : t.name;
 }
 TagListView TagListOf(uint32_t port) {
     TagListView v;

@@ -301,7 +301,9 @@ int main() {
         for (int n = 1; n <= 12; ++n) {
             const Boxes b = BoxesFor(p, n);
             const int w = b.columns * b.size + (b.columns - 1) * b.gapX, rows = (n + b.columns - 1) / b.columns;
-            if (w > p.w - 16 || b.gapX < 6 || b.top + rows * b.size + (rows - 1) * b.gapY > 660) Fail("team boxes", width, n, {w, b.gapX, b.size, rows});
+            if (w > p.w - 16 || b.gapX < 6 || PanelBox(p, b, p.left, n, 0).y < 214 || PanelBox(p, b, p.left, n, n - 1).Bottom() > 660) Fail("team boxes", width, n, {w, b.gapX, b.size, rows});
+            const Rect first = PanelBox(p, b, p.left, n, 0), last = PanelBox(p, b, p.left, n, n - 1); // (and in the middle)
+            if (std::abs(first.y + last.Bottom() - 2 * kPanelMiddle) > 2 || first.x < p.left + 8 || last.Right() > p.left + p.w - 8) Fail("team boxes' middle", width, n, first, last);
         }
     }
     // Two TVs, every split of 2 to 12: nothing over anything; as many on each: the page with everyone in its place.

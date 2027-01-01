@@ -76,7 +76,7 @@ int PointerTarget(uint32_t port);
 
 // The name tags (menu_front_end_tags.part.h).
 std::string TagOf(uint32_t port);     // the player's name tag, or empty
-std::string TagBoxText(uint32_t port); // their Join box's words: the tag, No tag, New tag...
+std::string TagBoxText(uint32_t port); // their Join box's words: the tag, or Name tag without one
 struct TagListView {
     bool open = false;
     struct Row {

@@ -272,18 +272,18 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .pnl { top: 178dp; width: 850dp; height: 484dp; background-color: #0000006e; border: 2dp #6e6e6e; }
 /* (the head: the game's see-through striped plate, framed in the team's colour, as its team cards) */
 .phead { top: 144dp; width: 460dp; height: 68dp; border: 3dp #808088; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012b4 #0c0c0eb4); }
-.phead .pht { left: 30dp; top: 0dp; width: 300dp; height: 66dp; line-height: 64dp; font-size: 56dp; }
-.phead .pcn { left: 326dp; top: 0dp; width: 110dp; height: 66dp; line-height: 64dp; font-size: 41dp; text-align: right; }
+.phead .pht { left: 30dp; top: 0dp; width: 300dp; height: 66dp; line-height: 64dp; font-size: 56.7dp; }
+.phead .pcn { left: 326dp; top: 0dp; width: 110dp; height: 66dp; line-height: 64dp; font-size: 40dp; text-align: right; }
 img.pflag { top: 139dp; width: 78dp; height: 78dp; }
 .pcell { border: 2dp #6b6900; background-color: #0c0c0e90; }
 .pbox { width: 196dp; height: 196dp; }
-.pcpu div { left: 0dp; top: 0dp; width: 100%; height: 100%; text-align: center; font-size: 53dp; line-height: 192dp; }
+.pcpu div { left: 0dp; top: 0dp; width: 100%; height: 100%; text-align: center; font-size: 50dp; line-height: 192dp; }
 .pcpu img { left: 2dp; top: 2dp; width: 104dp; height: 104dp; }
 .pbox img.pf { left: 43dp; top: 27dp; width: 110dp; height: 110dp; }
 .pbox img.pa { left: 150dp; top: 8dp; width: 38dp; height: 38dp; }
 .pbox .tag { left: 59dp; top: 153dp; }
 .pbname { display: none; }
-.pbox.named .pbname { display: block; left: 6dp; top: 154dp; width: 180dp; height: 34dp; text-align: center; font-size: 38dp; line-height: 34dp; background-color: #101014c8; }
+.pbox.named .pbname { display: block; left: 6dp; top: 154dp; width: 180dp; height: 34dp; text-align: center; font-size: 36dp; line-height: 34dp; background-color: #101014c8; }
 .pbox.s1.named .pbname { top: 119dp; width: 144dp; }
 .pbox.s2.named .pbname { top: 88dp; width: 108dp; height: 28dp; line-height: 28dp; }
 .pbox.named .tag, .pbox.s1.named .tag, .pbox.s2.named .tag { left: 5dp; top: 5dp; width: 56dp; height: 28dp; font-size: 30dp; line-height: 24dp; }
@@ -313,8 +313,8 @@ img.pflag { top: 139dp; width: 78dp; height: 78dp; }
 .pbox.pad img.pf { left: 8dp; top: -6dp; width: 180dp; height: 180dp; }
 .pbox.pad.s1 img.pf { left: 7dp; top: -5dp; width: 146dp; height: 146dp; }
 .pbox.pad.s2 img.pf { left: 5dp; top: -4dp; width: 114dp; height: 114dp; }
-#prand { left: 330dp; top: 720dp; width: 540dp; height: 100dp; line-height: 94dp; text-align: center; font-size: 64dp; }
-#pok { top: 720dp; width: 540dp; height: 100dp; line-height: 94dp; text-align: center; font-size: 86dp; }
+#prand { left: 330dp; top: 720dp; width: 540dp; height: 100dp; line-height: 94dp; text-align: center; font-size: 64.2dp; }
+#pok { top: 720dp; width: 540dp; height: 100dp; line-height: 94dp; text-align: center; font-size: 83.1dp; }
 #pok.okb { line-height: 88dp; }
 #pok.off { opacity: 0.45; }
 /* The game's Classic Controller L and R (its race HUD's button pictures; the user's pick, Dec 19): L to the left panel, R to the right. */
@@ -329,11 +329,11 @@ img.plr { top: 147dp; width: 64dp; height: 64dp; }
 /* The rules: the game's Rules page (its rows, sizes and places at 1920 x 1080, the label plates, the options, Race
    Count's framed arrows, the OK bar; the focused row's pick grown as the game grows it), no players' strip. */
 .label { left: 95dp; width: 435dp; height: 66dp; background-color: #000000c8; border-bottom: 3dp #5b5b04; }
-.label div { left: 28dp; top: 0dp; line-height: 64dp; font-size: 75dp; }
+.label div { left: 28dp; top: 0dp; line-height: 64dp; font-size: 75.6dp; }
 .row-opt { width: 344dp; height: 62dp; line-height: 58dp; }
 .row-opt.picked { line-height: 56dp; }
-#lstack .row-opt { width: 275dp; height: 66dp; line-height: 58dp; font-size: 53dp; } /* (the game's: "Aggressive" 184 dp wide) */
-#lstack #races, #lstack #twistv { font-size: 70dp; }
+#lstack .row-opt { width: 275dp; height: 66dp; line-height: 58dp; font-size: 50dp; } /* (the game's: "Aggressive" 184 dp wide) */
+#lstack #races, #lstack #twistv { font-size: 64.2dp; }
 /* The Rules page's boxes as the game's (measured): 4 dp dark olive frames, the unpicked ones letting more of the flag
    through. */
 #lstack .opt { border: 4dp #574d00; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#10101299 #0c0c0e99); }
@@ -354,7 +354,7 @@ img.plr { top: 147dp; width: 64dp; height: 64dp; }
 #ring2 .r { decorator: none; background-color: #a58500; }
 .abox { width: 90dp; height: 50dp; border: 3dp #c8c8dc; background-color: #0c0c10e0; }
 .abox .arrow { left: 26dp; top: -1dp; width: 32dp; height: 46dp; image-color: #dcdcff; }
-#start { line-height: 98dp; text-align: center; font-size: 98dp; }
+#start { line-height: 98dp; text-align: center; font-size: 97.8dp; }
 #start.okb { line-height: 92dp; }
 #start.off { opacity: 0.45; }
 #page.rules .tile, #page.rules .jb, #page.rules .nplate, #page.rules .npanel, #page.rules #kb { display: none; }
@@ -371,11 +371,11 @@ img.plr { top: 147dp; width: 64dp; height: 64dp; }
 .jb .jb-flash { left: -8.8dp; top: -43.5dp; width: 443.7dp; height: 443.7dp; opacity: 0; }
 .jb .jb-wflash { opacity: 0; }
 .jb .jb-lead { left: 164dp; top: 18dp; width: 112dp; height: 112dp; } /* who leads the group: the Special Cup's crown */
-.jb .tag { left: 42dp; top: 42dp; width: 116dp; height: 56dp; border-radius: 10dp; border: 4dp #141414; font-size: 56dp; line-height: 48dp; }
+.jb .tag { left: 42dp; top: 42dp; width: 116dp; height: 56dp; border-radius: 10dp; border: 4dp #141414; font-size: 56.7dp; line-height: 48dp; }
 /* The name plate on a joined player's box, and the name panel over it, the tag list (doc 112). */
-.nplate { width: 180dp; height: 50dp; border: 3dp #808088; background-color: #101014; text-align: center; font-size: 42dp; line-height: 44dp; }
+.nplate { width: 180dp; height: 50dp; border: 3dp #808088; background-color: #101014; text-align: center; font-size: 40dp; line-height: 44dp; }
 .npanel { width: 246dp; height: 210dp; border: 3dp #808088; background-color: #0c0c10f4; }
-.npanel .nrow { left: 2dp; width: 236dp; height: 40dp; padding-left: 12dp; font-size: 41dp; line-height: 40dp; }
+.npanel .nrow { left: 2dp; width: 236dp; height: 40dp; padding-left: 12dp; font-size: 40dp; line-height: 40dp; }
 .npanel .nrow.on { background-color: #9d2a00; }
 .npanel .nrow.new { border-top: 1dp #6b6900; }
 .npanel .nrow.taken { opacity: 0.4; }
@@ -386,15 +386,15 @@ img.plr { top: 147dp; width: 64dp; height: 64dp; }
    checker edge round a black base, the letters dim; under a pointer 0.9 to full size, the edge in the player's colour and
    the letter lit; pressed, a lime letter stretched wide that settles as it fades. */
 #kb { z-index: 0; /* (its own stack: a grown key stays under the pointers) */ left: 1122dp; top: 168dp; width: 776dp; height: 632dp; border: 3dp #6b6900; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012e6 #0c0c0ee6); }
-#kb .kbhead { left: 0dp; top: 14dp; width: 770dp; text-align: center; font-size: 58dp; line-height: 64dp; }
-#kb .kbhint { left: 0dp; top: 566dp; width: 770dp; text-align: center; font-size: 34dp; line-height: 44dp; white-space: pre; }
+#kb .kbhead { left: 0dp; top: 14dp; width: 770dp; text-align: center; font-size: 56.7dp; line-height: 64dp; }
+#kb .kbhint { left: 0dp; top: 566dp; width: 770dp; text-align: center; font-size: 36dp; line-height: 44dp; white-space: pre; }
 .kbkey { background-color: #8a8678; decorator: image(game://Scene/UI/MenuMulti.szs/button/timg/tt_pattern_chek_alpha_nasi_32x32.tpl#ink repeat); transform: scale(0.93); }
 .kbkey .kbin { left: 5dp; top: 5dp; decorator: vertical-gradient(#24231f #060606); }
 .kbkey.held .kbin { decorator: vertical-gradient(#5a5200 #262300); } /* (Shift while capitals are on) */
 .kbkey.on .kbin { decorator: vertical-gradient(#7a4a00 #2a1600); }
 .kbkey .kbt, .kbkey .kbf { left: 0dp; top: 0dp; text-align: center; font-size: 50dp; font-family: "Kart"; color: #cec4b0; } /* ("Kart": the plain style, which takes a colour) */
 .kbkey.on .kbt { font-family: "KartLit"; color: #ffffff; }
-.kbkey.wide .kbt, .kbkey.wide .kbf { font-size: 42dp; color: #f0e1aa; }
+.kbkey.wide .kbt, .kbkey.wide .kbf { font-size: 40dp; color: #f0e1aa; }
 .kbkey .kbf, .kbkey.wide .kbf { color: #b4ff28; opacity: 0; }
 #page.join #lstack { display: none; }
 #page.rules #jstack, #page.rules #pointers { display: none; }
@@ -420,17 +420,17 @@ img.plr { top: 147dp; width: 64dp; height: 64dp; }
 #ybh { left: 0dp; bottom: 0dp; height: 14dp; background-color: #ffd400; }
 #kbname { left: 175dp; top: 488dp; width: 420dp; height: 64dp; border: 3dp #808088; background-color: #0a0a0c; }
 #kbname .tag { left: 8dp; top: 12dp; }
-#kbtyped { left: 100dp; top: 3dp; width: 300dp; height: 52dp; line-height: 52dp; font-size: 58dp; white-space: pre; }
+#kbtyped { left: 100dp; top: 3dp; width: 300dp; height: 52dp; line-height: 52dp; font-size: 56.7dp; white-space: pre; }
 #kbcaret { top: 9dp; width: 4dp; height: 40dp; background-color: #ffd400; }
-#go { left: 1212dp; top: 372dp; width: 570dp; height: 152dp; line-height: 146dp; text-align: center; font-size: 108dp; }
+#go { left: 1212dp; top: 372dp; width: 570dp; height: 152dp; line-height: 146dp; text-align: center; font-size: 97.8dp; }
 #go.okb { line-height: 140dp; }
 #go.off { opacity: 0.45; }
-#rulesbtn { left: 1242dp; top: 562dp; width: 512dp; height: 134dp; line-height: 128dp; text-align: center; font-size: 75dp; }
+#rulesbtn { left: 1242dp; top: 562dp; width: 512dp; height: 134dp; line-height: 128dp; text-align: center; font-size: 75.6dp; }
 #rulesbtn.okb { line-height: 122dp; }
-#endbtn { left: 1242dp; top: 780dp; width: 512dp; height: 90dp; text-align: center; font-size: 62dp; }
-#playersbtn { left: 1242dp; top: 736dp; width: 512dp; height: 134dp; line-height: 128dp; text-align: center; font-size: 75dp; }
-#rsum1 { left: 1160dp; top: 168dp; width: 680dp; height: 84dp; line-height: 84dp; font-size: 75dp; }
-#rsum2, #rsum3 { left: 1160dp; width: 680dp; height: 50dp; line-height: 50dp; font-size: 41dp; }
+#endbtn { left: 1242dp; top: 780dp; width: 512dp; height: 90dp; text-align: center; font-size: 64.2dp; }
+#playersbtn { left: 1242dp; top: 736dp; width: 512dp; height: 134dp; line-height: 128dp; text-align: center; font-size: 75.6dp; }
+#rsum1 { left: 1160dp; top: 168dp; width: 680dp; height: 84dp; line-height: 84dp; font-size: 75.6dp; }
+#rsum2, #rsum3 { left: 1160dp; width: 680dp; height: 50dp; line-height: 50dp; font-size: 40dp; }
 #rsum2 { top: 252dp; }
 #rsum3 { top: 302dp; }
 .card { width: 128dp; height: 140dp; }
@@ -468,10 +468,10 @@ img.model { width: 116dp; height: 116dp; }
 .card .olab { display: none; }
 .card.six.wide { width: 334dp; }
 .card.six.wide img { left: 16dp; top: 10dp; width: 96dp; height: 96dp; }
-.card.six.wide .olab { display: block; left: 126dp; top: 0dp; width: 196dp; height: 112dp; line-height: 112dp; font-size: 52dp; }
+.card.six.wide .olab { display: block; left: 126dp; top: 0dp; width: 196dp; height: 112dp; line-height: 112dp; font-size: 50dp; }
 /* A panel's vehicle name: a step under the character's (smaller, the game's lit gold). */
 .vline { text-align: center; }
-.okstamp { font-family: "KartFocus"; font-size: 72dp; line-height: 80dp; text-align: center; color: #ffe14a; }
+.okstamp { font-family: "KartFocus"; font-size: 75.6dp; line-height: 80dp; text-align: center; color: #ffe14a; }
 /* Two TVs: the other TV's players, there but not this TV's to follow: the alpha the game draws an empty controller place at
    (con_00: c1 alpha 160, as .jb-con). Every piece of a card, and their rows and cards on Courses. */
 .far { opacity: 0.627; }
@@ -530,7 +530,7 @@ img.model { width: 116dp; height: 116dp; }
 .ctile.who .rail { display: none; }
 .tag.locked { border: 3dp #ffffff; }
 .tag.more { background-color: #3c3c44; }
-.tag.mini { width: 50dp; height: 26dp; border-radius: 5dp; font-size: 27dp; line-height: 23dp; }
+.tag.mini { width: 50dp; height: 26dp; border-radius: 5dp; font-size: 25dp; line-height: 23dp; }
 /* Who is on a card (doc 109 A): the card's frame split among them in their colours, and a numbered tab each on its top
    edge (half above it); past 4 the first 3 and "+N". */
 .tag.tab { width: 28dp; height: 26dp; border-radius: 5dp; font-size: 25dp; line-height: 22dp; }
@@ -575,14 +575,14 @@ img.model { width: 116dp; height: 116dp; }
 .vrow.glass { border-color: #46464c; } /* (not voted yet: a step behind the rows that have) */
 .vrow img { left: 6dp; top: 1dp; width: 34dp; height: 34dp; }
 .vrow .tag { left: 46dp; top: 0dp; }
-.vrow .vwho { left: 134dp; width: 172dp; top: 0dp; height: 34dp; font-size: 38dp; line-height: 34dp; }
-.vrow .vname { left: 134dp; width: 550dp; top: 0dp; font-size: 42dp; line-height: 34dp; } /* (the row's 34 dp inside its border, with room at any scale) */
+.vrow .vwho { left: 134dp; width: 172dp; top: 0dp; height: 34dp; font-size: 36dp; line-height: 34dp; }
+.vrow .vname { left: 134dp; width: 550dp; top: 0dp; font-size: 40dp; line-height: 34dp; } /* (the row's 34 dp inside its border, with room at any scale) */
 /* A player's own panel on Courses (32:9, doc 113): their tag and face, OK! once voted, the picture and the name of the
    course they are on. */
 .own { border: 2dp #808088; }
 .own .tag { left: 8dp; top: 8dp; }
 .own img.of { left: 94dp; top: 4dp; width: 44dp; height: 44dp; }
-.own .ok { top: 2dp; width: 110dp; height: 46dp; line-height: 46dp; font-size: 46dp; text-align: right; color: #ffe14a; font-family: "KartFocus"; }
+.own .ok { top: 2dp; width: 110dp; height: 46dp; line-height: 46dp; font-size: 45.3dp; text-align: right; color: #ffe14a; font-family: "KartFocus"; }
 .own .on { text-align: center; }
 .own .owho { height: 36dp; line-height: 36dp; text-align: center; background-color: #101014c8; } /* (their name tag, over the picture's top) */
 .own.pl.gold { border: 6dp #fff0a0; }
@@ -649,20 +649,20 @@ img.model { width: 116dp; height: 116dp; }
    row a player in their colour; Cup is over, the same rows beside tonight's plate and its two buttons. */
 .tcard { top: 170dp; height: 250dp; }
 .tcard img { left: 50%; margin-left: -65dp; top: 30dp; width: 130dp; height: 130dp; opacity: 0.4; }
-.tcard .tn { left: 0dp; right: 0dp; top: 176dp; text-align: center; font-family: "KartDim"; font-size: 58dp; line-height: 64dp; }
+.tcard .tn { left: 0dp; right: 0dp; top: 176dp; text-align: center; font-family: "KartDim"; font-size: 56.7dp; line-height: 64dp; }
 .tcard.picked img { opacity: 1; }
 .tcard.picked .tn { font-family: "KartLit"; }
 #tplate { top: 460dp; height: 420dp; }
 #tplate div { left: 0dp; right: 0dp; text-align: center; }
 #tname { top: 28dp; font-size: 120dp; line-height: 120dp; }
-#trule { top: 158dp; font-size: 79dp; line-height: 80dp; }
+#trule { top: 158dp; font-size: 75.6dp; line-height: 80dp; }
 #tcoin { top: 282dp; width: 84dp; height: 84dp; }
-#slevel { font-size: 92dp; line-height: 100dp; }
+#slevel { font-size: 83.1dp; line-height: 100dp; }
 #page.sudden #twist .tcard, #page.sudden #tplate { display: none; }
 .sdc { text-align: center; overflow: hidden; clip: always; }
 .sdn { background-color: #101014a0; }
 .sdb { position: absolute; overflow: hidden; clip: always; }
-#tplate #tpays { top: 288dp; right: auto; text-align: left; font-size: 64dp; line-height: 72dp; white-space: pre; }
+#tplate #tpays { top: 288dp; right: auto; text-align: left; font-size: 64.2dp; line-height: 72dp; white-space: pre; }
 .crow .cr { top: 0dp; text-align: right; }
 .crow .cl { top: 0dp; text-align: left; }
 .crow.left { opacity: 0.55; }
@@ -674,7 +674,7 @@ img.model { width: 116dp; height: 116dp; }
 .cside2 div { white-space: pre; }
 .cside2 .hr { left: 30dp; right: 30dp; height: 2dp; background-color: #968c46; }
 .cside2 .ck { text-align: left; left: 30dp; font-size: 50dp; line-height: 56dp; }
-.cside2 .cv { text-align: left; font-size: 54dp; line-height: 56dp; }
+.cside2 .cv { text-align: left; font-size: 50dp; line-height: 56dp; }
 .cside2 .cm { left: 0dp; right: 0dp; text-align: center; }
 #askbg { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; background-color: #000000a8; }
 #askp div { white-space: pre; }
@@ -719,12 +719,12 @@ img.model { width: 116dp; height: 116dp; }
 /* The player's tag where the game draws its light bar (the user's call, Dec 19: at 12 players light patterns confuse;
    "P6" as everywhere on our pages), the tag's look at 2.4x. Unlit while the controller is gone, as the controller. */
 #pw-icon #pw-tag { left: 119.7dp; top: 283.6dp; width: 187dp; height: 82dp; border-radius: 14dp; border: 5dp #141414;
-                   font-size: 86dp; line-height: 72dp; }
+                   font-size: 83.1dp; line-height: 72dp; }
 /* Under it, ours: carry on without them, filling as Y is held (one of our buttons: the stripes, the gold frame). */
 #pw-go { left: 460dp; top: 934dp; width: 1000dp; height: 88dp; border: 3dp #b7a800;
          decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012f2 #0c0c0ef2); }
 #pw-held { left: 0dp; top: 0dp; height: 82dp; width: 0dp; background-color: #c86a00; }
-#pw-say { left: 0dp; top: 0dp; width: 994dp; height: 82dp; line-height: 82dp; text-align: center; font-size: 52dp; color: #ffffff; }
+#pw-say { left: 0dp; top: 0dp; width: 994dp; height: 82dp; line-height: 82dp; text-align: center; font-size: 50dp; color: #ffffff; }
 )RCSS";
 #undef STRIPES
 
@@ -1285,11 +1285,11 @@ std::string PageRml() {
         for (int r = 0; r < front_end_layout::kCardSquares; ++r) table += "<div class=\"csq hide\" id=\"cdz" + std::to_string(k * front_end_layout::kCardSquares + r) + "\"></div>";
         table += "<div id=\"cdO" + n + "\"></div><div id=\"cdU" + n + "\"></div><div id=\"cdG" + n + "\"></div><div id=\"cdV" + n + "\"></div><div id=\"cdW" + n + "\"></div>" + CountLight("cdL" + n) + "</div>\n";
     }
-    table += "<div class=\"hide\" id=\"cuLine\"></div><div class=\"opt cside2\" id=\"cuS\"><div class=\"cm t-lit\" id=\"cuH\" style=\"top: 14dp; font-size: 64dp; line-height: 60dp;\"></div>"
+    table += "<div class=\"hide\" id=\"cuLine\"></div><div class=\"opt cside2\" id=\"cuS\"><div class=\"cm t-lit\" id=\"cuH\" style=\"top: 14dp; font-size: 64.2dp; line-height: 60dp;\"></div>"
              "<div class=\"hr\" id=\"cuL0\"></div><div class=\"hr\" id=\"cuL1\"></div>"
-             "<div class=\"cm t-lit hide\" id=\"cuWN\" style=\"top: 248dp; font-size: 83dp; line-height: 80dp;\"></div>"
-             "<div class=\"cm t-white hide\" id=\"cuWC\" style=\"top: 328dp; font-size: 54dp; line-height: 56dp;\"></div>"
-             "<div class=\"cm t-dim hide\" id=\"cuWD\" style=\"top: 384dp; font-size: 42dp; line-height: 44dp;\"></div>";
+             "<div class=\"cm t-lit hide\" id=\"cuWN\" style=\"top: 248dp; font-size: 83.1dp; line-height: 80dp;\"></div>"
+             "<div class=\"cm t-white hide\" id=\"cuWC\" style=\"top: 328dp; font-size: 50dp; line-height: 56dp;\"></div>"
+             "<div class=\"cm t-dim hide\" id=\"cuWD\" style=\"top: 384dp; font-size: 40dp; line-height: 44dp;\"></div>";
     for (int k = 0; k < 12; ++k) table += "<img class=\"hide\" id=\"cuW" + std::to_string(k) + "\" src=\"\"/>"; // (the night's winner, or everyone level)
     for (int k = 0; k < 7; ++k) { // (tonight's lines: the last three cups, the most cups won, the most coins)
         std::snprintf(buf, sizeof(buf), "<div class=\"ck t-dim\" id=\"cuK%d\"></div><img id=\"cuE%d\" src=\"\"/><div class=\"cv t-white\" id=\"cuV%d\"></div>", k, k, k);
@@ -1310,8 +1310,8 @@ std::string PageRml() {
            // in the title's grey, on the white plate. A click is a B press (menu_front_end.part.h).
            "<div id=\"back-shadow\"></div><div id=\"back\"><div class=\"inner\"></div><div class=\"arrow-glyph\">&#x2190;</div>"
            "<div class=\"b\"></div><div class=\"word\">Back</div></div><pointers id=\"pointers\"></pointers>"
-           "<div class=\"hide\" id=\"askbg\"></div><div class=\"opt hide\" id=\"askp\"><div class=\"cm t-lit\" id=\"ask0\" style=\"top: 24dp; font-size: 72dp; line-height: 76dp;\"></div>"
-           "<div class=\"cm t-white\" id=\"ask1\" style=\"top: 108dp; font-size: 56dp; line-height: 64dp;\"></div><div class=\"cbtn opt\" id=\"askb0\"></div>"
+           "<div class=\"hide\" id=\"askbg\"></div><div class=\"opt hide\" id=\"askp\"><div class=\"cm t-lit\" id=\"ask0\" style=\"top: 24dp; font-size: 75.6dp; line-height: 76dp;\"></div>"
+           "<div class=\"cm t-white\" id=\"ask1\" style=\"top: 108dp; font-size: 56.7dp; line-height: 64dp;\"></div><div class=\"cbtn opt\" id=\"askb0\"></div>"
            "<div class=\"cbtn opt\" id=\"askb1\"></div><div class=\"cbtn opt\" id=\"askb2\"></div></div>" + CountdownRml() + PadWindowRml() + "</div></body></rml>";
 }
 
@@ -1364,6 +1364,7 @@ bool IdNumber(const Rml::String& id, const char* prefix, uint32_t& out) {
     return end != nullptr && *end == 0;
 }
 int g_clockX = 783; // the countdown's left on Characters & Vehicles: under the cards, which three players move right
+bool g_clockLow = false; // Characters with the other TV's few under the cards: the countdown goes under the band
 bool g_voteCards = false; // Courses with a card a player (2 to 4): the countdown goes under the band
 std::array<uint32_t, front_end_layout::kGaragePlayers> g_garagePort{}; // whose panel each garage is in
 class ClickListener final : public Rml::EventListener {
@@ -2088,7 +2089,7 @@ void DrawKeyboard(uint32_t joined) {
     SetClass("page", "typing", open);
     if (open) {
         SetText("kbhint", "A: press   B: delete   " + ButtonNames(typing, PAD_BUTTON_Y, "Y") + ": Shift   Start: OK");
-        FitText("kbhint", 770, 34.0f);
+        FitText("kbhint", 770, 36.0f);
     }
     // Capitals or small: a key under someone's pointer as they would type it, the rest as everyone typing would, or capitals
     // where they differ.
@@ -2134,14 +2135,16 @@ void DrawNames(uint32_t joined) {
         const front_end::TagListView list = front_end::TagListOf(p);
         const front_end::KeyboardView keys = front_end::KeyboardOf(p);
         const std::string colour = HexRgb(kColours[p][0], kColours[p][1], kColours[p][2]);
-        SetClass("np" + n, "hide", !in || list.open);
+        const bool onBox = in && front_end::PointerTarget(p) == front_end::kPointBox;
+        // (Nobody's name and nobody pointing at it: no plate.)
+        SetClass("np" + n, "hide", !in || list.open || (!keys.open && !onBox && front_end::TagOf(p).empty()));
         SetClass("nl" + n, "hide", !in || !list.open);
         if (!keys.open) SetClass("npc" + n, "hide", true);
         if (!in) continue;
         if (keys.open) {
             SetText("npt" + n, keys.text);
             SetClasses("npt" + n, keys.refused ? "typed t-red" : "typed t-white");
-            FitText("npt" + n, 155, 42.0f);
+            FitText("npt" + n, 155, 40.0f);
             SetProp("np" + n, "border-color", colour);
             // The caret after the name (measured when the name or its size changes).
             Rml::Element* const e = Find("npt" + n);
@@ -2159,8 +2162,8 @@ void DrawNames(uint32_t joined) {
         }
         if (!list.open) {
             SetText("npt" + n, front_end::TagBoxText(p));
-            FitText("npt" + n, 160, 42.0f);
-            const bool on = front_end::PointerTarget(p) == front_end::kPointBox;
+            FitText("npt" + n, 160, 40.0f);
+            const bool on = onBox;
             SetClasses("npt" + n, on ? "t-lit" : front_end::TagOf(p).empty() ? "t-grey" : "t-white");
             SetProp("np" + n, "border-color", colour);
             continue;
@@ -2412,7 +2415,7 @@ void DrawPanel(const front_end::PlayersView& v, const front_end_layout::PlayersP
         SetBox(id, i == 0 ? 19 : m + 7, 593, m - 26, 128);
         SetProp(id, "line-height", focus ? "122dp" : "124dp");
         SetText(id, !ask ? (i == 0 ? "Rename" : "Delete") : i == 0 ? "Keep" : "Hold A");
-        FitText(id, m - 46, 68);
+        FitText(id, m - 46, 64.2f);
     }
     SetClass("ybh", "hide", !ask || v.held <= 0);
     SetBox("ybh", m + 10, 704, std::max(1, static_cast<int>(static_cast<float>(m - 32) * std::min(v.held, 1.0f))), 14);
@@ -2554,7 +2557,7 @@ void DrawLobby(uint32_t joined, uint32_t count) {
             // (the focused pick grown about its centre as the game's)
             if (grown) SetBox(id, x - at.grow, y - 8, at.optW + 2 * at.grow, kRowGrownH);
             else SetBox(id, x, y, at.optW, kRowH);
-            FitText(id, grown ? at.optW + 2 * at.grow - 20 : at.optW - 16, grown ? 67.0f : 53.0f);
+            FitText(id, grown ? at.optW + 2 * at.grow - 20 : at.optW - 16, grown ? 64.2f : 50.0f);
         }
         if (r == kRowRaces || r == kRowTwist) {
             const std::string id = r == kRowRaces ? "races" : "twistv";
@@ -2592,9 +2595,9 @@ void DrawLobby(uint32_t joined, uint32_t count) {
         else more += rules[4] == 0 ? ",  courses voted" : rules[4] == 1 ? ",  random courses" : ",  courses in order";
         more += front_end::Tvs() >= 2 ? ",  two TVs" : ",  one TV";
         SetText("rsum3", more);
-        FitText("rsum1", front_end::g_join.sumW, 75.0f);
-        FitText("rsum2", front_end::g_join.sumW, 41.0f);
-        FitText("rsum3", front_end::g_join.sumW, 41.0f);
+        FitText("rsum1", front_end::g_join.sumW, 75.6f);
+        FitText("rsum2", front_end::g_join.sumW, 40.0f);
+        FitText("rsum3", front_end::g_join.sumW, 40.0f);
         // (as the game's OK and Revise: the focused one the lit plate, the other dark with its text dim)
         // Lit while player 1's pointer is on it (Go and Change rules are player 1's).
         const int target = front_end::PointerTarget(front_end::PickerPort());
@@ -2946,7 +2949,7 @@ void DrawGarage(int k, uint32_t p, const front_end_layout::Rect& panel, bool far
         // (Its letters a pixel up, clear of the line: the line's end shows under every letter, a "g" too.)
         SetBox("gw" + id, 2, 0, c.w + 4, row.cap + 2 * lift - 2);
         SetProp("gw" + id, "line-height", std::to_string(row.cap + 2 * lift - 2) + "dp");
-        FitText("gw" + id, c.w, 53.5f * g.statSize);
+        FitText("gw" + id, c.w, 50.0f * g.statSize);
     }
 }
 
@@ -3078,6 +3081,7 @@ void DrawChars(uint32_t joined) {
     front_end::SetVehicleColumns(g_tv, slotColumns);
     if (!g_perTv) front_end::SetVehicleColumns(1, slotColumns); // (one page for both)
     g_clockX = garage && g_shape.exact ? layout.cardX + 161 : 783;
+    g_clockLow = split && std::popcount(own) > front_end_layout::kSideMost;
     SetClass("gars", "hide", !garages);
     for (int k = split ? (garage ? std::popcount(own) : 0) + (tvs.otherGarage ? std::popcount(others) : 0) : count; garages && k < front_end_layout::kGaragePlayers; ++k) {
         if (Rml::Element* all = Find("gars"); all != nullptr && all->HasChildNodes()) SetClass("gar" + N(static_cast<uint32_t>(k)), "hide", true);
@@ -3304,7 +3308,7 @@ void DrawChars(uint32_t joined) {
         if (wide) {
             SetBox("olab" + N(i), 126, 0, cell.w - 138, cell.h - 4);
             SetProp("olab" + N(i), "line-height", std::to_string(cell.h - 4) + "dp");
-            FitText("olab" + N(i), cell.w - 148, 52.0f);
+            FitText("olab" + N(i), cell.w - 148, 50.0f);
         }
     }
 }
@@ -3354,21 +3358,21 @@ struct CourseLayout {
     front_end_layout::Courses c;
     front_end_layout::Arenas a;
 };
-CourseLayout PlaceCourses(bool bt, int players) {
+CourseLayout PlaceCourses(bool bt, int players, int cardCount) { // (cardCount: the players with a vote card, 0 none)
     CourseLayout l;
     l.c = front_end_layout::CoursesFor(g_shape, players);
     if (bt) l.a = front_end_layout::ArenasFor(g_shape, players, l.c);
     const front_end_layout::Courses& c = l.c;
     struct Placed {
         Rml::ElementDocument* doc = nullptr;
-        int width = 0, players = 0;
+        int width = 0, players = 0, cards = 0;
         bool named = false;
         int wait = 0; // frames until the names are measured: a resized page's boxes are laid out again first
     };
     static std::array<std::array<Placed, 2>, 2> s_placed{};
     Placed& placed = s_placed[g_tv % 2][bt ? 1 : 0];
-    if (placed.doc != g_doc || placed.width != g_shape.width || placed.players != players) {
-        placed = {g_doc, g_shape.width, players, false, placed.doc == g_doc ? 2 : 0};
+    if (placed.doc != g_doc || placed.width != g_shape.width || placed.players != players || placed.cards != cardCount) {
+        placed = {g_doc, g_shape.width, players, cardCount, false, placed.doc == g_doc ? 2 : 0};
         const int total = bt ? 10 : 32;
         for (int i = 0; i < total; ++i) {
             const front_end_layout::Rect r = bt ? front_end_layout::ArenaTile(l.a, i)
@@ -3437,9 +3441,9 @@ CourseLayout PlaceCourses(bool bt, int players) {
         const int left = front_end_layout::FrameFor(g_shape, front_end_layout::Reach(g_shape, players)).title;
         SetBox("pfacts", g_shape.exact ? 860 : std::max(c.factsRight - 1000, left + 270), 42, g_shape.exact ? 1000 : std::min(1000, c.factsRight - left - 270), 65);
         SetProp("pfacts", "top", "31dp");
-        for (int p = 0; p < players && front_end_layout::VoteCardsFor(c, players); ++p) {
+        for (int p = 0; p < cardCount && front_end_layout::VoteCardsFor(c, cardCount); ++p) {
             const std::string n = N(static_cast<uint32_t>(p));
-            const front_end_layout::Rect r = front_end_layout::VoteCardRect(g_shape, c, bt, players, p);
+            const front_end_layout::Rect r = front_end_layout::VoteCardRect(g_shape, c, bt, cardCount, p);
             const front_end_layout::VoteCard v = front_end_layout::VoteCardFor(r.w - 4, r.h - 4);
             const auto put = [&](const char* id, const front_end_layout::Rect& at) { SetBox(id + n, at.x, at.y, at.w, at.h); };
             SetBox("own" + n, r.x, r.y, r.w, r.h);
@@ -3545,27 +3549,28 @@ void DrawPanels(uint32_t joined, bool tvs) {
             SetClass("pc" + N(k * 12 + i), "hide", !on);
             if (on) SetBox("pc" + N(k * 12 + i), c.x, c.y, c.w, c.h);
         }
-        const uint32_t cols = static_cast<uint32_t>(boxes.columns), size = static_cast<uint32_t>(tvs ? cells.size : boxes.size);
-        const uint32_t gapX = static_cast<uint32_t>(boxes.gapX), gapY = static_cast<uint32_t>(boxes.gapY);
-        const int left = panel + (at.w - static_cast<int>(cols * size + (cols - 1) * gapX)) / 2, top = boxes.top;
+        const uint32_t size = static_cast<uint32_t>(tvs ? cells.size : boxes.size);
+        const bool cpus = !tvs && front_end::CpuPlaces() && std::popcount(joined) <= front_end_layout::kVoteCards;
+        const int places = static_cast<int>(cpus ? std::max(count[k], std::min(cap, 6u)) : count[k]);
+        const auto box = [&](uint32_t i) { return front_end_layout::PanelBox(at, boxes, panel, places, static_cast<int>(i)); };
         // (2 to 4 players: the places the CPUs fill, doc 119. From 5 the page as it was.)
         for (uint32_t i = 0; i < 6; ++i) {
             const std::string e = "pe" + N(k * 6 + i);
-            const bool cpu = !tvs && front_end::CpuPlaces() && std::popcount(joined) <= front_end_layout::kVoteCards && i >= count[k] && i < cap;
+            const bool cpu = cpus && i >= count[k] && i < cap;
             SetClass(e, "hide", !cpu);
-            if (cpu) SetBox(e, left + static_cast<int>(i % cols * (size + gapX)), top + static_cast<int>(i / cols * (size + gapY)), static_cast<int>(size), static_cast<int>(size));
+            if (cpu) SetBox(e, box(i).x, box(i).y, static_cast<int>(size), static_cast<int>(size));
         }
         for (uint32_t i = 0; i < count[k]; ++i) {
             const uint32_t p = members[k][i];
             const std::string b = "pb" + N(p);
             const front_end_layout::Rect cell = front_end_layout::ScreenCell(cells, static_cast<int>(i));
             if (tvs) SetBox(b, cell.x + (cell.w - static_cast<int>(size)) / 2, cell.y + (cell.h - static_cast<int>(size)) / 2);
-            else SetBox(b, left + static_cast<int>(i % cols * (size + gapX)), top + static_cast<int>(i / cols * (size + gapY)));
+            else SetBox(b, box(i).x, box(i).y);
             SetClasses(b, "pbox pk pl p" + N(p + 1) + (tvs ? " pad" : " team") + (size == 160 ? " s1" : size == 124 ? " s2" : "") +
                               (front_end::Picked(p) ? " lit picked" : "") + (front_end::TagOf(p).empty() ? "" : " named"));
             if (const std::string tag = front_end::TagOf(p); !tag.empty()) { // (their P tag to the corner, the name where it was)
                 SetText("pbn" + N(p), tag);
-                FitText("pbn" + N(p), static_cast<int>(size) - 24, size == 124 ? 30.0f : 38.0f);
+                FitText("pbn" + N(p), static_cast<int>(size) - 24, size == 124 ? 30.0f : 36.0f);
             }
             SetSrc("pbf" + N(p), tvs ? std::string(kPadArt) : FaceSrc(p));
             if (!tvs) SetSrc("pbt" + N(p), TeamFlag(k));
@@ -3577,7 +3582,7 @@ void DrawPanels(uint32_t joined, bool tvs) {
     SetClass("prand", "hide", tvs);
     if (!tvs) { // (the leader's button; the mouse clicks it)
         SetText("prandt", ButtonName(front_end::PickerPort() % 12, PAD_BUTTON_Y, "Y") + ": Random Teams");
-        FitText("prandt", 490, 64.0f);
+        FitText("prandt", 490, 64.2f);
     }
     const bool all = picked == static_cast<uint32_t>(std::popcount(joined)) && picked > 0;
     SetClasses("pok", std::string("okb t-ok") + (all ? "" : " off"));
@@ -3672,8 +3677,8 @@ void DrawAsk() {
     SetBox("askp", 960 - w / 2, 500 - h / 2, w, h);
     SetText("ask0", head);
     SetText("ask1", line);
-    FitText("ask0", w - 60, 72.0f);
-    FitText("ask1", w - 60, 56.0f);
+    FitText("ask0", w - 60, 75.6f);
+    FitText("ask1", w - 60, 56.7f);
     const char* const kAnswers[3] = {"Go on", ask.sudden ? "Sudden death" : ask.night ? "End the night" : "End cup", "End as a tie"};
     for (int b = 0; b < 3; ++b) {
         const std::string id = "askb" + std::to_string(b);
@@ -3683,7 +3688,7 @@ void DrawAsk() {
         SetBox(id, 200, 196 + 106 * b, w - 404, 96);
         SetProp(id, "line-height", picked ? "88dp" : "90dp");
         SetText(id, kAnswers[b]);
-        FitText(id, w - 440, 68.0f);
+        FitText(id, w - 440, 64.2f);
     }
 }
 
@@ -3705,7 +3710,7 @@ void DrawTwist() {
     const TwistArt& t = kTwists[(lit + 4) % 5];
     SetText("tname", picked ? t.name : "");
     SetText("trule", picked ? t.rule : "");
-    FitText("trule", at.w - 60, 79.0f);
+    FitText("trule", at.w - 60, 75.6f);
     // (The coin and its words, centred together: about 830 dp of words at 64 dp.)
     int words = 830;
     if (Rml::Element* e = Find("tpays"); e != nullptr && e->IsVisible()) words = static_cast<int>(static_cast<float>(Rml::ElementUtilities::GetStringWidth(e, e->GetInnerRML())) / Dp()) + 8;
@@ -3784,7 +3789,7 @@ void DrawSudden() {
     SetBox("slevel", at.x, c.plate, at.w, c.plateH);
     SetProp("slevel", "line-height", std::to_string(c.plateH - 8) + "dp");
     SetText("slevel", "Level on " + std::to_string(cups) + (cups == 1 ? " cup" : " cups") + ".  One race for the night.");
-    FitText("slevel", at.w - 80, 92.0f);
+    FitText("slevel", at.w - 80, 83.1f);
     SetText("band", "No CPUs, no coins.  First over the line wins.");
     FitBand(at.w + 60);
 }
@@ -4267,12 +4272,12 @@ void DrawTable(bool over) {
         const bool rate = rated != nullptr && !(nightEnd && number == 0 && t.words != nullptr); // (a narrow table: sudden death's words are there)
         for (const char* id : {"cuX", "cuY", "cuZ"}) SetClass(id + n, "hide", !rate || (id[2] == 'Y' && number == 0) || (id[2] == 'X' && !rated->vrMoved));
         if (rate) {
-            if (rated->vrMoved && number != 0) PlaceText("cuX" + n, change - kVrChangeW + out, kVrChangeW, h, 48 * small, "cr sub t-white", VrChange(*rated));
+            if (rated->vrMoved && number != 0) PlaceText("cuX" + n, change - kVrChangeW + out, kVrChangeW, h, 45.3f * small, "cr sub t-white", VrChange(*rated));
             const PairText vrWord{"cuZ" + n, "cl sub t-white", "VR", unit + out, kVrUnitW, 32 * small};
             if (number != 0) PlacePair({"cuY" + n, "cr sub t-white", std::to_string(VrShown(*rated)), number + out, kVrW, 48 * small}, vrWord, h);
             else if (rated->vrMoved) PlacePair({"cuX" + n, "cr sub t-white", VrChange(*rated), change + out, kVrChangeW, 48 * small}, vrWord, h);
         }
-        PlaceText("cuP" + n, 0, 104 + out - more * 4 / 25, h, 52 * k, (right + st).c_str(), t.rank > 0 ? Ordinal(t.rank) : "");
+        PlaceText("cuP" + n, 0, 104 + out - more * 4 / 25, h, 50 * k, (right + st).c_str(), t.rank > 0 ? Ordinal(t.rank) : "");
         SetClass("cuF" + n, "hide", t.team >= 0);
         SetClass("cuT" + n, "hide", t.team >= 0 || !t.playing || t.Cpu());
         if (t.team < 0) {
@@ -4286,7 +4291,7 @@ void DrawTable(bool over) {
             SetProp("cuT" + n, "line-height", std::to_string(th - 4) + "dp");
             SetText("cuT" + n, "P" + std::to_string(port + 1));
         }
-        PlaceText("cuN" + n, name, (ns.count > 0 ? ns.x - 8 + out : first) - name, h, 56 * k, (leftText + (t.team == 0 ? "t-red" : t.team == 1 ? "t-blue" : st)).c_str(),
+        PlaceText("cuN" + n, name, (ns.count > 0 ? ns.x - 8 + out : first) - name, h, 56.7f * k, (leftText + (t.team == 0 ? "t-red" : t.team == 1 ? "t-blue" : st)).c_str(),
                   t.team >= 0 ? (t.team == 0 ? "Red Team" : "Blue Team") : RowName(t.row, t.player, t.playing));
         int shown = 0, lit = 0;
         if (g_nightTable && t.player != nullptr) {
@@ -4320,12 +4325,12 @@ void DrawTable(bool over) {
             continue;
         }
         SetClass("cuA" + n, "hide", over || !tc.gains);
-        if (!over && tc.gains) PlaceText("cuA" + n, tc.points - tc.pointsW, tc.pointsW, h, 55 * k, "cr t-white", t.here ? "+" + std::to_string(t.gained) : "");
+        if (!over && tc.gains) PlaceText("cuA" + n, tc.points - tc.pointsW, tc.pointsW, h, 56.7f * k, "cr t-white", t.here ? "+" + std::to_string(t.gained) : "");
         const bool coins = showCoins && (over || t.here) && !t.Cpu(); // (CPUs' coins don't count)
         SetClass("cuC" + n, "hide", !coins);
         SetClass("cuI" + n, "hide", !coins);
         if (coins && !over) {
-            PlaceText("cuC" + n, tc.number, tc.numberW, h, 45 * k, "cl t-white", std::to_string(t.coins));
+            PlaceText("cuC" + n, tc.number, tc.numberW, h, 45.3f * k, "cl t-white", std::to_string(t.coins));
             SetBox("cuI" + n, tc.coin, (h - tc.icon) / 2 - 2, tc.icon, tc.icon);
         } else if (coins) {
             const int edge = coinsEnd, room = 66, icon = h * 46 / 56;
@@ -4337,7 +4342,7 @@ void DrawTable(bool over) {
         SetClass("cuG" + n, "hide", over);
         if (!over) {
             const std::string gap = !t.here ? "left" : t.team < 0 && cup.teams ? "" : t.gap == 0 ? (t.rank == 1 && !levelTop ? "leads" : "level") : std::to_string(t.gap) + " behind";
-            PlaceText("cuG" + n, tc.gap, x(1770) - tc.gap, h, 46 * k, (right + (t.live ? "t-lit" : "t-dim")).c_str(), gap);
+            PlaceText("cuG" + n, tc.gap, x(1770) - tc.gap, h, 45.3f * k, (right + (t.live ? "t-lit" : "t-dim")).c_str(), gap);
         }
     }
     if (!g_half.night) NoteVrCounted(night, rows, over);
@@ -4446,7 +4451,7 @@ void DrawTable(bool over) {
             else if (leaders > 3) names = std::to_string(leaders) + " players";
             else for (int i = 1; i < leaders; ++i) names += (i + 1 == leaders ? " and " : ", ") + NightName(*best[static_cast<size_t>(i)], night.Playing(best[static_cast<size_t>(i)]->id));
             SetText("cuWN", names);
-            FitText("cuWN", at.sideW - 40, 83.0f);
+            FitText("cuWN", at.sideW - 40, 83.1f);
             // How they won, and under it, smaller, the detail (the user, Dec 24: "3 cups, then sudden death" didn't read). A win in
             // sudden death is its own thing, gold: neither a fourth cup nor a cup's afterthought.
             const std::string cups = std::to_string(best[0]->cups) + (best[0]->cups == 1 ? " cup" : " cups");
@@ -4462,8 +4467,8 @@ void DrawTable(bool over) {
                 SetProp("cuWC", "top", std::to_string(winnerFoot + 100) + "dp");
             }
             SetText("cuWD", detail);
-            FitText("cuWD", at.sideW - 40, 42.0f);
-            FitText("cuWC", at.sideW - 40, 54.0f);
+            FitText("cuWD", at.sideW - 40, 40.0f);
+            FitText("cuWC", at.sideW - 40, 50.0f);
         }
         const int cupsShown = noList ? 0 : static_cast<int>(std::min<size_t>(night.won.size(), 3)); // (the last ones, the newest first)
         for (int i = 0; i < cupsShown; ++i) {
@@ -4514,7 +4519,7 @@ void DrawTable(bool over) {
         SetClasses("cubtn" + N(b), pick == b ? "cbtn opt picked t-lit" : "cbtn opt t-dim");
         SetBox("cubtn" + N(b), at.sideX, night.over ? 762 : b == 0 ? 656 : 802, at.sideW, h);
         SetProp("cubtn" + N(b), "line-height", std::to_string(h - (pick == b ? 8 : 6)) + "dp");
-        FitText("cubtn" + N(b), at.sideW - 40, b == 0 ? 87.0f : 64.0f);
+        FitText("cubtn" + N(b), at.sideW - 40, b == 0 ? 83.1f : 64.2f);
     }
 }
 
@@ -4527,12 +4532,21 @@ void DrawCourses(uint32_t joined) {
     const int reach = front_end_layout::Reach(g_shape, players);
     PlaceFrame(reach);
     SetText("title", bt ? "Arenas" : "Courses");
-    const CourseLayout layout = PlaceCourses(bt, players);
-    const bool cards = front_end_layout::VoteCardsFor(layout.c, players); // (2 to 4: a card each, doc 119)
+    // 2 to 4 players: a card each (doc 119). Two TVs and more players than that: a TV with 4 or fewer of its own has their
+    // cards, large, and the other TV's votes are the numbered tabs on the courses (doc 133).
+    uint32_t mine = joined;
+    for (uint32_t p = 0; p < 12 && g_perTv && players > front_end_layout::kVoteCards; ++p) {
+        if (front_end::Tv(p) != g_tv) mine &= ~(1u << p);
+    }
+    if (mine == 0 || std::popcount(mine) > front_end_layout::kVoteCards) mine = joined;
+    const int cardCount = std::popcount(mine) <= front_end_layout::kVoteCards ? std::popcount(mine) : 0;
+    const CourseLayout layout = PlaceCourses(bt, players, cardCount);
+    const bool cards = front_end_layout::VoteCardsFor(layout.c, cardCount);
+    if (!cards) mine = joined; // (32:9: everyone's own panel)
     g_voteCards = cards;
     const bool own = layout.c.ownPanels || cards;
     front_end::SetCourseRows(g_tv, layout.c.rows && !bt);
-    if (g_tv == 0) front_end::SetVotesByPort(own); // (32:9 and the cards)
+    if (g_tv == 0) front_end::SetVotesByPort(layout.c.ownPanels || front_end_layout::VoteCardsFor(layout.c, players)); // (32:9 and the cards)
     const auto tileId = [&](uint32_t i) { return (bt ? "arena" : "course") + N(i); };
     const auto tile = [&](uint32_t i) {
         return bt ? front_end_layout::ArenaTile(layout.a, static_cast<int>(i))
@@ -4638,7 +4652,7 @@ void DrawCourses(uint32_t joined) {
     SetClass("prev", "hide", big ? !decided : cards);
     SetClass("pvname", "hide", big ? !decided : cards);
     SetProp(bt ? "agrid" : "cgrid", "opacity", big && decided ? "0.4" : "1");
-    FitText("pvname", g_shape.exact ? 10000 : pv.w - 24, big ? 83.1f : g_shape.kind == front_end_layout::Kind::Wide ? 64.0f : 56.7f);
+    FitText("pvname", g_shape.exact ? 10000 : pv.w - 24, big ? 83.1f : g_shape.kind == front_end_layout::Kind::Wide ? 64.2f : 56.7f);
     // The vote list. The roulette's light: the row gold, its shine turning as the game's (common_w058_vote_gold_loop:
     // gold_parts' texture turns 7.2 degrees a frame, a turn every 50 frames); decided, the drawn row's name darkens and
     // comes back (decision_color, 50 frames, looping: the name's colour 197 197 112, 55 55 55 at 25, 192 192 100 at 50).
@@ -4687,7 +4701,7 @@ void DrawCourses(uint32_t joined) {
                 SetProp("vote-who" + N(k), "line-height", std::to_string(row.h - 4) + "dp");
             }
             SetText("vote-who" + N(k), tag);
-            FitText("vote-who" + N(k), whoW, 38.0f);
+            FitText("vote-who" + N(k), whoW, 36.0f);
         }
         const int left = !who ? nameX : g_shape.exact ? (bt ? 256 : 312) : nameX + whoW + 8, wide = who ? (g_shape.exact ? (bt ? 216 : 370) : both) : room;
         SetProp("vote-name" + N(k), "left", std::to_string(left) + "dp");
@@ -4700,7 +4714,7 @@ void DrawCourses(uint32_t joined) {
     // 32:9: a panel a player, half each side in port order, as on Characters & Vehicles: the course they are on, OK! once
     // voted; the roulette's light goes from panel to panel, the drawn one's stays lit.
     for (uint32_t k = 0, p = 0; k < 12; ++k) {
-        while (p < 12 && (joined >> p & 1u) == 0) ++p;
+        while (p < 12 && (mine >> p & 1u) == 0) ++p;
         const std::string id = N(k);
         const bool has = own && p < 12;
         if (!has) {
@@ -4722,20 +4736,20 @@ void DrawCourses(uint32_t joined) {
         SetSrc("ownf" + id, FaceSrc(p));
         SetSrc("ownv" + id, std::string("movie://") + kMovies[bt ? 8 + i / 5 : i / 4]);
         if (cards) {
-            const front_end_layout::Rect c = front_end_layout::VoteCardRect(g_shape, layout.c, bt, players, static_cast<int>(k));
+            const front_end_layout::Rect c = front_end_layout::VoteCardRect(g_shape, layout.c, bt, cardCount, static_cast<int>(k));
             const front_end_layout::VoteCard at2 = front_end_layout::VoteCardFor(c.w - 4, c.h - 4);
             SetClasses("own" + id, "own vcard pl p" + N(p + 1) + (lit ? " gold" : voted ? " lit" : "") + far(p));
             SetAttr("ownv" + id, "rect", CoverRect(bt, i, at2.picture.w - 6, at2.picture.h - 6));
             SetProp("ownv" + id, "opacity", *far(p) != 0 ? "0.627" : "1"); // (its own: a child's opacity replaces its card's)
             SetClasses("ownw" + id, "owho t-white");
             SetText("ownw" + id, front_end::TagOf(p).empty() ? WhoText(p) : front_end::TagOf(p));
-            FitText("ownw" + id, at2.who.w, at2.beside ? 53.0f : 45.0f);
+            FitText("ownw" + id, at2.who.w, at2.beside ? 50.0f : 45.3f);
             SetClass("ownk" + id, "hide", !voted);
             SetText("ownk" + id, "Voted");
-            FitText("ownk" + id, at2.voted.w, at2.beside ? 42.0f : 38.0f);
+            FitText("ownk" + id, at2.voted.w, at2.beside ? 40.0f : 36.0f);
             SetClasses("ownn" + id, voted ? "on t-lit" : "on t-white");
             SetText("ownn" + id, name(i));
-            FitText("ownn" + id, at2.name.w, 49.0f);
+            FitText("ownn" + id, at2.name.w, 50.0f);
             ++p;
             continue;
         }
@@ -4743,7 +4757,7 @@ void DrawCourses(uint32_t joined) {
         SetClasses("ownw" + id, "owho t-lit");
         SetClasses("ownn" + id, "on t-white");
         SetText("ownk" + id, "OK!");
-        SetProp("ownk" + id, "font-size", "46dp");
+        SetProp("ownk" + id, "font-size", "45.3dp");
         SetAttr("ownv" + id, "rect", CoverRect(bt, i, r.w - 4, r.h - 4 - 122));
         SetProp("ownv" + id, "opacity", *far(p) != 0 ? (voted ? "0.627" : "0.376") : voted ? "1" : "0.6");
         SetClass("ownk" + id, "hide", !voted);
@@ -4758,7 +4772,7 @@ void DrawCourses(uint32_t joined) {
         SetText("ownn" + id, two);
         SetProp("ownn" + id, "line-height", two.size() > std::strlen(name(i)) ? "33dp" : "66dp");
         // (One size in every panel: the longest line of any course's name at it is 15 letters.)
-        SetProp("ownn" + id, "font-size", "38dp");
+        SetProp("ownn" + id, "font-size", "36dp");
         ++p;
     }
     char text[96];
@@ -4880,7 +4894,7 @@ void DrawCountdown(bool step) { // (step: once a frame, the first TV's draw)
     if (!shown || f < 1.0f) s_checked = 0;
     if (!shown) return;
     // (16:9: over the bottom band. The arena votes, 2 to 4 players' vote cards and other shapes' players or votes reach down to the band: under it.)
-    const bool low = front_end::Screen() == 2 && (front_end::Mode() >= 2 || g_voteCards);
+    const bool low = front_end::Screen() == 1 ? g_clockLow : front_end::Screen() == 2 && (front_end::Mode() >= 2 || g_voteCards);
     SetBox("clock", front_end::Screen() == 1 ? g_clockX : 783, g_shape.exact && !low ? (front_end::Screen() == 2 ? 844 : 839) : 1000, 354, 76); // (844: clear of the votes' last row)
     if (Rml::Element* e = Find("clock")) {
         char buf[48];
