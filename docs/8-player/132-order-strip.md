@@ -13,8 +13,10 @@ each fencepost" and "spaced by distance".
   (`order_strip_fit.h`: never more than 0.72 of two faces over each other, and the whole line is 0.06 to 0.6 of a lap).
   This TV's players are larger, in a frame of their colour and on top.
 - **Size:** tied to the size of that grid's place number. The first was 46 and 34 pixels at 1080 lines with 9 players; the user
-  couldn't read it ("should be larger to be readable on a tv"), so 72 and 54.
-- **Nothing under it:** the numbers, name tags and the incoming-item badge move clear of it.
+  couldn't read it ("should be larger to be readable on a tv"); 72 and 54 were "a bit too large", so 58 and 44, in between.
+- **Nothing under it:** the numbers and name tags move clear of it. The incoming-item badge stays where the game puts it and is
+  drawn over the faces (user: "let warnings be drawn over"). With 1 to 4 players it now also keeps off the place, lap and coins,
+  as it did from 5.
 - The faces are the character select's, read from the disc. A Mii's is the one the game made for its minimap.
 - It reads the race and changes nothing in it. `MKW_ORDER_STRIP=0`: none. Needs "Race HUD: New".
 

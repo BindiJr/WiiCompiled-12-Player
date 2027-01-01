@@ -121,8 +121,8 @@ uint32_t ToneOn(uint32_t racer, int display, const Canvas& canvas) {
             return static_cast<uint32_t>(&small_hud::ToneOf(o) - small_hud::kTones) + 1u;
     return 0;
 }
-// Large enough to tell apart from a couch (user, Jan 1, 2027: 46 pixels at 1080 lines wasn't): 9 players' 72 and the others' 54.
-int HalfOf(int place, bool player) { return std::max(6, static_cast<int>(std::lround((player ? 0.333f : 0.25f) * static_cast<float>(place)))); }
+// Large enough to tell apart from a couch (user, Jan 1, 2027: 46 pixels at 1080 lines wasn't, 72 was too much): 9 players' 58 and the others' 44.
+int HalfOf(int place, bool player) { return std::max(6, static_cast<int>(std::lround((player ? 0.268f : 0.204f) * static_cast<float>(place)))); }
 bool On(int display) { return Wanted() && !small_hud::g_battle && (MapOffThisRace() || MapOffDisplay(static_cast<uint32_t>(display))); }
 // Which TVs have one, and where, as the window is now.
 void Measure(const Canvas& canvas) {
@@ -136,7 +136,7 @@ void Measure(const Canvas& canvas) {
             if (DisplayOf(o, canvas) != d) continue;
             const small_hud::Spots at = small_hud::SpotsOf(o, canvas);
             if (at.down < 2) break;
-            const float half = std::min(0.31f * canvas.tv, 0.55f * canvas.h), mid = (static_cast<float>(d) + 0.5f) * canvas.tv;
+            const float half = std::min(0.275f * canvas.tv, 0.488f * canvas.h), mid = (static_cast<float>(d) + 0.5f) * canvas.tv;
             s.on = true, s.rows = at.down, s.rowH = canvas.h / static_cast<float>(at.down), s.x0 = mid - half, s.x1 = mid + half;
             // (Even, so their middle can be on the line.)
             s.big = 2 * HalfOf(at.place, true), s.small = 2 * HalfOf(at.place, false);
@@ -245,6 +245,34 @@ void OrderStripNeeds(const small_hud::Canvas& canvas, const Need& need) {
             need(small_hud::kPieceFace, PieceOf(character, tone), tone != 0 ? s.big : s.small);
         }
     }
+}
+bool OrderStripShown(uint32_t owner) {
+    using namespace order_strip;
+    if (small_hud::g_page == 0 || !g_inRaceScene || !Wanted()) return false;
+    const Canvas canvas = small_hud::CanvasNow();
+    return g_strips[DisplayOf(owner, canvas) == 1 ? 1 : 0].on;
+}
+extern "C" void LayoutUIControl_Draw_8063db84(CpuContext* ctx); // wipe.part.h
+void DrawLateAlerts(CpuContext* ctx) {
+    const std::vector<LateAlert> alerts = std::move(g_lateAlerts);
+    g_lateAlerts.clear();
+    if (alerts.empty()) return;
+    const small_hud::Canvas canvas = small_hud::CanvasNow();
+    const small_hud::Layer l = small_hud::LayerNow(canvas);
+    const CpuContext saved = *ctx;
+    for (const LateAlert& a : alerts) {
+        const small_hud::Spots cell = small_hud::SpotsOf(a.owner, canvas);
+        // Its screen's layer onto this one.
+        const float kx = 0.5f * cell.cellW * l.ux / a.halfW, ky = 0.5f * cell.cellH * l.uy / a.halfH;
+        const float midX = l.x0 + (cell.cellX + 0.5f * cell.cellW) * l.ux, midY = l.y0 - (cell.cellY + 0.5f * cell.cellH) * l.uy;
+        const Pane p(a.root);
+        const float was[4] = {p.TransX().Get(), p.TransY().Get(), p.ScaleX().Get(), p.ScaleY().Get()};
+        p.TransX().Set(midX + a.at[0] * kx), p.TransY().Set(midY + a.at[1] * ky), p.ScaleX().Set(a.at[2] * kx), p.ScaleY().Set(a.at[3] * ky);
+        ctx->gpr[3] = a.ctrl, ctx->gpr[4] = 2 + a.owner;
+        LayoutUIControl_Draw_8063db84(ctx);
+        p.TransX().Set(was[0]), p.TransY().Set(was[1]), p.ScaleX().Set(was[2]), p.ScaleY().Set(was[3]);
+    }
+    *ctx = saved;
 }
 // After the lines between the screens (divider.part.h), in their layer.
 void DrawOrderStrips(CpuContext* ctx) {
