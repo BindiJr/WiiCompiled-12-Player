@@ -2,7 +2,7 @@
 
 Dec 31, 2026, branch `w/rollback-proof`. User: "get rollback from theoretically possible to actually possible". For
 online play each PC guesses what the others pressed, and when a guess was wrong goes back a few steps and runs them
-again before the next picture. This is about that part, on one PC. There is no networking here.
+again before the next picture. Sections 2 to 6 are about that part; section 8 joins two games on one PC.
 
 ## 1. Where it stands
 
@@ -13,7 +13,8 @@ again before the next picture. This is about that part, on one PC. There is no n
 | Fast enough to fit in a frame | **yes on this PC**: 7 steps back in 3.6 ms of a 16.7 ms frame (section 4) |
 | Nothing left over from a wrong guess | **yes**: the race, its statistics, the cup coins and the sounds (section 5; the sounds were counted, not listened to) |
 | Two different PCs get the same race | **never tested** |
-| Guessing inputs, sending them, connecting | not started |
+| Sending inputs, waiting, guessing, going back | **yes, between two games on one PC** (section 8) |
+| Connecting over the internet, agreeing on the race, someone leaving | not started |
 
 ## 2. How the test works
 
@@ -159,11 +160,56 @@ Read from the translated game (USA addresses).
 Not read: the end-of-race countdown and waiting pages, and the item messages (their karts are not in step with each other, so
 items need agreeing on; ours are, so they don't).
 
-## 8. Next, in this order
+## 8. Two games, one race
 
-1. **Two PCs.** Record a race here, play it back on another PC, compare. Mark is away until about January. If two PCs
-   don't agree, nothing after this works. The Mac (doc 126) would be a harder second case: another processor.
-2. **Listen to it** in a real game with rollbacks on, and look at the effects.
-3. **Input delay first.** Everyone sends inputs and the game waits a few frames: no going back needed, the same
-   connection code, and already playable with a good connection. Rollback then goes on top.
-4. Guessing over a real connection (the guess itself works, section 6), someone dropping out, and Nintendo's start flag (section 7).
+`MKW_ROLLBACK_LINK` (`runtime/src/hle/race_link.part.h`, its socket in `net/race_link_socket.cpp`, which only speaks to
+127.0.0.1) joins two copies of the game. Both run the whole race; each drives six of the 12 racers and gets the other
+six over the connection. Off unless the switch is set.
+
+- **Start.** Each game stops before the first step of the countdown until it hears the other. They compare a checksum of
+  the start. Settings, seeds and the cup twist are set by the test, the same on both; the flyover is every game's own.
+- **Input delay.** What is pressed counts `delay` steps later, so a fast connection has it there in time.
+- **Guessing.** Where it isn't, that racer goes on holding what it held (without its trick press). At most `guess` steps
+  past what is known; then the race stands still until the other's inputs come. `guess=0` is input delay alone.
+- **Going back.** When the real input is another than the guess, the race goes back to the first wrong step and reruns to
+  the present before the next step runs.
+- **Settled steps.** A step whose inputs are all known can't change any more. Each game tells the other its checksum, so
+  two races that part are noticed at once. The race is over only on a settled step.
+- **Lost messages.** Every message repeats all inputs the other hasn't confirmed; nothing waits for a resend.
+- **Who is ahead.** Both games see the other late by the time on the way; half the difference of the two is who is really
+  ahead, and that one stands still for a frame now and then.
+
+`Launcher\Test-Link.ps1 -ExeDir <build> [-Delay 2] [-Guess 7] [-Lag 60] [-Jitter 10] [-Loss 3]` runs both, each with other
+scripted drivers, and compares every settled step: inputs, places, positions, race and statistics checksums.
+
+| 12 players, Dec 31 | Lag one way | Steps compared | Times back | Result |
+| --- | --- | --- | --- | --- |
+| Luigi Circuit, delay 4, no guessing | none | 1,778 | 0 | the same |
+| Luigi Circuit, **countdown to finish** | as 60 to 72 ms, 3% lost | 13,318 | 2,815 and 1,400 | the same, and so are the two statistics files |
+| Balloon Battle, guess 10 | 110 to 150 ms, 10% lost | 1,627 | 161 and 146, mostly 6 to 8 steps | the same; waited 11 frames in all |
+
+The whole race ran at three times the speed with a third of the lag. Going back took 1.3 to 2.5 ms in it and 5.5 ms in the battle (median;
+longest 7.9), with both games on this PC. A message is 250 to 450 bytes, 60 a second. Places, positions, inputs and checksums are
+compared; drawing and sound are not.
+
+**It crashed once**, both games, as the leader began the last lap. The music player (outside the sound heap) has two handles
+and a note of which is in use, all written between steps; going back undid the note and not the handles, and the last lap's
+music found none free. It stays in the present now, and so does each kart's "last lap announced" (`KeepSoundBooks`). The
+one-PC test of section 6 could have met this too and happened not to.
+
+The first version stood still for good at step 0 with `guess=0`: each game waited for the other's first inputs before
+sending its own. Inputs now go out before a game decides to wait.
+
+**Not covered.** Both games run on the same PC from the same build. Both draw all 12 screens; with each showing only its
+own players, what decides by the cameras (a driver far from every camera, hidden coin groups) has to be made the same.
+One side pausing or quitting leaves the other waiting. Nobody has played or listened.
+
+## 9. Next, in this order
+
+1. **Two PCs.** The same test between this PC and Mark (away until about January). If two PCs don't agree, nothing after
+   this works. The Mac (doc 126) would be a harder second case: another processor.
+2. **Play it and listen**: one person on each side, with rollbacks happening.
+3. Each side showing only its own players (see above).
+4. Agreeing on the race before it starts: settings, seeds, twist, who drives what; the same build on both.
+5. Someone leaving or going quiet, no pausing (section 7).
+6. A real connection between two homes, and more than two games.

@@ -2,7 +2,8 @@
 #   .\Launcher\Test-Link.ps1 -ExeDir <build> [-Delay 3] [-Guess 7] [-Lag 40] [-Jitter 10] [-Loss 3] [-Course 08] [-Ticks 9999]
 # Each game drives six of the 12 racers with its own scripted pads and gets the other six over the connection. -Lag is one
 # way, in ms; -Guess 0 is input delay alone. Then every settled step of both games is compared: inputs, places, positions
-# and a checksum of the race. -Fast 4 runs quicker than real time (only without lag).
+# and a checksum of the race. -Fast 3 runs quicker than real time (divide the lag by as much); a whole race takes the scripted
+# drivers about 13,000 steps, two and a half minutes that way.
 param([Parameter(Mandatory = $true)][string]$ExeDir, [int]$Delay = 3, [int]$Guess = 7, [int]$Lag = 0, [int]$Jitter = 0, [int]$Loss = 0,
     [string]$Course = '08', [int]$Players = 12, [int]$Ticks = 999999, [int]$Mode = 0, [int]$Fast = 0, [int]$RunTimeout = 240, [int]$Port = 47110,
     [string]$OutDir = (Join-Path $env:TEMP 'mkw-link'), [int]$Side = -1, [string]$Set = '')
@@ -15,7 +16,8 @@ if ($Side -lt 0) {
         Start-Job -ScriptBlock { param($file, $a) & $file @a } -ArgumentList $PSCommandPath, $a
         Start-Sleep -Seconds 3 # (two runs starting at the same moment can trip Test-Slot)
     }
-    $jobs | Wait-Job | Receive-Job
+    $said = @($jobs | Wait-Job | Receive-Job)
+    $said
     $jobs | Remove-Job
     foreach ($s in 0, 1) {
         Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern '\[race-link\]|whole rollback between|NOT KEPT|GIVEN TWICE|TOOK MEMORY' -ErrorAction SilentlyContinue |
@@ -34,6 +36,7 @@ if ($Side -lt 0) {
             exit 1
         }
     }
+    if ($said -match 'ended by itself|timed out') { Write-Host "RESULT: a game crashed or got stuck (the $n settled steps before it are the same)" -ForegroundColor Red; exit 1 }
     if ($n -lt 60) { Write-Host "RESULT: only $n steps" -ForegroundColor Red; exit 1 }
     Write-Host "RESULT: all $n settled steps the same in both games$(if ($whole) { ', to the end of the race' })" -ForegroundColor Green
     return

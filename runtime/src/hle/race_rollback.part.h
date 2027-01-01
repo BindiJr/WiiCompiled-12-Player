@@ -355,6 +355,7 @@ struct StepSave {
         }
         outside.PutBack();
         if (Sounds().on) {
+            Sounds().present = std::move(excluded);
             sounds.PutBack(step);
         }
     }
@@ -867,6 +868,32 @@ uint32_t LastTaken() { // changes with every block taken or given back
     return sum;
 }
 
+// What the sound code notes between the steps, outside the sound heap (USA addresses, a probe; no step writes it):
+// - the music player (with the two objects after it): two handles, and which one is in use. Half undone it found none free
+//   when the last lap's music was due, and crashed;
+// - each kart's sounds: which lap they have announced (+216 to +219). Undone, they would announce it again.
+void KeepSoundBooks(std::vector<std::pair<uint32_t, uint32_t>>& out) {
+    const uint32_t music = Memory::Read32(0x809BDB60u), last = Memory::Read32(0x809BDB68u), race = Memory::Read32(0x809BDBB8u);
+    if (mkw::IsGuestPointer(music) && last > music && last - music < 0x1000) {
+        out.emplace_back(music, last + 936);
+    } else {
+        RT_LOGF("rollback", "NOT KEPT: the music player, %08X to %08X%c", music, last, 10);
+    }
+    uint32_t karts = 0;
+    if (mkw::IsGuestPointer(race)) { // +120: the list of what makes sounds (first, last, u16 how many, u16 where the links are)
+        const uint32_t link = Memory::Read16(race + 130);
+        uint32_t left = Memory::Read16(race + 128);
+        for (uint32_t a = Memory::Read32(race + 120); mkw::IsGuestPointer(a) && left-- != 0; a = Memory::Read32(a + link + 4)) {
+            const uint32_t update = Memory::Read32(Memory::Read32(a) + 16);
+            if (update == 0x80700D2Cu || update == 0x807060D0u) { // a kart's (the second calls the first)
+                out.emplace_back(a + 216, a + 220);
+                ++karts;
+            }
+        }
+    }
+    RT_LOGF("rollback", "sound notes: the music player %08X-%08X, %u karts%c", music, last + 936, karts, 10);
+}
+
 // As the race starts: is a piece of the layouts (its first words are of nw4r::lyt's classes) outside what stays in the
 // present? One that is would be half undone: its list of children or animations may then never end (a frozen game).
 void CheckMenuMemory() {
@@ -875,6 +902,7 @@ void CheckMenuMemory() {
     std::sort(menu.begin(), menu.end());
     JoinRanges(menu, 63);
     KeepHeapBooks(menu);
+    KeepSoundBooks(menu);
     const auto& kept = menu;
     uint32_t inside = 0, outside = 0;
     std::map<uint32_t, uint32_t> kinds;

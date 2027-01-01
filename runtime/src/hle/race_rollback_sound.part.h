@@ -46,6 +46,11 @@ struct SoundSide {
     bool rerun = false;
     uint32_t step = 0;
     uint32_t heapStart = 0, heapEnd = 0;
+    std::vector<std::pair<uint32_t, uint32_t>> present; // the memory that is never taken back, sorted
+    bool InPresent(uint32_t address) const {
+        const auto r = std::partition_point(present.begin(), present.end(), [address](const auto& e) { return e.second <= address; });
+        return r != present.end() && r->first <= address;
+    }
     uint32_t lastSerial = 0;
     std::unordered_map<uint32_t, uint32_t> serials; // a sound object is used again and again: which start is it now
     std::vector<SoundStart> log, undone;
@@ -148,16 +153,20 @@ struct SoundLinks {
             }
         }
         const auto playsStill = [&](const SoundLink& was) {
-            return std::any_of(present.links.begin(), present.links.end(),
-                               [&](const SoundLink& l) { return l.sound == was.sound && l.serial == was.serial; });
+            const auto it = std::find_if(present.links.begin(), present.links.end(),
+                                         [&](const SoundLink& l) { return l.sound == was.sound && l.serial == was.serial; });
+            return it == present.links.end() ? nullptr : &*it;
         };
+        // A handle that stays in the present (the music's) knows better than the save.
+        const auto handleOf = [&side](uint32_t was, uint32_t is) { return side.InPresent(was) || side.InPresent(is) ? is : was; };
         for (const SoundLink& l : links) {
             if (l.list != 0) {
                 EmptyList(l.list);
             }
         }
         for (const SoundLink& l : links) {
-            if (!playsStill(l)) {
+            const SoundLink* now = playsStill(l);
+            if (now == nullptr) {
                 LetGo(l.handle, l.sound);
                 LetGo(l.tempHandle, l.sound);
                 ++side.letGo;
@@ -166,8 +175,8 @@ struct SoundLinks {
                 }
                 continue;
             }
-            WriteLink(l.sound + 8, l.handle);
-            WriteLink(l.sound + 12, l.tempHandle);
+            WriteLink(l.sound + 8, handleOf(l.handle, now->handle));
+            WriteLink(l.sound + 12, handleOf(l.tempHandle, now->tempHandle));
             WriteLink(l.sound + 20, l.actor);
             WriteLink(l.sound + 24, l.list);
             if (l.list != 0) {
@@ -230,7 +239,7 @@ void EndSoundRerun(CpuContext* ctx) {
         if (!PlaysNow(l.sound, l.serial)) {
             continue;
         }
-        if (Memory::Read32(l.handle) != 0 || (l.list != 0 && !IsList(l.list))) {
+        if (const uint32_t held = Memory::Read32(l.handle); (held != 0 && held != l.sound) || (l.list != 0 && !IsList(l.list))) {
             fade(l.sound); // the rerun put something else there
             continue;
         }
