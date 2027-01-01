@@ -21,14 +21,17 @@ changes are doc 108's; not looked at again.
 | # | Page | Was | Now |
 |---|---|---|---|
 | 5 | All: text sizes | About 33 in the page's styles | Steps: 97.8, 83.1, 75.6, 64.2, 56.7, 50, 45.3, 40, 36, 30, 25 dp; 97.8 to 56.7 and 45.3 are the game's own. New text takes the nearest |
-| 6 | Join | "No tag" in every box | No plate until someone points at their own box ("Name tag") or has a name |
+| 6 | Join | "No tag" in every box | "Name tag" while they point at their own box (A there picks one; where everyone starts); pointing elsewhere without a name, no plate |
 | 7 | Courses, two TVs, more than 4 players | One list for everyone; one player alone on a TV had one of twelve rows, and the preview showed someone else's course | A TV with 4 or fewer of its own has their vote cards (doc 119). The other TV's votes are the numbered tabs on the courses |
 | 8 | Team Settings | Boxes from the top left | In the middle of their panel, a short row in the middle too (`PanelBox`). 2 to 4 players with CPUs: six places, as before |
 | 9 | Characters, 7 or more on a TV | The countdown would lie over the other TV's row under the cards | Under the bottom band, as on Courses with cards |
+| 10 | Two TVs, after a race | The order strip's faces lay over the results and their Next button (a screen without a player of its own kept them) | They go as the race ends |
+
+A player's card alone on a TV is 1100 dp wide at most, its preview larger.
 
 Left: Characters' 4:3 and 32:9 pages by TV.
 
 ## Checks
 
 Unit tests 68 of 68, with every split at every width between 4:3 and 32:9 (1690 to 3000 dp) (nothing overlaps; even splits equal the old page) and the
-cells for 1 to 11 players. Menu runs at 11+1, 9+3, 7+5 and 2+1 pass. Not seen on two real TVs or played by people.
+cells for 1 to 11 players. Menu runs at 11+1, 9+3, 7+5 and 2+1 pass. `w/menu-look`: COUNTTV2 now splits 8 + 4, LEAVER10 looks for the strip's going. Not seen on two real TVs or played by people.
