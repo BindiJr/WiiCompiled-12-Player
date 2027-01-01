@@ -22,6 +22,7 @@
 #include "cup_twist.h"
 #include "gx_guest_write.h"
 #include "music_log.h"
+#include "net/race_link_socket.h"
 #include "race_rollback_sound.h"
 
 #include <map>
@@ -29,6 +30,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -895,12 +897,21 @@ void RaceSeedsAfterInitRace() {
 
 #include "race_rollback_sound.part.h"
 #include "race_rollback.part.h"
+#include "race_link.part.h"
 
 // The race recorder (race_recorder.cpp) only reads in these three.
 // USA 0x8054EAB4, called by RaceScene::OnCalc only: one step of the race (not while paused), before anything in it runs.
 extern "C" void RaceScene_Step_80554ad4(CpuContext* ctx) {
+    if (LinkHolds()) {
+        return; // the other game's inputs aren't here yet
+    }
     race_recorder::StepBegins();
-    RollbackStep(ctx, [ctx] { MKW_GUEST_NEXT(80554AD4)(ctx); });
+    const auto step = [ctx] { MKW_GUEST_NEXT(80554AD4)(ctx); };
+    if (Link().on) {
+        LinkStep(ctx, step);
+    } else {
+        RollbackStep(ctx, step);
+    }
     race_recorder::StepEnded();
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80554AD4, RaceScene_Step_80554ad4, "RaceScene_Step_80554ad4");

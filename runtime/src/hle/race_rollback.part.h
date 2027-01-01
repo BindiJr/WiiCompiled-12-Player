@@ -196,6 +196,10 @@ RollbackProbe& Probe() {
                 x->fast = true;
             }
         }
+        if (const char* link = EnvSwitches::Get("MKW_ROLLBACK_LINK"); link != nullptr && link[0] != 0) { // (race_link.part.h)
+            x->steps = 1; // the menus' memory is kept track of
+            x->fast = true;
+        }
         return x;
     }();
     return p;
@@ -502,6 +506,28 @@ struct FastProbe {
     uint32_t checkFrom = 0, endedAt = 0;
 };
 
+// One race step that may be undone or is a rerun: `step` runs the game's own, the sounds know which it is.
+template <typename Step>
+void RunRollbackStep(uint32_t number, bool rerun, Step&& step) {
+    const RollbackProbe& p = Probe();
+    SoundSide& sound = Sounds();
+    sound.step = number;
+    sound.rerun = rerun;
+    sound.inStep = true;
+    if (sound.on) SoundsBeforeStep();
+    static MenuWatch& watch = *new MenuWatch;
+    if (p.watch) watch.Start();
+    const uint32_t taken = LastTaken();
+    step();
+    if (static uint32_t s_said = 0; taken != LastTaken() && ++s_said <= 10) {
+        RT_LOGF("rollback", "A STEP TOOK MEMORY from the scene's heaps (step %u): going back leaks it%c", number, 10);
+    }
+    if (p.watch) watch.Compare(rerun ? "a rerun" : "the real run", number);
+    if (sound.on) SoundsAfterStep();
+    sound.inStep = sound.rerun = false;
+    if (p.checkSounds) CheckHandles(rerun ? "a rerun" : "the real run");
+}
+
 template <typename Step>
 void FastRollbackStep(CpuContext* ctx, Step&& step) {
     static FastProbe& f = *new FastProbe;
@@ -608,23 +634,7 @@ void FastRollbackStep(CpuContext* ctx, Step&& step) {
             f.held[i] = pressed[i];
         }
     });
-    const auto run = [&](uint32_t number, bool rerun) {
-        sound.step = number;
-        sound.rerun = rerun;
-        sound.inStep = true;
-        if (sound.on) SoundsBeforeStep();
-        static MenuWatch& watch = *new MenuWatch;
-        if (p.watch) watch.Start();
-        const uint32_t taken = LastTaken();
-        step();
-        if (static uint32_t s_said = 0; taken != LastTaken() && ++s_said <= 10) {
-            RT_LOGF("rollback", "A STEP TOOK MEMORY from the scene's heaps (step %u): going back leaks it%c", number, 10);
-        }
-        if (p.watch) watch.Compare(rerun ? "a rerun" : "the real run", number);
-        if (sound.on) SoundsAfterStep();
-        sound.inStep = sound.rerun = false;
-        if (p.checkSounds) CheckHandles(rerun ? "a rerun" : "the real run");
-    };
+    const auto run = [&](uint32_t number, bool rerun) { RunRollbackStep(number, rerun, step); };
     run(f.steps, false);
     f.hashes[at] = WholeHash();
     if (guessed) { // the next controller update compares with what was really pressed (which button is newly down)
