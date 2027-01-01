@@ -33,6 +33,7 @@ std::string LinkSays() {
     if (RaceLinkLeftNotice()) return "The other game has left.";
     if (g_linkSeats && g_linkCourse) return "Waiting for the other game.";
     if (!LinkWaiting() || g_linkBack) return {};
+    if (RaceLinkOtherFiles()) return "The other game has other course files.";
     if (RaceLinkRefused()) return "The other game has another version or other mods.";
     return JoinedCount() != kRaceLinkSeats ? "It takes six players here." : "Waiting for the other game.";
 }

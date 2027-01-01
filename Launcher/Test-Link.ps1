@@ -1,5 +1,10 @@
 # Two games on this PC play one race over a (simulated) connection (docs/8-player/130-rollback.md section 8, MKW_ROLLBACK_LINK).
 #   .\Launcher\Test-Link.ps1 -ExeDir <build> [-Delay 3] [-Guess 7] [-Lag 40] [-Jitter 10] [-Loss 3] [-Course 08] [-Ticks 9999]
+# Two PCs: the same build and -Port on both, -PeerHost <the other PC's address> with -Side 0 on one and -Side 1 on the other, started
+# within a minute of each other; then side0.* and side1.* into one folder, and -Compare -OutDir <it>. Windows asks about
+# the firewall the first time (private networks: allow); every test copy is a new program to it, so only use -PeerHost with someone
+# at the PC. Without -Side it is both games on this PC over that address (this PC's own). -Part <step>: game 2's race is another from there on, and both must
+# say so and where. -Bend: game 2's camera angles are off by the last bit, which must not matter. -OtherFiles: game 2 has another course file: no race.
 # Each game drives six of the 12 racers with its own scripted pads and gets the other six over the connection. -Lag is one
 # way, in ms; -Guess 0 is input delay alone. Then every settled step of both games is compared: inputs, places, positions
 # and a checksum of the race. -Fast 3 runs quicker than real time (divide the lag by as much); a whole race takes the scripted
@@ -15,10 +20,12 @@
 # seconds, quits the race, or is closed after it or while everyone votes for the next course; the other one must finish the race and go on. -Differ: game 2 has a mod game 1 hasn't: no race.
 param([Parameter(Mandatory = $true)][string]$ExeDir, [int]$Delay = 3, [int]$Guess = 7, [int]$Lag = 0, [int]$Jitter = 0, [int]$Loss = 0,
     [string]$Course = '08', [int]$Players = 12, [int]$Ticks = 999999, [int]$Mode = 0, [int]$Fast = 0, [int]$RunTimeout = 240, [int]$Port = 47110,
-    [string]$OutDir = (Join-Path $env:TEMP 'mkw-link'), [int]$Side = -1, [string]$Set = '', [string]$Shape1 = '', [switch]$Own, [switch]$Agree, [int]$Races = 1, [switch]$Differ, [ValidateSet('', 'kill', 'close', 'freeze', 'quit', 'menu', 'vote')][string]$Leave = '', [int]$Leaver = 2, [string]$Pictures = '', [switch]$Mixed, [switch]$InOrder, [switch]$NightEnd)
+    [string]$OutDir = (Join-Path $env:TEMP 'mkw-link'), [int]$Side = -1, [string]$Set = '', [string]$Shape1 = '', [switch]$Own, [switch]$Agree, [int]$Races = 1, [switch]$Differ, [ValidateSet('', 'kill', 'close', 'freeze', 'quit', 'menu', 'vote')][string]$Leave = '', [int]$Leaver = 2, [string]$Pictures = '', [switch]$Mixed, [switch]$InOrder, [switch]$NightEnd,
+    [string]$PeerHost = '', [switch]$Compare, [int]$Part = 0, [switch]$Bend, [switch]$OtherFiles)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 if ($Side -lt 0) {
+    if ($Compare) { $said = @('side 0: ran to its last step') } else {
     $jobs = foreach ($s in 0, 1) {
         $a = @{} + $PSBoundParameters
         $a.Side = $s; $a.OutDir = $OutDir
@@ -28,9 +35,10 @@ if ($Side -lt 0) {
     $said = @($jobs | Wait-Job | Receive-Job)
     $said
     $jobs | Remove-Job
+    }
     foreach ($s in 0, 1) {
         Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern '\[race-link\]|whole rollback between|NOT KEPT|GIVEN TWICE|TOOK MEMORY' -ErrorAction SilentlyContinue |
-            ForEach-Object Line | Where-Object { $_ -match 'DIFFERENT RACES|the start is|CANNOT|NOT KEPT|GIVEN|TOOK|waiting for' } | Select-Object -First 6 | ForEach-Object { "side ${s}: $_" }
+            ForEach-Object Line | Where-Object { $_ -match 'DIFFERENT RACES|the races part|the start is|CANNOT|NOT KEPT|GIVEN|TOOK|waiting for' } | Select-Object -First 6 | ForEach-Object { "side ${s}: $_" }
         Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'settled;|whole rollback between' -ErrorAction SilentlyContinue | ForEach-Object Line | Select-Object -Last 2 | ForEach-Object { "side ${s}: $_" }
     }
     if ($Leave) {
@@ -50,7 +58,14 @@ if ($Side -lt 0) {
         Write-Host "RESULT: game $Leaver left ($Leave); game $($stay + 1) went on" -ForegroundColor Green
         return
     }
-    if ($Differ) {
+    if ($Part) { # both must notice, soon, and name the same step and parts
+        $where = foreach ($s in 0, 1) { [string](Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'the races part at step (.*)' | Select-Object -First 1 | ForEach-Object { $_.Matches[0].Groups[1].Value }) }
+        $files = @(Get-ChildItem -LiteralPath $OutDir -Filter 'side*-parted-race*.txt')
+        "game 1: $($where[0])"; "game 2: $($where[1])"
+        if ($where[0] -match "^$Part by:.*generator" -and $where[0] -ceq $where[1] -and $files.Count -ge 2) { Write-Host 'RESULT: both games say where their races part' -ForegroundColor Green; return }
+        Write-Host "RESULT: the parted race wasn't found the same way in both ($($files.Count) files)" -ForegroundColor Red; exit 1
+    }
+    if ($Differ -or $OtherFiles) {
         $ok = $true
         foreach ($s in 0, 1) {
             $log = Join-Path $OutDir "side$s.log"
@@ -117,6 +132,7 @@ if ($Side -lt 0) {
 }
 . (Join-Path $PSScriptRoot 'Test-Slot.ps1')
 $trace = Join-Path $OutDir "side$Side.trace"
+Get-ChildItem -LiteralPath $OutDir -Filter "side$Side-parted-race*.txt" | Remove-Item
 $dead = Join-Path $OutDir 'dead' # (one game has gone: the other needn't wait)
 Remove-Item -LiteralPath $dead, $trace, (Join-Path $OutDir "side$Side.log"), (Join-Path $OutDir "side$Side.stats.jsonl") -ErrorAction SilentlyContinue
 $vars = @{
@@ -127,6 +143,8 @@ $vars = @{
     MKW_TEST_DRIVE = "$(7 + 14 * $Side),$Players" # other drivers on each side: what the other game's racers do can only come over the line
     MKW_ROLLBACK_LINK = "side=$Side,port=$($Port + $Side),peer=$($Port + 1 - $Side),delay=$Delay,guess=$Guess,lag=$Lag,jitter=$Jitter,loss=$Loss,own=$([int][bool]$Own),trace=$trace"
 }
+$more = @(if ($PeerHost) { "host=$PeerHost" }; if ($Side -eq 1 -and $Part) { "part=$Part" }; if ($Side -eq 1 -and $Bend) { 'bend=1' }) -join ','
+if ($more) { $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace ',trace=', ",$more,trace=" }
 if ($Agree) {
     foreach ($k in 'MKW_RACE_DETERMINISTIC', 'MKW_RACE_SEEDS', 'MKW_CUP_TWIST') { $vars.Remove($k) }
     $vars['MKW_FRONT_END_PLAYERS'] = '6'
@@ -146,6 +164,11 @@ if ($Agree) {
     }
     if ($Differ -and $Side -eq 1) {
         $mods = Join-Path $OutDir 'mods'; New-Item -ItemType Directory -Force (Join-Path $mods 'another-mod') | Out-Null
+        $vars['MKW_MODS_DIR'] = $mods
+    }
+    if ($OtherFiles) { # both have the same mod by name; game 2's Luigi Circuit is another file
+        $mods = Join-Path $OutDir "mods$Side"; $race = New-Item -ItemType Directory -Force (Join-Path $mods 'a-mod\Race\Course')
+        [IO.File]::WriteAllText((Join-Path $race 'test_course.szs'), "game $Side")
         $vars['MKW_MODS_DIR'] = $mods
     }
     if ($Side -eq 1) { $vars['MKW_FRONT_END_COURSE'] = '1'; $vars['MKW_TEST_FRONT_END_MODE'] = '0' }
@@ -197,7 +220,7 @@ try {
             if (& $has $end) { $why = ''; Start-Sleep -Seconds 5; if ($Leave -eq 'quit') { Set-Content $dead $Side }; break }
             continue
         }
-        if ($Differ) {
+        if ($Differ -or $OtherFiles) {
             $live = Get-ChildItem -LiteralPath (Join-Path $dir 'UserData\Logs') -Recurse -Filter 'console.log' -ErrorAction SilentlyContinue | Select-Object -First 1
             if ($live -and (Select-String -LiteralPath $live.FullName -SimpleMatch 'NO RACE' -Quiet)) { $why = ''; Start-Sleep -Seconds 8; break }
             continue
@@ -242,6 +265,7 @@ try {
     if ($dir) {
         $log = Get-ChildItem -LiteralPath (Join-Path $dir 'UserData\Logs') -Recurse -Filter 'console.log' -ErrorAction SilentlyContinue | Select-Object -First 1
         Get-ChildItem (Join-Path $dir 'UserData\Stats\races') -Recurse -Filter *.jsonl -ErrorAction SilentlyContinue | Get-Content | Set-Content (Join-Path $OutDir "side$Side.stats.jsonl") -Encoding utf8
+        if ($log) { Get-ChildItem -LiteralPath $log.DirectoryName -Filter 'parted-race*.txt' | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $OutDir "side$Side-$($_.Name)") } }
         if ($log) { Copy-Item -LiteralPath $log.FullName -Destination (Join-Path $OutDir "side$Side.log") -Force }
     }
     Exit-TestSlot $slot | Out-Null

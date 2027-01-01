@@ -119,6 +119,7 @@ extern "C" bool EightPlayerSettingTwoScreenPreview(); // settings_page_players.c
 // first six players, 1 the rest), or -1. Both games run all 12 screens' cameras and culling, so the race is the same in both.
 int32_t EightViewLinkedHalf(); // race_determinism.cpp
 bool EightViewLinkOn();        // the same: two linked games
+float RaceLinkSameAngle(float degrees); // the same: a camera angle both can agree on
 bool EightViewLinkStands();    // the same: no race step in this frame
 int32_t EightViewTwoScreensChosen(); // eight_view_menu.cpp (menu_screen_count.part.h): 1 two, 0 one, -1 not asked
 namespace {
@@ -1507,7 +1508,7 @@ void ApplyRaceCamera() {
     const float height = mode >= 2 && screens > kSixScreens ? 1.35f : mode >= 2 && screens > kNativeLocals ? 1.2f : 1.0f;
     for (CameraTable& t : g_cameraTables) {
         for (uint32_t i = 0; i < kCameraFloats; i += 4) {
-            t.written[i] = 2.0f * std::atan(std::tan(t.original[i] * 0.5f * deg) * scale) / deg;
+            t.written[i] = ::RaceLinkSameAngle(2.0f * std::atan(std::tan(t.original[i] * 0.5f * deg) * scale) / deg);
             t.written[i + 1] = t.original[i + 1];
             t.written[i + 2] = t.original[i + 2] * height;
             t.written[i + 3] = t.original[i + 3];

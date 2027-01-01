@@ -4,10 +4,12 @@
 
 #include "race_file.h"
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace race_recorder {
 
@@ -34,6 +36,15 @@ std::shared_ptr<Recording> Take();
 
 // The build, its race version, the game's region and the mods: two games with the same text run the same races.
 std::string GameName();
+bool HasVersion(); // not a playtest build, which only its program file tells from others
+// The same for a linked game on another PC (`program`: race_link_files.h): the file may have another time there.
+std::string GameNameFor(uint64_t program);
+// What StateHashNow takes in, for finding where two games part: the generator's two words, then each racer's.
+struct StateWords {
+    std::vector<uint32_t> words;
+    std::array<uint32_t, 13> from{}; // where each racer's begin; the last: the end
+};
+void StateWordsNow(StateWords& out);
 
 // `details` are the header's fields about the race, as JSON members. Any error leaves no file.
 void WriteFile(const Recording& recording, const std::filesystem::path& file, const std::string& details);

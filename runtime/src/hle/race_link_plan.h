@@ -45,6 +45,7 @@ uint32_t RaceLinkSide(); // 0 or 1: game 1 or game 2
 // runs another build or other mods (RaceLinkRefused, and said in the log): then the race never starts.
 bool RaceLinkAgree(const RaceLinkOffer& ours, RaceLinkOffer& theirs);
 bool RaceLinkRefused();
+bool RaceLinkOtherFiles(); // that was because a course file differs
 // Someone wants to go back to Join. RaceLinkAgree is still called each frame, for the other game may have started already;
 // true: it hasn't and won't (or isn't there), and this game's people may do as they like.
 void RaceLinkTakeBack();

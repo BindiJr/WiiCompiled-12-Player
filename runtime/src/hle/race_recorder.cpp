@@ -194,9 +194,8 @@ bool StartRace() {
 }
 
 // The race's state in 32 bits: every racer's progress, place, item and motion, and the gameplay generator.
-uint32_t StateHash(const mkw::Raceinfo& raceinfo, uint32_t racers) {
-    uint32_t hash = race_file::kFnvStart;
-    const auto add = [&hash](uint32_t word) { hash = (hash ^ word) * 16777619u; };
+template <typename Add, typename Racer>
+void EachStateWord(const mkw::Raceinfo& raceinfo, uint32_t racers, Add&& add, Racer&& racer) {
     const uint64_t random = RandomState(Memory::Read32(raceinfo.Address() + 4));
     add(static_cast<uint32_t>(random >> 32));
     add(static_cast<uint32_t>(random));
@@ -207,6 +206,7 @@ uint32_t StateHash(const mkw::Raceinfo& raceinfo, uint32_t racers) {
         if (!player) {
             break;
         }
+        racer(i);
         add(Memory::Read32(player.Completion().Address()));
         add(player.Position().Get());
         if (const mkw::item::Player item = items.Valid() ? items.PlayerFor(i) : mkw::item::Player(); item) {
@@ -221,6 +221,10 @@ uint32_t StateHash(const mkw::Raceinfo& raceinfo, uint32_t racers) {
             add(Memory::Read32(body + w));
         }
     }
+}
+uint32_t StateHash(const mkw::Raceinfo& raceinfo, uint32_t racers) {
+    uint32_t hash = race_file::kFnvStart;
+    EachStateWord(raceinfo, racers, [&hash](uint32_t word) { hash = (hash ^ word) * 16777619u; }, [](uint32_t) {});
     return hash;
 }
 
@@ -267,8 +271,15 @@ std::string Mods() {
 
 } // namespace
 
-std::string GameName() {
-    return BuildName() + ", race version " + std::to_string(race_file::kRaceVersion) + ", " + GuestRegion::CurrentFacts().area + ", mods [" + Mods() + "]";
+bool HasVersion() { return kMkwSetupVersion != nullptr && kMkwSetupVersion[0] != '\0'; }
+static std::string NameWith(const std::string& build) {
+    return build + ", race version " + std::to_string(race_file::kRaceVersion) + ", " + GuestRegion::CurrentFacts().area + ", mods [" + Mods() + "]";
+}
+std::string GameName() { return NameWith(BuildName()); }
+std::string GameNameFor(uint64_t program) {
+    char text[40];
+    std::snprintf(text, sizeof(text), "program %016llX", static_cast<unsigned long long>(program));
+    return NameWith(HasVersion() ? BuildName() : text);
 }
 
 std::string Pack(const std::string& data) {
@@ -424,6 +435,18 @@ uint32_t StateHashNow() {
     const mkw::Raceinfo raceinfo = mkw::Raceinfo::Get();
     const mkw::Racedata racedata = mkw::Racedata::Get();
     return raceinfo.Valid() && racedata.Valid() ? StateHash(raceinfo, RacerCount(racedata)) : 0;
+}
+
+void StateWordsNow(StateWords& out) {
+    out.words.clear();
+    out.from.fill(0);
+    const mkw::Raceinfo raceinfo = mkw::Raceinfo::Get();
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    if (raceinfo.Valid() && racedata.Valid()) {
+        EachStateWord(raceinfo, RacerCount(racedata), [&out](uint32_t word) { out.words.push_back(word); },
+                      [&out](uint32_t i) { out.from[i] = static_cast<uint32_t>(out.words.size()); });
+    }
+    for (uint32_t i = out.from.size(); i-- != 0 && out.from[i] == 0;) out.from[i] = static_cast<uint32_t>(out.words.size());
 }
 
 bool Watching() { return g.phase == Phase::Racing; }
