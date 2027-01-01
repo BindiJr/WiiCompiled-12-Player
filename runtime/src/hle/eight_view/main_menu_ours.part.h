@@ -10,6 +10,7 @@
 // with its box's part of the menu's movie (thp/title/top_menu.thp). The box's other buttons are built as ever, and then
 // hidden and out of the cursor's way, so the page finds all it expects. MKW_FRONT_END=0: the page as before.
 namespace front_end {
+void ChangeSectionTo(CpuContext* ctx, uint32_t section); // menu_front_end.part.h, as the next
 bool On();                                     // menu_front_end.part.h
 void JoinOnArrival(uint32_t port);             // menu_front_end.part.h
 void AskAddressOnArrival();                    // menu_front_end_address.part.h
@@ -232,7 +233,11 @@ bool OursSelect(CpuContext* ctx) {
 }
 bool OursBack(CpuContext* ctx) {
     if (!front_end::On()) return false;
-    if (!g_ours.online) return false;
+    if (!g_ours.online) {
+        if (!OursHasLicense()) return false; // (the game's: its license select)
+        front_end::ChangeSectionTo(ctx, 0x3F); // the title, without the license select on the way back either
+        return true;
+    }
     OursOnline(ctx, false);
     MoveCursorTo(ctx, OursButton(kIdOnline));
     OursLine(ctx, ctx->gpr[3], OursButton(kIdOnline), "Race with friends somewhere else.");

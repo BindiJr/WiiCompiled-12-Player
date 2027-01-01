@@ -19,7 +19,7 @@ std::string Typed(const char* keys) {
 
 int main() {
     using namespace race_link_address;
-    Check(Typed("192168178.20") == "10.0.178.20", "the dots come by themselves");
+    Check(Typed("100100178.20") == "100.100.178.20", "the dots come by themselves");
     Check(Typed("10.0.0.7") == "10.0.0.7", "and as typed");
     Check(Typed("10..1") == "10.1", "no two dots");
     Check(Typed("1001001001009") == "100.100.100.100", "no fifth number, no fourth digit");
