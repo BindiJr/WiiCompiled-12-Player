@@ -204,10 +204,20 @@ struct RollbackProbe {
     std::vector<int64_t> stepUs, rerunUs, saveUs, restoreUs;
 };
 
+// Its addresses are the USA disc's, so both switches do nothing on another.
+bool RollbackDisc(const char* name) {
+    const char* text = EnvSwitches::Get(name);
+    if (text == nullptr || text[0] == 0) return false;
+    if (GuestRegion::Current() == GuestRegion::Id::NtscU) return true;
+    RT_LOGF("rollback", "%s needs the USA disc: off%c", name, 10);
+    return false;
+}
+
 RollbackProbe& Probe() {
     static RollbackProbe& p = *[] {
         auto* x = new RollbackProbe;
-        if (const char* text = EnvSwitches::Get("MKW_ROLLBACK_TEST"); text != nullptr) {
+        if (RollbackDisc("MKW_ROLLBACK_TEST")) {
+            const char* text = EnvSwitches::Get("MKW_ROLLBACK_TEST");
             unsigned steps = 0, every = 60;
             std::sscanf(text, "%u,%u", &steps, &every);
             x->steps = std::min(steps, 60u);
@@ -225,7 +235,7 @@ RollbackProbe& Probe() {
                 x->fast = true;
             }
         }
-        if (const char* link = EnvSwitches::Get("MKW_ROLLBACK_LINK"); link != nullptr && link[0] != 0) { // (race_link.part.h)
+        if (RollbackDisc("MKW_ROLLBACK_LINK")) { // (race_link.part.h)
             x->steps = 1; // the menus' memory is kept track of
             x->fast = true;
         }
