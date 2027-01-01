@@ -7,6 +7,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 
 namespace front_end_layout {
@@ -344,6 +345,57 @@ constexpr Rect PanelRect(const Chars& c, int players, int index) {
     int x = x0 + (c.sideW - (inLine * c.panelW + (inLine - 1) * c.gap)) / 2;
     // (A side narrower than its room stands by the cards, not in the middle of the gap.)
     return {x + (within % c.perRow) * (c.panelW + c.gap), c.top + line * (c.panelH + c.gap), c.panelW, c.panelH};
+}
+
+// Two TVs (16:9, 16:10 and 21:9): TV 1's players at the left and TV 2's at the right on both, as on Screen Settings, each
+// side's panels sized by its own number. With as many on each TV, in port order, that is CharsFor and PanelRect's page. A TV
+// with more than a side holds (7 or more) has its players on both sides, as on one TV, and the other's few in a row under the
+// cards, which move up for it.
+constexpr int kSideMost = 6, kSmallPanelH = 371; // (a panel lower than that: the driver and the name alone)
+struct TvChars {
+    Chars c;                     // the cards, and this TV's panels (their style)
+    std::array<Rect, 12> own{};  // in port order
+    std::array<Rect, 12> other{}; // the other TV's
+    bool ownGarage = false, otherGarage = false;
+};
+constexpr bool TvCharsFit(const Shape& s) { return s.kind == Kind::Normal || s.kind == Kind::Wide; }
+constexpr void FillSide(std::array<Rect, 12>& out, int x, int w, int top, int high, int gap, int n) {
+    const int perRow = n > 4 ? 3 : n > 1 ? 2 : 1, rows = n <= 2 ? 1 : (std::max(n, 4) + perRow - 1) / perRow;
+    const int pw = (w - gap * (perRow - 1)) / perRow, ph = (high - gap * (rows - 1)) / rows;
+    for (int i = 0; i < n; ++i) {
+        const int line = i / perRow, inLine = std::min(perRow, n - line * perRow);
+        out[static_cast<size_t>(i)] = {x + (w - inLine * pw - (inLine - 1) * gap) / 2 + i % perRow * (pw + gap), top + line * (ph + gap), pw, ph};
+    }
+}
+constexpr TvChars TvCharsFor(const Shape& s, int own, int others, bool right, bool miis) {
+    TvChars t;
+    if (own > kSideMost) {
+        t.c = CharsFor(s, own, miis);
+        for (int i = 0; i < own; ++i) t.own[static_cast<size_t>(i)] = PanelRect(t.c, own, i);
+        const Chars normal{}; // (16:9's cards at every shape: the row needs the height)
+        t.c.cardX = normal.cardX;
+        t.c.cardY = t.c.top;
+        t.c.cardW = normal.cardW;
+        t.c.cardH = normal.cardH;
+        t.c.pitchX = normal.pitchX;
+        t.c.pitchY = normal.pitchY;
+        t.c.outfitH = normal.outfitH;
+        const int wide = 5 * normal.pitchX + normal.cardW, y = t.c.cardY + 4 * normal.pitchY + normal.outfitH + 10;
+        const int h = t.c.top + 2 * t.c.panelH + t.c.gap - y, w = std::min(150, (wide - 10 * (others - 1)) / std::max(others, 1));
+        const int x = normal.cardX + (wide - others * w - (others - 1) * 10) / 2;
+        for (int i = 0; i < others; ++i) t.other[static_cast<size_t>(i)] = {x + i * (w + 10), y, w, h};
+        return t;
+    }
+    t.c = CharsFor(s, 12, miis); // (both sides at their full width)
+    const int high = 2 * t.c.panelH + t.c.gap;
+    FillSide(t.own, right ? t.c.rightX : t.c.leftX, t.c.sideW, t.c.top, high, t.c.gap, own);
+    FillSide(t.other, right ? t.c.leftX : t.c.rightX, t.c.sideW, t.c.top, high, t.c.gap, others);
+    t.c.panelW = t.own[0].w;
+    t.c.panelH = t.own[0].h;
+    if (s.kind == Kind::Normal && own <= 2) t.c.style = Panel::Classic;
+    t.ownGarage = own <= 2;
+    t.otherGarage = others <= 2;
+    return t;
 }
 
 // A panel with the garage (2 to 4 players): the model over the names, the 12 vehicles, the seven stats, the drift buttons;

@@ -115,7 +115,7 @@ uint32_t SeriesRace();
 uint32_t SeriesRaces();
 uint32_t DriftOf(uint32_t port);
 void SetCardColumns(uint32_t tv, uint32_t columns);
-void SetVehicleColumns(uint32_t columns); // (the vehicles all shown at once: how many a row; 0 one at a time)
+void SetVehicleColumns(uint32_t tv, uint32_t columns); // (the vehicles all shown at once: how many a row; 0 one at a time)
 uint32_t SlotOf(uint32_t port);           // which of the 12, as shown: 0-5 the karts, 6-11 the bikes
 bool TwoVehicles();                       // battle: the standard kart and bike only
 uint32_t StatsCharacter(uint32_t port);   // the character's row in the game's table (vehicle_stats.h)
@@ -2777,6 +2777,34 @@ RowA PlaceStack(const std::string& n, int left, int top, int W, int H, uint32_t 
     return r;
 }
 
+// A small panel (the other TV's players when they are many, or under the cards): the driver and the name, no more.
+RowA PlaceSmall(const std::string& n, int left, int top, int W, int H, bool standing, uint32_t character, uint32_t vehicle) {
+    RowA r{};
+    SetBox("row" + n, left, top, W, H);
+    SetBox("pnum" + n, left + 4, top + 4, 60, 28);
+    SetProp("pnum" + n, "line-height", "26dp");
+    SetProp("pnum" + n, "font-size", "30dp");
+    const int nameH = 32, nameY = H - 4 - nameH, areaTop = 8, areaH = nameY - 2 - areaTop;
+    SetBox("who" + n, 4, nameY, W - 8, nameH);
+    SetProp("who" + n, "line-height", std::to_string(nameH) + "dp");
+    r.text = 34.0f;
+    r.nameRoom = W - 20;
+    const int kart = std::min((W - 8) * 100 / 72, areaH * 100 / front_end_layout::kTallPercent);
+    int s = std::min(kart, areaH * 100 / front_end_layout::TallPercent(character, standing ? vehicle % 3 : vehicle));
+    if (standing) s = s * front_end_layout::StandingPercent(vehicle % 3) / 100;
+    r.model = s;
+    r.modelLeft = W / 2 - s / 2;
+    r.modelTop = nameY - 2 - s * (standing ? 82 : 91) / 100;
+    r.okX = 4;
+    r.okW = W - 8;
+    r.okH = nameH;
+    r.okY = nameY - nameH;
+    const int face = std::min(64, areaH), rideW = std::min(90, W - 8), rideH = rideW * 46 / 88;
+    SetBox("ride" + n, W / 2 - rideW / 2, nameY - 2 - rideH, rideW, rideH);
+    SetBox("face" + n, W / 2 - face / 2, nameY - 2 - face, face, face);
+    return r;
+}
+
 // 2 to 4 players (doc 119, the user's pick A): the panel's other pieces round the 12 vehicles and the bars, which are drawn
 // over it (DrawGarage).
 RowA PlaceGarage(const std::string& n, int left, int top, int W, int H, bool standing, uint32_t character, uint32_t vehicle) {
@@ -3013,7 +3041,14 @@ void DrawChars(uint32_t joined) {
     // full-height panels, 275 wide (560, a side's width, at 2 or 1). A row short of full centred in its side.
     // Two TVs: every player in the same place on both, the other TV's dimmed.
     const int count = std::popcount(shown);
-    const front_end_layout::Chars layout = front_end_layout::CharsFor(g_shape, count, front_end::CardCount() > 24);
+    // (Two TVs: each side sized by its TV's own players, front_end_layout.h TvChars; MKW_FRONT_END_TV_LAYOUT=all: by everyone.)
+    static const bool byTv = [] {
+        const char* v = EnvSwitches::Get("MKW_FRONT_END_TV_LAYOUT");
+        return v == nullptr || std::strcmp(v, "all") != 0;
+    }();
+    const bool miis = front_end::CardCount() > 24, split = sides && byTv && front_end_layout::TvCharsFit(g_shape) && own != 0 && others != 0;
+    const front_end_layout::TvChars tvs = split ? front_end_layout::TvCharsFor(g_shape, std::popcount(own), std::popcount(others), g_tv == 1, miis) : front_end_layout::TvChars{};
+    const front_end_layout::Chars layout = split ? tvs.c : front_end_layout::CharsFor(g_shape, count, miis);
     const int panelW = layout.panelW, panelH = layout.panelH, reach = front_end_layout::Reach(g_shape, count);
     PlaceFrame(reach);
     // MKW_FRONT_END_CARDS=1 (the user's tall-cards idea, Dec 19): on a TV with 6 or fewer of its players, tall cards
@@ -3023,11 +3058,13 @@ void DrawChars(uint32_t joined) {
     static const bool cardsOn = EnvSwitches::Get("MKW_FRONT_END_CARDS") != nullptr;
     const bool cards = cardsOn && std::popcount(own) >= 1 && std::popcount(own) <= 6;
     front_end::SetCardColumns(g_tv, cards ? kGridCols : layout.columns);
-    const bool garage = !cards && count <= front_end_layout::kGaragePlayers;
-    front_end::SetVehicleColumns(garage ? static_cast<uint32_t>(front_end_layout::GarageFor(panelW, panelH).columns) : 0u);
+    const bool garage = !cards && (split ? tvs.ownGarage : count <= front_end_layout::kGaragePlayers), garages = garage || (split && !cards && tvs.otherGarage);
+    const uint32_t slotColumns = garage ? static_cast<uint32_t>(front_end_layout::GarageFor(panelW, panelH).columns) : 0u;
+    front_end::SetVehicleColumns(g_tv, slotColumns);
+    if (!g_perTv) front_end::SetVehicleColumns(1, slotColumns); // (one page for both)
     g_clockX = garage && g_shape.exact ? layout.cardX + 161 : 783;
-    SetClass("gars", "hide", !garage);
-    for (int k = count; garage && k < front_end_layout::kGaragePlayers; ++k) {
+    SetClass("gars", "hide", !garages);
+    for (int k = split ? (garage ? std::popcount(own) : 0) + (tvs.otherGarage ? std::popcount(others) : 0) : count; garages && k < front_end_layout::kGaragePlayers; ++k) {
         if (Rml::Element* all = Find("gars"); all != nullptr && all->HasChildNodes()) SetClass("gar" + N(static_cast<uint32_t>(k)), "hide", true);
     }
     const bool shelf = cards && g_perTv && others != 0;
@@ -3113,23 +3150,27 @@ void DrawChars(uint32_t joined) {
         const std::string n = N(p);
         const bool far = (sides || shelf) && (others >> p & 1u) != 0;
         const int index = std::popcount(shown & ((1u << p) - 1u));
-        const front_end_layout::Rect panel = front_end_layout::PanelRect(layout, count, index);
+        const int inTv = std::popcount((far ? others : own) & ((1u << p) - 1u));
+        const front_end_layout::Rect panel = !split ? front_end_layout::PanelRect(layout, count, index) : (far ? tvs.other : tvs.own)[static_cast<size_t>(inTv)];
+        const bool garage = !cards && (split ? (far ? tvs.otherGarage : tvs.ownGarage) : count <= front_end_layout::kGaragePlayers);
+        const bool tiny = split && panel.h < front_end_layout::kSmallPanelH; // (the other TV's, many of them or under the cards)
         const int rowX = cards ? place[p].x : panel.x, rowY = cards ? place[p].y : panel.y;
         Box4 modelBox{};
         if (cards && (in || far)) modelBox = PlaceCard(n, place[p], far, stage >= 3 ? 3 : 2); // (.pl's border: 3 dp lit)
         RowA rowA{};
         // (The arrow panels round the figure on the vehicle step and while choosing a Mii.)
         const bool miiChoosing = stage == 0 && front_end::MiiChoosing(p), arrows = (stage == 1 && !garage) || miiChoosing;
-        if (garage && (shown >> p & 1u) != 0) rowA = PlaceGarage(n, rowX, rowY, panelW, panelH, front_end::Standing(p), front_end::CardOf(p), front_end::VehicleOf(p));
-        else if (!(cards && (in || far))) rowA = PlaceStack(n, rowX, rowY, panelW, panelH, stage, front_end::Standing(p), arrows, layout.style, front_end::CardOf(p), front_end::VehicleOf(p));
+        if (garage && (shown >> p & 1u) != 0) rowA = PlaceGarage(n, rowX, rowY, panel.w, panel.h, front_end::Standing(p), front_end::CardOf(p), front_end::VehicleOf(p));
+        else if (tiny && (shown >> p & 1u) != 0) rowA = PlaceSmall(n, rowX, rowY, panel.w, panel.h, front_end::Standing(p), front_end::CardOf(p), front_end::VehicleOf(p));
+        else if (!(cards && (in || far))) rowA = PlaceStack(n, rowX, rowY, panel.w, panel.h, stage, front_end::Standing(p), arrows, layout.style, front_end::CardOf(p), front_end::VehicleOf(p));
         const bool rowIn = cards ? in || far : (shown >> p & 1u) != 0;
         SetClasses("row" + n, std::string(cards ? "player pk pl p" : "player own pk pl p") + N(p + 1) + (stage >= 3 ? " lit" : "") + // (locked in: lit)
                                   (cards ? " card" : "") + (far ? " far" : "") + (rowIn ? "" : " hide"));
         for (const char* piece : {"mdl", "ok", "pnum", "pwho"}) SetClass(piece + n, "far", far);
         SetClass("pnum" + n, "hide", !rowIn || cards);
         const std::string tag = front_end::TagOf(p);
-        SetClass("pwho" + n, "hide", !rowIn || cards || tag.empty());
-        if (rowIn && !cards && !tag.empty()) {
+        SetClass("pwho" + n, "hide", !rowIn || cards || tiny || tag.empty());
+        if (rowIn && !cards && !tiny && !tag.empty()) {
             SetText("pwho" + n, tag);
             FitText("pwho" + n, BoxWidth("pwho" + n), 40.0f);
         }
@@ -3194,6 +3235,10 @@ void DrawChars(uint32_t joined) {
                 SetProp("ok" + n, "line-height", std::to_string(rowA.okH) + "dp");
             }
             FitText("who" + n, rowA.nameRoom, rowA.text);
+            if (tiny) {
+                for (const char* piece : {"vn", "vb", "al", "ar", "dc", "dm"}) SetClass(piece + n, "hide", true);
+                continue;
+            }
             // (The vehicle never larger than the name once the name has shrunk to fit.)
             float vehicleText = rowA.vehicleText;
             if (Rml::Element* w = Find("who" + n); w != nullptr && w->IsVisible()) {
@@ -3206,7 +3251,7 @@ void DrawChars(uint32_t joined) {
             FitText("vb" + n, rowA.vehicleRoom, vehicleText);
             FitText("dc" + n, rowA.driftRoom, std::min(rowA.text, rowA.driftText));
             FitText("dm" + n, rowA.driftRoom, std::min(rowA.text, rowA.driftText));
-            if (garage) DrawGarage(index, p, panel, far);
+            if (garage) DrawGarage(split ? inTv + (far && tvs.ownGarage ? std::popcount(own) : 0) : index, p, panel, far);
             continue;
         }
         LogPicture(p, model != 0 ? 1 : stage == 0 || far ? 2 : 3);

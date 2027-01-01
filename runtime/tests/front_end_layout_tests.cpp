@@ -299,6 +299,35 @@ int main() {
             if (w > p.w - 16 || b.gapX < 6 || b.top + rows * b.size + (rows - 1) * b.gapY > 660) Fail("team boxes", width, n, {w, b.gapX, b.size, rows});
         }
     }
+    // Two TVs, every split of 2 to 12: nothing over anything; as many on each: the page with everyone in its place.
+    for (int width = 1440; width <= 4100; ++width) {
+        const Shape s = ShapeFor(static_cast<float>(width), 1080.0f);
+        if (!TvCharsFit(s)) continue;
+        for (int n = 2; n <= 12; ++n) {
+            for (int own = 1; own < n; ++own) {
+                for (const bool right : {false, true}) {
+                    const TvChars t = TvCharsFor(s, own, n - own, right, true);
+                    std::vector<Rect> all;
+                    for (uint32_t i = 0; i < 26; ++i) all.push_back(CardRect(t.c, i));
+                    for (int p = 0; p < own; ++p) all.push_back(t.own[static_cast<size_t>(p)]);
+                    for (int p = 0; p < n - own; ++p) all.push_back(t.other[static_cast<size_t>(p)]);
+                    Check(right ? "characters, TV 2" : "characters, TV 1", s, n, all, 98);
+                }
+            }
+        }
+        if (s.exact) {
+            for (const int each : {1, 2, 3, 4, 5, 6}) {
+                const Chars c = CharsFor(s, 2 * each, true);
+                const TvChars one = TvCharsFor(s, each, each, false, true), two = TvCharsFor(s, each, each, true, true);
+                bool same = true;
+                for (int p = 0; p < each; ++p) {
+                    const Rect l = PanelRect(c, 2 * each, p), r = PanelRect(c, 2 * each, each + p), a = one.own[static_cast<size_t>(p)], b = two.own[static_cast<size_t>(p)];
+                    same = same && a.x == l.x && a.y == l.y && a.w == l.w && a.h == l.h && b.x == r.x && b.y == r.y && b.w == r.w && b.h == r.h;
+                }
+                Expect(same, "two TVs, as many on each: the same places as everyone together");
+            }
+        }
+    }
     // 16:9, at any size: the numbers as they were.
     for (const auto& [w, h] : {std::pair{1920, 1080}, {1280, 720}, {1366, 768}, {2560, 1440}, {3840, 2160}}) {
         const Shape s = ShapeFor(static_cast<float>(w), static_cast<float>(h));
