@@ -3358,21 +3358,21 @@ struct CourseLayout {
     front_end_layout::Courses c;
     front_end_layout::Arenas a;
 };
-CourseLayout PlaceCourses(bool bt, int players, int cardCount) { // (cardCount: the players with a vote card, 0 none)
+CourseLayout PlaceCourses(bool bt, int players) {
     CourseLayout l;
     l.c = front_end_layout::CoursesFor(g_shape, players);
     if (bt) l.a = front_end_layout::ArenasFor(g_shape, players, l.c);
     const front_end_layout::Courses& c = l.c;
     struct Placed {
         Rml::ElementDocument* doc = nullptr;
-        int width = 0, players = 0, cards = 0;
+        int width = 0, players = 0;
         bool named = false;
         int wait = 0; // frames until the names are measured: a resized page's boxes are laid out again first
     };
     static std::array<std::array<Placed, 2>, 2> s_placed{};
     Placed& placed = s_placed[g_tv % 2][bt ? 1 : 0];
-    if (placed.doc != g_doc || placed.width != g_shape.width || placed.players != players || placed.cards != cardCount) {
-        placed = {g_doc, g_shape.width, players, cardCount, false, placed.doc == g_doc ? 2 : 0};
+    if (placed.doc != g_doc || placed.width != g_shape.width || placed.players != players) {
+        placed = {g_doc, g_shape.width, players, false, placed.doc == g_doc ? 2 : 0};
         const int total = bt ? 10 : 32;
         for (int i = 0; i < total; ++i) {
             const front_end_layout::Rect r = bt ? front_end_layout::ArenaTile(l.a, i)
@@ -3441,9 +3441,9 @@ CourseLayout PlaceCourses(bool bt, int players, int cardCount) { // (cardCount: 
         const int left = front_end_layout::FrameFor(g_shape, front_end_layout::Reach(g_shape, players)).title;
         SetBox("pfacts", g_shape.exact ? 860 : std::max(c.factsRight - 1000, left + 270), 42, g_shape.exact ? 1000 : std::min(1000, c.factsRight - left - 270), 65);
         SetProp("pfacts", "top", "31dp");
-        for (int p = 0; p < cardCount && front_end_layout::VoteCardsFor(c, cardCount); ++p) {
+        for (int p = 0; p < players && front_end_layout::VoteCardsFor(c, players); ++p) {
             const std::string n = N(static_cast<uint32_t>(p));
-            const front_end_layout::Rect r = front_end_layout::VoteCardRect(g_shape, c, bt, cardCount, p);
+            const front_end_layout::Rect r = front_end_layout::VoteCardRect(g_shape, c, bt, players, p);
             const front_end_layout::VoteCard v = front_end_layout::VoteCardFor(r.w - 4, r.h - 4);
             const auto put = [&](const char* id, const front_end_layout::Rect& at) { SetBox(id + n, at.x, at.y, at.w, at.h); };
             SetBox("own" + n, r.x, r.y, r.w, r.h);
@@ -4532,21 +4532,13 @@ void DrawCourses(uint32_t joined) {
     const int reach = front_end_layout::Reach(g_shape, players);
     PlaceFrame(reach);
     SetText("title", bt ? "Arenas" : "Courses");
-    // 2 to 4 players: a card each (doc 119). Two TVs and more players than that: a TV with 4 or fewer of its own has their
-    // cards, large, and the other TV's votes are the numbered tabs on the courses (doc 133).
-    uint32_t mine = joined;
-    for (uint32_t p = 0; p < 12 && g_perTv && players > front_end_layout::kVoteCards; ++p) {
-        if (front_end::Tv(p) != g_tv) mine &= ~(1u << p);
-    }
-    if (mine == 0 || std::popcount(mine) > front_end_layout::kVoteCards) mine = joined;
-    const int cardCount = std::popcount(mine) <= front_end_layout::kVoteCards ? std::popcount(mine) : 0;
-    const CourseLayout layout = PlaceCourses(bt, players, cardCount);
-    const bool cards = front_end_layout::VoteCardsFor(layout.c, cardCount);
-    if (!cards) mine = joined; // (32:9: everyone's own panel)
+    // (Everyone's vote on both TVs, whatever the split: the roulette's light goes to each of them.)
+    const CourseLayout layout = PlaceCourses(bt, players);
+    const bool cards = front_end_layout::VoteCardsFor(layout.c, players); // (2 to 4: a card each, doc 119)
     g_voteCards = cards;
     const bool own = layout.c.ownPanels || cards;
     front_end::SetCourseRows(g_tv, layout.c.rows && !bt);
-    if (g_tv == 0) front_end::SetVotesByPort(layout.c.ownPanels || front_end_layout::VoteCardsFor(layout.c, players)); // (32:9 and the cards)
+    if (g_tv == 0) front_end::SetVotesByPort(own); // (32:9 and the cards)
     const auto tileId = [&](uint32_t i) { return (bt ? "arena" : "course") + N(i); };
     const auto tile = [&](uint32_t i) {
         return bt ? front_end_layout::ArenaTile(layout.a, static_cast<int>(i))
@@ -4577,8 +4569,8 @@ void DrawCourses(uint32_t joined) {
                       [](uint32_t a, uint32_t b) { return front_end::VoteOrderOf(a) < front_end::VoteOrderOf(b); });
         }
     }
-    // (Two TVs, or two linked games: the others' players a step back, except the one under the roulette's light, the drawn one too.)
-    const auto far = [&](uint32_t p) { return (front_end::SeatElsewhere(p) || (g_perTv && front_end::Tv(p) != g_tv)) && static_cast<int32_t>(p) != front_end::RoulettePlayer() ? " far" : ""; };
+    // (Two TVs, or two linked games: the others' players a step back while voting; for the roulette everyone is as bright.)
+    const auto far = [&](uint32_t p) { return !in && (front_end::SeatElsewhere(p) || (g_perTv && front_end::Tv(p) != g_tv)) ? " far" : ""; };
     // (No draw, every vote for one course: once it is chosen, everyone who voted for it is as the drawn one.)
     const auto chosen = [&](uint32_t p) {
         return static_cast<int32_t>(p) == front_end::RoulettePlayer() ||
@@ -4714,7 +4706,7 @@ void DrawCourses(uint32_t joined) {
     // 32:9: a panel a player, half each side in port order, as on Characters & Vehicles: the course they are on, OK! once
     // voted; the roulette's light goes from panel to panel, the drawn one's stays lit.
     for (uint32_t k = 0, p = 0; k < 12; ++k) {
-        while (p < 12 && (mine >> p & 1u) == 0) ++p;
+        while (p < 12 && (joined >> p & 1u) == 0) ++p;
         const std::string id = N(k);
         const bool has = own && p < 12;
         if (!has) {
@@ -4736,7 +4728,7 @@ void DrawCourses(uint32_t joined) {
         SetSrc("ownf" + id, FaceSrc(p));
         SetSrc("ownv" + id, std::string("movie://") + kMovies[bt ? 8 + i / 5 : i / 4]);
         if (cards) {
-            const front_end_layout::Rect c = front_end_layout::VoteCardRect(g_shape, layout.c, bt, cardCount, static_cast<int>(k));
+            const front_end_layout::Rect c = front_end_layout::VoteCardRect(g_shape, layout.c, bt, players, static_cast<int>(k));
             const front_end_layout::VoteCard at2 = front_end_layout::VoteCardFor(c.w - 4, c.h - 4);
             SetClasses("own" + id, "own vcard pl p" + N(p + 1) + (lit ? " gold" : voted ? " lit" : "") + far(p));
             SetAttr("ownv" + id, "rect", CoverRect(bt, i, at2.picture.w - 6, at2.picture.h - 6));

@@ -632,10 +632,6 @@ constexpr Rect VoteCardRect(const Shape& s, const Courses& c, bool battle, int p
         const int h = (area.h - kGap * (players - 1)) / players;
         return {area.x, area.y + k * (h + kGap), area.w, h};
     }
-    if (players == 1) { // (one alone: no wider than its words need, in the middle)
-        const int one = std::min(area.w, 1100);
-        return {area.x + (area.w - one) / 2, area.y, one, area.h};
-    }
     const int w = (area.w - kGap * (players - 1)) / players;
     return {area.x + k * (w + kGap), area.y, w, area.h};
 }
@@ -652,7 +648,7 @@ constexpr VoteCard VoteCardFor(int w, int h) { // (inside the card's 2 dp border
         return Rect{0, 0, pw, pw * 150 / 400};
     };
     if (v.beside) {
-        v.picture = shaped(std::min(560, w * 44 / 100), h - 24);
+        v.picture = shaped(std::min(400, w * 44 / 100), h - 24);
         v.picture.x = 20;
         v.picture.y = (h - v.picture.h) / 2;
         const int x = v.picture.Right() + 28, line = std::min(62, (h - 12) / 3), mid = h / 2;
