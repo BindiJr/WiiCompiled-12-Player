@@ -24,7 +24,9 @@ struct Strip { // a TV's
     float rowH = 0;
     int big = 0, small = 0;
     std::array<float, kMostFaces> at{};
+    std::array<uint32_t, kMostFaces> tone{}; // ToneOn of each racer
 };
+Canvas g_measured{0, 0, 0}; // the window the strips were measured for
 std::array<Strip, 2> g_strips{};
 uint32_t g_brush = 0, g_host = 0, g_block = 0; // the pane they are drawn with, its parent, and its DrawInfo
 uint32_t g_frame = 0;
@@ -124,8 +126,10 @@ uint32_t ToneOn(uint32_t racer, int display, const Canvas& canvas) {
 // Large enough to tell apart from a couch (user, Jan 1, 2027: 46 pixels at 1080 lines wasn't, 72 was too much): 9 players' 58 and the others' 44.
 int HalfOf(int place, bool player) { return std::max(6, static_cast<int>(std::lround((player ? 0.268f : 0.204f) * static_cast<float>(place)))); }
 bool On(int display) { return Wanted() && !small_hud::g_battle && (MapOffThisRace() || MapOffDisplay(static_cast<uint32_t>(display))); }
-// Which TVs have one, and where, as the window is now.
+// Which TVs have one, where, and whose faces are whose there. Once a race, and when the window changes.
 void Measure(const Canvas& canvas) {
+    if (canvas.w == g_measured.w && canvas.h == g_measured.h && canvas.tv == g_measured.tv) return;
+    g_measured = canvas;
     const int displays = canvas.w > 1.5f * canvas.tv ? 2 : 1;
     const uint32_t screens = Screens();
     for (int d = 0; d < 2; ++d) {
@@ -142,10 +146,11 @@ void Measure(const Canvas& canvas) {
             s.big = 2 * HalfOf(at.place, true), s.small = 2 * HalfOf(at.place, false);
             break;
         }
+        for (uint32_t r = 0; s.on && r < Racers(); ++r) s.tone[r] = ToneOn(r, d, canvas);
     }
 }
 // How far along everyone is, once a race frame. The faces slide to their new places.
-void Move(const Canvas& canvas) {
+void Move() {
     const mkw::Raceinfo race = mkw::Raceinfo::Get();
     if (!race.Valid() || race.PlayersArray() == 0) return;
     const uint32_t now = race.FrameCounter().Get(), n = Racers();
@@ -172,7 +177,7 @@ void Move(const Canvas& canvas) {
         Strip& s = g_strips[static_cast<size_t>(d)];
         if (!s.on) continue;
         std::array<Face, kMostFaces> faces{};
-        for (uint32_t i = 0; i < n; ++i) faces[i] = {order[i].done, 0.5f * static_cast<float>(ToneOn(order[i].racer, d, canvas) != 0 ? s.big : s.small) / (s.x1 - s.x0), 0};
+        for (uint32_t i = 0; i < n; ++i) faces[i] = {order[i].done, 0.5f * static_cast<float>(s.tone[order[i].racer] != 0 ? s.big : s.small) / (s.x1 - s.x0), 0};
         Place(faces.data(), n);
         for (uint32_t i = 0; i < n; ++i) {
             float& at = s.at[order[i].racer];
@@ -231,7 +236,7 @@ int small_hud::OrderStripHalf(int display, int down, int place) { return down >=
 template <typename Need>
 void OrderStripNeeds(const small_hud::Canvas& canvas, const Need& need) {
     using namespace order_strip;
-    g_strips = {}, g_brush = g_block = g_frame = 0, g_first = true, g_mapIcon = {};
+    g_strips = {}, g_measured = {0, 0, 0}, g_brush = g_block = g_frame = 0, g_first = true, g_mapIcon = {};
     const uint32_t scenario = RaceScenario();
     if (!Wanted() || scenario == 0) return;
     Measure(canvas);
@@ -240,39 +245,11 @@ void OrderStripNeeds(const small_hud::Canvas& canvas, const Need& need) {
         if (!s.on) continue;
         need(small_hud::kPieceFill, 0, 4), need(small_hud::kPieceFill, 1, 4);
         for (uint32_t r = 0; r < Racers(); ++r) {
-            const uint32_t character = mkw::RaceScenario(scenario).Player(r).CharacterId().Get(), tone = ToneOn(r, d, canvas);
+            const uint32_t character = mkw::RaceScenario(scenario).Player(r).CharacterId().Get(), tone = s.tone[r];
             if (character < kMii) Load(character);
             need(small_hud::kPieceFace, PieceOf(character, tone), tone != 0 ? s.big : s.small);
         }
     }
-}
-bool OrderStripShown(uint32_t owner) {
-    using namespace order_strip;
-    if (small_hud::g_page == 0 || !g_inRaceScene || !Wanted()) return false;
-    const Canvas canvas = small_hud::CanvasNow();
-    return g_strips[DisplayOf(owner, canvas) == 1 ? 1 : 0].on;
-}
-extern "C" void LayoutUIControl_Draw_8063db84(CpuContext* ctx); // wipe.part.h
-void DrawLateAlerts(CpuContext* ctx) {
-    const std::vector<LateAlert> alerts = std::move(g_lateAlerts);
-    g_lateAlerts.clear();
-    if (alerts.empty()) return;
-    const small_hud::Canvas canvas = small_hud::CanvasNow();
-    const small_hud::Layer l = small_hud::LayerNow(canvas);
-    const CpuContext saved = *ctx;
-    for (const LateAlert& a : alerts) {
-        const small_hud::Spots cell = small_hud::SpotsOf(a.owner, canvas);
-        // Its screen's layer onto this one.
-        const float kx = 0.5f * cell.cellW * l.ux / a.halfW, ky = 0.5f * cell.cellH * l.uy / a.halfH;
-        const float midX = l.x0 + (cell.cellX + 0.5f * cell.cellW) * l.ux, midY = l.y0 - (cell.cellY + 0.5f * cell.cellH) * l.uy;
-        const Pane p(a.root);
-        const float was[4] = {p.TransX().Get(), p.TransY().Get(), p.ScaleX().Get(), p.ScaleY().Get()};
-        p.TransX().Set(midX + a.at[0] * kx), p.TransY().Set(midY + a.at[1] * ky), p.ScaleX().Set(a.at[2] * kx), p.ScaleY().Set(a.at[3] * ky);
-        ctx->gpr[3] = a.ctrl, ctx->gpr[4] = 2 + a.owner;
-        LayoutUIControl_Draw_8063db84(ctx);
-        p.TransX().Set(was[0]), p.TransY().Set(was[1]), p.ScaleX().Set(was[2]), p.ScaleY().Set(was[3]);
-    }
-    *ctx = saved;
 }
 // After the lines between the screens (divider.part.h), in their layer.
 void DrawOrderStrips(CpuContext* ctx) {
@@ -281,7 +258,7 @@ void DrawOrderStrips(CpuContext* ctx) {
     const Canvas canvas = small_hud::CanvasNow();
     Measure(canvas);
     if (!g_strips[0].on && !g_strips[1].on) return;
-    Move(canvas);
+    Move();
     const float alpha = Shown();
     const Piece *black = small_hud::Find(small_hud::kPieceFill, 0, 4), *light = small_hud::Find(small_hud::kPieceFill, 1, 4);
     const uint32_t scenario = RaceScenario();
@@ -300,7 +277,7 @@ void DrawOrderStrips(CpuContext* ctx) {
             uint32_t racer, tone;
         };
         std::array<One, kMostFaces> order{};
-        for (uint32_t r = 0; r < n; ++r) order[r] = {r, ToneOn(r, d, canvas)};
+        for (uint32_t r = 0; r < n; ++r) order[r] = {r, s.tone[r]};
         // (The others first, this TV's players over them, whoever is ahead on top.)
         std::sort(order.begin(), order.begin() + n, [&](const One& a, const One& b) { return std::make_tuple(a.tone != 0, s.at[a.racer], a.racer) < std::make_tuple(b.tone != 0, s.at[b.racer], b.racer); });
         const float px = canvas.h / 1080.0f, mid = 0.5f * (s.x0 + s.x1), w = s.x1 - s.x0;

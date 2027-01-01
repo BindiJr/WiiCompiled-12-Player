@@ -14,16 +14,21 @@ each fencepost" and "spaced by distance".
   This TV's players are larger, in a frame of their colour and on top.
 - **Size:** tied to the size of that grid's place number. The first was 46 and 34 pixels at 1080 lines with 9 players; the user
   couldn't read it ("should be larger to be readable on a tv"); 72 and 54 were "a bit too large", so 58 and 44, in between.
-- **Nothing under it:** the numbers and name tags move clear of it. The incoming-item badge stays where the game puts it and is
-  drawn over the faces (user: "let warnings be drawn over"). With 1 to 4 players it now also keeps off the place, lap and coins,
-  as it did from 5.
+- **Nothing under it:** the numbers, name tags and the incoming-item badge move clear of it. (Badges drawn over the faces were
+  tried on Jan 1; the user preferred them under.) With 1 to 4 players the badge now also keeps off the place, lap and coins, as it
+  did from 5.
 - The faces are the character select's, read from the disc. A Mii's is the one the game made for its minimap.
-- It reads the race and changes nothing in it. `MKW_ORDER_STRIP=0`: none. Needs "Race HUD: New".
+- It reads the race and changes nothing in it. Its cost is too small to measure (9 players, on against off; the faces are painted, and whose is whose worked out, once a race). `MKW_ORDER_STRIP=0`: none. Needs "Race HUD: New".
 
 ## Spectator cameras in every free cell
 
 User: "the blank screen should be the spectator cam". A race can now have 14 screens, so no split of two TVs leaves a cell black (12 players as
 7 and 5, 9 and 3, 10 and 2, 11 and 1; 11 as 10 and 1). Each spare cell shows its own course camera. Players stay at 12.
+
+They are there only in those splits; every other race has 12 screens or fewer, and its loops and buffers stop there. A camera's
+screen has no HUD, sounds or Lakitu of its own, and leaves out what its view doesn't see, as a player's does.
+**Cost** (this PC, 12 players, two runs each, alone): 7 and 5 with 14 screens against 6 and 6 with 12: game thread 5.9 ms a frame
+against 5.5, the drawing thread 4.6 against 4.3, 4,760 draws against 4,220, 60 fps in both.
 
 ## A TV's own map
 
