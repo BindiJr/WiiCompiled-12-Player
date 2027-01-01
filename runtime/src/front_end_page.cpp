@@ -587,24 +587,30 @@ img.model { width: 116dp; height: 116dp; }
 #page.arenas #prev.gold { border: 4dp #ecc046; }
 #page.arenas #prev img { width: 474dp; height: 167dp; }
 #page.arenas #pvname { left: 1380dp; width: 480dp; top: 314dp; }
-#page.arenas .vrow .vname { width: 340dp; }
 /* (A step under the title, clear of the blue line, which is higher here than under the title.) */
 #pfacts { left: 860dp; width: 1000dp; top: 31dp; text-align: right; white-space: pre; font-family: "KartTitle"; font-size: 50dp; line-height: 50dp; }
-.vrow { left: 1380dp; width: 480dp; height: 38dp; } /* (placed each frame: the courses' two columns, the arenas' one) */
-.vrow.glass { border-color: #46464c; } /* (not voted yet: a step behind the rows that have) */
-.vrow img { left: 6dp; top: 1dp; width: 34dp; height: 34dp; }
-.vrow .tag { left: 46dp; top: 0dp; }
-.vrow .vwho { left: 134dp; width: 172dp; top: 0dp; height: 34dp; font-size: 36dp; line-height: 34dp; }
-.vrow .vname { left: 134dp; width: 550dp; top: 0dp; font-size: 40dp; line-height: 34dp; } /* (the row's 34 dp inside its border, with room at any scale) */
+/* A vote: the game's own plate (common_w058_vote), everything in it placed each frame by the plate's height. */
+.vplate { background-color: #000000; }
+.vplate .hg { display: none; }
+.vplate.gold .hg { display: block; }
+.vplate .hi { decorator: vertical-gradient(#000000 #3f3f3f); }
+.vplate .hw { background-color: #ffffff12; }
+.vplate .hsh { image-color: #000000; }
+.vplate.wait { background-color: #000000a0; } /* (not voted yet: a step behind the ones that have) */
+.vplate.wait .hi { decorator: vertical-gradient(#00000060 #18181860); }
+.vplate.wait .hw { display: none; }
+.t-vote { font-family: "KartVote"; }
+.vplate .vl { text-align: left; }
 /* A player's own panel on Courses (32:9, doc 113): their tag and face, OK! once voted, the picture and the name of the
    course they are on. */
-.own { border: 2dp #808088; }
+.own { border: 2dp #000000; decorator: vertical-gradient(#101010f0 #161616f0); }
+.own.voted { decorator: vertical-gradient(#000000 #3f3f3f); }
 .own .tag { left: 8dp; top: 8dp; }
 .own img.of { left: 94dp; top: 4dp; width: 44dp; height: 44dp; }
 .own .ok { top: 2dp; width: 110dp; height: 46dp; line-height: 46dp; font-size: 45.3dp; text-align: right; color: #ffe14a; font-family: "KartFocus"; }
 .own .on { text-align: center; }
 .own .owho { height: 36dp; line-height: 36dp; text-align: center; background-color: #101014c8; } /* (their name tag, over the picture's top) */
-.own.pl.gold { border: 6dp #fff0a0; }
+.own.gold { border: 6dp #ffdd00; }
 /* 2 to 4 players (doc 119): the same panel as a card under the courses, the preview framed in the player's colour. */
 .own.vcard .tag { font-size: 36dp; line-height: 30dp; }
 .own.vcard .ok { color: #ffe14a; }
@@ -620,7 +626,6 @@ img.model { width: 116dp; height: 116dp; }
 .csq { border: 2dp #6b6900; decorator: )RCSS" STRIPES R"RCSS(, vertical-gradient(#101012cd #0c0c0ecd); text-align: center; }
 .csq.win { border: 3dp #ffec3c; }
 .ccard.left { opacity: 0.55; }
-.vrow.gold { border: 3dp #ecc046; decorator: vertical-gradient(#c89a28f0 #8a6814f0); }
 .stack { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; }
 /* The mouse: these pages' layers, frames, tags and models let a click through to the button under them. */
 #chars, #courses { pointer-events: none; }
@@ -1236,9 +1241,9 @@ std::string PageRml() {
                "<div class=\"t-lit\" id=\"pvname\"></div><div id=\"pfacts\"></div>";
     for (int k = 0; k < 12; ++k) {
         std::snprintf(buf, sizeof(buf),
-                      "<div class=\"vrow glass hide\" id=\"vote%d\" style=\"left: %ddp; top: %ddp; width: 690dp;\"><img id=\"vote-face%d\" src=\"\"/>%s"
-                      "<div class=\"vwho t-lit hide\" id=\"vote-who%d\"></div><div class=\"vname t-white\" id=\"vote-name%d\"></div></div>\n",
-                      k, kColumnsX + 420 + k / 6 * 724, 604 + k % 6 * 40, k, Tag(("vote-tag" + std::to_string(k)).c_str(), k + 1, 46, 0).c_str(), k, k);
+                      "<div class=\"vplate hide\" id=\"vote%d\"><div class=\"hg\" id=\"vote-g%d\"></div><div class=\"hi\" id=\"vote-i%d\"></div><div class=\"hw\" id=\"vote-w%d\"></div>"
+                      "<img class=\"hsh\" id=\"vote-sh%d\" src=\"\"/><img id=\"vote-face%d\" src=\"\"/><div id=\"vote-tag%d\" class=\"tag\"></div><div id=\"vote-who%d\"></div><div id=\"vote-name%d\"></div></div>\n",
+                      k, k, k, k, k, k, k, k, k);
         courses += buf;
     }
     courses += "</div>";
@@ -3448,14 +3453,6 @@ CourseLayout PlaceCourses(bool bt, int players) {
                 SetBox("cban" + n, r.x, c.cupY + 46, r.w, 36);
             }
         }
-        // The vote rows: 38 high at 16:9; a taller row's picture, tag and name in its middle, the name bigger.
-        for (uint32_t k = 0; k < 12; ++k) {
-            const int in = c.voteH - 4, face = c.voteH == 38 ? 34 : in - 2;
-            SetBox("vote-face" + N(k), 6, c.voteH == 38 ? 1 : 1, face, face);
-            SetBox("vote-tag" + N(k), face + 12, (in - 34) / 2);
-            SetBox("vote-name" + N(k), face + 100, 0, c.voteW - 106 - face, in);
-            SetProp("vote-name" + N(k), "line-height", std::to_string(in) + "dp");
-        }
         const front_end_layout::Rect& v = c.previewShown ? c.preview : c.winner;
         SetBox("prev", v.x, v.y, v.w, v.h);
         SetBox("pvimg", 0, 0, v.w - 6, v.h - 6);
@@ -4807,45 +4804,33 @@ void DrawCourses(uint32_t joined) {
         // (Each player's row keeps its place, by player number; which element it is goes by the votes' order.)
         const uint32_t p = order[k];
         const front_end_layout::Rect row = front_end_layout::VoteRect(layout.c, std::popcount(joined & ((1u << p) - 1u)));
-        SetBox("vote" + N(k), row.x, row.y, row.w, row.h);
-        const int32_t v = front_end::VoteOf(p);
-        const bool lit = chosen(p);
-        SetClasses("vote" + N(k), (v < 0 ? std::string("vrow glass") : lit ? std::string("vrow gold") : "vrow pl lit p" + N(p + 1)) + far(p));
-        if (Rml::Element* row = Find("vote" + N(k))) {
-            if (lit) row->SetProperty("decorator", goldShine);
-            else if (row->GetLocalProperty("decorator") != nullptr) row->RemoveProperty("decorator");
-        }
-        if (Rml::Element* nameEl = Find("vote-name" + N(k))) {
+        const std::string kn = N(k);
+        SetBox("vote" + kn, row.x, row.y, row.w, row.h);
+        const bool voted = front_end::VoteOf(p) >= 0, lit = chosen(p), away = *far(p) != 0;
+        SetClasses("vote" + kn, std::string(!voted ? "vplate wait" : lit ? "vplate gold" : "vplate") + far(p));
+        // (Its base, frame and face are 239, 235 and 230 wide and 41 high; who is at home has a face 1.2 times the others'. The lit frame a
+        // little wider than theirs on a low plate, to be seen from a sofa.)
+        const int h = row.h, rim = lit ? 1 : std::max(h * 2 / 41, 2), edge = std::max(h * 9 / 82, lit ? 7 : rim + 3), face = away ? h * 35 / 41 : h * 42 / 41, mid = h / 2;
+        SetBox("vote-g" + kn, rim, rim, row.w - 2 * rim, h - 2 * rim);
+        SetBox("vote-i" + kn, edge, edge, row.w - 2 * edge, h - 2 * edge);
+        SetBox("vote-w" + kn, edge, edge, row.w - 2 * edge, mid - edge);
+        if (lit) SetProp("vote-g" + kn, "decorator", goldShine);
+        SetBox("vote-face" + kn, 4 + (h - face) / 2, (h - face) / 2 - 1, face, face);
+        SetBox("vote-sh" + kn, 7 + (h - face) / 2, (h - face) / 2 + 2, face, face);
+        SetSrc("vote-face" + kn, FaceSrc(p));
+        SetSrc("vote-sh" + kn, FaceSrc(p));
+        players::SeatTag("vote-tag" + kn, static_cast<int>(p), h + 52, mid);
+        // (Their name tag between the P tag and the course; a plate too short for both, at 4:3, has the course alone.)
+        const std::string tag = front_end::TagOf(p);
+        const int nameX = h + 104, room = row.w - nameX - 12, whoW = bt ? 116 : 180, both = room - whoW - 10;
+        const bool who = !tag.empty() && (g_shape.exact || both >= (bt ? 200 : 290));
+        const float size = std::min(50.0f, 42.0f * static_cast<float>(h) / 38.0f);
+        players::Words("vote-who" + kn, nameX, mid, whoW, size * 0.86f, voted ? "vl t-white" : "vl t-dim", who ? tag : "");
+        players::Words("vote-name" + kn, who ? nameX + whoW + 10 : nameX, mid, who ? both : room, size, voted ? "t-vote" : "t-dim", name(static_cast<uint32_t>(at[p]) % picks)); // (dim: where they are, not voted yet)
+        if (Rml::Element* nameEl = Find("vote-name" + kn)) {
             if (decided && lit) nameEl->SetProperty("color", decidedColour);
             else if (nameEl->GetLocalProperty("color") != nullptr) nameEl->RemoveProperty("color");
         }
-        SetSrc("vote-face" + N(k), FaceSrc(p));
-        SetClasses("vote-tag" + N(k), "tag p" + N(p + 1));
-        SetText("vote-tag" + N(k), "P" + N(p + 1));
-        // (Their name tag between the P tag and the course; without one the course starts there, as before.)
-        const std::string tag = front_end::TagOf(p);
-        // Other shapes: the same by the row's own width. A row too short for both (4:3) has the course alone.
-        const int32_t where = at[p];
-        const int nameX = g_shape.exact ? 134 : row.h - 6 + 100, room = g_shape.exact ? (bt ? 340 : 550) : row.w - nameX - 6;
-        const int whoW = bt ? 116 : 170, both = g_shape.exact ? room - (bt ? 124 : 180) : room - whoW - 8;
-        const bool swap = !g_shape.exact && both < (bt ? 200 : 290);
-        const bool who = !tag.empty() && !swap;
-        SetClass("vote-who" + N(k), "hide", !who);
-        const float nameSize = g_shape.exact ? 42.0f : std::min(52.0f, 42.0f * static_cast<float>(row.h) / 40.0f);
-        if (who) {
-            if (!g_shape.exact) {
-                SetBox("vote-who" + N(k), nameX, 0, whoW + 2, row.h - 4);
-                SetProp("vote-who" + N(k), "line-height", std::to_string(row.h - 4) + "dp");
-            }
-            SetText("vote-who" + N(k), tag);
-            FitText("vote-who" + N(k), whoW, 36.0f);
-        }
-        const int left = !who ? nameX : g_shape.exact ? (bt ? 256 : 312) : nameX + whoW + 8, wide = who ? (g_shape.exact ? (bt ? 216 : 370) : both) : room;
-        SetProp("vote-name" + N(k), "left", std::to_string(left) + "dp");
-        SetProp("vote-name" + N(k), "width", std::to_string(wide) + "dp");
-        SetText("vote-name" + N(k), name(static_cast<uint32_t>(where) % picks)); // (dim: where they are, not voted yet)
-        SetClasses("vote-name" + N(k), v >= 0 ? (lit ? "vname t-lit" : "vname t-white") : "vname t-dim");
-        FitText("vote-name" + N(k), g_shape.exact && tag.empty() ? 10000 : wide, nameSize);
     }
     // 2 to 4 players: a card a player in place of the list and its one preview (doc 119).
     // 32:9: a panel a player, half each side in port order, as on Characters & Vehicles: the course they are on, OK! once
@@ -4860,11 +4845,7 @@ void DrawCourses(uint32_t joined) {
         }
         const uint32_t i = static_cast<uint32_t>(at[p]) % picks;
         const bool voted = front_end::VoteOf(p) >= 0, lit = chosen(p);
-        SetClasses("own" + id, "own pl p" + N(p + 1) + (lit ? " gold" : voted ? " lit" : "") + far(p));
-        if (Rml::Element* panel = Find("own" + id)) {
-            if (lit) panel->SetProperty("decorator", goldShine);
-            else if (panel->GetLocalProperty("decorator") != nullptr) panel->RemoveProperty("decorator");
-        }
+        SetClasses("own" + id, "own p" + N(p + 1) + (voted ? " voted" : "") + (lit ? " gold" : "") + far(p));
         Rml::Element* tag = Find("ownt" + id);
         if (tag != nullptr && tag->GetInnerRML() != "P" + N(p + 1)) {
             tag->SetInnerRML("P" + N(p + 1));
@@ -4875,7 +4856,7 @@ void DrawCourses(uint32_t joined) {
         if (cards) {
             const front_end_layout::Rect c = front_end_layout::VoteCardRect(g_shape, layout.c, bt, players, static_cast<int>(k));
             const front_end_layout::VoteCard at2 = front_end_layout::VoteCardFor(c.w - 4, c.h - 4);
-            SetClasses("own" + id, "own vcard pl p" + N(p + 1) + (lit ? " gold" : voted ? " lit" : "") + far(p));
+            SetClasses("own" + id, "own vcard p" + N(p + 1) + (voted ? " voted" : "") + (lit ? " gold" : "") + far(p));
             SetAttr("ownv" + id, "rect", CoverRect(bt, i, at2.picture.w - 6, at2.picture.h - 6));
             SetProp("ownv" + id, "opacity", *far(p) != 0 ? "0.627" : "1"); // (its own: a child's opacity replaces its card's)
             SetClasses("ownw" + id, "owho t-white");
@@ -4884,7 +4865,7 @@ void DrawCourses(uint32_t joined) {
             SetClass("ownk" + id, "hide", !voted);
             SetText("ownk" + id, "Voted");
             FitText("ownk" + id, at2.voted.w, at2.beside ? 40.0f : 36.0f);
-            SetClasses("ownn" + id, voted ? "on t-lit" : "on t-white");
+            SetClasses("ownn" + id, voted ? "on t-vote" : "on t-white");
             SetText("ownn" + id, name(i));
             FitText("ownn" + id, at2.name.w, 50.0f);
             ++p;
@@ -4892,7 +4873,7 @@ void DrawCourses(uint32_t joined) {
         }
         const front_end_layout::Rect r = front_end_layout::OwnRect(layout.c, players, static_cast<int>(k));
         SetClasses("ownw" + id, "owho t-lit");
-        SetClasses("ownn" + id, "on t-white");
+        SetClasses("ownn" + id, voted ? "on t-vote" : "on t-white");
         SetText("ownk" + id, "OK!");
         SetProp("ownk" + id, "font-size", "45.3dp");
         SetAttr("ownv" + id, "rect", CoverRect(bt, i, r.w - 4, r.h - 4 - 122));

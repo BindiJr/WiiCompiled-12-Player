@@ -534,6 +534,15 @@ along the two bands by their own curve pictures (`Space`, `kCurveTop` ...).
 **The plates** are Nintendo's members' page (`common_w100_earth_mii_point_wifi`, twelve, left and right in turn): face, name, the VR in orange
 with its yellow "VR", the gold frame on those at home. Ours: the P-number beside the name, and "Guest".
 
+**The votes** (every vote page, linked or not) are the game's vote plate (`common_w058_vote`, `.vplate`): left and right in turn, grey,
+the course in pale yellow (`KartVote`), the roulette's light the gold frame alone, a face 1.2 times as big for who is at home. Ours: the
+P-number and name (Nintendo's plate has neither: a face and the course), a dim plate until they vote, plates as tall as the players
+leave room for, and the cards of 2 to 4 players in the same grey.
+
+**Numbers.** Nintendo's players' page and the tag over a kart online have each player's Mii and name (message 9501) and no number, two at
+one console too; someone without a VR has "Guest" (9703) there. Read in the code, not seen running; its results page not looked at.
+Ours numbers both homes 1 to 12 so far.
+
 Open: on an ultrawide window the game's own main menu has a 16:9 backdrop with black at both sides.
 
 After 3 minutes without an answer Nintendo's pages give up (10,800 frames, `SELECTStageMgr::AfterControlUpdate`).

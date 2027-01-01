@@ -389,7 +389,7 @@ struct Style {
     const char* family;
     Rml::Colourb top, bottom, outline;
 };
-const std::array<Style, 14> kStyles{{
+const std::array<Style, 15> kStyles{{
     {"kartlit", {255, 255, 246}, {250, 214, 120}, {58, 38, 8}},     // a lit button: cream to gold, brown outline
     {"kartdim", {168, 158, 138}, {138, 128, 108}, {28, 24, 16}},    // an unlit one
     {"kartwhite", {255, 255, 255}, {236, 236, 236}, {16, 16, 16}},  // names, tags, the band's message
@@ -403,6 +403,7 @@ const std::array<Style, 14> kStyles{{
     {"kartblue", {106, 192, 255}, {96, 172, 248}, {8, 22, 44}},    // its "Blue Team" (measured)
     {"kartvr", {255, 180, 0}, {255, 180, 0}, {0, 0, 0}},           // the VR on its members' page (common_w100_earth_mii_point_wifi: point_2)
     {"kartvrunit", {255, 250, 0}, {255, 250, 0}, {0, 0, 0}},       // and its "VR" (pts_2)
+    {"kartvote", {255, 255, 100}, {255, 255, 100}, {0, 0, 0}},       // a vote's course (common_w058_vote: course_name)
     {"kartlight", {255, 255, 246}, {255, 255, 246}, {0, 0, 0, 0}}  // a light on the words: their fill alone, no outline
 }};
 int StyleOf(const Rml::String& family) {
