@@ -23,6 +23,7 @@
 #include "music_log.h"
 #include "podium_stand.h"
 #include "race_link_plan.h"
+#include "vr.h"
 #include "race_link_address.h"
 #include "runtime_config.h"
 #include "runtime_log.h"

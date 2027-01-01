@@ -123,6 +123,13 @@ struct AddressView {
     std::vector<Known> known;
 };
 AddressView AddressNow();
+// Online's globe, while the other game isn't ready, and the page of everyone in both (menu_front_end_link.part.h).
+struct GlobeView {
+    bool online = false;
+    bool calling = false; // this game called the other, and it isn't there yet
+};
+GlobeView GlobeNow();
+int HomesVr(uint32_t port); // -1: a guest
 bool PlayersShown();
 void SetPlayersColumns(uint32_t columns); // (the page's, at this window's shape)
 std::string PlayerNameOf(const std::string& id);

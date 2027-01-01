@@ -226,7 +226,7 @@ std::function<void()> g_feNext; // the page change waiting for the OK animation 
 // The lobby's rows, top to bottom.
 enum : uint32_t { kRowMode, kRowClass, kRowCpu, kRowItems, kRowCourses, kRowRaces, kRowTwist, kRowScreens, kRowStart, kRows };
 // The pages (g_fe.screen).
-enum : uint32_t { kScreenLobby, kScreenChars, kScreenCourses, kScreenTeams, kScreenTvs, kScreenTwist, kScreenStandings, kScreenCupOver, kScreenSudden, kScreenAddress = 10 /* (9: the page's Rules) */ };
+enum : uint32_t { kScreenLobby, kScreenChars, kScreenCourses, kScreenTeams, kScreenTvs, kScreenTwist, kScreenStandings, kScreenCupOver, kScreenSudden, kScreenAddress = 10 /* (9: the page's Rules) */, kScreenGlobe, kScreenHomes };
 constexpr uint32_t kSectionMainMenu = 0x41; // (title_hand_off.cpp)
 // A player's steps on Characters & Vehicles.
 enum : uint32_t { kStageCharacter, kStageVehicle, kStageDrift, kStageDone };
@@ -750,6 +750,7 @@ uint32_t FewestHere();             // the players it takes here: 2, or 1 with an
 void ReloadExtraKarts();
 uint32_t g_linkRules = 0; // frames left of "game 1 sets the rules"
 void LinkTakeBack();
+void HomesStep(bool waiting); // the players of both games, before the twist and Courses
 std::string LinkSays();
 void LinkIdsToo(std::vector<uint32_t>& ids);
 #include "menu_front_end_lead.part.h"
@@ -2039,6 +2040,11 @@ void TakeClicks(bool waiting) {
                 ToMainMenu(0);
                 break;
             }
+            if (g_fe.screen == kScreenHomes) {
+                LinkTakeBack();
+                break;
+            }
+            if (g_fe.screen == kScreenGlobe) break; // (LinkWaiting's, above)
             if (g_fe.screen == 0 && !g_fe.rulesOpen && !PlayersOpen() && g_fe.joined == 0) {
                 ToMainMenu(0);
                 break;
@@ -2938,6 +2944,8 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 if ((g_fe.joined >> p & 1u) != 0) PlayersPress(p, now); // (as it closes, the rest of this frame's are dropped: PageChanging)
             } else if (g_fe.screen == kScreenAddress) {
                 AddressPress(p, now);
+            } else if (g_fe.screen == kScreenGlobe || g_fe.screen == kScreenHomes) {
+                if (g_fe.screen == kScreenHomes && (now & PAD_BUTTON_B) != 0 && Leads(p)) LinkTakeBack();
             } else if (g_fe.screen == 0) {
                 press |= LobbyPress(p, now);
             } else if ((g_fe.joined >> p & 1u) != 0 || (CupScreen() && Leads(p))) { // (the leader, sitting out sudden death)
@@ -3075,6 +3083,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         }
         if (CupScreen() && !waiting && !PageChanging() && !LinkWaiting()) CupPagesStep();
         else if (CupScreen() && (waiting || LinkWaiting())) --g_fe.screenFrames; // (a controller gone: the page's time stands still)
+        HomesStep(waiting);
         // A new page: presses wait while the old page goes out and the new one comes in.
         // (A row at a time, page_change.h: Join and Rules change the same way, and it takes the original's time.)
         static const bool s_rows = EnvU("MKW_FRONT_END_PAGE_ROWS", 1) != 0;
@@ -3260,6 +3269,8 @@ void ChangeSectionTo(CpuContext* ctx, uint32_t section) { ChangeSection(ctx, sec
 void HideGamePagesNow() { HideGamePages(); }
 void AskAddressOnArrival() { g_address.wanted = true; }
 std::string LinkHint() { return ::LinkHint(); }
+GlobeView GlobeNow() { return {RaceLinkOn(), RaceLinkSide() == 1 && !RaceLinkThere()}; }
+int HomesVr(uint32_t port) { return g_linkVr[port % PAD_MAX_CONTROLLERS]; }
 AddressView AddressNow() {
     AddressView v{g_address.text, g_address.says, g_address.focus, {}};
     for (const auto& k : g_address.known) v.known.push_back({k.address, k.names});

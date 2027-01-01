@@ -775,7 +775,7 @@ void CarryOnWithout(uint32_t seat) {
     } else if (JoinedCount() < FewestHere()) {
         if (g_fe.screen == kScreenLobby) g_feNext = nullptr, g_fe.nextIn = 0; // (Go was on its way)
         else if (g_fe.screen != kScreenCupOver && g_fe.screen != kScreenStandings) ToJoinAgain(); // (those two: NextRace)
-    } else if (TeamEmpty() && (g_fe.screen == kScreenCourses || g_fe.screen == kScreenTwist)) {
+    } else if (TeamEmpty() && (g_fe.screen == kScreenCourses || g_fe.screen == kScreenTwist || g_fe.screen == kScreenHomes)) {
         g_fe.startWanted = false;
         ToTeams();
     } else if (TeamEmpty() && g_fe.screen == kScreenTeams) {

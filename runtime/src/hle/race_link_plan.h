@@ -9,6 +9,7 @@ struct RaceLinkSeat {
     uint8_t card = 0, slot = 0, drift = 0, team = 0; // the menus' (FrontEnd in menu_front_end.part.h)
     std::array<char, 32> name{};                     // the name tag, UTF-8, "" none
     uint32_t id = 0;                                 // who they are in that game's night (cup_score.h): the same one race to race
+    int32_t vr = -1;                                 // (the races' or the battles', by the mode); -1 a guest
 };
 struct RaceLinkRules {
     uint32_t mode = 0, cls = 0, cpu = 0, items = 0, course = 0, twist = 0, races = 0;

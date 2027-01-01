@@ -160,6 +160,7 @@ void Clicked(int kind, uint32_t index);
 } // namespace front_end
 void* GuestToHostPtr(uint32_t addr, size_t len); // hle/gx: an EFB copy's destination as aurora keys it
 
+#include "front_end_globe.h"
 #include "front_end_movie.h"
 #include "player_stats_reader.h"
 #include "players_page.h"
@@ -264,10 +265,22 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .tag { width: 78dp; height: 34dp; border-radius: 6dp; border: 2dp #141414; text-align: center; font-size: 36dp; line-height: 30dp; }
 .arrow { decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl); }
 .arrow.right { decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl flip-horizontal); }
-#lobby, #chars, #courses, #panels, #twist, #ctable, #address { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; display: none; }
-#page.on-lobby #lobby, #page.on-chars #chars, #page.on-courses #courses, #page.on-teams #panels, #page.on-tvs #panels, #page.on-twist #twist, #page.on-ctable #ctable, #page.on-address #address { display: block; }
+#lobby, #chars, #courses, #panels, #twist, #ctable, #address, #globe, #homes { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; display: none; }
+#page.on-lobby #lobby, #page.on-chars #chars, #page.on-courses #courses, #page.on-teams #panels, #page.on-tvs #panels, #page.on-twist #twist, #page.on-ctable #ctable, #page.on-address #address, #page.on-globe #globe, #page.on-homes #homes { display: block; }
 /* (The page going out, doc 108 fix 2: shown while it slides away.) */
-#page.out-lobby #lobby, #page.out-chars #chars, #page.out-courses #courses, #page.out-panels #panels, #page.out-twist #twist, #page.out-ctable #ctable, #page.out-address #address { display: block; }
+#page.out-lobby #lobby, #page.out-chars #chars, #page.out-courses #courses, #page.out-panels #panels, #page.out-twist #twist, #page.out-ctable #ctable, #page.out-address #address, #page.out-globe #globe, #page.out-homes #homes { display: block; }
+/* Online's wait and its players (DrawGlobe, DrawHomes): the game's globe in its space, its white message window, and a plate a
+   player, their colour down its left edge. */
+#space { top: 0dp; height: 1080dp; }
+#spbg { top: 80dp; height: 912dp; left: 0dp; }
+#spearth { top: 143dp; width: 792dp; height: 792dp; }
+#spdim { background-color: #00000078; }
+#gwin { left: 519dp; top: 391dp; width: 882dp; height: 272dp; border-radius: 26dp; border: 9dp #465aaa; background-color: #fcfcff; }
+#gwin .gl { left: 0dp; top: 52dp; width: 864dp; text-align: center; font-family: "KartTitle"; font-size: 75.6dp; line-height: 80dp; }
+#gwin .gd { top: 176dp; width: 24dp; height: 24dp; border-radius: 12dp; background-color: #cdd4eb; }
+#gwin .gd.on { background-color: #5a82e6; }
+.hplate { border: 4dp #e1be28; background-color: #000000a8; }
+.hplate .hs { left: 0dp; top: 0dp; bottom: 0dp; width: 20dp; }
 /* Teams and Screens (front-end-2, the user's mockups): two panels, Red / Blue or Screen 1 / 2, each player's box in
    theirs (its plate in the player's colour, lit once picked; the character or the controller; the tag; A until picked). */
 .pnl { top: 178dp; width: 850dp; height: 484dp; background-color: #0000006e; border: 2dp #6e6e6e; }
@@ -959,6 +972,8 @@ std::string Markup(); // (below: the Players screen)
 }
 using front_end_layout::kTableSquares;
 std::string AddressRml(); // below
+std::string GlobeRml();
+std::string HomesRml();
 std::string PageRml() {
     front_end::g_join = {}; // (the page is written as at 16:9; PlaceJoin moves it)
     std::string css = kStyle;
@@ -1305,9 +1320,9 @@ std::string PageRml() {
         bandFade += buf;
     }
     return "<rml><head><style>" + css +
-           "</style></head><body><div id=\"page\" class=\"on-lobby" + std::string(Slant() ? " slant" : "") + "\"><div id=\"title\"></div>"
+           "</style></head><body><div id=\"page\" class=\"on-lobby" + std::string(Slant() ? " slant" : "") + "\"><div id=\"space\" class=\"hide\"><img id=\"spbg\" src=\"\"/><img id=\"spearth\" src=\"globe://earth\"/></div><div id=\"title\"></div>"
            "<div id=\"lobby\">" + lobby + "</div><div id=\"chars\">" + chars + "</div><div id=\"courses\">" + courses +
-           "</div><div id=\"panels\">" + panels + "</div><div id=\"twist\">" + twist + "</div><div id=\"ctable\">" + table + "</div><div id=\"address\">" + AddressRml() + "</div><div id=\"bandbg\" class=\"hide\">" + bandFade + "<div class=\"r\"></div><div class=\"e\"></div></div><div id=\"band\"></div>"
+           "</div><div id=\"panels\">" + panels + "</div><div id=\"twist\">" + twist + "</div><div id=\"ctable\">" + table + "</div><div id=\"address\">" + AddressRml() + "</div><div id=\"globe\">" + GlobeRml() + "</div><div id=\"homes\">" + HomesRml() + "</div><div id=\"bandbg\" class=\"hide\">" + bandFade + "<div class=\"r\"></div><div class=\"e\"></div></div><div id=\"band\"></div>"
            // The game's Back button (its menus' bottom left): the arrow, the red B (the button pictures' font) and Back,
            // in the title's grey, on the white plate. A click is a B press (menu_front_end.part.h).
            "<div id=\"back-shadow\"></div><div id=\"back\"><div class=\"inner\"></div><div class=\"arrow-glyph\">&#x2190;</div>"
@@ -3740,6 +3755,69 @@ void DrawAddress() {
     FitBand(w + 60);
 }
 
+// Online's space and globe, behind both of its pages: it comes and goes with them, the globe itself never slides.
+constexpr int kCurveTop = 540, kCurveBottom = 378, kCurveColumn = 2130; // (front_end_globe.h Space, at 16:9)
+void DrawSpace(uint32_t screen) {
+    static std::array<float, 2> s_shown{}, s_at{};
+    float& shown = s_shown[g_tv];
+    const bool on = screen >= 11;
+    const float now = NowFrames(), step = std::clamp((now - s_at[g_tv]) / 16.0f, 0.0f, 1.0f);
+    s_at[g_tv] = now;
+    shown = std::clamp(shown + (on ? step : -step), 0.0f, 1.0f);
+    SetClass("space", "hide", shown <= 0);
+    if (shown <= 0) return;
+    const int w = g_shape.width, left = 960 - w / 2;
+    SetBox("space", left, 0, w, 1080);
+    SetBox("spbg", 0, front_end_globe::kSpaceY, w, front_end_globe::kSpaceH);
+    SetSrc("spbg", front_end_globe::Space(w, kCurveTop * w / 1920, kCurveBottom * w / 1920, kCurveColumn * w / 1920));
+    SetProp("spearth", "left", std::to_string(w / 2 - 396) + "dp");
+    SetProp("space", "opacity", std::to_string(shown));
+}
+std::string GlobeRml() {
+    std::string out = "<div id=\"gwin\"><div class=\"gl\" id=\"gtext\"></div>";
+    for (int k = 0; k < 5; ++k) out += "<div class=\"gd\" id=\"gd" + std::to_string(k) + "\" style=\"left: " + std::to_string(348 + k * 36) + "dp;\"></div>";
+    return out + "</div>";
+}
+void DrawGlobe() {
+    PlaceFrame(front_end_layout::CupFor(g_shape).w + 60);
+    SetText("title", "Online");
+    SetText("gtext", front_end::GlobeNow().calling ? "Joining a friend..." : "Waiting for friends...");
+    const int lit = static_cast<int>(NowFrames() / 20.0f) % 6; // (one more each third of a second, then none)
+    for (int k = 0; k < 5; ++k) SetClass("gd" + std::to_string(k), "on", k < lit);
+    SetText("band", "");
+    FitBand(front_end_layout::CupFor(g_shape).w + 60);
+}
+std::string HomesRml() {
+    std::string out;
+    for (uint32_t p = 0; p < 12; ++p) {
+        out += "<div class=\"hplate hide\" id=\"hp" + N(p) + "\"><div class=\"hs\" style=\"background-color: " + Hex(kColours[p], 1, "") + ";\"></div><div class=\"t-white\" id=\"hn" + N(p) +
+               "\"></div><div class=\"t-lit\" id=\"hv" + N(p) + "\" style=\"text-align: right;\"></div></div>";
+    }
+    return out;
+}
+void DrawHomes(uint32_t joined) {
+    const front_end_layout::CupPage at = front_end_layout::CupFor(g_shape);
+    const int count = std::max(std::popcount(joined), 1), rows = (count + 1) / 2, area = 712, top = 170;
+    const int pitch = std::min(area / rows, 176), h = pitch - 16, w = (std::min(at.w, 1800) - 40) / 2, x0 = 960 - w - 20, y0 = top + (area - rows * pitch + 16) / 2;
+    PlaceFrame(at.w + 60);
+    SetText("title", "Players (" + std::to_string(count) + ")");
+    int k = 0;
+    for (uint32_t p = 0; p < 12; ++p) {
+        const bool in = (joined >> p & 1u) != 0;
+        SetClass("hp" + N(p), "hide", !in);
+        if (!in) continue;
+        SetBox("hp" + N(p), x0 + k / rows * (w + 40), y0 + k % rows * pitch, w, h);
+        ++k;
+        const std::string tag = front_end::TagOf(p);
+        const int vr = front_end::HomesVr(p);
+        const float size = h > 110 ? 75.6f : 64.2f, small = h > 110 ? 56.7f : 50.0f;
+        players::Words("hn" + N(p), 48, h / 2 - 4, w - 48 - 300, size, "t-white", tag.empty() ? "P" + std::to_string(p + 1) : tag);
+        players::Words("hv" + N(p), w - 290, h / 2 - 4, 262, small, "t-lit", vr < 0 ? "Guest" : std::to_string(vr) + " VR");
+    }
+    SetText("band", "Your opponents have been chosen!");
+    FitBand(at.w + 60);
+}
+
 void DrawTwist() {
     const front_end_layout::CupPage at = front_end_layout::CupFor(g_shape);
     const cup_score::Night night = front_end::NightNow();
@@ -5209,6 +5287,7 @@ Seen g_seen;
 // The pages in the order they come (lobby, Screens, characters, Teams, the twist, courses), for which way a page slides in.
 int PageOrder(int screen) {
     if (screen == 10) return -1; // (the other PC's address, before Join)
+    if (screen >= 11) return 4; // (the globe and the players, between the picks and the twist)
     static constexpr int kOrder[9] = {0, 2, 6, 3, 1, 5, 4, 7, 8}; // (then the cup's: the standings, the twist before Courses)
     return screen >= 0 && screen < 9 ? kOrder[screen] : screen;
 }
@@ -5232,17 +5311,17 @@ void Watch(uint32_t joined) {
     if (screen != g_seen.screen) {
         // The page change (doc 108 fix 2): the old page slides off one side, then the new one in from the other
         // (forward: out to the left, in from the right; back: the other way). When our page first shows, only the in.
-        static const char* const kScreens[11] = {"lobby", "chars", "courses", "panels", "panels", "twist", "ctable", "ctable", "twist", "lobby", "address"};
+        static const char* const kScreens[13] = {"lobby", "chars", "courses", "panels", "panels", "twist", "ctable", "ctable", "twist", "lobby", "address", "globe", "homes"};
         const float dir = g_seen.screen < 0 || g_seen.screen >= 5 && screen != 0 || PageOrder(screen) > PageOrder(g_seen.screen) ? 1.0f : -1.0f; // (Cup is over to the next cup: on)
         float wait = 0;
-        if (!PageRows() && g_seen.screen >= 0 && std::strcmp(kScreens[g_seen.screen % 11], kScreens[screen % 11]) != 0) {
-            const std::string old = kScreens[g_seen.screen % 11];
+        if (!PageRows() && g_seen.screen >= 0 && std::strcmp(kScreens[g_seen.screen % 13], kScreens[screen % 13]) != 0) {
+            const std::string old = kScreens[g_seen.screen % 13];
             SetClass("page", ("out-" + old).c_str(), true);
             Animate(old, kAnimPageOut, -dir * PageSlide(), 0, "out-" + old);
             wait = kPageOutFrames + kPageGapFrames;
             g_pageChangeAt = now;
         }
-        if (!PageRows()) Animate(kScreens[screen % 11], kAnimPageIn, dir * PageSlide(), wait);
+        if (!PageRows()) Animate(kScreens[screen % 13], kAnimPageIn, dir * PageSlide(), wait);
         g_seen.screen = screen;
         g_seen.focusId.clear();
         for (uint32_t p = 0; p < 12; ++p) {
@@ -5413,6 +5492,7 @@ bool DrawRml(bool active) {
     if (g_doc == nullptr) {
         front_end_art::Register();
         front_end_movie::Register();
+        front_end_globe::Register();
         static bool s_prepared = false; // (the archives of the pages after Join)
         if (!s_prepared) {
             s_prepared = true;
@@ -5446,6 +5526,9 @@ bool DrawRml(bool active) {
     }
     if (front_end::Screen() == 1) front_end_movie::Ahead(); // (Characters: Courses is next)
     front_end_movie::Pump();
+    if (front_end::GlobeNow().online) front_end_globe::Ahead();
+    front_end_globe::Want(front_end::Screen() == 11 || front_end::Screen() == 12);
+    front_end_globe::Pump();
     FeedMouse(context);
     // dp: 1080 to the window's height at every shape, 4:3 the narrowest (doc 113, front_end_layout.h): each page
     // places itself by the window's width. (At 16:9 the scale is the one it always had: settings_scale.h.)
@@ -5490,8 +5573,11 @@ bool DrawRml(bool active) {
         if (PageRows() ? !held && (screen == 5 || screen == 8) : screen != g_seen.screen || screen == 8) SetClass("page", "sudden", screen == 8);
         if (!held) SetClass("page", "on-ctable", screen == 6 || screen == 7);
         if (!held) SetClass("page", "on-address", screen == 10);
+        if (!held) SetClass("page", "on-globe", screen == 11);
+        if (!held) SetClass("page", "on-homes", screen == 12);
+        DrawSpace(screen);
         // (No Back where it does nothing: the twist, the standings and the night's end go on by themselves or by A.)
-        const bool backShown = screen < 5 || screen == 10 || (screen == 7 && !front_end::NightNow().over);
+        const bool backShown = screen < 5 || screen >= 10 || (screen == 7 && !front_end::NightNow().over);
         if (!PageRows() || g_change.phase != PageChange::kOut) { // (it goes and comes between the two pages)
             SetClass("back", "hide", !backShown);
             SetClass("back-shadow", "hide", !backShown);
@@ -5518,6 +5604,10 @@ bool DrawRml(bool active) {
             }
         } else if (screen == 10) {
             DrawAddress();
+        } else if (screen == 11) {
+            DrawGlobe();
+        } else if (screen == 12) {
+            DrawHomes(joined);
         } else if (screen == 5) {
             DrawTwist();
         } else if (screen == 8) {
