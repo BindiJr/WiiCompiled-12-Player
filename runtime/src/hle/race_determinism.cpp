@@ -933,7 +933,7 @@ void RaceLinkBye() noexcept; // race_link_notice.h
 #include "race_link_meeting.h"
 #include "race_link.part.h"
 
-// The half of the 12 screens this game shows when it plays with another (screens.part.h), or -1.
+// The half of the screens this game shows when it plays with another (screens.part.h), or -1.
 int32_t EightViewLinkedHalf() { return Link().on && Link().own && (!Link().agree || Link().together) ? static_cast<int32_t>(Link().side) : -1; }
 // Whether the race stands still in this frame, waiting for the other game: what follows a step (the cameras, what each
 // screen shows) must then not move on either, or the two games' next steps would begin from different cameras.
@@ -942,6 +942,7 @@ bool EightViewLinkOn() { return Link().on; }
 
 bool RaceLinkAgrees() { return Link().on && Link().agree && !Link().absent; }
 uint32_t RaceLinkSide() { return Link().side; }
+bool RaceLinkTogether() { return Link().on && Link().agree && Link().together; }
 bool RaceLinkRefused() { return Link().refused; }
 bool RaceLinkOtherFiles() { return Link().otherFiles; }
 // A camera angle as both games must have it: worked out with this processor's own tangent, whose last bits may differ.
@@ -950,7 +951,8 @@ float RaceLinkSameAngle(float degrees) {
     if (Link().bend) degrees = std::nextafter(degrees, 1000.0f);
     return std::round(degrees * 4096.0f) / 4096.0f;
 }
-bool RaceLinkAgree(const RaceLinkOffer& ours, RaceLinkOffer& theirs) {
+bool RaceLinkTooMany() { return Link().tooMany; }
+bool RaceLinkAgree(RaceLinkOffer& ours, RaceLinkOffer& theirs) {
     RaceLink& l = Link();
     if (l.refused) {
         return false;
@@ -981,6 +983,15 @@ bool RaceLinkAgree(const RaceLinkOffer& ours, RaceLinkOffer& theirs) {
         race_link_files::LogEach();
         return false;
     }
+    // (Both games see the same two offers, so neither starts. Someone goes back to Join and leaves: another offer.)
+    const uint32_t here = l.offer.offer.players, there = l.theirOffer.offer.players;
+    l.tooMany = l.meeting.Heard() && here + there > kRaceLinkAll;
+    if (l.tooMany || (l.meeting.Heard() && (there == 0 || there > kRaceLinkSeats))) {
+        if (l.offerWait % 600 == 1) {
+            RT_LOGF("race-link", "race %u: %u players here and %u there, it takes %u%c", l.meeting.Plan(), here, there, kRaceLinkAll, 10);
+        }
+        return false;
+    }
     if (!l.meeting.Starts()) {
         if (l.offerWait % 600 == 0) {
             RT_LOGF("race-link", "race %u: the other game isn't ready yet%c", l.meeting.Plan(), 10);
@@ -993,11 +1004,14 @@ bool RaceLinkAgree(const RaceLinkOffer& ours, RaceLinkOffer& theirs) {
     l.heardAt = RollClock::now();
     const LinkOffer& first = l.side == 0 ? l.offer : l.theirOffer;
     s_agreed = {true, first.seed1, first.seed2, first.count};
+    ours = l.offer.offer;
     theirs = l.theirOffer.offer;
+    l.first = l.side == 0 ? here : there;
+    l.humans = here + there;
     for (RaceLinkSeat& seat : theirs.seats) {
         seat.name.back() = 0;
     }
-    RT_LOGF("race-link", "race %u: agreed (seeds %08X %08X, counter %u)%c", l.meeting.Plan(), s_agreed.seed1, s_agreed.seed2, s_agreed.count, 10);
+    RT_LOGF("race-link", "race %u: agreed (%u and %u players, seeds %08X %08X, counter %u)%c", l.meeting.Plan(), l.first, l.humans - l.first, s_agreed.seed1, s_agreed.seed2, s_agreed.count, 10);
     l.last = l.offer;
     l.last.word = l.meeting.Start();
     l.lastNeeded = true;

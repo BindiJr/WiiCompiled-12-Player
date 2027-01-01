@@ -39,6 +39,7 @@
 #include <cstdlib>
 #include <cstring>
 
+bool RaceLinkTogether();         // race_link_plan.h: the race to come is with another linked game
 uint32_t EightViewMenuPlayers(); // eight_view_mode.cpp: the main menu's 2-8 Players pick (0 = none)
 uint32_t EightViewPicksPlayers(); // eight_view_picks.cpp: players 1-N with race picks of their own
 
@@ -182,6 +183,12 @@ bool AfterExtraPicks(uint32_t racedata, CpuContext* given) {
     LogRacers(menu, "CPU has a player's character");
     CpuContext* ctx = given != nullptr ? given : TryGetCpuContext();
     if (ctx == nullptr) {
+        return true;
+    }
+    if (RaceLinkTogether()) {
+        // Two linked games: the game's pickers draw at random from the characters this save has unlocked.
+        SwapClashes(ctx, menu, players);
+        LogRacers(menu, "clashes swapped the same way in both games");
         return true;
     }
     if (!mkw::SectionMgr::Get().Section().Valid()) {

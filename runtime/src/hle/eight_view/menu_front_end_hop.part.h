@@ -79,7 +79,10 @@ void SplitsAfterLeaving(uint32_t was) {
     }
     g_fe.tvsFor = now == before ? g_fe.joined : 0u;
 }
-void HopCarriedOn(uint32_t seat) { g_hop.stayed &= ~(1u << seat); } // (gone by Carry on without them)
+void HopCarriedOn(uint32_t seat) { // (gone by Carry on without them)
+    g_hop.stayed &= ~(1u << seat);
+    if (RaceLinkAgrees()) g_hop.votes = false; // (two linked games: everyone after them moves up a seat, so all vote again)
+}
 // Join's leave and join (LobbyPress), `was` in before it.
 void HopLeft(uint32_t port, uint32_t was) {
     if (g_tags[port].name.empty() && g_cup.id[port] != 0) g_guestsLeft.push_back({PadKey(port), g_cup.id[port], g_fe.pageFrames, g_fe.visits});
@@ -115,7 +118,7 @@ void HopJoined(uint32_t port, uint32_t was) {
 // needs, else the race.
 void HopNext(uint32_t from) {
     g_hop.look = false;
-    if (JoinedCount() < 2) return ToJoinAgain();
+    if (JoinedCount() < FewestHere()) return ToJoinAgain();
     const uint32_t stayed = g_hop.stayed & g_fe.joined, fresh = g_fe.joined & ~stayed;
     if (from < 1 && TvsPageShown()) {
         const bool all = g_fe.tvs != g_hop.tvs || g_fe.tvsFor != g_fe.joined;
@@ -162,7 +165,7 @@ void HopVotesBack() {
     g_hop.votes = false;
     if (g_hop.battle != Battle()) return;
     std::string log;
-    const uint32_t from = LinkSeated() && LinkFollows() ? kRaceLinkSeats : 0; // (game 2's people, on the shared page)
+    const uint32_t from = LinkSeated() ? LinkFirst(RaceLinkSide()) : 0; // (game 2's people, on the shared page)
     for (uint32_t h = 0; h + from < PAD_MAX_CONTROLLERS; ++h) {
         const uint32_t p = h + from;
         if ((g_hop.stayed & 1u << h) == 0 || (g_fe.joined >> p & 1u) == 0 || g_hop.vote[h] < 0) continue;

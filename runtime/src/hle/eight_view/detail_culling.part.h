@@ -211,10 +211,10 @@ public:
         if (!EightViewLinkOn()) {
             return;
         }
-        const float cell = (DualDisplay() ? 2.0f : 1.0f) * (832.0f / 456.0f) * static_cast<float>(GridRows()) / static_cast<float>(GridColumns());
         for (uint32_t s = 0; s < count && s < kMaxScreens; ++s) {
             const uint32_t camera = Memory::Read32(cameras + s * 4u);
             if (IsGuestPointer(camera)) {
+                const float cell = (DualDisplay() ? 2.0f : 1.0f) * (832.0f / 456.0f) * static_cast<float>(CellAt(s).rows) * ColumnWidthShare(GridColumn(s));
                 widths_[s].emplace(mkw::GuestRef<float>(camera + 8), Memory::ReadFloat32(camera + 12) * cell);
             }
         }
@@ -421,9 +421,32 @@ extern "C" void ClipInfoMgr_Update_80787774(CpuContext* ctx) {
 REGISTER_NATIVE_WRAPPER_AS(0x80787774, ClipInfoMgr_Update_80787774, "ClipInfoMgr_Update_80787774");
 
 // CameraLink::UpdateAllCameras (USA 0x80596AB8), after every frame's step: the cameras glide after their karts, so while
-// two linked games wait for each other they must wait too.
+// two linked games wait for each other they must wait too. Their TV screens follow that game's players in turn, by the race's
+// own clock: a step run again must find the same camera (it decides which coins may move), and what the director has seen
+// so far isn't taken back with the race.
+namespace {
+void LinkedTvCameras() {
+    const mkw::Raceinfo raceinfo = mkw::Raceinfo::Get();
+    if (!g_state.active || !g_state.assigned || g_tvFirst >= g_state.screens || !raceinfo) return;
+    for (uint32_t tv = g_tvFirst; tv < g_state.screens && tv < kMaxScreens; ++tv) {
+        std::array<uint32_t, kMaxScreens> on{};
+        uint32_t n = 0;
+        for (uint32_t s = 0; s < g_tvFirst; ++s) {
+            if (DisplayOfScreen(s) == DisplayOfScreen(tv)) on[n++] = s;
+        }
+        const mkw::RaceCamera camera = mkw::RaceCameraMgr::Get().Camera(tv);
+        if (n == 0 || !camera) continue;
+        // (Two TV screens side by side: different players.)
+        const int32_t racer = ScreenRacerAt(on[(raceinfo.FrameCounter().Get() / 600u + tv - g_tvFirst) % n]);
+        if (racer >= 0) camera.Racer().Set(static_cast<int8_t>(racer));
+    }
+}
+} // namespace
 extern "C" void CameraLink_UpdateAllCameras_805a1af0(CpuContext* ctx) {
     if (!EightViewLinkStands()) {
+        if (EightViewLinkOn()) {
+            LinkedTvCameras();
+        }
         MKW_GUEST_NEXT(805A1AF0)(ctx);
     }
 }

@@ -49,7 +49,7 @@ void SwapCupIds(uint32_t a, uint32_t b) { std::swap(g_cup.id[a], g_cup.id[b]); }
 // again as the race starts, once the empty places have closed up (until Dec 23, 2026 the pages kept the old numbers).
 void SeatCupPlayers() {
     const std::lock_guard<std::mutex> lock(g_nightMutex);
-    const uint32_t from = LinkFollows() && !LinkSeated() ? 6 : 0; // (game 2 of two: the tables have the race's numbers, 7-12)
+    const uint32_t from = LinkFollows() && !LinkSeated() ? LinkFirst(1) : 0; // (game 2 of two: the tables have the race's numbers)
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
         g_cup.id[p] = (g_fe.joined >> p & 1u) != 0 ? g_night.Enter(g_cup.id[p], LinkedSeatElsewhere(p) ? std::string() : g_tags[p].name, (p + from) % PAD_MAX_CONTROLLERS, g_fe.card[p]) : 0u;
     }
@@ -235,7 +235,7 @@ void ToJoinAgain() {
 }
 // Teams with no CPUs to fill a side: nobody on one of them (its last player has gone).
 bool TeamEmpty() {
-    if (!TeamsMode() || !CpusOff()) return false;
+    if (!TeamsMode() || !CpusOff() || (RaceLinkAgrees() && !LinkSeated())) return false;
     uint32_t on[2] = {};
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) on[g_fe.team[p] % 2] += g_fe.joined >> p & 1u;
     return on[0] == 0 || on[1] == 0;
@@ -250,7 +250,7 @@ void TwistOrCourse() {
 }
 void NextRace() {
     // (Someone gone from the standings or Cup is over: too few to race, or a team with nobody.)
-    if (JoinedCount() < 2) return ToJoinAgain();
+    if (JoinedCount() < FewestHere()) return ToJoinAgain();
     if (TeamEmpty()) return ToTeams();
     if (LinkFollows()) { // (the cup and its twist are game 1's: LinkReady)
         g_fe.startWanted = g_linkFollowed = true;
@@ -748,7 +748,8 @@ void SuddenLeave(uint32_t seat) { // (they have left before it: with one leader 
 void SplitsAfterLeaving(uint32_t was); // menu_front_end_hop.part.h, as the next
 void HopCarriedOn(uint32_t seat);
 void CarryOnWithout(uint32_t seat) {
-    if (LinkSeated()) LinkPagesLeave(), seat %= kRaceLinkSeats; // (the race takes six from here)
+    const bool meetAgain = LinkSeated(); // (two linked games: the others are told, and they meet again without them)
+    if (meetAgain) seat -= LinkFirst(RaceLinkSide()), LinkPagesLeave();
     const uint32_t bit = 1u << seat, was = g_fe.joined;
     {
         const std::lock_guard<std::mutex> lock(g_nightMutex);
@@ -769,7 +770,9 @@ void CarryOnWithout(uint32_t seat) {
     if (tvs && g_fe.tvsFor == 0 && g_fe.screen == kScreenTvs) EvenTvs(), g_fe.ready = 0;
     HopCarriedOn(seat);
     RT_LOGF("eight-view", "front end: player %u has left (%u in)%c", seat + 1, JoinedCount(), 10);
-    if (JoinedCount() < 2) {
+    if (meetAgain && JoinedCount() != 0) {
+        g_fe.startWanted = g_linkFollowed = true;
+    } else if (JoinedCount() < FewestHere()) {
         if (g_fe.screen == kScreenLobby) g_feNext = nullptr, g_fe.nextIn = 0; // (Go was on its way)
         else if (g_fe.screen != kScreenCupOver && g_fe.screen != kScreenStandings) ToJoinAgain(); // (those two: NextRace)
     } else if (TeamEmpty() && (g_fe.screen == kScreenCourses || g_fe.screen == kScreenTwist)) {

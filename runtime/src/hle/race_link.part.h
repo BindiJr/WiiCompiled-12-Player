@@ -2,10 +2,10 @@
 // MKW_ROLLBACK_LINK is set: side=<0|1>,port=<ours>,peer=<theirs>[,own=1][,delay=<steps>][,guess=<steps>][,lag=<ms>]
 // [,host=<the other PC's address; none: on this PC>][,jitter=<ms>][,loss=<percent>][,slow=0][,agree=1][,back=1]
 // [,part=<step>][,bend=1][,trace=<file>]. part: from that step on this game's race is another one (the test of LinkPart);
-// bend: this game's camera angles are off by the last bit, as another processor's could be. agree=1: each game has its own six
+// bend: this game's camera angles are off by the last bit, as another processor's could be. agree=1: each game has its own
 // players in the menus, and the race begins from what both agreed on (race_link_plan.h).
 //
-// Both games run the whole race; each drives half of the racers and sends their inputs. An input counts <delay> steps
+// Both games run the whole race; each drives its own players' racers and sends their inputs (CPUs drive the same in both). An input counts <delay> steps
 // after it was pressed, so with a fast enough connection it is there in time. Where it is not, the step runs with a guess
 // (that racer goes on holding what it held), at most <guess> steps past what is known; past that the game waits. When the
 // true input comes and is another, the race goes back to that step and runs again (race_rollback.part.h).
@@ -64,7 +64,8 @@ struct RaceLink {
     std::FILE* trace = nullptr;
 
     // before a race (agree=1)
-    bool agree = false, refused = false, otherFiles = false, testBack = false, testLeave = false;
+    uint32_t first = 6, humans = 12; // game 1's players are racers 1 to `first`, game 2's from there to `humans`
+    bool agree = false, tooMany = false, refused = false, otherFiles = false, testBack = false, testLeave = false;
     RaceLinkMeeting meeting;                      // about the race to come
     LinkOffer offer, theirOffer, last;            // ours and theirs for it; our last word about the race before
     bool lastNeeded = false;                      // the other game isn't in that race yet
@@ -122,7 +123,9 @@ struct RaceLink {
     std::array<uint32_t, 33> depth{};
     std::vector<int64_t> wholeUs;
 
-    bool Ours(uint32_t racer) const { return (racer >= mkw::kRacerCount / 2) == (side == 1); }
+    bool Of(uint32_t game, uint32_t racer) const { return racer < humans && (racer >= first) == (game == 1); }
+    bool Ours(uint32_t racer) const { return Of(side, racer); }
+    bool Theirs(uint32_t racer) const { return Of(1 - side, racer); }
 };
 
 bool s_linkOpen = false;
@@ -353,7 +356,7 @@ void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
     StepInputs last{};
     for (uint32_t s = h.from; s < h.from + h.count; ++s) {
         for (uint32_t i = 0; i < mkw::kRacerCount; ++i) {
-            if (l.Ours(i)) {
+            if (!l.Theirs(i)) {
                 continue;
             }
             if (at + 3 > size) {
@@ -375,7 +378,7 @@ void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
                 l.inputs.resize(s + 1);
             }
             for (uint32_t i = 0; i < mkw::kRacerCount; ++i) {
-                if (!l.Ours(i)) {
+                if (l.Theirs(i)) {
                     l.inputs[s][i] = last[i];
                 }
             }
@@ -438,7 +441,7 @@ void LinkAlone(RaceLink& l, CpuContext* ctx, const char* why) {
     }
     uint32_t theirs = 0;
     for (uint32_t i = 0; i < mkw::kRacerCount; ++i) {
-        theirs |= l.Ours(i) ? 0u : 1u << i;
+        theirs |= l.Theirs(i) ? 1u << i : 0u;
     }
     EightViewCpuTakes(ctx, theirs);
 }
@@ -536,7 +539,7 @@ StepInputs LinkInputs(const RaceLink& l, uint32_t s) {
     StepInputs in = l.inputs[s];
     if (s >= l.theirs) {
         for (uint32_t i = 0; i < mkw::kRacerCount; ++i) {
-            if (!l.Ours(i)) {
+            if (l.Theirs(i)) {
                 in[i] = l.theirs != 0 ? l.inputs[l.theirs - 1][i] : RacerInput{};
                 in[i][mkw::input::RaceInputState(0x80000000u).Trick().Address() - mkw::input::RaceInputState(0x80000000u).Data()] = 0;
             }

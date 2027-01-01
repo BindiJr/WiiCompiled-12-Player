@@ -104,6 +104,7 @@ uint32_t CarryOnPort();
 std::string LinkSays();  // two linked games: what the band says instead, or empty
 bool SeatElsewhere(uint32_t port); // (this player is at the other one)
 bool LinkFollows();      // and this is game 2: game 1's leader guides the night
+uint32_t LinkFrom();     // and its players' numbers start after this many
 uint32_t JoinEnds(); // Join's fourth button: 0 none, 1 End cup, 2 End the night
 AskView AskNow();
 bool PicksKept();         // (from Join between races: whoever stayed is done, their B changes it)
@@ -4296,7 +4297,7 @@ void DrawTable(bool over) {
             if (canWin == 1) band += ": " + RowName(table[0], night.Find(table[0]->id), table[0]->here) + " can't be caught.";
             else band += ": the top " + std::to_string(canWin) + " can still win.";
         }
-        SetText("band", band + (band.empty() ? "" : band.back() == '.' ? "  " : ".  ") + "P" + N(front_end::PickerPort() + (front_end::LinkFollows() ? 7 : 1)) + "'s B: join or leave.");
+        SetText("band", band + (band.empty() ? "" : band.back() == '.' ? "  " : ".  ") + "P" + N(front_end::PickerPort() + front_end::LinkFrom() + 1) + "'s B: join or leave.");
         FitBand(at.w + 60, 1180); // (on the dark band)
         return;
     }

@@ -115,8 +115,8 @@ float SurfaceAspectNow() {
 // (mirror.cpp is_split_source, window.cpp get_present_aspect_ratio). Kept for a race once it has started.
 extern "C" bool EightPlayerSettingTwoScreenPreview(); // settings_page_players.cpp
 } // namespace
-// Two linked games with own=1 (doc 130): which half of the 12 screens this game shows, draws and plays the sound of (0 the
-// first six players, 1 the rest), or -1. Both games run all 12 screens' cameras and culling, so the race is the same in both.
+// Two linked games with own=1 (doc 130): which half of the screens this game shows, draws and plays the sound of (0 game
+// 1's players, 1 game 2's: two TVs of one race), or -1. Both games run all the screens' cameras and culling, so the race is the same in both.
 int32_t EightViewLinkedHalf(); // race_determinism.cpp
 bool EightViewLinkOn();        // the same: two linked games
 float RaceLinkSameAngle(float degrees); // the same: a camera angle both can agree on
@@ -973,6 +973,7 @@ void Activate() {
         g_state = state;
         raceScenario.ScreenCount().Set(static_cast<uint8_t>(state.screens));
     }
+    AuroraSetShownCanvasHalf(EightViewLinkedHalf());
     if (DualDisplay() && g_split.uneven) {
         AuroraSetDualCanvas(true);
         RT_LOGF("eight-view", "dual display: %u screens, uneven: %u left (%ux%u), %u right (%ux%u)%c", state.screens,
@@ -984,7 +985,6 @@ void Activate() {
         }
         RT_LOGF("eight-view", "dual display: screens 1-%u on display.cell %s%c", state.screens, cells, 10);
     } else if (DualDisplay()) {
-        AuroraSetShownCanvasHalf(EightViewLinkedHalf());
         AuroraSetDualCanvas(true); // from the next frame: double-wide render, halves on the two windows
         RT_LOGF("eight-view", "dual display: %u screens, %u-%u left, %u-%u right%c", state.screens, 1u,
                 state.screens / 2, state.screens / 2 + 1, state.screens, 10);
@@ -1054,6 +1054,7 @@ bool ActivateSmallSplit() {
     state.active = true;
     g_state = state;
     race.ScreenCount().Set(static_cast<uint8_t>(state.screens));
+    AuroraSetShownCanvasHalf(EightViewLinkedHalf());
     AuroraSetDualCanvas(true);
     g_tvFirst = state.screens > state.nativeScreens ? state.nativeScreens : 0xFF;
     std::string cells;
