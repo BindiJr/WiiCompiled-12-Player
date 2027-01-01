@@ -488,3 +488,37 @@ out the same wasn't looked at; if not, online needs another way to tell that two
    one, play the same inputs into the other, and compare. Then: the 15 USA addresses in `race_rollback.part.h` through the
    region table (both switches are off on other discs until then), a checksum that leaves out what differs by version, the
    course, kart and item files compared, and both at 60 Hz.
+
+## 10. The main menu and Online (Jan 1, 2027)
+
+The user: "bring back the base game main menu repurposing it". Built on `w/main-menu`.
+
+- **After the title** the game's own main menu (section 0x41), without the license select. `title_hand_off.cpp` `TakeLicense` does what the
+  license button does (`ResetLicenseParams`, the license number, its Mii into SectionParams +568): without the Mii, Single Player's
+  pick pages read address 0. A save without a license gets the game's license page from Single Player. B goes to the title.
+- **The buttons** (`eight_view/main_menu_ours.part.h`): Single Player is the game's; Multiplayer is one button to Join; Online turns the page
+  into Host and Join; the Mario Kart Channel is the game's. Join's B goes back here when nobody else is in.
+- **Host** opens the link at once (port 47110) and Join's line shows this PC's address. **Join** asks for one
+  (`menu_front_end_address.part.h`): number pad, keyboard, Ctrl+V, and the last five reached with who was there (`online.txt` beside
+  the rules file). Only home and private addresses. Then Join shows "Calling ...", "No answer from ...", or the round trip in ms.
+- **Tests**: `MKW_TEST_ONLINE=x` keeps Host on this PC only (also `lag=`, `jitter=`, `loss=`, `show=<address>`);
+  `mkw_race_link_address_tests`. Two games called each other through the pages and raced 1,200 steps in step (42 ms one way).
+- **Not tested**: two PCs, a keyboard and mouse on the address page, the main menu on a second TV.
+
+### Nintendo's online flow, and ours after it
+
+Read from the page lists of sections 0x55-0x60 and the game's messages (4000-4375), not seen running: it needs a server.
+
+| Nintendo | Words on screen | Ours today | To do |
+|---|---|---|---|
+| Connect, then Worldwide / Regional / Friends | "Connecting to Nintendo WFC..." | Host / Join | nothing |
+| Friends: create a room, or the roster | "See what your friends are doing." | addresses reached before | the roster could show who is hosting now |
+| Character, vehicle, drift: **before** the search | | after Join | pick while the other home is still connecting |
+| The globe, turning to each one found | "Waiting for friends..." / "Joining a friend...", "Your opponents have been chosen!" | a line on Join | a globe page |
+| Everyone's Mii and VR (section 0x58 starts here) | "{} VR" | nothing | a players page with both homes, names and VR |
+| Course vote, then everyone's votes and the roulette | "Vote for the next course?", "Waiting for everyone's vote..." | the same, built | nothing |
+| | "Preparing the race..." | black | the words |
+| Results, then the players page again with the new VR | | our results | back to the players page |
+| The other side gone | "You were disconnected from the other players." | our words | the game's |
+
+After 3 minutes without an answer Nintendo's pages give up (10,800 frames, `SELECTStageMgr::AfterControlUpdate`).

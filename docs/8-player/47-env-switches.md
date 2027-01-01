@@ -202,6 +202,7 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_TEST_NATIVE_CRASH` | test |  | `runtime/src/main.cpp:1235` |
 | `MKW_TEST_NO_POSE` | test |  | `runtime/src/hle/eight_view/menu_character_select.part.h:475` |
 | `MKW_TEST_NO_VOICE` | test |  | `runtime/src/hle/eight_view/menu_character_select.part.h:456` |
+| `MKW_TEST_ONLINE` | test |  | `runtime/src/hle/race_determinism.cpp` |
 | `MKW_TEST_PADS` | test | yes | `runtime/src/hle/eight_view_cpu_picks.cpp:113` |
 | `MKW_TEST_PAD_DROP` | test |  | `runtime/src/hle/eight_view/race_input.part.h:272` |
 | `MKW_TEST_PAD_START` | test |  | `runtime/src/hle/eight_view/race_input.part.h:280` |
