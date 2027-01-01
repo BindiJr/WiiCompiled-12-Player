@@ -112,7 +112,7 @@ RaceLink& Link() {
     static RaceLink& link = *[] {
         auto* l = new RaceLink;
         const char* text = EnvSwitches::Get("MKW_ROLLBACK_LINK");
-        if (text == nullptr || text[0] == 0) {
+        if (!RollbackDisc("MKW_ROLLBACK_LINK")) {
             return l;
         }
         const auto number = [text](const char* name, uint32_t otherwise) {
