@@ -104,6 +104,7 @@ uint32_t CarryOnPort();
 std::string LinkSays();  // two linked games: what the band says instead, or empty
 bool SeatElsewhere(uint32_t port); // (this player is at the other one)
 bool LinkFollows();      // and this is game 2: game 1's leader guides the night
+uint32_t FewestHere();   // the players it takes to go on: 2, or 1 with another game's
 uint32_t LinkFrom();     // and its players' numbers start after this many
 uint32_t JoinEnds(); // Join's fourth button: 0 none, 1 End cup, 2 End the night
 AskView AskNow();
@@ -2557,7 +2558,7 @@ void DrawLobby(uint32_t joined, uint32_t count) {
     std::snprintf(text, sizeof(text), "%s: %u", battle ? "Battles" : "Races", races);
     SetText("races", text);
     SetText("twistv", TwistRowName(front_end::TwistRule()));
-    SetClasses("start", std::string(focus == kRowStart ? "okb t-ok" : "rvb t-revise") + (count < 2 ? " off" : ""));
+    SetClasses("start", std::string(focus == kRowStart ? "okb t-ok" : "rvb t-revise") + (count < front_end::FewestHere() ? " off" : ""));
     SetBox("start", at.okX, front_end_layout::OkTop(static_cast<int>(slot)), at.okW, kOkH);
     // Join: last time's rules in two lines, Go and Change rules, the frame on the one picked.
     const bool open = front_end::RulesOpen();
@@ -2583,7 +2584,7 @@ void DrawLobby(uint32_t joined, uint32_t count) {
         // Lit while player 1's pointer is on it (Go and Change rules are player 1's).
         const int target = front_end::PointerTarget(front_end::PickerPort());
         const bool goFocus = target == front_end::kPointGo;
-        SetClasses("go", std::string(goFocus ? "okb t-ok" : "rvb t-revise") + (count < 2 ? " off" : ""));
+        SetClasses("go", std::string(goFocus ? "okb t-ok" : "rvb t-revise") + (count < front_end::FewestHere() ? " off" : ""));
         SetClasses("rulesbtn", target == front_end::kPointRules ? "okb t-ok" : "rvb t-revise");
         SetClasses("playersbtn", target == front_end::kPointPlayers ? "okb t-ok" : "rvb t-revise");
         // (Their words in the middle at any height: the lit plate's edges are 6 dp, the dark one's 3.)

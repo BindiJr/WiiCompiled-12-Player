@@ -161,9 +161,10 @@ bool LinkReady() {
         return true;
     }
     if (RaceLinkTestBack()) LinkTakeBack();
+    if (static uint32_t s_wait = 0; RaceLinkTestDrop() && g_linkOffered != 0 && ++s_wait == 60) CarryOnWithout(JoinedCount() - 1);
     if (static uint32_t s_visit = 0, s_waited = 0; g_fe.testStart > 0 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) { // (a picture of each wait)
         if (s_visit != g_fe.visits) s_visit = g_fe.visits, s_waited = 0;
-        if (++s_waited == 60) FrameCaptureNamed(("fe-link-wait-" + std::to_string(s_visit)).c_str());
+        if (++s_waited == 150) FrameCaptureNamed(("fe-link-wait-" + std::to_string(s_visit)).c_str());
     }
     if (g_linkBack && (g_linkOffered == 0 || RaceLinkTakenBack())) {
         g_linkOffered = 0, g_linkAnew = false;
@@ -258,7 +259,7 @@ void LinkSeatsBack() {
         g_cup.id[p] = 0;
     }
     g_fe.joined = (1u << own) - 1u;
-    g_fe.players = std::max(own, 2u);
+    g_fe.players = own;
     g_fe.teamsFor = g_fe.tvsFor = g_fe.joined;
     std::string names;
     for (uint32_t p = 0; p < own; ++p) names += (p != 0 ? ", " : " ") + g_tags[p].name;
@@ -341,6 +342,7 @@ void LinkTestVotes() {
         g_fe.tookBack[from] = 0;
         return CoursesStep(from, PAD_BUTTON_B);
     }
+    if (static bool s_dropped = false; f == 150 && RaceLinkTestDrop() && !std::exchange(s_dropped, true)) return CarryOnWithout(from + LinkOwn() - 1);
     for (uint32_t k = 0; k < LinkOwn(); ++k) {
         const uint32_t p = from + k, at = 90 + k * 25;
         if (f == 60) g_fe.cursor[p] = TestPile(p) < Picks() ? TestPile(p) : (p * 11 + 5) % Picks();

@@ -1668,7 +1668,7 @@ void StartRace(CpuContext* ctx) {
         CloseGaps();
         SeatCupPlayers();
     }
-    g_fe.players = std::clamp<uint32_t>(JoinedCount(), 2, kMaxLocals);
+    g_fe.players = std::clamp<uint32_t>(JoinedCount(), FewestHere(), kMaxLocals);
     g_fe.teams = g_fe.mode != 0;
     TagsKeepPicks();
     LoadRaceMiis(ctx);
@@ -3367,6 +3367,7 @@ bool PicksKept() { return HopOn(); }
 bool PicksWait() { return DoneFrames() > 40; }
 std::string LinkSays() { return ::LinkSays(); }
 bool LinkFollows() { return ::LinkFollows(); }
+uint32_t FewestHere() { return ::FewestHere(); }
 uint32_t LinkFrom() { return ::LinkFollows() ? LinkFirst(1) : 0u; }
 uint32_t JoinEnds() {
     const std::lock_guard<std::mutex> lock(g_nightMutex);

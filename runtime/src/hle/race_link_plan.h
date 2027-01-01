@@ -58,6 +58,7 @@ bool RaceLinkTakenBack();
 bool RaceLinkTestBack(); // back=1 in the switch, once: the test takes its first "ready" of the second race back
 bool RaceLinkTestEarly(); // (it goes on from that race's standings at once, to have to wait)
 bool RaceLinkTestLeave(); // and once: its leader's B on the shared Courses page after that
+bool RaceLinkTestDrop();  // drop=1: its last player leaves while it waits, another one while everyone votes
 void RaceLinkWithdraw(); // not ready after all, without waiting to hear that it is known (the night went elsewhere)
 // On the shared pages.
 void RaceLinkTell(const RaceLinkVotes& votes, const RaceLinkEnd& end);

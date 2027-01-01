@@ -151,7 +151,7 @@ void SuddenEnd() {
     for (auto t = s.trades.rbegin(); t != s.trades.rend(); ++t) SwapSeats(t->first, t->second);
     g_fe.joined = s.joined, g_fe.mode = s.mode, g_fe.cpu = s.cpu, g_fe.items = s.items, g_fe.races = s.races, g_fe.courses = s.courses;
     g_cup.twist = s.twist, g_fe.teamsFor = s.teamsFor, g_fe.tvsFor = s.tvsFor;
-    g_fe.players = std::clamp<uint32_t>(JoinedCount(), 2, kMaxLocals);
+    g_fe.players = std::clamp<uint32_t>(JoinedCount(), FewestHere(), kMaxLocals);
     if (const mkw::Racedata racedata = mkw::Racedata::Get(); racedata.Valid()) {
         for (uint32_t r = 0; r < mkw::kRacerCount; ++r) Memory::Write16(racedata.Menu().Player(r).Address() + kRacerPlaces, s.places[r]);
     }

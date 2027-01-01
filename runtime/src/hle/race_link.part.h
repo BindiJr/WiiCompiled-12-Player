@@ -1,7 +1,7 @@
 // Two games playing one race (docs/8-player/130-rollback.md section 8), part of race_determinism.cpp. Off unless
 // MKW_ROLLBACK_LINK is set: side=<0|1>,port=<ours>,peer=<theirs>[,own=1][,delay=<steps>][,guess=<steps>][,lag=<ms>]
 // [,host=<the other PC's address; none: on this PC>][,jitter=<ms>][,loss=<percent>][,slow=0][,agree=1][,back=1]
-// [,part=<step>][,bend=1][,trace=<file>]. part: from that step on this game's race is another one (the test of LinkPart);
+// [,part=<step>][,bend=1][,drop=1][,trace=<file>]. drop: two of this game's people leave before the first race. part: from that step on this game's race is another one (the test of LinkPart);
 // bend: this game's camera angles are off by the last bit, as another processor's could be. agree=1: each game has its own
 // players in the menus, and the race begins from what both agreed on (race_link_plan.h).
 //
@@ -65,7 +65,7 @@ struct RaceLink {
 
     // before a race (agree=1)
     uint32_t first = 6, humans = 12; // game 1's players are racers 1 to `first`, game 2's from there to `humans`
-    bool agree = false, tooMany = false, refused = false, otherFiles = false, testBack = false, testLeave = false;
+    bool agree = false, tooMany = false, refused = false, otherFiles = false, testBack = false, testLeave = false, testDrop = false;
     RaceLinkMeeting meeting;                      // about the race to come
     LinkOffer offer, theirOffer, last;            // ours and theirs for it; our last word about the race before
     bool lastNeeded = false;                      // the other game isn't in that race yet
@@ -150,6 +150,7 @@ RaceLink& Link() {
         l->own = number("own=", 0) != 0;
         l->agree = number("agree=", 0) != 0;
         l->testBack = number("back=", 0) != 0;
+        l->testDrop = number("drop=", 0) != 0;
         l->partAt = number("part=", 0);
         l->bend = number("bend=", 0) != 0;
         l->random ^= l->side * 0x9E3779B9u;

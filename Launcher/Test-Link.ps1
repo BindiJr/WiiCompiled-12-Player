@@ -6,7 +6,8 @@
 # at the PC. Without -Side it is both games on this PC over that address (this PC's own). -Part <step>: game 2's race is another from there on, and both must
 # say so and where. -Bend: game 2's camera angles are off by the last bit, which must not matter. -OtherFiles: game 2 has another course file: no race.
 # Each game drives its own racers with its own scripted pads and gets the other game's over the connection: six each, or with
-# -Agree as -Split '8,2' says (1 to 8 each; CPUs take the rest of the 12 unless game 1's rules have none; 13 or more: no race). -Lag is one
+# -Agree as -Split '8,2' says (1 to 8 each; CPUs take the rest of the 12 unless game 1's rules have none; 13 or more: no race).
+# -Drop: the last of game 1's people leaves while it waits for game 2, and the next one in the middle of the vote. -Lag is one
 # way, in ms; -Guess 0 is input delay alone. Then every settled step of both games is compared: inputs, places, positions
 # and a checksum of the race. -Fast 3 runs quicker than real time (divide the lag by as much); a whole race takes the scripted
 # drivers about 13,000 steps, two and a half minutes that way. -Own: each game shows its own six players only; -Pictures
@@ -22,10 +23,10 @@
 param([Parameter(Mandatory = $true)][string]$ExeDir, [int]$Delay = 3, [int]$Guess = 7, [int]$Lag = 0, [int]$Jitter = 0, [int]$Loss = 0,
     [string]$Course = '08', [int]$Players = 12, [int]$Ticks = 999999, [int]$Mode = 0, [int]$Fast = 0, [int]$RunTimeout = 240, [int]$Port = 47110,
     [string]$OutDir = (Join-Path $env:TEMP 'mkw-link'), [int]$Side = -1, [string]$Set = '', [string]$Shape1 = '', [switch]$Own, [switch]$Agree, [int]$Races = 1, [switch]$Differ, [ValidateSet('', 'kill', 'close', 'freeze', 'quit', 'menu', 'vote')][string]$Leave = '', [int]$Leaver = 2, [string]$Pictures = '', [switch]$Mixed, [switch]$InOrder, [switch]$NightEnd,
-    [string]$Split = '6,6', [string]$PeerHost = '', [switch]$Compare, [int]$Part = 0, [switch]$Bend, [switch]$OtherFiles)
+    [string]$Split = '6,6', [switch]$Drop, [string]$PeerHost = '', [switch]$Compare, [int]$Part = 0, [switch]$Bend, [switch]$OtherFiles)
 $ErrorActionPreference = 'Stop'
-$here = @($Split -split ',' | ForEach-Object { [int]$_ }); $all = $here[0] + $here[1]
-if ($Agree) { $Players = [Math]::Min($all, 12) }
+$here = @($Split -split ',' | ForEach-Object { [int]$_ }); $first = $here[0]; if ($Drop) { $here[0] -= 2 }; $all = $here[0] + $here[1]
+if ($Agree) { $Players = [Math]::Min($first + $here[1], 12) }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 if ($Side -lt 0) {
     if ($Compare) { $said = @('side 0: ran to its last step') } else {
@@ -86,10 +87,12 @@ if ($Side -lt 0) {
         $half = @($raced[0] -split ' ')
         "racers (character/vehicle): $($raced[0])"
         if ($raced[0] -cne $raced[1] -or ($here[0] -eq $here[1] -and ($half[0..($here[0] - 1)] -join ' ') -eq ($half[$here[0]..($all - 1)] -join ' '))) { Write-Host "RESULT: the games' racers differ, or game 2's are game 1's: $($raced[1])" -ForegroundColor Red; exit 1 }
-        foreach ($s in 0, 1) { # (both games have an Alex: each rates its own six only)
+        foreach ($s in 0, 1) { # (both games have an Alex: each rates its own only)
             $file = Join-Path $OutDir "side$s.stats.jsonl"
             if (-not (Test-Path -LiteralPath $file)) { continue } # (not a whole race)
             $rated = @(Get-Content -LiteralPath $file | ForEach-Object { $r = $_ | ConvertFrom-Json; if ($null -ne $r.vr) { $r.racer } } | Sort-Object -Unique)
+            # (VR goes between two or more people: one alone in their game has none)
+            if ($here[$s] -eq 1 -and $rated.Count -eq 0) { "side ${s}: one player, no VR"; continue }
             if (($rated -join ' ') -ne ((1..$here[$s] | ForEach-Object { $_ + $s * $here[0] }) -join ' ')) { Write-Host "RESULT: game $($s + 1) rated racers $rated" -ForegroundColor Red; exit 1 }
             "side ${s}: rated racers $rated"
         }
@@ -146,15 +149,16 @@ $vars = @{
     MKW_TEST_DRIVE = "$(7 + 14 * $Side),$Players" # other drivers on each side: what the other game's racers do can only come over the line
     MKW_ROLLBACK_LINK = "side=$Side,port=$($Port + $Side),peer=$($Port + 1 - $Side),delay=$Delay,guess=$Guess,lag=$Lag,jitter=$Jitter,loss=$Loss,own=$([int][bool]$Own),trace=$trace"
 }
-$more = @(if ($PeerHost) { "host=$PeerHost" }; if ($Side -eq 1 -and $Part) { "part=$Part" }; if ($Side -eq 1 -and $Bend) { 'bend=1' }) -join ','
+$more = @(if ($PeerHost) { "host=$PeerHost" }; if ($Side -eq 1 -and $Part) { "part=$Part" }; if ($Side -eq 1 -and $Bend) { 'bend=1' }; if ($Side -eq 0 -and $Drop) { 'drop=1' }) -join ','
 if ($more) { $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace ',trace=', ",$more,trace=" }
 if ($Agree) {
     foreach ($k in 'MKW_RACE_DETERMINISTIC', 'MKW_RACE_SEEDS', 'MKW_CUP_TWIST') { $vars.Remove($k) }
-    $vars['MKW_FRONT_END_PLAYERS'] = "$($here[$Side])"
+    $mine = if ($Side -eq 0) { $first } else { $here[1] }
+    $vars['MKW_FRONT_END_PLAYERS'] = "$mine"
     $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace ',trace=', ',agree=1,trace='
     $vars['MKW_TEST_FRONT_END_TWIST'] = "$(2 + $Side)"
     $vars['MKW_TEST_FRONT_END_VS_RULES'] = @('11', '22')[$Side]; $vars['MKW_TEST_FRONT_END_BATTLE_RULES'] = @('11', '22')[$Side]
-    $names = @(@('Alex', 'Morgan', 'Jordan', 'Riley', 'Bailey', 'DJ Max', 'Robin', 'Jamie'), @('Taylor', 'Sam', 'Casey', 'Quinn', 'Alex', 'Toni', 'Drew', 'Kim'))[$Side][0..($here[$Side] - 1)]
+    $names = @(@('Alex', 'Morgan', 'Jordan', 'Riley', 'Bailey', 'DJ Max', 'Robin', 'Jamie'), @('Taylor', 'Sam', 'Casey', 'Quinn', 'Alex', 'Toni', 'Drew', 'Kim'))[$Side][0..($mine - 1)]
     $tags = Join-Path $OutDir "tags$Side.txt"; $k = 0; $text = "tags`t1`n"
     foreach ($n in $names) { ++$k; $text += "tag`t$n`t-1`t0`t1`t-1`npad`tplayer $k`t$n`n" }
     [IO.File]::WriteAllText($tags, $text); $vars['MKW_TEST_FRONT_END_TAGS'] = $tags

@@ -1043,6 +1043,7 @@ bool RaceLinkTestBack() {
     return true;
 }
 bool RaceLinkTestEarly() { return Link().testBack && Link().meeting.Plan() == 1 && !Link().meeting.Wants(); }
+bool RaceLinkTestDrop() { return Link().testDrop && Link().meeting.Plan() <= 2; }
 bool RaceLinkTestLeave() { return std::exchange(Link().testLeave, false); }
 void RaceLinkWithdraw() {
     Link().meeting.TakeBack();
