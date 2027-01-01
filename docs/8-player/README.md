@@ -143,14 +143,9 @@ not reused or renumbered.
 | [128](128-small-screen-hud.md) | The race HUD at every player count | One plain-metal look and layout for place, lap, count, item frame and time, made from the shapes on the disc; the setting to go back | on `w/small-screen-hud`, not merged |
 | [129](129-name-tags.md) | Name tags that can be read whole | Why the game lets them run off the screen, and the rule that keeps them inside, clear of the HUD and of each other; counts before and after | on `w/name-tags`, not merged |
 | [130](130-rollback.md) | Rollback | Going back 7 steps and rerunning them inside a real race: exact and in 3.6 ms on one PC; what a save holds, what is left before online | merged Jan 1, switched off |
-<<<<<<< HEAD
-| [131](131-two-tv-splits.md) | Two TVs: every split | All 66 splits of 2 to 12 players tested without the game, and a picture of them | on `w/split-rules` |
-| [132](132-order-strip.md) | Race order strip, 14 screens, ultrawide | Everyone's face between the rows where there is no minimap; a spectator camera in every free cell; 2 players side by side on ultrawide | on `w/order-strip` |
-| [133](133-menu-audit.md) | The menus for every split, and their look | Characters and Screen Settings by each TV's own players; the game's strip under the bottom words; what is left, ranked | merged Jan 1, 2027; the rest of the list in work |
-=======
 | [131](131-two-tv-splits.md) | Two TVs: every split | All 66 splits of 2 to 12 players tested without the game, and a picture of them | merged Jan 1, 2027 |
 | [132](132-order-strip.md) | Race order strip, 14 screens, ultrawide | Everyone's face between the rows where there is no minimap; a spectator camera in every free cell; 2 players side by side on ultrawide | merged Jan 1, 2027 |
->>>>>>> eight-player-split-screen
+| [133](133-menu-audit.md) | The menus for every split, and their look | Characters and Screen Settings by each TV's own players; the game's strip under the bottom words; what is left, ranked | merged Jan 1, 2027; the rest of the list in work |
 
 Other files here: `aurora-buffer-sizes.patch` and `aurora-render-worker-busy.patch` (aurora patches kept for
 reference), `51-mod-support-poc/` (proof-of-concept scripts for doc 51), no `images/` folder: game screenshots are kept out of the repo since Dec 10, 2026 (docs name the picture that was there).
