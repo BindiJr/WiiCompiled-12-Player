@@ -491,7 +491,7 @@ out the same wasn't looked at; if not, online needs another way to tell that two
 
 ## 10. The main menu and Online (Jan 1, 2027)
 
-The user: "bring back the base game main menu repurposing it". Built on `w/main-menu`.
+The user: "bring back the base game main menu repurposing it". Merged Jan 1 (60c5ba1b).
 
 - **After the title** the game's own main menu (section 0x41), without the license select. `title_hand_off.cpp` `TakeLicense` does what the
   license button does (`ResetLicenseParams`, the license number, its Mii into SectionParams +568): without the Mii, Single Player's
