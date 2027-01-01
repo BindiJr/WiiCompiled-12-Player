@@ -75,4 +75,13 @@ bool RaceLinkApart();          // see RaceLinkRules::apart
 uint32_t RaceLinkTheirSession(); // another number each time the other game is started
 void RaceLinkLeaveRace();      // this game's people quit the race both are in
 void RaceLinkBackOnPage();     // no race with the other game any more, until the next RaceLinkAgree
+// Linked while the game runs (the main menu's Online, doc 130 section 10), as the switch's own=1,agree=1,delay=auto does from the
+// start. Side 0 waits to be called (host null), side 1 calls `host`. False: not with this disc, this address, or the port is taken.
+bool RaceLinkPossible();
+bool RaceLinkOpen(uint32_t side, const char* host);
+void RaceLinkClose(); // says goodbye; only in the menus
+bool RaceLinkOn();    // also before the other game came, and after it went
+bool RaceLinkThere(); // the other game is there
+float RaceLinkWay();  // how long a message takes to it, in ms; 0 not known yet
+uint32_t RaceLinkOwnAddress(); // what the other PC calls: 0 none
 void RaceLinkSeatsHere(uint32_t seats); // whose controllers are here, a bit a seat, until called again with all (0xFFF)

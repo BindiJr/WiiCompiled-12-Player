@@ -83,6 +83,50 @@ bool Open(uint16_t port, uint16_t peerPort, const char* peerHost) {
     return ok;
 }
 
+void Close() {
+    if (g_socket != kNone) {
+#if defined(_WIN32)
+        ::closesocket(g_socket);
+#else
+        ::close(g_socket);
+#endif
+    }
+    g_socket = kNone;
+    g_peer = {};
+    g_any = false;
+}
+
+uint32_t OwnAddress() {
+#if defined(_WIN32)
+    WSADATA data;
+    if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
+        return 0;
+    }
+#endif
+    // (100.100.100.100 is in Tailscale's range; 192.0.2.1 is nobody's: the way out of here.)
+    for (const uint32_t to : {100u << 24 | 100u << 16 | 100u << 8 | 100u, 192u << 24 | 2u << 8 | 1u}) {
+        const Socket s = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        if (s == kNone) {
+            return 0;
+        }
+        const sockaddr_in there = Address(53, to);
+        sockaddr_in here{};
+        socklen_t size = sizeof(here);
+        const bool ok = ::connect(s, reinterpret_cast<const sockaddr*>(&there), sizeof(there)) == 0 &&
+                        ::getsockname(s, reinterpret_cast<sockaddr*>(&here), &size) == 0;
+#if defined(_WIN32)
+        ::closesocket(s);
+#else
+        ::close(s);
+#endif
+        const uint32_t a = ok ? ntohl(here.sin_addr.s_addr) : 0;
+        if (a != 0 && a >> 24 != 127 && race_link_line::PrivateAddress(a)) {
+            return a;
+        }
+    }
+    return 0;
+}
+
 void Send(const uint8_t* bytes, size_t size) {
     if (g_socket != kNone && g_peer.sin_port != 0) {
         ::sendto(g_socket, reinterpret_cast<const char*>(bytes), static_cast<int>(size), 0, reinterpret_cast<const sockaddr*>(&g_peer), sizeof(g_peer));

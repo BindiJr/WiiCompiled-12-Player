@@ -101,6 +101,7 @@ uint32_t PickerPort(); // who leads the group (menu_front_end_lead.part.h)
 float LeaveHeld();     // their B on Join, held to leave: 0 to 1
 int LeadersPointerOn(); // the player whose box their pointer is on, not their own; -1 nobody
 uint32_t CarryOnPort();
+std::string LinkHint();  // two linked games: Join's hint after "A: join.", or empty
 std::string LinkSays();  // two linked games: what the band says instead, or empty
 bool SeatElsewhere(uint32_t port); // (this player is at the other one)
 bool LinkFollows();      // and this is game 2: game 1's leader guides the night
@@ -153,7 +154,7 @@ enum : int {
     kClickVehicleRight, kClickVehicle, kClickDriftLeft, kClickDriftRight, kClickDrift, kClickBack, kClickCup, kClickCourse,
     kClickRules, kClickCupOver, kClickPlayers, kClickPlayerCard, kClickPlayerFlip, kClickPlayerButton,
     kClickVehicleSlot, // (port * 16 + slot)
-    kClickEnd, kClickAsk, kClickRandomTeams
+    kClickEnd, kClickAsk, kClickRandomTeams, kClickAddress
 };
 void Clicked(int kind, uint32_t index);
 } // namespace front_end
@@ -263,10 +264,10 @@ div, img { position: absolute; box-sizing: border-box; white-space: nowrap; }
 .tag { width: 78dp; height: 34dp; border-radius: 6dp; border: 2dp #141414; text-align: center; font-size: 36dp; line-height: 30dp; }
 .arrow { decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl); }
 .arrow.right { decorator: image(game://Scene/UI/MenuMulti.szs/control/timg/tt_yajirushi_type1.tpl flip-horizontal); }
-#lobby, #chars, #courses, #panels, #twist, #ctable { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; display: none; }
-#page.on-lobby #lobby, #page.on-chars #chars, #page.on-courses #courses, #page.on-teams #panels, #page.on-tvs #panels, #page.on-twist #twist, #page.on-ctable #ctable { display: block; }
+#lobby, #chars, #courses, #panels, #twist, #ctable, #address { left: 0dp; top: 0dp; width: 1920dp; height: 1080dp; display: none; }
+#page.on-lobby #lobby, #page.on-chars #chars, #page.on-courses #courses, #page.on-teams #panels, #page.on-tvs #panels, #page.on-twist #twist, #page.on-ctable #ctable, #page.on-address #address { display: block; }
 /* (The page going out, doc 108 fix 2: shown while it slides away.) */
-#page.out-lobby #lobby, #page.out-chars #chars, #page.out-courses #courses, #page.out-panels #panels, #page.out-twist #twist, #page.out-ctable #ctable { display: block; }
+#page.out-lobby #lobby, #page.out-chars #chars, #page.out-courses #courses, #page.out-panels #panels, #page.out-twist #twist, #page.out-ctable #ctable, #page.out-address #address { display: block; }
 /* Teams and Screens (front-end-2, the user's mockups): two panels, Red / Blue or Screen 1 / 2, each player's box in
    theirs (its plate in the player's colour, lit once picked; the character or the controller; the tag; A until picked). */
 .pnl { top: 178dp; width: 850dp; height: 484dp; background-color: #0000006e; border: 2dp #6e6e6e; }
@@ -957,6 +958,7 @@ namespace players {
 std::string Markup(); // (below: the Players screen)
 }
 using front_end_layout::kTableSquares;
+std::string AddressRml(); // below
 std::string PageRml() {
     front_end::g_join = {}; // (the page is written as at 16:9; PlaceJoin moves it)
     std::string css = kStyle;
@@ -1305,7 +1307,7 @@ std::string PageRml() {
     return "<rml><head><style>" + css +
            "</style></head><body><div id=\"page\" class=\"on-lobby" + std::string(Slant() ? " slant" : "") + "\"><div id=\"title\"></div>"
            "<div id=\"lobby\">" + lobby + "</div><div id=\"chars\">" + chars + "</div><div id=\"courses\">" + courses +
-           "</div><div id=\"panels\">" + panels + "</div><div id=\"twist\">" + twist + "</div><div id=\"ctable\">" + table + "</div><div id=\"bandbg\" class=\"hide\">" + bandFade + "<div class=\"r\"></div><div class=\"e\"></div></div><div id=\"band\"></div>"
+           "</div><div id=\"panels\">" + panels + "</div><div id=\"twist\">" + twist + "</div><div id=\"ctable\">" + table + "</div><div id=\"address\">" + AddressRml() + "</div><div id=\"bandbg\" class=\"hide\">" + bandFade + "<div class=\"r\"></div><div class=\"e\"></div></div><div id=\"band\"></div>"
            // The game's Back button (its menus' bottom left): the arrow, the red B (the button pictures' font) and Back,
            // in the title's grey, on the white plate. A click is a B press (menu_front_end.part.h).
            "<div id=\"back-shadow\"></div><div id=\"back\"><div class=\"inner\"></div><div class=\"arrow-glyph\">&#x2190;</div>"
@@ -1383,6 +1385,7 @@ public:
             if (IdNumber(id, "yb", n)) return front_end::Clicked(front_end::kClickPlayerButton, n);
             if (id == "prand" || id == "prandt") return front_end::Clicked(front_end::kClickRandomTeams, 0);
             if (id == "back") return front_end::Clicked(front_end::kClickBack, 0);
+            if (IdNumber(id, "nk", n)) return front_end::Clicked(front_end::kClickAddress, n);
             if (IdNumber(id, "cubtn", n)) return front_end::Clicked(front_end::kClickCupOver, n);
             if (IdNumber(id, "o", n)) return front_end::Clicked(front_end::kClickOption, n);
             if (IdNumber(id, "rl", n)) return front_end::Clicked(front_end::kClickRuleLeft, n);
@@ -1598,7 +1601,7 @@ void CheckClicks(const char* page) {
         const Rml::String& id = e->GetId();
         uint32_t n = 0;
         bool button = id == "start" || id == "go" || id == "rulesbtn" || id == "playersbtn" || id == "endbtn" || id == "back";
-        for (const char* prefix : {"o", "rl", "rr", "vl", "vr", "al", "ar", "dc", "dm", "gv", "row", "card", "course", "arena", "cubtn", "yc", "pal", "yb"}) {
+        for (const char* prefix : {"o", "rl", "rr", "vl", "vr", "al", "ar", "dc", "dm", "gv", "row", "card", "course", "arena", "cubtn", "yc", "pal", "yb", "nk"}) {
             button = button || IdNumber(id, prefix, n);
         }
         if (asking) button = IdNumber(id, "askb", n);
@@ -2517,7 +2520,7 @@ void Check() {
 
 void DrawLobby(uint32_t joined, uint32_t count) {
     char text[96];
-    std::snprintf(text, sizeof(text), "Multiplayer (%uP)", count);
+    std::snprintf(text, sizeof(text), "%s (%uP)", front_end::LinkHint().empty() ? "Multiplayer" : "Online", count);
     const bool players = front_end::PlayersShown();
     SetClass("page", "players", players);
     SetClass("kbname", "hide", !players);
@@ -2615,12 +2618,12 @@ void DrawLobby(uint32_t joined, uint32_t count) {
         middle("playersbtn", front_end::g_join.players.h, target == front_end::kPointPlayers);
         if (ends != 0) middle("endbtn", front_end::g_join.end.h, target == front_end::kPointEnd);
         SetClass("jfr", "hide", true);
-        const std::string hint = front_end::CupHint();
+        const std::string link = front_end::LinkHint(), hint = link.empty() ? front_end::CupHint() : link;
         std::string band = hint.empty() ? "A: join." : "A: join.  " + hint;
         if (front_end::Refused()) {
             band = "2 players or more to start.";
         } else if (const uint32_t naming = front_end::Naming(); naming != 0) {
-            band.clear();
+            band = link;
             for (uint32_t p = 0; p < 12; ++p) {
                 if (front_end::KeyboardOf(p).refused) band = "P" + N(p + 1) + ": that name is taken.";
             }
@@ -3690,6 +3693,51 @@ void DrawAsk() {
         SetText(id, kAnswers[b]);
         FitText(id, w - 440, 64.2f);
     }
+}
+
+// Online's Join (menu_front_end_address.part.h): the address as typed, the ones reached before, the number pad and Call.
+std::string AddressRml() {
+    std::string out = "<div class=\"opt\" id=\"nfield\"><div class=\"t-lit\" id=\"ntext\"></div></div>";
+    for (int k = 0; k < 25; ++k) {
+        if (k >= 13 && k < 20) continue;
+        out += "<div class=\"cbtn opt\" id=\"nk" + std::to_string(k) + "\"></div>";
+    }
+    return out;
+}
+void DrawAddress() {
+    const front_end::AddressView v = front_end::AddressNow();
+    const int known = static_cast<int>(std::min<size_t>(v.known.size(), 5));
+    constexpr int kGap = 12, kKeyW = 180, kKeyH = 116, kPadW = 3 * kKeyW + 2 * kGap, kListW = 700, kListGap = 48, kTop = 168, kFieldH = 104;
+    const int w = known != 0 ? kListW + kListGap + kPadW : kPadW, x = 960 - w / 2, padX = x + w - kPadW, rows = kTop + kFieldH + kGap + 8;
+    PlaceFrame(w + 60);
+    SetText("title", "Join");
+    SetBox("nfield", padX, kTop, kPadW, kFieldH);
+    SetBox("ntext", 0, 0, kPadW - 4, kFieldH - 4);
+    SetProp("ntext", "line-height", std::to_string(kFieldH - 4) + "dp");
+    SetText("ntext", v.text);
+    FitText("ntext", kPadW - 40, 83.1f);
+    const auto button = [&](int k, int bx, int by, int bw, int bh, const std::string& text, float size) {
+        const std::string id = "nk" + std::to_string(k);
+        const bool on = v.focus == static_cast<uint32_t>(k);
+        SetClasses(id, on ? "cbtn opt picked t-lit" : "cbtn opt t-dim");
+        SetBox(id, bx, by, bw, bh);
+        SetProp(id, "line-height", std::to_string(bh - (on ? 8 : 6)) + "dp");
+        SetText(id, text);
+        FitText(id, bw - 36, size);
+    };
+    static constexpr const char* kKeys[12] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "Del"};
+    for (int k = 0; k < 12; ++k) button(k, padX + k % 3 * (kKeyW + kGap), rows + k / 3 * (kKeyH + kGap), kKeyW, kKeyH, kKeys[k], 83.1f);
+    button(12, padX, rows + 4 * (kKeyH + kGap), kPadW, kKeyH, "Call", 83.1f);
+    for (int k = 0; k < 5; ++k) {
+        SetClass("nk" + std::to_string(20 + k), "hide", k >= known);
+        if (k >= known) continue;
+        const front_end::AddressView::Known& o = v.known[static_cast<size_t>(k)];
+        button(20 + k, x, rows + k * (kKeyH + kGap), kListW, kKeyH, o.names.empty() ? o.address : o.names, 64.2f); // (who, or where)
+    }
+    std::string band = v.says;
+    if (band.empty() && v.focus >= 20 && v.focus - 20 < v.known.size()) band = "Call " + v.known[v.focus - 20].address + ".";
+    SetText("band", band);
+    FitBand(w + 60);
 }
 
 void DrawTwist() {
@@ -5160,6 +5208,7 @@ struct Seen {
 Seen g_seen;
 // The pages in the order they come (lobby, Screens, characters, Teams, the twist, courses), for which way a page slides in.
 int PageOrder(int screen) {
+    if (screen == 10) return -1; // (the other PC's address, before Join)
     static constexpr int kOrder[9] = {0, 2, 6, 3, 1, 5, 4, 7, 8}; // (then the cup's: the standings, the twist before Courses)
     return screen >= 0 && screen < 9 ? kOrder[screen] : screen;
 }
@@ -5183,17 +5232,17 @@ void Watch(uint32_t joined) {
     if (screen != g_seen.screen) {
         // The page change (doc 108 fix 2): the old page slides off one side, then the new one in from the other
         // (forward: out to the left, in from the right; back: the other way). When our page first shows, only the in.
-        static const char* const kScreens[9] = {"lobby", "chars", "courses", "panels", "panels", "twist", "ctable", "ctable", "twist"};
+        static const char* const kScreens[11] = {"lobby", "chars", "courses", "panels", "panels", "twist", "ctable", "ctable", "twist", "lobby", "address"};
         const float dir = g_seen.screen < 0 || g_seen.screen >= 5 && screen != 0 || PageOrder(screen) > PageOrder(g_seen.screen) ? 1.0f : -1.0f; // (Cup is over to the next cup: on)
         float wait = 0;
-        if (!PageRows() && g_seen.screen >= 0 && std::strcmp(kScreens[g_seen.screen % 9], kScreens[screen % 9]) != 0) {
-            const std::string old = kScreens[g_seen.screen % 9];
+        if (!PageRows() && g_seen.screen >= 0 && std::strcmp(kScreens[g_seen.screen % 11], kScreens[screen % 11]) != 0) {
+            const std::string old = kScreens[g_seen.screen % 11];
             SetClass("page", ("out-" + old).c_str(), true);
             Animate(old, kAnimPageOut, -dir * PageSlide(), 0, "out-" + old);
             wait = kPageOutFrames + kPageGapFrames;
             g_pageChangeAt = now;
         }
-        if (!PageRows()) Animate(kScreens[screen % 9], kAnimPageIn, dir * PageSlide(), wait);
+        if (!PageRows()) Animate(kScreens[screen % 11], kAnimPageIn, dir * PageSlide(), wait);
         g_seen.screen = screen;
         g_seen.focusId.clear();
         for (uint32_t p = 0; p < 12; ++p) {
@@ -5221,6 +5270,7 @@ void Watch(uint32_t joined) {
         else focusId = focus == kRowStart ? "start" : focus == kRowRaces ? "races" : focus == kRowTwist ? "twistv" : "o" + std::to_string(focus * 8 + picked[focus]);
     }
     if (screen == 5 && front_end::CupTwist() != 0) focusId = "tcard" + std::to_string((front_end::CupTwistLit() + 4) % 5);
+    if (screen == 10) focusId = "nk" + std::to_string(front_end::AddressNow().focus);
     if (screen == 7) focusId = "cubtn" + std::to_string(front_end::CupOverPick());
     static uint32_t s_pressed = 0; // (OK: the button it was on, which a rule's OK leaves for the next)
     if (const uint32_t pressed = page_change::g_pressed.load(); pressed != s_pressed) {
@@ -5439,8 +5489,9 @@ bool DrawRml(bool active) {
         if (!held) SetClass("page", "on-twist", screen == 5 || screen == 8);
         if (PageRows() ? !held && (screen == 5 || screen == 8) : screen != g_seen.screen || screen == 8) SetClass("page", "sudden", screen == 8);
         if (!held) SetClass("page", "on-ctable", screen == 6 || screen == 7);
+        if (!held) SetClass("page", "on-address", screen == 10);
         // (No Back where it does nothing: the twist, the standings and the night's end go on by themselves or by A.)
-        const bool backShown = screen < 5 || (screen == 7 && !front_end::NightNow().over);
+        const bool backShown = screen < 5 || screen == 10 || (screen == 7 && !front_end::NightNow().over);
         if (!PageRows() || g_change.phase != PageChange::kOut) { // (it goes and comes between the two pages)
             SetClass("back", "hide", !backShown);
             SetClass("back-shadow", "hide", !backShown);
@@ -5465,6 +5516,8 @@ bool DrawRml(bool active) {
                     s_frames = 0;
                 }
             }
+        } else if (screen == 10) {
+            DrawAddress();
         } else if (screen == 5) {
             DrawTwist();
         } else if (screen == 8) {

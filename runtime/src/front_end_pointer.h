@@ -113,6 +113,16 @@ struct PlayersView {
     std::vector<std::string> deleted;
 };
 PlayersView PlayersNow(uint32_t tv);
+// Online's Join: the other PC's address (menu_front_end_address.part.h).
+struct AddressView {
+    std::string text, says;
+    uint32_t focus = 0; // 0-11 the keys, 12 Call, 20+ the ones reached before
+    struct Known {
+        std::string address, names;
+    };
+    std::vector<Known> known;
+};
+AddressView AddressNow();
 bool PlayersShown();
 void SetPlayersColumns(uint32_t columns); // (the page's, at this window's shape)
 std::string PlayerNameOf(const std::string& id);

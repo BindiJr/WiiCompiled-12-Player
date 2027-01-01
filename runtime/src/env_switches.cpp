@@ -248,6 +248,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_TEST_NIGHT_LEVEL", Tier::Test},
     {"MKW_TEST_NO_POSE", Tier::Test},
     {"MKW_TEST_NO_VOICE", Tier::Test},
+    {"MKW_TEST_ONLINE", Tier::Test},
     {"MKW_TEST_PADS", Tier::Test},
     {"MKW_TEST_PAD_DROP", Tier::Test},
     {"MKW_TEST_PAD_START", Tier::Test},

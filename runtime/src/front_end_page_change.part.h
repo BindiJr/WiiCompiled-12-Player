@@ -22,8 +22,8 @@ PageChange g_change;
 constexpr int kRulesView = 9;
 int ViewNow() { return front_end::Screen() == 0 && front_end::RulesOpen() ? kRulesView : static_cast<int>(front_end::Screen()); }
 const char* ContainerOf(int view) {
-    static const char* const kIds[10] = {"lobby", "chars", "courses", "panels", "panels", "twist", "ctable", "ctable", "twist", "lobby"};
-    return kIds[view % 10];
+    static const char* const kIds[11] = {"lobby", "chars", "courses", "panels", "panels", "twist", "ctable", "ctable", "twist", "lobby", "address"};
+    return kIds[view % 11];
 }
 bool SameContainer(int a, int b) { return std::strcmp(ContainerOf(a), ContainerOf(b)) == 0; }
 // The old page is still going out of the element the new one is drawn in: the new one waits.

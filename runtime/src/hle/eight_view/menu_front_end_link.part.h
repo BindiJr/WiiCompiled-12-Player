@@ -34,16 +34,19 @@ void LinkTakeBack() {
     g_linkBack = true;
     if (g_linkOffered != 0) RaceLinkTakeBack();
 }
+std::string LinkHint(); // menu_front_end_address.part.h, as the next
+void AddressReached(const std::string& names);
 // The band's line (front_end_page.cpp): why nothing happens.
 std::string LinkSays() {
     if (g_linkRules > 0) return "Game 1 sets the rules.";
     if (RaceLinkLeftNotice()) return "The other game has left.";
-    if (RaceLinkHereNotice() && !LinkWaiting() && !g_linkSeats) return "The other game is here.";
+    if (RaceLinkHereNotice() && !LinkWaiting() && !g_linkSeats && g_fe.screen != kScreenLobby) return "The other game is here."; // (Join: LinkHint)
     if (g_linkSeats && g_linkCourse) return "Waiting for the other game.";
     if (!LinkWaiting() || g_linkBack) return {};
     if (RaceLinkOtherFiles()) return "The other game has other course files.";
     if (RaceLinkRefused()) return "The other game has another version or other mods.";
     if (RaceLinkTooMany()) return "At most twelve players in both games.";
+    if (!RaceLinkThere() && RaceLinkOn()) return LinkHint();
     return JoinedCount() > kRaceLinkSeats ? "At most eight players here." : "Waiting for the other game.";
 }
 void LinkIdsToo(std::vector<uint32_t>& ids) {
@@ -82,6 +85,15 @@ void LinkPeople(const RaceLinkOffer& theirs) {
         }
         g_linkIds[p] = id;
     }
+    std::string names;
+    for (uint32_t p = 0; p < LinkTheirs(); ++p) {
+        std::string one;
+        for (const char c : std::string(theirs.seats[p].name.data())) {
+            if (front_end_profiles::Allowed(c)) one += c; // (whatever the other game sent)
+        }
+        if (!one.empty()) names += (names.empty() ? "" : ", ") + one;
+    }
+    if (!names.empty()) AddressReached(names);
 }
 bool LinkedSeatElsewhere(uint32_t port) { return g_linkSeats && port - LinkFirst(RaceLinkSide()) >= LinkOwn() && port < g_linkCount[0] + g_linkCount[1]; }
 

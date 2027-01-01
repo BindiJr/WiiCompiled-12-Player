@@ -27,6 +27,7 @@
 #include "net/race_link_files.h"
 #include "net/race_link_socket.h"
 #include "race_link_plan.h"
+#include "race_link_address.h"
 
 void EightViewSetDriverRandom(uint64_t state); // eight_view/race_input.part.h
 #include "race_rollback_sound.h"
@@ -34,6 +35,7 @@ void EightViewSetDriverRandom(uint64_t state); // eight_view/race_input.part.h
 #include <dolphin/pad.h>
 
 #include <map>
+#include <memory>
 #include <set>
 #include <algorithm>
 #include <array>
@@ -1185,6 +1187,69 @@ int RaceLinkRaceNotice() {
     return !l.on || !l.agree || !l.together ? 0 : l.alone ? (RollClock::now() - l.aloneAt < std::chrono::seconds(6) ? 2 : 0) : l.standFrames >= 60 ? 1 : 0;
 }
 void RaceLinkSeatsHere(uint32_t seats) { s_seatsHere = seats; }
+
+// ---- Linked from the menus --------------------------------------------------------------------------------------------------
+// MKW_TEST_ONLINE=[lag=<ms>][,jitter=<ms>][,loss=<percent>][,show=<address>]: the host listens on this PC only (no firewall question), with
+// a made-up line, and another address is shown as this PC's.
+constexpr uint16_t kLinkPort = 47110; // the host's; the other game's is the next (Play-Online.cmd's too)
+bool RaceLinkPossible() { return GuestRegion::Current() == GuestRegion::Id::NtscU; }
+bool RaceLinkOn() { return Link().on && Link().agree; }
+bool RaceLinkThere() { return RaceLinkOn() && Link().theirSession != 0 && !Link().absent; }
+float RaceLinkWay() { return Link().ping.Known() ? Link().ping.OneWay() : 0.0f; }
+void RaceLinkClose() {
+    RaceLink& l = Link();
+    if (!l.on) {
+        return;
+    }
+    RaceLinkBye();
+    race_link_socket::Close();
+    s_linkOpen = false;
+    if (l.tracking) {
+        GuestFlat::StopTrackingWrites();
+    }
+    const auto fresh = std::make_unique<RaceLink>();
+    l = std::move(*fresh);
+    s_agreed = {};
+    s_seatsHere = 0xFFF;
+    Probe().steps = 0; // (race_rollback.part.h)
+    Probe().fast = false;
+    RT_LOGF("race-link", "off%c", 10);
+}
+bool RaceLinkOpen(uint32_t side, const char* host) {
+    if (!RaceLinkPossible()) {
+        return false;
+    }
+    RaceLinkClose();
+    const char* const test = EnvSwitches::Get("MKW_TEST_ONLINE");
+    const auto number = [test](const char* name) {
+        const char* at = test == nullptr ? nullptr : std::strstr(test, name);
+        return at == nullptr ? 0u : static_cast<uint32_t>(std::strtoul(at + std::strlen(name), nullptr, 10));
+    };
+    RaceLink& l = Link();
+    l.side = side & 1u;
+    l.autoSteps = l.own = l.agree = true;
+    l.lag = number("lag="), l.jitter = number("jitter="), l.loss = number("loss=");
+    l.random ^= l.side * 0x9E3779B9u;
+    l.session = std::random_device{}() | 1u;
+    l.on = race_link_socket::Open(side == 0 ? kLinkPort : kLinkPort + 1, kLinkPort, side != 0 ? host : test != nullptr ? "anyhere" : "any");
+    RT_LOGF("race-link", "%s, from the menus: %s%c", l.on ? "on" : "CANNOT OPEN THE PORT, or not a home or private network's address", side == 0 ? "waiting to be called" : "calling", 10);
+    if (!l.on) {
+        return false;
+    }
+    Probe().steps = 1; // the menus' memory is kept track of, from the next section on
+    Probe().fast = true;
+    s_linkOpen = true;
+    static const bool s_bye = std::atexit(RaceLinkBye) == 0;
+    (void)s_bye;
+    return true;
+}
+uint32_t RaceLinkOwnAddress() {
+    if (const char* test = EnvSwitches::Get("MKW_TEST_ONLINE"); test != nullptr) {
+        const char* const at = std::strstr(test, "show=");
+        return at != nullptr ? race_link_address::Parse(std::string_view(at + 5, std::strcspn(at + 5, ","))) : 0x7F000001u;
+    }
+    return race_link_socket::OwnAddress();
+}
 // The pad read, before the game sees it: the other game's players have a controller here too, which nobody touches (their
 // presses come over the line).
 void RaceLinkPads(PADStatus* statuses) {

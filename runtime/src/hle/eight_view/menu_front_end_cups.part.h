@@ -170,7 +170,7 @@ void HopArrive(); // menu_front_end_hop.part.h, as the next
 void HopRaceDone();
 void OpenAsk(uint32_t port); // menu_front_end_early.part.h
 bool PanelScreen() { return g_fe.screen == kScreenTeams || g_fe.screen == kScreenTvs; }
-bool CupScreen() { return g_fe.screen >= kScreenTwist; }
+bool CupScreen() { return g_fe.screen >= kScreenTwist && g_fe.screen <= kScreenSudden; }
 
 // Cup is over's second half (cup_night.h; MKW_CUP_OVER_NIGHT=0: the page without it): from here each time a cup has ended.
 void CupNightBegin(uint32_t screen) {
