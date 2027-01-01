@@ -541,7 +541,11 @@ leave room for, and the cards of 2 to 4 players in the same grey.
 
 **Numbers.** Nintendo's players' page and the tag over a kart online have each player's Mii and name (message 9501) and no number, two at
 one console too; someone without a VR has "Guest" (9703) there. Read in the code, not seen running; its results page not looked at.
-Ours numbers both homes 1 to 12 so far.
+Ours (the user, Jan 1, 2027): each game numbers its own people from P1, in the colours they have on its Join page, all the way
+through; the other home's have a name and face, no number, and the quiet grey: the players' page, the votes (on a course, a small
+face for the tab), the race (the plain balloon, no cone on the map), the cup tables, the results
+list and the podium (`Retint`, `GreyedBack`). `SeatNumber` by the seat, `TableNumber` for
+the tables, whose ports stay the race's. Logs and the results file keep the race's numbers, the same in both games.
 
 Open: on an ultrawide window the game's own main menu has a 16:9 backdrop with black at both sides.
 

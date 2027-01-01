@@ -229,6 +229,10 @@ void Retint(float& r, float& g, float& b, uint32_t slot) {
     if (sat < 0.15f) {
         return; // white, black, grey: leave
     }
+    if (front_end::SeatNumber(slot) < 0) { // (at the other linked game: a quiet grey)
+        HsvToRgb(4.0f, sat * 0.14f, v * 0.55f, r, g, b);
+        return;
+    }
     const int16_t* hud = HudColourA(front_end::OwnNumber(slot)); // the HUD's own colour (divider.part.h)
     RgbToHsv(static_cast<float>(hud[0]), static_cast<float>(hud[1]), static_cast<float>(hud[2]), th, ts, tv);
     HsvToRgb(th, sat * ts, v * (tv / 255.0f), r, g, b);
@@ -262,7 +266,27 @@ int ReadComp(const ColourField& f, int row, uint32_t k) {
     return f.s16 ? static_cast<int16_t>(Memory::Read16(f.addr[row] + k * 2)) : Memory::Read8(f.addr[row] + k);
 }
 
+// The other linked game's rows are grey only while they draw: the rows after them take their colours from these (A and B), and
+// a grey has no hue to take.
+struct WasColour { uint32_t addr; uint16_t value; bool s16; };
+std::vector<WasColour> g_greyed;
+bool g_greying = false;
+struct GreyedBack {
+    ~GreyedBack() {
+        g_greying = false;
+        for (auto it = g_greyed.rbegin(); it != g_greyed.rend(); ++it) {
+            if (it->s16) Memory::Write16(it->addr, it->value);
+            else Memory::Write8(it->addr, static_cast<uint8_t>(it->value));
+        }
+        g_greyed.clear();
+    }
+};
+
 void WriteComp(const ColourField& f, uint32_t k, int value) {
+    if (g_greying) {
+        const uint32_t at = f.addr[0] + k * (f.s16 ? 2 : 1);
+        g_greyed.push_back({at, static_cast<uint16_t>(f.s16 ? Memory::Read16(at) : Memory::Read8(at)), f.s16});
+    }
     if (f.s16) {
         Memory::Write16(f.addr[0] + k * 2, static_cast<uint16_t>(static_cast<int16_t>(value)));
     } else {
@@ -306,6 +330,7 @@ bool RecolourRowFrom(uint32_t row, uint32_t slot, uint32_t humanA, uint32_t huma
     if (slot >= kColouredPlayers || humanA == humanB || !IsGuestPointer(humanA) || !IsGuestPointer(humanB) || !IsGuestPointer(plainRow)) {
         return true; // (nothing to compare)
     }
+    g_greying = front_end::SeatNumber(slot) < 0;
     std::array<std::vector<uint32_t>, 4> panes;
     const uint32_t rows[4] = {row, humanA, humanB, plainRow};
     for (int r = 0; r < 4; ++r) {
@@ -637,6 +662,7 @@ void WidenBanner(uint32_t ctrl) {
 }
 void EightViewResultsCaptureTick(); // results_music.part.h: MKW_TEST_RESULTS_PAGES
 extern "C" void MainLayout_Draw_805e9268(CpuContext* ctx) {
+    const GreyedBack greyedBack; // (once this one has drawn)
     EightViewResultsCaptureTick();
     WidenBanner(ctx->gpr[3] - kMainLayoutInCtrl); // (B27: menu banners across a wide window)
     EightViewMenuBeforeLayoutDraw(ctx->gpr[3] - kMainLayoutInCtrl); // players 5-8's menu boxes
@@ -653,7 +679,7 @@ extern "C" void MainLayout_Draw_805e9268(CpuContext* ctx) {
     // g_humanRows is only filled in those races (NoteResultRow); 2-4 player races keep the game's rows.
     // (No plain row when every racer is a player: the other player row stands in for it.)
     // Sudden death's rows are repainted at any number of racers: their players keep their own colours (doc 115).
-    const bool sudden = front_end::SuddenDeath();
+    const bool sudden = front_end::OwnColours(); // (and two linked games')
     if (IsGuestPointer(g_plainRow) || !g_spectatorRows.empty() || sudden) {
         const uint32_t ctrl = ctx->gpr[3] - kMainLayoutInCtrl;
         for (uint32_t s = 0; s < kNativeLocals; ++s) {

@@ -167,6 +167,15 @@ extern "C" void CtrlRaceNameBalloon_UpdateInfo_807f0044(CpuContext* ctx) {
         }
     }
     const uint32_t scenario = RaceScenario();
+    if (scenario != 0 && front_end::SeatNumber(racer) < 0) { // (at the other linked game: a CPU's plain balloon, with their name)
+        {
+            const mkw::ScopedGuestWrite<uint32_t> notLocal(mkw::RaceScenario(scenario).Player(racer).PlayerType(), mkw::ScenarioPlayer::kTypeCpu);
+            MKW_GUEST_NEXT(807F0044)(ctx);
+        }
+        if (changed) ShowNameTag(ctx, balloon, racer, "chara_name");
+        if (changed) CupTwistBalloonNamed(balloon, racer);
+        return;
+    }
     const int32_t screen = g_hudPage != 0 && scenario != 0 ? ExtraPlayerScreen(RaceTableLive(), racer) : -1;
     if (screen < 0) {
         MKW_GUEST_NEXT(807F0044)(ctx);
@@ -288,6 +297,11 @@ extern "C" void CtrlRace2DMapCharacter_CalculatePosition_807eb3cc(CpuContext* ct
     const uint32_t racer = Memory::Read8(ctrl + 0x1B4);
     const uint32_t scenario = RaceScenario();
     OrderStripMapIcon(racer, Memory::Read32(ctrl + kMapIconPanes));
+    if (scenario != 0 && front_end::SeatNumber(racer) < 0) { // (at the other linked game: no cone)
+        const mkw::ScopedGuestWrite<uint32_t> notLocal(mkw::RaceScenario(scenario).Player(racer).PlayerType(), mkw::ScenarioPlayer::kTypeCpu);
+        MKW_GUEST_NEXT(807EB3CC)(ctx);
+        return;
+    }
     // Two displays: first once as a racer that is not local, to note that look for the other display's map
     // (hud.part.h, g_mapIconPlain). The function only reads the racer and writes the icon's panes, so running it
     // twice changes nothing else; the call below then leaves the icon as before.

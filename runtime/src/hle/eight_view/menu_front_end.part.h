@@ -3322,8 +3322,17 @@ bool CupTwistPicked() { return !TwistRuns() || g_fe.screenFrames >= HopFrame(kTw
 uint32_t CupOverPick() { return g_cup.pick; }
 int CupNight() { return g_cup.night; }
 bool SuddenDeath() { return SuddenOn(); }
+bool OwnColours() { return SuddenOn() || LinkSeated(); }
 uint32_t SuddenSeat(uint32_t port) { return SuddenSeatOf(port); }
-uint32_t OwnNumber(uint32_t seat) { return SuddenPortOf(seat); }
+uint32_t OwnNumber(uint32_t seat) { return LinkSeated() && !LinkedSeatElsewhere(seat) ? seat - LinkFirst(RaceLinkSide()) : SuddenPortOf(seat); }
+// Two linked games (the user, Jan 1, 2027): each numbers its own people from P1, as on its Join page, and the others have no
+// number, as nobody has in the game's own online. By the seat, and by the number the cup tables keep (the race's).
+int SeatNumber(uint32_t seat) { return LinkedSeatElsewhere(seat) ? -1 : LinkSeated() ? static_cast<int>(OwnNumber(seat)) : static_cast<int>(seat); }
+int TableNumber(const cup_score::Player& p) {
+    if (!RaceLinkAgrees()) return static_cast<int>(p.port);
+    const uint32_t own = p.port - LinkFirst(RaceLinkSide());
+    return !p.elsewhere.empty() || own >= (LinkSeated() ? LinkOwn() : std::max(LinkOwn(), JoinedCount())) ? -1 : static_cast<int>(own);
+}
 // The Rules page's line on what a pick does to the cup under way (empty: nothing).
 std::string CupRuleNote(uint32_t row) {
     const std::lock_guard<std::mutex> lock(g_nightMutex);
@@ -3415,7 +3424,6 @@ bool PicksWait() { return DoneFrames() > 40; }
 std::string LinkSays() { return ::LinkSays(); }
 bool LinkFollows() { return ::LinkFollows(); }
 uint32_t FewestHere() { return ::FewestHere(); }
-uint32_t LinkFrom() { return ::LinkFollows() ? LinkFirst(1) : 0u; }
 uint32_t JoinEnds() {
     const std::lock_guard<std::mutex> lock(g_nightMutex);
     return ::JoinEnds();

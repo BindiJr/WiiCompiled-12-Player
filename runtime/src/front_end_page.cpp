@@ -106,7 +106,8 @@ std::string LinkSays();  // two linked games: what the band says instead, or emp
 bool SeatElsewhere(uint32_t port); // (this player is at the other one)
 bool LinkFollows();      // and this is game 2: game 1's leader guides the night
 uint32_t FewestHere();   // the players it takes to go on: 2, or 1 with another game's
-uint32_t LinkFrom();     // and its players' numbers start after this many
+int SeatNumber(uint32_t seat);                 // the number (from 0) this game shows for a seat's player; -1 none: at the other game
+int TableNumber(const cup_score::Player& p); // and for one in the cup tables
 uint32_t JoinEnds(); // Join's fourth button: 0 none, 1 End cup, 2 End the night
 AskView AskNow();
 bool PicksKept();         // (from Join between races: whoever stayed is done, their B changes it)
@@ -858,6 +859,10 @@ std::string Hex(const uint8_t* c, double k, const char* alpha) {
 namespace who {
 std::string Markup(const char* frame, int items, const char* more); // (below: who is on a card or tile)
 }
+// A player's number and colour on a page: none and the quiet twelfth colour (theirs is then nobody's) for the other linked game's.
+std::string NumberText(int number) { return number < 0 ? std::string() : "P" + std::to_string(number + 1); }
+std::string ColourClass(int number) { return "p" + std::to_string(number < 0 ? 12 : number + 1); }
+const uint8_t* ColourOf(uint32_t seat) { const int n = front_end::SeatNumber(seat); return kColours[n < 0 ? 11 : n]; }
 std::string Tag(const char* id, int player, int left, int top) {
     char buf[160];
     std::snprintf(buf, sizeof(buf), "<div class=\"tag p%d\" id=\"%s\" style=\"left: %ddp; top: %ddp;\">P%d</div>", player, id, left, top,
@@ -1979,7 +1984,7 @@ void Draw(const char* frame, uint32_t item, const Box4& cell, uint32_t on, uint3
         for (int k = 0; k < n; ++k) {
             const int a = std::max(ends[k] - sd.start, 0), b = std::min(ends[k + 1] - sd.start, sd.len);
             if (b <= a) continue;
-            const uint8_t* c = kColours[who[k]];
+            const uint8_t* c = ColourOf(who[k]);
             std::snprintf(t, sizeof(t), ", #%02x%02x%02x %dpx, #%02x%02x%02x %dpx", c[0], c[1], c[2], a, c[0], c[1], c[2], b);
             g += t;
         }
@@ -1994,9 +1999,12 @@ void Draw(const char* frame, uint32_t item, const Box4& cell, uint32_t on, uint3
     for (int k = 0; k < n; ++k) {
         const uint32_t p = who[k];
         const std::string id = tag + N(p);
-        SetClasses(id, std::string("tag tab p") + N(p + 1) + ((locked >> p & 1u) != 0 ? " locked" : "") + (k < tabs ? "" : " hide"));
+        const int number = front_end::SeatNumber(p);
+        SetClasses(id, "tag tab " + ColourClass(number) + ((locked >> p & 1u) != 0 ? " locked" : "") + (k < tabs ? "" : " hide"));
         if (k >= tabs) continue;
-        SetText(id, std::to_string(p + 1));
+        SetText(id, number < 0 ? std::string() : std::to_string(number + 1));
+        if (number < 0) SetProp(id, "decorator", "image(" + FaceSrc(p) + " contain)"); // (no number: their face)
+        else if (Rml::Element* e = Find(id); e != nullptr && e->GetLocalProperty("decorator") != nullptr) e->RemoveProperty("decorator");
         SetBox(id, x0 + k * kTab, y);
     }
     if (n > cap && mores < 2) {
@@ -3825,8 +3833,9 @@ void DrawHomes(uint32_t joined) {
         SetBox("hf" + n, 22, 10, 80, 80);
         const std::string tag = front_end::TagOf(p);
         const int vr = front_end::HomesVr(p);
-        players::SeatTag("ht" + n, static_cast<int>(p), 152, kH / 2 - 1);
-        players::Words("hn" + n, 208, kH / 2 - 2, w - 208 - 240, 72.0f, "t-white", tag);
+        const int number = front_end::SeatNumber(p), nameX = number < 0 ? 122 : 208; // (the other home's: no number, as the game's own online)
+        players::SeatTag("ht" + n, number, 152, kH / 2 - 1);
+        players::Words("hn" + n, nameX, kH / 2 - 2, w - nameX - 240, 72.0f, "t-white", tag.empty() && number < 0 ? WhoText(p) : tag);
         players::Words("hv" + n, w - 232, kH / 2 - 2, 136, 72.0f, "t-vr", vr < 0 ? "" : std::to_string(vr));
         players::Words("hu" + n, vr < 0 ? w - 196 : w - 86, vr < 0 ? kH / 2 - 2 : kH / 2 + 9, vr < 0 ? 176 : 66, vr < 0 ? 56.7f : 42.0f, vr < 0 ? "t-grey" : "t-vru", vr < 0 ? "Guest" : "VR");
     }
@@ -3897,7 +3906,7 @@ void DrawSudden() {
         cup_score::Player seated = p; // (their face and Mii are where they sit now)
         seated.port = front_end::SuddenSeat(p.port);
         const Rect r = SuddenCard(at, c, count, i);
-        SetClasses("sdC" + n, "sdc pl p" + std::to_string(p.port + 1));
+        SetClasses("sdC" + n, "sdc pl " + ColourClass(front_end::TableNumber(p)));
         SetBox("sdC" + n, r.x, r.y, r.w, r.h);
         // Their 3D model on their vehicle (the user, Dec 24: the icons aren't made to be that big), one size for all, its
         // wheels (94% down its picture) on the name's strip. No model: the icon, near its own size.
@@ -3908,9 +3917,9 @@ void DrawSudden() {
         SetBox("sdF" + n, (r.w - 4 - s) / 2, r.h - kStrip - 4 - (model.empty() ? s : s * 94 / 100), s, s);
         SetSrc("sdF" + n, model.empty() ? NightFace(seated, true) : model);
         models += model.empty() ? 0 : 1;
-        SetClasses("sdT" + n, "tag p" + std::to_string(p.port + 1));
+        SetClasses("sdT" + n, "tag " + ColourClass(front_end::TableNumber(p)));
         SetBox("sdT" + n, 12, 12);
-        SetText("sdT" + n, "P" + std::to_string(p.port + 1));
+        SetText("sdT" + n, NumberText(front_end::TableNumber(p)));
         const std::string name = "sdN" + n;
         SetBox(name, 0, r.h - kStrip, r.w, kStrip);
         SetProp(name, "line-height", "76dp");
@@ -3998,9 +4007,9 @@ void NoteVrCounted(const cup_score::Night& night, const std::vector<TableRow>& r
 }
 std::string VrChange(const cup_score::Row& row) { return !row.vrMoved ? "" : (row.vrChange < 0 ? "" : "+") + std::to_string(row.vrChange); }
 // One square of a card or a row: its place, or empty.
-void PutSquare(const std::string& id, const front_end_layout::Squares& q, int i, int x, int y, int place, bool win, uint32_t port) {
+void PutSquare(const std::string& id, const front_end_layout::Squares& q, int i, int x, int y, int place, bool win, int number) {
     SetBox(id, x + q.x + i % q.across * (q.w + q.gap), y + q.y + i / q.across * (q.h + q.gap), q.w, q.h);
-    SetClasses(id, win ? "csq win p" + std::to_string(port + 1) + " t-lit" : std::string("csq t-dim"));
+    SetClasses(id, win ? "csq win " + ColourClass(number) + " t-lit" : std::string("csq t-dim"));
     SetProp(id, "line-height", std::to_string(q.h - (win ? 6 : 4)) + "dp");
     SetText(id, place <= 0 ? "" : q.number ? std::to_string(place) : Ordinal(place));
     if (q.text > 0.0f) FitText(id, q.w - (q.number ? 6 : 10), q.text);
@@ -4121,15 +4130,15 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
         const TableRow& t = rows[static_cast<size_t>(k)];
         const char* const st = t.live || t.lit ? "t-lit" : "t-white";
         const std::string how = st;
-        SetClasses("cdR" + n, "ccard " + (t.playing ? "pl p" + std::to_string(t.player->port + 1) + (t.lit ? " lit" : "") : std::string("glass left")));
+        SetClasses("cdR" + n, "ccard " + (t.playing ? "pl " + ColourClass(front_end::TableNumber(*t.player)) + (t.lit ? " lit" : "") : std::string("glass left")));
         SetBox("cdR" + n, at.x + k * (c.w + c.step), kCupTop, c.w, c.h);
         PlaceHalfRow("cdR" + n, 0, 1, t.player->id);
         const bool waits = g_half.night && !g_half.reveal.Shown(t.player->id, g_half.frame); // (this cup isn't on their card yet)
         const int cupsNow = g_half.night ? g_half.reveal.Cups(*t.player, g_half.frame) : t.coins;
         put("cdP" + n, c.inset, c.nameY < 40 ? c.nameY : 0, c.nameY < 40 ? c.nameX - c.inset - 8 : in - 130, c.nameY < 40 ? c.nameH : 64, c.placeText, ("cl " + how).c_str(), Ordinal(t.rank));
-        SetClasses("cdT" + n, t.playing ? "tag p" + std::to_string(t.player->port + 1) : "tag hide");
+        SetClasses("cdT" + n, t.playing && front_end::TableNumber(*t.player) >= 0 ? "tag " + ColourClass(front_end::TableNumber(*t.player)) : "tag hide");
         SetBox("cdT" + n, in - 96, 20);
-        SetText("cdT" + n, "P" + std::to_string(t.player->port + 1));
+        SetText("cdT" + n, NumberText(front_end::TableNumber(*t.player)));
         put("cdN" + n, c.nameX, c.nameY, c.nameW, c.nameH, c.nameText, ("cl " + how).c_str(), NightName(*t.player, t.playing));
         // The vehicle in the middle of its area (its picture: the figure from 94% down up to `tall`).
         const std::string posed = seated(t) ? PosedModel(t.player->port) : std::string();
@@ -4165,7 +4174,7 @@ void DrawCupCards(bool over, const cup_score::Night& night, const std::vector<Ta
             else if (at2 < t.row->races.size() && t.row->races[at2].in) place = t.row->races[at2].place;
             const bool win = nightEnd ? night.won[at2].WonBy(t.player->id) && !wait : place == 1;
             litPlaces += win ? 1 : 0;
-            PutSquare(id, sq, i, 8, c.rowY, place, win, t.player->port);
+            PutSquare(id, sq, i, 8, c.rowY, place, win, front_end::TableNumber(*t.player));
         }
         const std::vector<cup_score::CardLine> lines = nightEnd || c.squares != 0 ? std::vector<cup_score::CardLine>{} : cup_score::CardLines(*t.row, done, c.rows);
         for (int r = 0; r < kCupCardRaces; ++r) {
@@ -4401,7 +4410,7 @@ void DrawTable(bool over) {
         const bool waits = g_half.night && !g_half.reveal.Shown(t.player->id, g_half.frame); // (this cup isn't in their row yet)
         const int cupsNow = g_half.night ? g_half.reveal.Cups(*t.player, g_half.frame) : t.coins;
         top += h + 6;
-        SetClasses("cuR" + n, t.team >= 0 ? std::string(t.team == 0 ? "crow glass tred" : "crow glass tblue") : (t.playing && !t.Cpu() ? "crow pl p" + std::to_string(t.player->port + 1) + (t.lit ? " lit" : "") : std::string("crow glass")) + (t.here ? "" : " left"));
+        SetClasses("cuR" + n, t.team >= 0 ? std::string(t.team == 0 ? "crow glass tred" : "crow glass tblue") : (t.playing && !t.Cpu() ? "crow pl " + ColourClass(front_end::TableNumber(*t.player)) + (t.lit ? " lit" : "") : std::string("crow glass")) + (t.here ? "" : " left"));
         const char* const st = t.live ? "t-lit" : "t-white";
         const std::string right = "cr ", leftText = "cl ";
         // (Across: the places of the mockup, squeezed or spread with the page past the names.)
@@ -4426,12 +4435,12 @@ void DrawTable(bool over) {
             const int face = std::min(h * 52 / 56, 60), th = std::min(34 + more * 6 / 25, h - 8), tw = 78 + more * 12 / 25;
             SetBox("cuF" + n, 146 + out - face / 2 - more * 2 / 25, (h - face) / 2 - 2, face, face);
             SetSrc("cuF" + n, RowFace(t.row, t.player, t.playing));
-            const uint32_t port = t.Cpu() ? 0u : t.player->port;
-            SetClasses("cuT" + n, "tag p" + std::to_string(port + 1) + (t.playing && !t.Cpu() ? "" : " hide"));
+            const int number = t.Cpu() ? -1 : front_end::TableNumber(*t.player);
+            SetClasses("cuT" + n, "tag " + ColourClass(number) + (t.playing && number >= 0 ? "" : " hide"));
             SetBox("cuT" + n, 180 + out - more * 6 / 25, (h - th) / 2 - 2, tw, th);
             SetProp("cuT" + n, "font-size", std::to_string(36 + more * 6 / 25) + "dp");
             SetProp("cuT" + n, "line-height", std::to_string(th - 4) + "dp");
-            SetText("cuT" + n, "P" + std::to_string(port + 1));
+            SetText("cuT" + n, NumberText(number));
         }
         PlaceText("cuN" + n, name, (ns.count > 0 ? ns.x - 8 + out : first) - name, h, 56.7f * k, (leftText + (t.team == 0 ? "t-red" : t.team == 1 ? "t-blue" : st)).c_str(),
                   t.team >= 0 ? (t.team == 0 ? "Red Team" : "Blue Team") : RowName(t.row, t.player, t.playing));
@@ -4443,7 +4452,7 @@ void DrawTable(bool over) {
                 const bool wait = waits && c == nightCups - 1, win = cupWon.WonBy(t.player->id) && !wait;
                 if (ns.tally && !win) continue;
                 lit += win ? 1 : 0;
-                PutSquare("cuz" + std::to_string(i * kTableSquares + shown), q, shown, ns.x + out, 2, ns.tally || wait ? 0 : cupWon.Of(t.player->id).place, win, t.player->port);
+                PutSquare("cuz" + std::to_string(i * kTableSquares + shown), q, shown, ns.x + out, 2, ns.tally || wait ? 0 : cupWon.Of(t.player->id).place, win, front_end::TableNumber(*t.player));
                 ++shown;
             }
             unlit += lit != cupsNow ? 1 : 0;
@@ -4514,7 +4523,7 @@ void DrawTable(bool over) {
             if (canWin == 1) band += ": " + RowName(table[0], night.Find(table[0]->id), table[0]->here) + " can't be caught.";
             else band += ": the top " + std::to_string(canWin) + " can still win.";
         }
-        SetText("band", band + (band.empty() ? "" : band.back() == '.' ? "  " : ".  ") + "P" + N(front_end::PickerPort() + front_end::LinkFrom() + 1) + "'s B: join or leave.");
+        SetText("band", band + (band.empty() ? "" : band.back() == '.' ? "  " : ".  ") + "P" + N(front_end::PickerPort() + 1) + "'s B: join or leave.");
         FitBand(at.w + 60, 1180); // (on the dark band)
         return;
     }
@@ -4750,7 +4759,7 @@ void DrawCourses(uint32_t joined) {
     uint32_t choosing = 0, otherTv = 0;
     for (uint32_t p = 0; p < 12; ++p) {
         if (at[p] < 0) continue;
-        if (g_perTv && front_end::Tv(p) != g_tv) otherTv |= 1u << p;
+        if (front_end::SeatElsewhere(p) || (g_perTv && front_end::Tv(p) != g_tv)) otherTv |= 1u << p;
         else if (front_end::VoteOf(p) < 0) choosing |= 1u << p;
     }
     const std::string tileClass = bt ? "ctile atile" : "ctile";
@@ -4819,10 +4828,11 @@ void DrawCourses(uint32_t joined) {
         SetBox("vote-sh" + kn, 7 + (h - face) / 2, (h - face) / 2 + 2, face, face);
         SetSrc("vote-face" + kn, FaceSrc(p));
         SetSrc("vote-sh" + kn, FaceSrc(p));
-        players::SeatTag("vote-tag" + kn, static_cast<int>(p), h + 52, mid);
+        const int number = front_end::SeatNumber(p), shift = number < 0 ? 88 : 0; // (no number: the name right after the face)
+        players::SeatTag("vote-tag" + kn, number, h + 52, mid);
         // (Their name tag between the P tag and the course; a plate too short for both, at 4:3, has the course alone.)
-        const std::string tag = front_end::TagOf(p);
-        const int nameX = h + 104, room = row.w - nameX - 12, whoW = bt ? 116 : 180, both = room - whoW - 10;
+        const std::string tag = front_end::TagOf(p).empty() && number < 0 ? WhoText(p) : front_end::TagOf(p);
+        const int nameX = h + 104 - shift, room = row.w - nameX - 12, whoW = (bt ? 116 : 180) + shift, both = room - whoW - 10;
         const bool who = !tag.empty() && (g_shape.exact || both >= (bt ? 200 : 290));
         const float size = std::min(50.0f, 42.0f * static_cast<float>(h) / 38.0f);
         players::Words("vote-who" + kn, nameX, mid, whoW, size * 0.86f, voted ? "vl t-white" : "vl t-dim", who ? tag : "");
@@ -4845,23 +4855,25 @@ void DrawCourses(uint32_t joined) {
         }
         const uint32_t i = static_cast<uint32_t>(at[p]) % picks;
         const bool voted = front_end::VoteOf(p) >= 0, lit = chosen(p);
-        SetClasses("own" + id, "own p" + N(p + 1) + (voted ? " voted" : "") + (lit ? " gold" : "") + far(p));
+        SetClasses("own" + id, "own " + ColourClass(front_end::SeatNumber(p)) + (voted ? " voted" : "") + (lit ? " gold" : "") + far(p));
         Rml::Element* tag = Find("ownt" + id);
-        if (tag != nullptr && tag->GetInnerRML() != "P" + N(p + 1)) {
-            tag->SetInnerRML("P" + N(p + 1));
-            tag->SetClassNames("tag p" + N(p + 1));
+        if (const std::string number = NumberText(front_end::SeatNumber(p)); tag != nullptr && tag->GetInnerRML() != number) {
+            tag->SetInnerRML(number);
+            tag->SetClassNames(number.empty() ? "tag hide" : "tag " + ColourClass(front_end::SeatNumber(p)));
         }
         SetSrc("ownf" + id, FaceSrc(p));
         SetSrc("ownv" + id, std::string("movie://") + kMovies[bt ? 8 + i / 5 : i / 4]);
         if (cards) {
             const front_end_layout::Rect c = front_end_layout::VoteCardRect(g_shape, layout.c, bt, players, static_cast<int>(k));
             const front_end_layout::VoteCard at2 = front_end_layout::VoteCardFor(c.w - 4, c.h - 4);
-            SetClasses("own" + id, "own vcard p" + N(p + 1) + (voted ? " voted" : "") + (lit ? " gold" : "") + far(p));
+            SetClasses("own" + id, "own vcard " + ColourClass(front_end::SeatNumber(p)) + (voted ? " voted" : "") + (lit ? " gold" : "") + far(p));
             SetAttr("ownv" + id, "rect", CoverRect(bt, i, at2.picture.w - 6, at2.picture.h - 6));
             SetProp("ownv" + id, "opacity", *far(p) != 0 ? "0.627" : "1"); // (its own: a child's opacity replaces its card's)
             SetClasses("ownw" + id, "owho t-white");
+            const int whoX = front_end::SeatNumber(p) < 0 ? at2.tag.x : at2.who.x, whoW = at2.who.x + at2.who.w - whoX; // (no number: from its place)
+            SetBox("ownw" + id, whoX, at2.who.y, whoW, at2.who.h);
             SetText("ownw" + id, front_end::TagOf(p).empty() ? WhoText(p) : front_end::TagOf(p));
-            FitText("ownw" + id, at2.who.w, at2.beside ? 50.0f : 45.3f);
+            FitText("ownw" + id, whoW, at2.beside ? 50.0f : 45.3f);
             SetClass("ownk" + id, "hide", !voted);
             SetText("ownk" + id, "Voted");
             FitText("ownk" + id, at2.voted.w, at2.beside ? 40.0f : 36.0f);

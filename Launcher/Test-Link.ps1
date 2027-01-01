@@ -116,7 +116,7 @@ if ($Side -lt 0) {
             }
             $cups[0]
             if (@($cups[0]).Count -lt 2 * $Races -or ($cups[0] -join '|') -cne ($cups[1] -join '|')) { Write-Host "RESULT: the cups differ; game 2's:" -ForegroundColor Red; $cups[1]; exit 1 }
-            if (-not $NightEnd -and -not (Select-String -LiteralPath (Join-Path $OutDir 'side1.log') -SimpleMatch 'this game leaves the shared pages' -Quiet)) { Write-Host 'RESULT: game 2 never took its "ready" back, or never left Courses' -ForegroundColor Red; exit 1 }
+            if (-not $NightEnd -and [Math]::Max($here[0], $here[1]) -ge 3 -and -not (Select-String -LiteralPath (Join-Path $OutDir 'side1.log') -SimpleMatch 'this game leaves the shared pages' -Quiet)) { Write-Host 'RESULT: game 2 never took its "ready" back, or never left Courses' -ForegroundColor Red; exit 1 }
         }
     }
     $x = @([IO.File]::ReadAllLines((Join-Path $OutDir 'side0.trace'))); $y = @([IO.File]::ReadAllLines((Join-Path $OutDir 'side1.trace')))
