@@ -22,6 +22,7 @@
 #include "runtime_config.h"
 #include "runtime_log.h"
 #include "runtime_product.h"
+#include "race_link_notice.h"
 #include "update_notice.h"
 #include "wiimote_host.h"
 #include "hle/eight_view_tv_board.h"
@@ -3084,6 +3085,7 @@ void Draw() noexcept {
     }
     DrawProblemReportNotice();
     UpdateNotice::DrawToast(!StartupScreenVisible());
+    race_link_notice::Draw(); // two linked games (MKW_ROLLBACK_LINK)
     float menuHeight = 0.0f;
     if (g_topBarVisible || g_exitPromptOpen || g_restartPromptOpen || controller_mapping_wizard::IsActive() ||
         ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) {

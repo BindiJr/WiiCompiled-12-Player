@@ -734,6 +734,8 @@ uint32_t DoneFrames();
 bool LinkFollows(); // menu_front_end_link.part.h, as the next five
 bool LinkWaiting();
 bool LinkSeated();
+extern bool g_linkFollowed;
+void NextRace();
 uint32_t g_linkRules = 0; // frames left of "game 1 sets the rules"
 void LinkTakeBack();
 std::string LinkSays();
@@ -2823,6 +2825,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             // Back from a race: the next one (the standings, then Courses or straight on), Cup is over at its end, or the Lobby after a Quit.
             g_fe.screen = 0;
             g_fe.fromPicks = false;
+            if (g_fe.racing && g_fe.backReason != 1) RaceLinkLeaveRace(); // (however it was left)
             if (g_fe.racing) BackFromRace(g_fe.backReason == 1);
             else if (g_early.ceremony) EarlyOver(false);
             LinkSeatsBack(); // (two linked games: the other one's players)
@@ -3185,6 +3188,7 @@ extern "C" void SectionMgr_SetNextSection_80635a3c(CpuContext* ctx) {
         if (g_fe.racing && IsRaceSection(from) && to != kSectionMultiMenus && (!IsRaceSection(to) || RaceEnded())) {
             g_fe.backReason = RaceEnded() ? 1 : 2;
             if (g_fe.backReason == 1) RecordRace();
+            else RaceLinkLeaveRace(); // (two linked games: the other one races on)
             const uint32_t podium = PodiumSection(from, to); // (a cup's last race: the ceremony first)
             RT_LOGF("eight-view", "front end: section 0x%02X -> 0x%02X asked (%s); %s (0x%02X) instead%c", from, to,
                     g_fe.backReason == 1 ? "race over" : "left mid-race", podium != 0 ? "the ceremony" : "our page",

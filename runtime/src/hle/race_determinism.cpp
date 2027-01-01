@@ -921,19 +921,21 @@ void RaceSeedsAfterInitRace() {
     }
 }
 
+void EightViewCpuTakes(CpuContext* ctx, uint32_t racers); // eight_view/race_input.part.h
+void RaceLinkBye() noexcept; // race_link_notice.h
 #include "race_rollback_sound.part.h"
 #include "race_rollback.part.h"
 #include "race_link_meeting.h"
 #include "race_link.part.h"
 
 // The half of the 12 screens this game shows when it plays with another (screens.part.h), or -1.
-int32_t EightViewLinkedHalf() { return Link().on && Link().own ? static_cast<int32_t>(Link().side) : -1; }
+int32_t EightViewLinkedHalf() { return Link().on && Link().own && (!Link().agree || Link().together) ? static_cast<int32_t>(Link().side) : -1; }
 // Whether the race stands still in this frame, waiting for the other game: what follows a step (the cameras, what each
 // screen shows) must then not move on either, or the two games' next steps would begin from different cameras.
 bool EightViewLinkStands() { return Link().on && Link().standing; }
 bool EightViewLinkOn() { return Link().on; }
 
-bool RaceLinkAgrees() { return Link().on && Link().agree; }
+bool RaceLinkAgrees() { return Link().on && Link().agree && !Link().absent; }
 uint32_t RaceLinkSide() { return Link().side; }
 bool RaceLinkRefused() { return Link().refused; }
 bool RaceLinkAgree(const RaceLinkOffer& ours, RaceLinkOffer& theirs) {
@@ -961,6 +963,10 @@ bool RaceLinkAgree(const RaceLinkOffer& ours, RaceLinkOffer& theirs) {
         }
         return false;
     }
+    l.together = true;
+    l.gone = l.apart = false;
+    l.race = l.meeting.Plan();
+    l.heardAt = RollClock::now();
     const LinkOffer& first = l.side == 0 ? l.offer : l.theirOffer;
     s_agreed = {true, first.seed1, first.seed2, first.count};
     theirs = l.theirOffer.offer;
@@ -982,7 +988,7 @@ void RaceLinkTakeBack() {
 bool RaceLinkTakenBack() {
     RaceLink& l = Link();
     const bool gone = RollClock::now() - l.heardAt > std::chrono::seconds(3); // (nobody there to start without us)
-    if (!l.refused && !gone && !l.meeting.TakenBack()) {
+    if (!l.refused && !gone && !l.absent && !l.meeting.TakenBack()) {
         return false;
     }
     RT_LOGF("race-link", "race %u: it is off%s%c", l.meeting.Plan(), l.refused ? " (no race with that game)" : gone ? " (the other game isn't there)" : "", 10);
@@ -1008,15 +1014,80 @@ void RaceLinkKeepTalking(bool racing) {
         LinkPost(l, std::move(bytes));
     };
     if (l.lastNeeded) { // (until the other game is in the race too: LinkRead)
+        l.last.session = l.session;
         say(l.last);
     } else if (l.meeting.Wants() || l.meeting.Heard() || (!racing && ++l.talk % 8 == 0)) {
         l.offer.size = sizeof(LinkOffer);
+        l.offer.session = l.session;
         l.offer.word = l.meeting.Say();
         say(l.offer);
     }
-    if (l.lastNeeded || !racing) { // (in the race LinkHolds reads, between two steps)
-        LinkPump(l);
+    if (++l.noteIn % 8 == 0) { // (a paused race or a page with nothing to say: still there)
+        LinkNote n;
+        n.session = l.session, n.leftRace = l.leftRace;
+        std::vector<uint8_t> bytes(sizeof(n));
+        std::memcpy(bytes.data(), &n, sizeof(n));
+        LinkPost(l, std::move(bytes));
     }
+    if (racing && l.together && !l.lastNeeded) { // (in the race LinkHolds reads, between two steps)
+        LinkFlush(l);
+        return;
+    }
+    LinkPump(l);
+    if (l.together && racing) {
+        return; // (LinkHolds looks)
+    }
+    const bool there = l.theirSession != 0 && l.theirSession != l.goneSession && !LinkSilent(l, kGoneSeconds);
+    if (l.absent && there) {
+        l.absent = l.gone = false;
+        RT_LOGF("race-link", "the other game is back%c", 10);
+    } else if (!l.absent && !there && l.theirSession != 0) {
+        l.absent = l.apart = true;
+        l.absentAt = RollClock::now();
+        l.lastNeeded = false;
+        l.offerWait = 0;
+        l.meeting.TakeBack();
+        l.meeting.Forget();
+        RT_LOGF("race-link", "the other game has gone; this one goes on alone%c", 10);
+    }
+}
+// This game is being closed: the other one needn't wait to find out (a crash it finds out by itself).
+void RaceLinkBye() noexcept {
+    if (!s_linkOpen) {
+        return;
+    }
+    LinkNote n;
+    n.session = Link().session, n.leftRace = Link().leftRace, n.bye = 1;
+    for (int i = 0; i < 5; ++i) {
+        race_link_socket::Send(reinterpret_cast<const uint8_t*>(&n), sizeof(n));
+    }
+}
+bool RaceLinkLeftNotice() { return Link().absent && RollClock::now() - Link().absentAt < std::chrono::seconds(8); }
+bool RaceLinkApart() { return Link().apart; }
+uint32_t RaceLinkTheirSession() { return Link().theirSession; }
+void RaceLinkLeaveRace() {
+    RaceLink& l = Link();
+    if (!l.on || !l.agree || !l.together || l.over) {
+        return;
+    }
+    RT_LOGF("race-link", "race %u, step %u: our players quit the race%c", l.race, l.step, 10);
+    l.over = l.alone = l.apart = true;
+    l.leftRace = l.race + 1;
+    l.lastNeeded = false;
+    l.meeting.Forget();
+    if (l.tracking) {
+        GuestFlat::StopTrackingWrites();
+        l.tracking = false;
+    }
+}
+void RaceLinkBackOnPage() {
+    Link().together = false;
+    s_agreed.on = false;
+}
+// What a race shows: 1 it stands still for the other game, 2 the other game has just gone, 0 nothing.
+int RaceLinkRaceNotice() {
+    const RaceLink& l = Link();
+    return !l.on || !l.agree || !l.together ? 0 : l.alone ? (RollClock::now() - l.aloneAt < std::chrono::seconds(6) ? 2 : 0) : l.standFrames >= 60 ? 1 : 0;
 }
 void RaceLinkSeatsHere(uint32_t seats) { s_seatsHere = seats; }
 // The pad read, before the game sees it: the other game's players have a controller here too, which nobody touches (their
@@ -1033,7 +1104,9 @@ void RaceLinkPads(PADStatus* statuses) {
 // The race recorder (race_recorder.cpp) only reads in these three.
 // USA 0x8054EAB4, called by RaceScene::OnCalc only: one step of the race (not while paused), before anything in it runs.
 extern "C" void RaceScene_Step_80554ad4(CpuContext* ctx) {
-    if (Link().standing = LinkHolds(); Link().standing) {
+    Link().standing = LinkHolds(ctx);
+    Link().standFrames = Link().standing ? Link().standFrames + 1 : 0;
+    if (Link().standing) {
         return; // the other game's inputs aren't here yet
     }
     race_recorder::StepBegins();

@@ -245,7 +245,7 @@ void NextRace() {
     if (JoinedCount() < 2) return ToJoinAgain();
     if (TeamEmpty()) return ToTeams();
     if (LinkFollows()) { // (the cup, its twist and the course are game 1's: LinkReady)
-        g_fe.startWanted = true;
+        g_fe.startWanted = g_linkFollowed = true;
         return;
     }
     bool fresh = false;

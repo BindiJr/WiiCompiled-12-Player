@@ -14,10 +14,21 @@ namespace {
 using RacerInput = std::array<uint8_t, kStateBytes>;
 using StepInputs = std::array<RacerInput, mkw::kRacerCount>;
 
+constexpr int kGoneSeconds = 10;      // nothing heard for so long: the other game has gone
+constexpr int kGoneStartSeconds = 30; // the same before it is in the race (it loads the course)
+
+// Every few frames, whatever the game does (paused too): this game is there.
+struct LinkNote {
+    uint32_t magic = 0x4E524B4Du;
+    uint32_t session = 0;
+    uint32_t leftRace = 0; // the last race it left before the end, from 1; 0 none
+    uint32_t bye = 0;      // it is being closed
+};
+
 // Before a race (agree=1): where this game stands (race_link_meeting.h), with its people and rules.
 struct LinkOffer {
     static constexpr uint32_t kMagic = 0x4F524B4Du;
-    uint32_t magic = kMagic, size = 0;
+    uint32_t magic = kMagic, size = 0, session = 0;
     RaceLinkWord word;
     uint32_t seed1 = 0, seed2 = 0, count = 0; // game 1's count
     std::array<char, 256> game{};             // GameName()
@@ -38,6 +49,16 @@ struct RaceLink {
     bool lastNeeded = false;                      // the other game isn't in that race yet
     uint32_t offerWait = 0, talk = 0;
     RollClock::time_point heardAt{};              // when the other game last said anything
+    // is it there?
+    uint32_t session = 0, theirSession = 0, goneSession = 0; // a number per start of the game; the one that said goodbye or was replaced
+    uint32_t leftRace = 0, theirLeft = 0;         // LinkNote::leftRace, ours and theirs
+    uint32_t noteIn = 0;
+    bool gone = false;                            // the game we are (or were) in this race with was closed
+    bool absent = false, apart = false;           // in the menus: it has gone; one of us raced alone since
+    bool together = false;                        // the race to come or being run is with the other game
+    bool alone = false;                           // this race goes on without it
+    RollClock::time_point absentAt{}, aloneAt{};
+    uint32_t standFrames = 0;                     // frames the race has stood still
 
     // this race
     int32_t lastStage = -1;
@@ -76,6 +97,7 @@ struct RaceLink {
     bool Ours(uint32_t racer) const { return (racer >= mkw::kRacerCount / 2) == (side == 1); }
 };
 
+bool s_linkOpen = false;
 RaceLink& Link() {
     static RaceLink& link = *[] {
         auto* l = new RaceLink;
@@ -98,10 +120,15 @@ RaceLink& Link() {
         l->agree = number("agree=", 0) != 0;
         l->testBack = number("back=", 0) != 0;
         l->random ^= l->side * 0x9E3779B9u;
+        l->session = std::random_device{}() | 1u;
         if (const char* file = std::strstr(text, "trace="); file != nullptr) { // (the rest of the text)
             l->trace = std::fopen(file + 6, "w");
         }
         l->on = race_link_socket::Open(static_cast<uint16_t>(number("port=", 0)), static_cast<uint16_t>(number("peer=", 0)));
+        if (l->on && l->agree) {
+            s_linkOpen = true;
+            std::atexit(RaceLinkBye); // (a closed window skips these: PrepareForAuroraWindowClose)
+        }
         RT_LOGF("race-link", "%s: side %u, %u steps of delay, %u of guessing, our messages take %u+%u ms, %u%% lost%c",
                 l->on ? "on" : "CANNOT OPEN THE PORT", l->side, l->delay, l->guess, l->lag, l->jitter, l->loss, 10);
         return l;
@@ -113,6 +140,7 @@ RaceLink& Link() {
 // one: since nothing): 3 bytes saying which of the 20 bytes changed, then those.
 struct LinkHead {
     uint32_t magic = 0x4C524B4Du;
+    uint32_t session = 0;
     uint32_t race = 0, startHash = 0;
     uint32_t step = 0;    // where the sender is
     float ahead = 0;
@@ -143,6 +171,7 @@ void LinkPost(RaceLink& l, std::vector<uint8_t> out) {
 
 void LinkSend(RaceLink& l) {
     LinkHead h;
+    h.session = l.session;
     h.race = l.race;
     h.startHash = l.startHash;
     h.step = l.step;
@@ -184,11 +213,41 @@ void LinkSend(RaceLink& l) {
     LinkPost(l, std::move(out));
 }
 
+// Something from the other game. False: from one that has gone (late on the way).
+bool LinkHeard(RaceLink& l, uint32_t session) {
+    if (!l.agree) return true;
+    if (session == l.goneSession) return false;
+    if (session != l.theirSession) { // (the first word, or it was started again)
+        if (l.theirSession != 0) {
+            l.goneSession = l.theirSession;
+            l.gone = true;
+        }
+        l.theirSession = session;
+        l.theirLeft = 0;
+        l.meeting.Forget();
+        RT_LOGF("race-link", "the other game is here (%08X)%c", session, 10);
+    }
+    l.heardAt = RollClock::now();
+    return true;
+}
+bool LinkSilent(const RaceLink& l, int seconds) { return RollClock::now() - l.heardAt > std::chrono::seconds(seconds); }
+
 void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
+    if (LinkNote n; size == sizeof(n) && std::memcmp(bytes, &n.magic, sizeof(n.magic)) == 0) {
+        std::memcpy(&n, bytes, sizeof(n));
+        if (LinkHeard(l, n.session)) {
+            l.theirLeft = std::max(l.theirLeft, n.leftRace);
+            if (n.bye != 0) {
+                RT_LOGF("race-link", "the other game was closed%c", 10);
+                l.goneSession = n.session;
+                l.gone = true;
+            }
+        }
+        return;
+    }
     if (LinkOffer o; size == sizeof(o) && std::memcmp(bytes, &o.magic, sizeof(o.magic)) == 0) {
         std::memcpy(&o, bytes, sizeof(o));
-        if (o.size == sizeof(o)) {
-            l.heardAt = RollClock::now();
+        if (o.size == sizeof(o) && LinkHeard(l, o.session)) {
             if (l.meeting.Hear(o.word)) {
                 l.theirOffer = o;
                 l.theirOffer.game.back() = 0;
@@ -201,7 +260,7 @@ void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
         return;
     }
     std::memcpy(&h, bytes, sizeof(h));
-    if (h.magic != LinkHead{}.magic || h.race != l.race || l.lastStage <= 0) { // (not in our race yet: it is sent again)
+    if (h.magic != LinkHead{}.magic || !LinkHeard(l, h.session) || h.race != l.race || l.lastStage <= 0) { // (not in our race yet: it is sent again)
         return;
     }
     ++l.got;
@@ -270,7 +329,7 @@ void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
     }
 }
 
-void LinkPump(RaceLink& l) {
+void LinkFlush(RaceLink& l) {
     const auto now = RollClock::now();
     for (auto it = l.sending.begin(); it != l.sending.end();) {
         if (it->due <= now) {
@@ -280,6 +339,9 @@ void LinkPump(RaceLink& l) {
             ++it;
         }
     }
+}
+void LinkPump(RaceLink& l) {
+    LinkFlush(l);
     std::array<uint8_t, 2048> bytes;
     while (const size_t size = race_link_socket::Receive(bytes.data(), bytes.size())) {
         LinkRead(l, bytes.data(), size);
@@ -300,8 +362,34 @@ void LinkReport(const RaceLink& l) {
     LogTimes("a whole rollback between the two games", l.wholeUs);
 }
 
+// The other game has gone in the middle of the race: from this step on it is this game's alone, and the CPU drives the
+// others to the end. What was guessed for them stays.
+void LinkAlone(RaceLink& l, CpuContext* ctx, const char* why) {
+    RT_LOGF("race-link", "race %u, step %u: %s; the CPU drives its players from here%c", l.race, l.step, why, 10);
+    l.over = l.alone = l.apart = true;
+    l.aloneAt = RollClock::now();
+    l.leftRace = l.race + 1; // (it may only have been quiet: then it must go on alone too)
+    l.lastNeeded = false;
+    l.meeting.Forget();
+    if (l.tracking) {
+        CheckDisposeList("as the other game went");
+        LinkReport(l);
+        GuestFlat::StopTrackingWrites();
+        l.tracking = false;
+    }
+    if (l.trace != nullptr) {
+        std::fprintf(l.trace, "alone %u%c", l.step, 10);
+        std::fflush(l.trace);
+    }
+    uint32_t theirs = 0;
+    for (uint32_t i = 0; i < mkw::kRacerCount; ++i) {
+        theirs |= l.Ours(i) ? 0u : 1u << i;
+    }
+    EightViewCpuTakes(ctx, theirs);
+}
+
 // Whether the race stands still this frame. Called before every race step.
-bool LinkHolds() {
+bool LinkHolds(CpuContext* ctx) {
     RaceLink& l = Link();
     if (!l.on) {
         return false;
@@ -318,11 +406,11 @@ bool LinkHolds() {
             if (l.tracking) {
                 GuestFlat::StopTrackingWrites();
             }
-            l.met = l.over = l.tracking = false;
+            l.met = l.over = l.alone = l.tracking = false;
             l.step = l.ours = l.theirs = l.theyHave = l.settled = l.theirSettled = 0;
             l.ahead = 0;
             l.inputs.clear(), l.used.clear(), l.hashes.clear(), l.statHashes.clear(), l.theirHashes.clear(), l.stages.clear();
-            ++l.race;
+            l.race += l.agree ? 0 : 1; // (else RaceLinkAgree's)
         }
         l.lastStage = stage;
         return false;
@@ -331,9 +419,20 @@ bool LinkHolds() {
         l.startHash = race_recorder::StateHashNow();
     }
     l.lastStage = stage;
+    if (l.agree && !l.together) { // this game's people on their own
+        l.over = true;
+        return false;
+    }
     LinkPump(l);
+    if (l.agree && !l.over) {
+        const char* const why = l.gone ? "the other game was closed" : l.theirLeft == l.race + 1 ? "the other game left the race"
+                              : LinkSilent(l, l.met ? kGoneSeconds : kGoneStartSeconds) ? "nothing heard from the other game" : nullptr;
+        if (why != nullptr) {
+            LinkAlone(l, ctx, why);
+        }
+    }
     if (l.over) { // the other game may still need our last inputs
-        if (l.theyHave < l.ours) {
+        if (!l.alone && l.theyHave < l.ours) {
             LinkSend(l);
         }
         return false;

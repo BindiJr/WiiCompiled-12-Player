@@ -1,6 +1,7 @@
 #pragma once
 
 #include "friend_code_keyboard.h"
+#include "race_link_notice.h"
 #include "settings_overlay.h"
 #include "steam_input_layout.h"
 #include "runtime_config.h"
@@ -75,6 +76,7 @@ inline void Flush(bool force = false) {
 inline void PrepareForAuroraWindowClose() noexcept {
     settings_overlay::ReleaseControllers();
     SteamInputLayout::Release();
+    RaceLinkBye();
     WindowPlacementPersistence::Flush(true);
     PerfStats::FlushTrace();
     // ExitProcess skips the atexit drain.

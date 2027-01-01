@@ -40,6 +40,40 @@ int main() {
         b.Offer();
         expect(!b.Starts(), "what was taken back doesn't start a race");
     }
+    {
+        RaceLinkMeeting a, b;
+        for (int i = 0; i < 3; ++i) { // three races together
+            a.Offer(), b.Offer();
+            b.Hear(a.Say()), a.Hear(b.Say());
+            a.Start(), b.Start();
+        }
+        b = {}; // (the game is started again)
+        a.Forget();
+        b.Offer();
+        b.Hear(a.Say()), a.Hear(b.Say());
+        expect(b.Plan() == 3 && b.Wants(), "a game started again counts on from the other's races");
+        a.Hear(b.Say());
+        a.Offer();
+        b.Hear(a.Say());
+        expect(a.Starts() && b.Starts(), "and they race again");
+        const RaceLinkWord last = a.Start();
+        b.Hear(a.Say()); // (a's word about the race after comes before its word about this one)
+        expect(b.Plan() == 3, "a race under way isn't skipped");
+        b.Hear(last);
+        expect(b.Starts(), "it follows into the race");
+        // The line is gone just then: a races alone and b never heard that it had started.
+        RaceLinkMeeting c, d;
+        c.Offer(), d.Offer();
+        c.Hear(d.Say());
+        c.Start();
+        c.Forget();
+        d.Hear(c.Say());
+        expect(d.Plan() == 1 && d.Wants() && !d.Starts(), "it waits for the race after that one");
+        c.Hear(d.Say());
+        c.Offer();
+        d.Hear(c.Say());
+        expect(c.Starts() && d.Starts(), "and they meet there");
+    }
     int raced = 0, takenBack = 0;
     for (unsigned seed = 1; seed <= 3000; ++seed) { // whole nights of five races, people going back and forth
         std::mt19937 random(seed);

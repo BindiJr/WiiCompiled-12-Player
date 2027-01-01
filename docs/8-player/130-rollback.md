@@ -238,7 +238,7 @@ changes the shape every second to meet it.
 
 **Not covered.** Both games run on the same PC from the same build. Other numbers than 12 players. What skipping half the
 screens saves hasn't been timed.
-One side pausing or quitting leaves the other waiting. Nobody has played or listened.
+One side pausing leaves the other waiting (quitting: below). Nobody has played or listened.
 
 ### The games agree on the race
 
@@ -314,13 +314,45 @@ Everyone votes for Luigi Circuit in this test: on another course a scripted driv
 for the ceremony now: a held A hid the press that leaves it.
 
 **Left out so far.** Game 2's people don't vote for the course and don't see the cup's twist page. Game 2 isn't told that the night is over:
-it waits. Nobody can leave during a race.
+it waits.
+
+### One of the two games goes
+
+`Test-Link.ps1 -Agree -Leave kill|close|freeze|quit|menu -Leaver 1|2`. Every 8 frames, paused or not, each game says it is
+there (`LinkNote`). The other one has gone when it says goodbye (the window was closed), says that its people quit the race, or
+says nothing for 10 seconds (30 while it loads the course).
+
+- **In a race** the one that stays takes the race over from the step it is at: no more waiting or going back, and **CPUs drive
+  the other six to the finish**. They are handed over as the game itself does with whoever crosses the line
+  (`EightViewCpuTakes`: the AI's holder, then USA `805898EC`). Their places count for that race. What was still guessed for
+  them stays: nobody is left to compare with.
+- **After it** the six go on alone: their own votes, twist and rules, with the cup's points as they are. The others stay in
+  the night's table as people who have left do.
+- **If it comes back** the two meet before the next race. Once one of them has raced alone the cups differ, so the cup starts
+  over; cups already won stay. A game started again counts on from the other's races (`race_link_meeting.h` `Forget`, `fresh`).
+- **Pausing stays possible**, unlike online at Nintendo's (section 7): these are two rooms of one party. The other game
+  stands still meanwhile, and so it does for a lost controller. Quit in the pause menu leaves only that race, for that game.
+- On screen: "Waiting for the other game." once a race has stood still for a second, "The other game has left. CPUs drive for
+  them." for six seconds, and "The other game has left." in the menus' band.
+
+Players 5-12 first stood still after the hand-over. They had been given the way of a player who never had a controller, which
+only starts a kart's AI at the start of a race.
+
+| One game goes, 12 players, Luigi Circuit, 20 ms lag, 4% of messages lost, Jan 1 | The other one |
+| --- | --- |
+| Killed mid-race (game 1, game 2) | waits 10 s, CPUs finish for the six, the night goes on alone |
+| Window closed mid-race (game 1, game 2) | the same, at once (game 2's run was before the goodbye worked: 10 s) |
+| Quit from the race (game 1) | the same; game 1 is back in its menus |
+| Frozen for 20 s mid-race (game 2) | both race on without each other, meet again, and start the cup over together |
+| Closed in the menus after a race (game 1, game 2) | goes on alone |
+
+Seen on the way: with CPUs in all of a cup's top three places, the ceremony's trophy looks for an effect that isn't there. The
+game logs it and goes on (backlog 4o39; not the link's).
 
 ## 9. Next, in this order
 
 1. **Two PCs.** The same test between this PC and Mark (away until about January). If two PCs don't agree, nothing after
    this works. The Mac (doc 126) would be a harder second case: another processor.
 2. **Play it and listen**: one person on each side, with rollbacks happening.
-3. Someone leaving or going quiet, no pausing (section 7).
-4. All twelve vote for the course; the night's end in both games.
-5. A real connection between two homes, more than two games, and other numbers of players.
+3. All twelve vote for the course; the night's end in both games.
+4. A real connection between two homes, more than two games, and other numbers of players.

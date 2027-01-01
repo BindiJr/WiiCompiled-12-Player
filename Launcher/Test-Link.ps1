@@ -10,10 +10,11 @@
 # and names in its menus, and no seeds from here: they agree on the race themselves (game 1's rules are the ones the race must
 # have), and after a whole race each is back on its own page with its own six. -Races 3 (with -Agree): on through the
 # pages to the third race, in cups of two: the same cup, points and table in both games; game 2 once takes its "ready" back to
-# Join while it waits. -Differ: game 2 has a mod game 1 hasn't: no race.
+# Join while it waits. -Leave kill|close|freeze|quit|menu (with -Agree): game -Leaver (1 or 2) is ended, closed, frozen for 20
+# seconds, quits the race, or is closed after it; the other one must finish the race and go on. -Differ: game 2 has a mod game 1 hasn't: no race.
 param([Parameter(Mandatory = $true)][string]$ExeDir, [int]$Delay = 3, [int]$Guess = 7, [int]$Lag = 0, [int]$Jitter = 0, [int]$Loss = 0,
     [string]$Course = '08', [int]$Players = 12, [int]$Ticks = 999999, [int]$Mode = 0, [int]$Fast = 0, [int]$RunTimeout = 240, [int]$Port = 47110,
-    [string]$OutDir = (Join-Path $env:TEMP 'mkw-link'), [int]$Side = -1, [string]$Set = '', [string]$Shape1 = '', [switch]$Own, [switch]$Agree, [int]$Races = 1, [switch]$Differ, [string]$Pictures = '')
+    [string]$OutDir = (Join-Path $env:TEMP 'mkw-link'), [int]$Side = -1, [string]$Set = '', [string]$Shape1 = '', [switch]$Own, [switch]$Agree, [int]$Races = 1, [switch]$Differ, [ValidateSet('', 'kill', 'close', 'freeze', 'quit', 'menu')][string]$Leave = '', [int]$Leaver = 2, [string]$Pictures = '')
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 if ($Side -lt 0) {
@@ -30,6 +31,22 @@ if ($Side -lt 0) {
         Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern '\[race-link\]|whole rollback between|NOT KEPT|GIVEN TWICE|TOOK MEMORY' -ErrorAction SilentlyContinue |
             ForEach-Object Line | Where-Object { $_ -match 'DIFFERENT RACES|the start is|CANNOT|NOT KEPT|GIVEN|TOOK|waiting for' } | Select-Object -First 6 | ForEach-Object { "side ${s}: $_" }
         Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'settled;|whole rollback between' -ErrorAction SilentlyContinue | ForEach-Object Line | Select-Object -Last 2 | ForEach-Object { "side ${s}: $_" }
+    }
+    if ($Leave) {
+        $stay = 2 - $Leaver
+        $need = [ordered]@{ "side$stay.log" = @('front end: linked games: cup 1, race 1 of 2', 'our page (visit 2)') }
+        if ($Leave -ne 'menu') { $need["side$stay.log"] += 'the CPU drives its players from here' }
+        if ($Leave -in 'kill', 'close', 'menu') { $need["side$stay.log"] += 'the other game has gone; this one goes on alone', 'our page (visit 3)' }
+        if ($Leave -eq 'freeze') { foreach ($s in 0, 1) { $need["side$s.log"] = @('the CPU drives its players from here', 'front end: linked games: cup 1, race 1 of 2', 'race 1: agreed', 'the cup starts over', 'race 1: the other game is here; the start is the same') } }
+        $bad = @(foreach ($f in @($need.Keys)) { foreach ($t in $need[$f]) { if (-not (Select-String -LiteralPath (Join-Path $OutDir $f) -SimpleMatch $t -Quiet)) { "${f}: no '$t'" } } })
+        foreach ($s in 0, 1) { Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'race-link\] (race|the other|the race)|linked games:|CPU drives it now|races as a CPU|cup starts over|front end: cup \d|runtime\] PC=' -ErrorAction SilentlyContinue | ForEach-Object { "side ${s}: $($_.Line)" } }
+        $log = Get-Content -LiteralPath (Join-Path $OutDir "side$stay.log")
+        # (The ceremony's cup without anybody's trophy reads a missing effect and goes on: doc 40 4o39, not the link's.)
+        $known = @($log | Select-String -SimpleMatch 'Stack code refs' | Where-Object { $_ -match 'AwardCupModel::Update' }).Count
+        if (@($log | Select-String -SimpleMatch 'runtime] PC=').Count -gt $known -or @($log | Select-String -SimpleMatch 'NOT KEPT').Count) { $bad += 'the game that stayed crashed, or NOT KEPT' }
+        if ($bad.Count) { Write-Host "RESULT: $($bad -join '; ')" -ForegroundColor Red; exit 1 }
+        Write-Host "RESULT: game $Leaver left ($Leave); game $($stay + 1) went on" -ForegroundColor Green
+        return
     }
     if ($Differ) {
         $ok = $true
@@ -107,9 +124,10 @@ if ($Agree) {
     $tags = Join-Path $OutDir "tags$Side.txt"; $k = 0; $text = "tags`t1`n"
     foreach ($n in $names) { ++$k; $text += "tag`t$n`t-1`t0`t1`t-1`npad`tplayer $k`t$n`n" }
     [IO.File]::WriteAllText($tags, $text); $vars['MKW_TEST_FRONT_END_TAGS'] = $tags
-    if ($Races -gt 1) {
+    if ($Leave -eq 'quit' -and $Side -eq $Leaver - 1) { $vars['MKW_TEST_FRONT_END_BACK'] = 'quit' }
+    if ($Races -gt 1 -or $Leave) {
         $vars['MKW_TEST_FRONT_END_SETS'] = '201'; $vars['MKW_TEST_FRONT_END_PILE'] = '0' # (everyone votes for Luigi Circuit: some courses stop a scripted driver for good)
-        if ($Side -eq 1) { $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace ',trace=', ',back=1,trace=' }
+        if ($Side -eq 1 -and -not $Leave) { $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace ',trace=', ',back=1,trace=' }
     }
     if ($Differ -and $Side -eq 1) {
         $mods = Join-Path $OutDir 'mods'; New-Item -ItemType Directory -Force (Join-Path $mods 'another-mod') | Out-Null
@@ -121,15 +139,49 @@ if ($Pictures) { $vars['MKW_CAPTURE_STEPS'] = $Pictures; $vars['MKW_CAPTURE_DIR'
 if ($Fast -gt 1) { $vars['MKW_TEST_FAST'] = "$Fast" }
 foreach ($pair in @($Set -split ';' | Where-Object { $_ })) { $at = $pair.IndexOf('='); $vars[$pair.Substring(0, $at)] = $pair.Substring($at + 1) }
 $slot = Enter-TestSlot -Kind PassFail
-$proc = $null; $dir = $null; $why = 'timed out'; $turn = 0
+$proc = $null; $dir = $null; $why = 'timed out'; $turn = 0; $left = $frozen = $false
 try {
     $dir = New-TestCopy -ExeDir $ExeDir -Name "link-$Side" -ShaderCacheFrom (Join-Path $env:LOCALAPPDATA 'Programs\WiiCompiled\MergePlay')
     $began = Get-Date
     $proc = Start-TestGame -Dir $dir -Arguments @('--headless', "--race=0x$Course") -Env $vars
     while (((Get-Date) - $began).TotalSeconds -lt $RunTimeout) {
+        if ($left -and $proc.HasExited) { $why = ''; break }
         if ($proc.HasExited) { $why = "the game ended by itself (exit code $($proc.ExitCode))"; Set-Content $dead $Side; break }
         if (Test-Path -LiteralPath $dead) { $why = 'stopped: the other game has gone'; break }
         Start-Sleep -Seconds 1
+        if ($Leave) {
+            $live = Get-ChildItem -LiteralPath (Join-Path $dir 'UserData\Logs') -Recurse -Filter 'console.log' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $live) { continue }
+            $has = { param($t) Select-String -LiteralPath $live.FullName -SimpleMatch $t -Quiet }
+            if ($Side -eq $Leaver - 1 -and -not $left -and -not $frozen -and $Leave -ne 'quit') {
+                $at = [string](Get-Content -LiteralPath $trace -Tail 2 -ErrorAction SilentlyContinue | Select-Object -First 1)
+                $now = if ($Leave -eq 'menu') { & $has 'our page (visit 2)' } else { $at -match '^(\d+) ' -and [int]$Matches[1] -ge 1500 }
+                if (-not $now) { continue }
+                $left = $Leave -ne 'freeze'
+                if (-not ('Link.Proc' -as [type])) { Add-Type -Namespace Link -Name Proc -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("ntdll.dll")] public static extern int NtSuspendProcess(System.IntPtr p);
+[System.Runtime.InteropServices.DllImport("ntdll.dll")] public static extern int NtResumeProcess(System.IntPtr p);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr FindWindowEx(System.IntPtr p, System.IntPtr after, string cls, string name);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(System.IntPtr w, out int pid);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr w, uint m, System.IntPtr a, System.IntPtr b);
+'@ }
+                if ($Leave -eq 'kill') { Stop-Process -Id $proc.Id -Force; $proc.WaitForExit(15000) | Out-Null }
+                elseif ($Leave -eq 'freeze') {
+                    $frozen = $true; [Link.Proc]::NtSuspendProcess($proc.Handle) | Out-Null; Start-Sleep -Seconds 20; [Link.Proc]::NtResumeProcess($proc.Handle) | Out-Null
+                }
+                else {
+                    $w = [IntPtr]::Zero; $owner = 0
+                    while (($w = [Link.Proc]::FindWindowEx([IntPtr]::Zero, $w, 'SDL_app', [NullString]::Value)) -ne [IntPtr]::Zero) {
+                        [Link.Proc]::GetWindowThreadProcessId($w, [ref]$owner) | Out-Null
+                        if ($owner -eq $proc.Id) { [Link.Proc]::PostMessage($w, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }
+                    }
+                }
+                if ($Leave -ne 'freeze') { continue }
+            }
+            $end = if ($Leave -eq 'freeze') { 'race 1: the other game is here' } elseif ($Leave -eq 'quit') { if ($Side -eq $Leaver - 1) { 'never' } else { 'our page (visit 2)' } } else { 'our page (visit 3)' }
+            if (& $has $end) { $why = ''; Start-Sleep -Seconds 5; if ($Leave -eq 'quit') { Set-Content $dead $Side }; break }
+            continue
+        }
         if ($Differ) {
             $live = Get-ChildItem -LiteralPath (Join-Path $dir 'UserData\Logs') -Recurse -Filter 'console.log' -ErrorAction SilentlyContinue | Select-Object -First 1
             if ($live -and (Select-String -LiteralPath $live.FullName -SimpleMatch 'NO RACE' -Quiet)) { $why = ''; Start-Sleep -Seconds 8; break }

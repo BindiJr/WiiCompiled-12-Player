@@ -11,6 +11,7 @@ std::array<uint32_t, kRaceLinkSeats> g_linkIds{}; // the other game's people in 
 std::vector<std::pair<uint32_t, uint32_t>> g_linkPeople; // who they are there, and here
 bool LinkSeated() { return g_linkSeats; }
 bool LinkFollows() { return RaceLinkAgrees() && RaceLinkSide() == 1; }
+bool g_linkFollowed = false; // game 2 is ready and leaves the course to game 1 (NextRace)
 bool g_linkBack = false; // the leader wants back to Join: as soon as the other game knows
 bool LinkWaiting() { return g_fe.startWanted && RaceLinkAgrees() && !g_linkSeats; }
 void LinkTakeBack() {
@@ -21,6 +22,7 @@ void LinkTakeBack() {
 // The band's line (front_end_page.cpp): why nothing happens.
 std::string LinkSays() {
     if (g_linkRules > 0) return "Game 1 sets the rules.";
+    if (RaceLinkLeftNotice()) return "The other game has left.";
     if (!LinkWaiting() || g_linkBack) return {};
     if (RaceLinkRefused()) return "The other game has another version or other mods.";
     return JoinedCount() != kRaceLinkSeats ? "It takes six players here." : "Waiting for the other game.";
@@ -32,6 +34,17 @@ void LinkIdsToo(std::vector<uint32_t>& ids) {
 }
 // The other game's people take their place in our night, as who they were in the races before.
 void LinkPeople(const RaceLinkOffer& theirs) {
+    // (Started again, that game's people have new numbers: whoever has a name is who had it before.)
+    if (static uint32_t s_session = 0; s_session != RaceLinkTheirSession()) {
+        s_session = RaceLinkTheirSession();
+        const auto before = std::exchange(g_linkPeople, {});
+        for (const RaceLinkSeat& seat : theirs.seats) {
+            for (const auto& [there, here] : before) {
+                const cup_score::Player* const x = g_night.Find(here);
+                if (seat.name[0] != 0 && x != nullptr && x->elsewhere == seat.name.data()) g_linkPeople.emplace_back(seat.id, here);
+            }
+        }
+    }
     for (uint32_t p = 0; p < kRaceLinkSeats; ++p) {
         const uint32_t port = p + (1 - RaceLinkSide()) * kRaceLinkSeats, there = theirs.seats[p].id;
         const auto known = std::find_if(g_linkPeople.begin(), g_linkPeople.end(), [&](const auto& x) { return x.first == there; });
@@ -68,7 +81,7 @@ void LinkTeams() {
 void LinkCup(const RaceLinkRules& ours, const RaceLinkRules& theirs) {
     const RaceLinkRules& rules = LinkFollows() ? theirs : ours;
     const int length = static_cast<int>(SeriesLength());
-    bool same = rules.cupRace == 0 || (ours.cup == theirs.cup && ours.cupRace == theirs.cupRace);
+    bool same = rules.cupRace == 0 || (ours.apart + theirs.apart == 0 && ours.cup == theirs.cup && ours.cupRace == theirs.cupRace);
     {
         const std::lock_guard<std::mutex> lock(g_nightMutex);
         if (LinkFollows()) {
@@ -93,14 +106,22 @@ void LinkCup(const RaceLinkRules& ours, const RaceLinkRules& theirs) {
 }
 // Whether the race may start: at once without a linked game, else with both games' players on their seats.
 bool LinkReady() {
-    if (!RaceLinkAgrees() || g_linkSeats) return true;
+    if (!RaceLinkAgrees() && g_linkFollowed) { // (the other game has gone: this one picks for itself)
+        g_linkFollowed = g_linkBack = g_fe.startWanted = false;
+        NextRace();
+        return false;
+    }
+    if (!RaceLinkAgrees() || g_linkSeats) {
+        g_linkBack = false;
+        return true;
+    }
     if (RaceLinkTestBack()) LinkTakeBack();
     if (static uint32_t s_visit = 0, s_waited = 0; g_fe.testStart > 0 && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) { // (a picture of each wait)
         if (s_visit != g_fe.visits) s_visit = g_fe.visits, s_waited = 0;
         if (++s_waited == 60) FrameCaptureNamed(("fe-link-wait-" + std::to_string(s_visit)).c_str());
     }
     if (g_linkBack && (JoinedCount() != kRaceLinkSeats || RaceLinkTakenBack())) {
-        g_linkBack = g_fe.startWanted = false;
+        g_linkFollowed = g_linkBack = g_fe.startWanted = false;
         HopToJoin(Picker());
         return false;
     }
@@ -114,7 +135,7 @@ bool LinkReady() {
     SeatCupPlayers();
     RaceLinkOffer ours, theirs;
     ours.rules = {g_fe.mode, g_fe.cls, CpuPick(), ItemPick(), g_fe.course, CupTwist(), g_fe.races,
-                  static_cast<uint32_t>(g_night.cup.number), static_cast<uint32_t>(g_night.cup.race)};
+                  static_cast<uint32_t>(g_night.cup.number), static_cast<uint32_t>(g_night.cup.race), RaceLinkApart() ? 1u : 0u};
     for (uint32_t p = 0; p < kRaceLinkSeats; ++p) {
         RaceLinkSeat& s = ours.seats[p];
         s.card = static_cast<uint8_t>(LinkCard(p)), s.slot = static_cast<uint8_t>(g_fe.slot[p]), s.drift = static_cast<uint8_t>(g_fe.drift[p]);
@@ -123,7 +144,7 @@ bool LinkReady() {
         s.id = g_cup.id[p];
     }
     if (!RaceLinkAgree(ours, theirs)) return false;
-    g_linkBack = false; // (too late: the other game had started)
+    g_linkFollowed = g_linkBack = false; // (too late: the other game had started)
     const uint32_t side = RaceLinkSide();
     for (uint32_t p = 0; p < kRaceLinkSeats; ++p) {
         if (side == 1) SwapSeats(p, p + kRaceLinkSeats);
@@ -159,6 +180,7 @@ bool LinkReady() {
 void LinkSeatsBack() {
     if (!g_linkSeats) return;
     g_linkSeats = false;
+    RaceLinkBackOnPage();
     RaceLinkSeatsHere(0xFFF);
     for (uint32_t p = 0; p < kRaceLinkSeats; ++p) {
         if (RaceLinkSide() == 1) SwapSeats(p, p + kRaceLinkSeats);
