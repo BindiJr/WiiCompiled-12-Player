@@ -37,7 +37,7 @@ uint32_t g_audioRaceMgr = 0;
 std::array<uint32_t, kExtraBanks> g_shadowSoundMgrs{}; // bank b + 1's shadow sound manager
 bool g_extraListenersReady = false;
 uint32_t g_extraListeners = 0; // how many of the shadow listeners follow a camera (screens 4.., 0 = none)
-constexpr uint32_t kExtraListenerSlots = kMaxScreens - kNativeLocals;
+constexpr uint32_t kExtraListenerSlots = kMaxLocals - kNativeLocals; // (none for the spectator cameras of screens 12-13)
 std::array<uint32_t, kExtraListenerSlots * 3> g_extraPositions{};  // the shadow listeners' camera positions
 
 // Extra listener i (screen 4 + i): its bank's shadow manager, the bank's slot.
@@ -56,7 +56,7 @@ void AllocateExtraListeners(CpuContext* ctx, uint32_t raceMgr) {
     if (!g_state.active || g_state.screens <= kNativeLocals) {
         return;
     }
-    for (uint32_t b = 0; b < kExtraBanks && (b + 1) * kBankSize < g_state.screens; ++b) {
+    for (uint32_t b = 0; b < kExtraPlayerBanks && (b + 1) * kBankSize < g_state.screens; ++b) {
         const SavedRegs regs = SaveRegisters(ctx);
         ctx->gpr[3] = kShadowSoundMgrSize;
         MKW_GUEST_FUNC(80229DCC)(ctx); // operator new

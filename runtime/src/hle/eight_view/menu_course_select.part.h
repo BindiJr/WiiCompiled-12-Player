@@ -28,7 +28,7 @@ std::array<CoursePage, 4> g_course;
 // Pictures past players 1-4's: players 5-8 (bank 1), and players 9-12 (bank 2) in a 9-12 player game.
 uint32_t CourseExtras() {
     uint32_t n = 0;
-    for (uint32_t b = 0; b < kExtraBanks; ++b) {
+    for (uint32_t b = 0; b < kExtraPlayerBanks; ++b) {
         const BankScope bank(b);
         n += b == 0 || n == kNativeLocals ? BankPlayers() : 0u;
     }

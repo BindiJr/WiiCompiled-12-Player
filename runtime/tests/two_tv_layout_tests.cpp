@@ -24,7 +24,7 @@ struct Race {
     Choice choice{};
     Split split;
     uint32_t players = 0, screens = 0; // all the screens, the players' first
-    std::array<Cell, kMost> cell{};
+    std::array<Cell, kScreens> cell{};
 };
 // (As the game does it: ActivateSmallSplit, Activate.)
 Race Lay(uint32_t players, uint32_t onTv2) {
@@ -67,8 +67,8 @@ void Check(const Race& r, uint32_t onTv2) {
     }
     for (uint32_t t = 0; t < 2; ++t) {
         const uint32_t empty = Cells(sit[t]) - static_cast<uint32_t>(used[t].size());
-        Expect(empty == 0 || r.screens == kMost, "an empty cell with a screen to spare");
-        Expect(cameras[t] <= 1, "two spare cameras on one TV");
+        Expect(empty == 0, "an empty cell");
+        Expect(cameras[t] <= (sit[t] == 10 ? 2u : 1u), "more spare cameras than needed");
         // (1 to 4 on a TV are the game's own screens, whatever their shape.)
         for (const float shape : kShapes) {
             Expect(sit[t] <= kOwn || GoodShape(shape * static_cast<float>(Rows(sit[t])) / static_cast<float>(Columns(sit[t]))), "cells too narrow or too wide");

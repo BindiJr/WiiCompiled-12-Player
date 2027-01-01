@@ -198,7 +198,7 @@ void CreateSpectatorLakitus(CpuContext* ctx, uint32_t manager, uint32_t gameByte
     // screens the race heap had 377 KB left for screens 5-8's, four Lakitus take ~590 KB, and the load crashed in
     // ModelTransformator::PlayAnmNoBlend; Luigi Circuit had 822 KB).
     uint32_t bankBytes = gameBytes;
-    for (uint32_t bank = 1; bank < kBanks && bank * kBankSize < g_state.screens && !(s_noBank2 && bank > 1); ++bank) {
+    for (uint32_t bank = 1; bank <= kExtraPlayerBanks && bank * kBankSize < g_state.screens && !(s_noBank2 && bank > 1); ++bank) {
     const uint32_t freeBefore = HeapFreeBytes(ctx, manager);
     const uint32_t wanted = bankBytes + bankBytes / 4 + 64u * 1024u;
     // A bank, when the race heap (MEM1) is short: built in the scene's MEM2 heap (L1; every bank since B33). When MEM2

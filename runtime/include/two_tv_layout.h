@@ -9,12 +9,13 @@
 namespace two_tv {
 
 inline constexpr uint32_t kOwn = 4;   // up to this many players the race has the game's own screens
-inline constexpr uint32_t kMost = 12; // screens in all
+inline constexpr uint32_t kMost = 12; // players, and the screens of the biggest grid
+inline constexpr uint32_t kScreens = 14; // screens in all: 12 players and the two free cells of 7 and 5, or 10 and 2
 inline constexpr uint32_t kEven = 8;  // the even grid for up to this many players, 4 a TV; past it kMost, 6 a TV
 inline constexpr uint32_t kTvMost = 11; // players on one TV of two (the 12th is at the other)
 
 // Each screen's TV, 0 or 1; -1 for one nobody chose for (a CPU's or a spare camera's).
-using Choice = std::array<int32_t, kMost>;
+using Choice = std::array<int32_t, kScreens>;
 
 // The choices of a race of `players`: player p's is tvOf(p), and a seat nobody has claims no TV. (Booked on TV 2 the empty
 // seats counted there: 9 to 11 players' picks were dropped, Dec 24, 2026, and 6 players, 3 and 3, got five screens on it,
@@ -22,7 +23,7 @@ using Choice = std::array<int32_t, kMost>;
 template <typename TvOf>
 constexpr Choice ChoiceFor(uint32_t players, TvOf tvOf) {
     Choice c{};
-    for (uint32_t p = 0; p < kMost; ++p) c[p] = p < players ? static_cast<int32_t>(tvOf(p)) : -1;
+    for (uint32_t p = 0; p < kScreens; ++p) c[p] = p < players ? static_cast<int32_t>(tvOf(p)) : -1;
     return c;
 }
 
@@ -51,7 +52,7 @@ struct Split {
     uint32_t screens = 0;                     // all of them, the players' first
     std::array<uint32_t, 2> players{};        // small and own: the players on each TV
     std::array<uint32_t, 2> count{}, cols{};  // each TV's screens and columns
-    std::array<uint8_t, kMost> side{}, index{}; // each screen's TV and cell there (row by row)
+    std::array<uint8_t, kScreens> side{}, index{}; // each screen's TV and cell there (row by row)
 };
 
 // A screen's place: its TV, and its column and row in that TV's grid.
@@ -61,7 +62,7 @@ struct Cell {
 
 constexpr std::array<uint32_t, 2> Count(const Choice& choice, uint32_t screens) {
     std::array<uint32_t, 2> n{};
-    for (uint32_t s = 0; s < screens && s < kMost; ++s) {
+    for (uint32_t s = 0; s < screens && s < kScreens; ++s) {
         if (choice[s] == 0 || choice[s] == 1) ++n[static_cast<uint32_t>(choice[s])];
     }
     return n;
@@ -124,8 +125,7 @@ constexpr Split Uneven(const Choice& choice, uint32_t screens) {
 }
 
 // 5-12 players who all chose, somebody on each TV: each TV is laid out for its own players alone, as one TV is. A spare camera
-// only takes a cell that is free anyway (3, 5 or 7 players on a TV), and there are kMost screens: where those are used
-// up (12 players, 7 and 5; 10 or 11 on one TV) the free cells stay empty. Both TVs with 4, or 6, cells in use: the even grid (uneven false).
+// takes every cell that is free anyway (one with 3, 5, 7 or 11 players on a TV, two with 10), up to kScreens in all. Both TVs with 4, or 6, cells in use: the even grid (uneven false).
 constexpr Split Own(Choice choice, uint32_t players) {
     if (players <= kOwn || players > kMost) return {};
     const auto count = Count(choice, players);
@@ -135,7 +135,7 @@ constexpr Split Own(Choice choice, uint32_t players) {
     // (The TV with more players first: its camera is the director's, a TV with 3 has the game's rotation.)
     const uint32_t big = count[1] > count[0] ? 1u : 0u;
     for (const uint32_t t : {big, big ^ 1u}) {
-        if (n[t] < Cells(n[t]) && screens < kMost) {
+        while (n[t] < Cells(n[t]) && screens < kScreens) {
             choice[screens++] = static_cast<int32_t>(t);
             ++n[t];
         }

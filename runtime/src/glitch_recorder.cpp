@@ -22,6 +22,7 @@
 
 #include "env_switches.h"
 #include "glitch_recorder_game.h"
+#include "hle/eight_view_counts.h"
 #include "perf_stats.h"
 #include "runtime_log.h"
 #include "system_bridge.h"
@@ -425,7 +426,7 @@ void Write(const Save& r) {
     }
     // The last finished frame's bloom, one row a screen (pass 0): rect in render-target pixels, the game's
     // threshold, and aurora's bloom options and racer light parts for it.
-    static std::array<AuroraBloomCell, 16> s_cells;
+    static std::array<AuroraBloomCell, kMaxScreens> s_cells;
     const uint32_t cells = aurora_get_bloom_cells(s_cells.data(), static_cast<uint32_t>(s_cells.size()));
     std::fprintf(f, "section,index,x,y,width,height,threshold,soft_threshold,modern_blur,racer_mask,lightmap_mode,crisp\n");
     for (uint32_t i = 0; i < cells; ++i) {
@@ -450,7 +451,7 @@ void Write(const Save& r) {
 enum Reason : uint32_t { kStartUp, kWipe, kFade, kBlanked, kLonger, kSpaced, kReasons };
 constexpr const char* kReasonNames[kReasons] = {"start-up", "fall wipe", "fade", "game blanked or between scenes", "longer",
                                                 "too soon after another"};
-constexpr uint32_t kTargets = 13; // the whole window, then screens 1-12
+constexpr uint32_t kTargets = kMaxScreens + 1; // the whole window, then the screens
 
 struct Run {
     uint32_t count = 0;      // dark pictures in a row so far
@@ -464,7 +465,7 @@ struct Watch {
     std::array<float, 144> mean{}; // running mean of each patch (0: not started)
     std::array<Run, kTargets> runs{};
     uint64_t wholeTo = 0;    // when the whole window last came back
-    std::array<GlitchScreenPlace, 12> places{};
+    std::array<GlitchScreenPlace, kMaxScreens> places{};
     uint32_t screens = 0;
     bool half = false;       // the window shows its half of a two-display race
 };
