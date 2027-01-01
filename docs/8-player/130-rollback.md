@@ -388,3 +388,7 @@ game logs it and goes on (backlog 4o39; not the link's).
    this works. The Mac (doc 126) would be a harder second case: another processor.
 2. **Play it and listen**: one person on each side, with rollbacks happening.
 3. A real connection between two homes, more than two games, and other numbers of players.
+4. **A USA game with a European one** (user's question, Jan 1; needs a European disc). First test: record a 12-player race on
+   one, play the same inputs into the other, and compare. Then: the 15 USA addresses in `race_rollback.part.h` through the
+   region table (both switches are off on other discs until then), a checksum that leaves out what differs by version, the
+   course, kart and item files compared, and both at 60 Hz.
