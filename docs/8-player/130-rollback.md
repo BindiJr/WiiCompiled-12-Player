@@ -1,0 +1,390 @@
+# 130. Rollback: from "in theory" to a working step back
+
+Dec 31, 2026, branch `w/rollback-proof`. User: "get rollback from theoretically possible to actually possible". For
+online play each PC guesses what the others pressed, and when a guess was wrong goes back a few steps and runs them
+again before the next picture. Sections 2 to 6 are about that part; section 8 joins two games on one PC.
+
+## 1. Where it stands
+
+| What rollback needs | State |
+| --- | --- |
+| The same inputs give the same race | yes, on one PC (doc 29) |
+| Go back a few steps and run them again, exactly | **yes**: section 3 |
+| Fast enough to fit in a frame | **yes on this PC**: 7 steps back in 3.6 ms of a 16.7 ms frame (section 4) |
+| Nothing left over from a wrong guess | **yes**: the race, its statistics, the cup coins and the sounds (section 5; the sounds were counted, not listened to) |
+| Two different PCs get the same race | **never tested** |
+| Sending inputs, waiting, guessing, going back | **yes, between two games on one PC** (section 8) |
+| Each game shows only its own players | **yes**, 12 players, six a side (section 8) |
+| The games agree on the race themselves | **yes**, six players a side, whole cups (section 8) |
+| All twelve vote for the course, in both games | **yes** (section 8) |
+| One game quits or drops out | **yes**, the other one goes on (section 8) |
+| Connecting over the internet | not started |
+
+## 2. How the test works
+
+`MKW_ROLLBACK_TEST=<steps>[,<every>][,stay][,fast][,same][,oldsound][,links]` (`runtime/src/hle/race_rollback.part.h`), inside a real race, around
+`RaceScene_Step` (PAL 80554AD4), which is the whole race: karts, items, course objects, CPU drivers, Lakitu (doc 64).
+Every <every> steps it goes back <steps> steps, runs them **with wrong inputs** (everyone lets go), goes back again and
+runs them with the right ones. The wrong run has to be noticed, or the comparison would see nothing. With `stay` the
+race carries on from the rerun, so anything lost shows up later in the race.
+
+`Launcher\Test-Rollback.ps1 -ExeDir <build> [-Steps 7] [-Every 10] [-Course 0A] [-Mode 0|2|3] [-Fast]` runs the same race
+(12 scripted pads that really race, `MKW_TEST_DRIVE`; fixed seeds, `MKW_RACE_SEEDS`) twice, with and without rollbacks,
+and compares every tick: places, progress, inputs, positions, random numbers.
+
+## 3. What a save has to hold
+
+- **The game's memory** except low memory and the threads' own structs and stacks (doc 29).
+- **The random seed counter** in our own code (`s_seedCount`). It is outside the game's memory.
+- **The controllers' state**, given back per step: the input manager without the CPU holders, each player's holder, and
+  **players 5-12's controller objects**, which are ours and not in the manager. Without them a held button counts as
+  newly pressed after going back. (A real rollback would run the controller update again instead.)
+
+- **Which of players 5-12 have finished** (`g_extraPads[].finished`). Found by a full race: 3 of 1,960 rollbacks came out
+  wrong, each with a player crossing the line inside it. Fixed, and the race below ran after the fix.
+
+All with 12 scripted human racers, going back 7 steps, wrong guess first, carrying on from the rerun:
+
+| Race | Rollbacks right | Against the same race without rollbacks |
+| --- | --- | --- |
+| Mushroom Gorge, 26 s, every 10 steps | 160 of 160 | every kart identical |
+| Moonview Highway (traffic), 33 s | 200 of 200 | every kart identical |
+| Coin Runners (slow save), 25 s | 40 of 40 | every kart identical |
+| Balloon Battle, 25 s | 150 of 150 | every kart identical |
+| **Luigi Circuit, whole race with finishes, 12,081 ticks** | **1,150 of 1,150** | every kart, place and finish identical |
+
+Every wrong guess was noticed. Each was the same kind of guess (everyone lets go).
+
+What still differs is outside the race. `80864D50` picks which voice line a character says. `8084CCAC` and `8053D844` are not
+draws at all: those generators are long gone and their memory was used again (the values are stick positions and a
+pointer). The driver animations' draws from the race's second generator (`RI2`) come up to
+4 ticks early or late and then agree again. **RI2 also rolls some item box and object animation values** (doc 65), so this one
+could matter some day even though no race parted here.
+
+## 4. Speed
+
+`fast` saves and goes back the way real rollback would. At race start all of the game's memory becomes read-only
+(`GuestFlat::TrackWrites`); the first write to each 4 KB page keeps a copy and opens it. After that a save copies only
+those pages: about 1,800 (7 MB). 12 racers, 12 screens, the user's PC, nothing else running:
+
+| | median | 95% under | longest |
+| --- | --- | --- | --- |
+| Saving one step (every step, always) | 0.29 ms | 0.94 | 3.5 |
+| Going back | 0.34 ms | 0.40 | 0.46 |
+| **All of a 7-step rollback** (back, then each step saved and run) | **3.6 ms** | 4.1 | 4.8 |
+
+Running a step again is about 0.3 ms of that (0.75 at the 95% mark). With a second game beside it, Moonview took 5.2 ms
+(9.1 at 95%). Not measured: how much of the frame is left with 1 or 2 screens, or a slower PC.
+
+The tracking sees only the translated game's writes. Our own code writes another way: 3 or 4 pages were missed in the first
+5 seconds of a race (mostly system data), and one more later in two of the races. The test finds and adds them; real use needs them added up front.
+
+## 5. Sounds and statistics
+
+**Which values of our own a step changes** was measured, not guessed: `MKW_ROLLBACK_TEST=7,10,audit=<file>` compares the
+program's whole data section and every tracked page of the game's memory before and after each step, and writes down what
+changed in steps, between them, or both. (Names: link the program again with `-Wl,-Map`; the .pdb has no private names.)
+Outside caches and drawing that left the race statistics, the cup twist's coins and the driver animations' generator. All
+three are in the save now. It sees the data section only, not memory our code allocates.
+
+**Sounds stay in the present** (`race_rollback_sound.part.h`). Before this, every playing sound jumped back 7 frames at every
+rollback, the music too: 2,216 jumps in 100 rollbacks. Now:
+
+- The system libraries' memory never goes back: the main program's data, the memory set aside before the game's heaps
+  and the sound heap. It has to be one piece. Keeping only a part broke Bluetooth or the voices, and once froze the game,
+  probably over the music's disc reads. A race step writes only the sound library's part of it (from the audit).
+- The race's objects do go back, and hold sounds by handles and lists. Those links are saved each step and repaired.
+- When the rerun starts a sound the undone steps had started (same sound, same actor), it gets that one, already playing.
+  What nobody asks for again fades out in 3 frames. A sound that ended by itself meanwhile isn't started over.
+
+| Check | Result |
+| --- | --- |
+| Whole race, Luigi Circuit, 12,197 ticks | 1,150 of 1,150 (the statistics are part of the comparison); karts identical |
+| Its statistics file against the plain race's (1,287 events, 12 racers) | identical but for the clock time in its name |
+| Its sounds | 0 went back, 0 broken links; reruns asked for 7,251 starts: 1,741 had it already, 4,513 were refused as they should, 844 new, 824 faded |
+| Moonview Highway, Daisy Circuit, Balloon Battle, Coin Runners, about 1,800 ticks each | 140, 140, 140 and 130 rollbacks, all right; karts identical; 0 sounds went back, 0 broken links |
+| Time | a whole rollback 4.6 ms median, 5.8 at 95%, longest 11.2; Moonview 5.5, 6.8 and 13.8. All with a second game beside it |
+
+New and faded sounds are expected there: every rollback begins with a wrong guess. With no wrong guess (`same`, 100
+rollbacks) nearly all are one sound, 416, an item's own.
+
+Not covered: nobody has **listened** (the test games are silent); a sound that a wrong guess stopped starts from its
+beginning or not at all; the addresses are the USA version's; effects go back with the race but were not looked at.
+
+## 6. The start, the finish, pausing and the HUD
+
+**Real guesses** (`late`, with `-Fast`). The test now does what an online game would: for the last 7 steps before each rollback
+every player's buttons are guessed (what they last pressed), and that is really played, drawn and heard. Then the race goes
+back and reruns those steps with the right buttons. A race's buttons are recorded first (`MKW_RACE_RECORD`) and played back
+(`MKW_RACE_PLAY`) in both runs: scripted drivers steer by what they see, so they would react to the guess. The race may
+differ from the plain one only while a guess plays (6 ticks at most here), never after its correction.
+
+**Where it goes back.** From the countdown until 7 steps after the race has ended for everyone. Not in the flyover: its end
+comes from outside the race steps. Not in the results: they add up points and write files.
+
+**The menus and the HUD stay in the present.** Their update runs between steps, and no step writes in their memory (`watch` says
+so if one does). Undone, the results page added up the points and wrote the statistics twice. What stays:
+
+- everything `SectionMgr::LoadSection` takes from the scene's heaps;
+- our own pieces, made later (`RollbackKeep`, from `LytAlloc` and `TakeArena`). Half undone, a list of animations never ended
+  and the game froze;
+- the heaps' own books. A coin counter's stack is first made in the middle of a race; with the books undone the heap gave the
+  same memory to the next piece, and the game crashed two laps later.
+
+The log says so if a layout piece is left out (`NOT KEPT`), memory is given twice (`GIVEN TWICE`) or a step takes memory from
+these heaps (`A STEP TOOK MEMORY`). None of them came up in the last runs.
+
+**The cameras are rerun** after every rerun step but the last (`CameraLink::UpdateAllCameras`; `nocam` leaves them out): they
+follow the karts from outside the step, so without it every picture lagged behind.
+
+| Check (12 players, real guesses, a rollback of 7 steps every 10) | Result |
+| --- | --- |
+| Whole race, Luigi Circuit, countdown to finish | 1,182 rollbacks; differs only while a guess plays; the last tick is the same |
+| Its statistics file (1,300 lines) | identical but for the clock time; the race's end and its results written once |
+| A pause in the middle (pad 5 presses Start, the menu closes again) | the menu opens and closes, the race goes on as in the plain one |
+| Balloon Battle, about 1,150 ticks | differs only while a guess plays |
+| Pictures, two sets of 10 steps | first set: 0.4-0.6% of the pixels differ. Second: 1.7-6.3%, most of it one screen where the guess missed a mushroom, the rest item boxes and drivers |
+| Time | a whole rollback 5.0 ms median, 8.5 at 95%, longest 28.5, with another game beside it; not timed alone |
+
+Not covered: what the HUD showed because of a wrong guess (a place, a hit, a finish) isn't taken back, it shows the right thing
+when it next looks; two PCs; nobody has listened; more than one course and one battle with real guesses.
+
+## 7. What Nintendo's online mode does
+
+Read from the translated game (USA addresses).
+
+| Moment | Nintendo | For us |
+| --- | --- | --- |
+| Start | `Raceinfo::Update` (8052E66C) holds the countdown until its flag +46 is set. `PacketMgr::UpdateAsRacer` (8064FCC8) sets it once everyone is connected and a start timer has run out; each console takes the smallest timer of all | set the same flag when every PC is ready; rollback begins at the countdown |
+| Pause | the online HUD pages have no pause page (`GetPausePageId` is -1; 24 in a normal VS race) | no pausing online |
+| Falling behind | `ProcessLagFrames` (80650678): a console more than one frame behind another asks the scene for a catch-up (+9529) and counts 2 frames on | the same, or slow the one ahead a little |
+| Finish | `GMDataOnlineVS::CanRaceEnd` (8053A4D4): over when at most one connected racer hasn't finished | end only on steps nobody can undo any more, then results |
+| Someone leaves | `SetPlayerDisconnected` (8052F23C) only marks them; the race's own update takes them out | send it as an input of one agreed step, so every PC does it on the same one |
+
+Not read: the end-of-race countdown and waiting pages, and the item messages (their karts are not in step with each other, so
+items need agreeing on; ours are, so they don't).
+
+## 8. Two games, one race
+
+`MKW_ROLLBACK_LINK` (`runtime/src/hle/race_link.part.h`, its socket in `net/race_link_socket.cpp`, which only speaks to
+127.0.0.1) joins two copies of the game. Both run the whole race; each drives six of the 12 racers and gets the other
+six over the connection. Off unless the switch is set.
+
+- **Start.** Each game stops before the first step of the countdown until it hears the other. They compare a checksum of
+  the start. Settings, seeds and the cup twist are set by the test, the same on both; the flyover is every game's own.
+- **Input delay.** What is pressed counts `delay` steps later, so a fast connection has it there in time.
+- **Guessing.** Where it isn't, that racer goes on holding what it held (without its trick press). At most `guess` steps
+  past what is known; then the race stands still until the other's inputs come. `guess=0` is input delay alone.
+- **Going back.** When the real input is another than the guess, the race goes back to the first wrong step and reruns to
+  the present before the next step runs.
+- **Settled steps.** A step whose inputs are all known can't change any more. Each game tells the other its checksum, so
+  two races that part are noticed at once. The race is over only on a settled step.
+- **Lost messages.** Every message repeats all inputs the other hasn't confirmed; nothing waits for a resend.
+- **Who is ahead.** Both games see the other late by the time on the way; half the difference of the two is who is really
+  ahead, and that one stands still for a frame now and then.
+
+`Launcher\Test-Link.ps1 -ExeDir <build> [-Delay 2] [-Guess 7] [-Lag 60] [-Jitter 10] [-Loss 3]` runs both, each with other
+scripted drivers, and compares every settled step: inputs, places, positions, race and statistics checksums.
+
+| 12 players, Dec 31 | Lag one way | Steps compared | Times back | Result |
+| --- | --- | --- | --- | --- |
+| Luigi Circuit, delay 4, no guessing | none | 1,778 | 0 | the same |
+| Luigi Circuit, **countdown to finish** | as 60 to 72 ms, 3% lost | 13,318 | 2,815 and 1,400 | the same, and so are the two statistics files |
+| Balloon Battle, guess 10 | 110 to 150 ms, 10% lost | 1,627 | 161 and 146, mostly 6 to 8 steps | the same; waited 11 frames in all |
+
+The whole race ran at three times the speed with a third of the lag. Going back took 1.3 to 2.5 ms in it and 5.5 ms in the battle (median;
+longest 7.9), with both games on this PC. A message is 250 to 450 bytes, 60 a second. Places, positions, inputs and checksums are
+compared; drawing and sound are not.
+
+**It crashed once**, both games, as the leader began the last lap. The music player (outside the sound heap) has two handles
+and a note of which is in use, all written between steps; going back undid the note and not the handles, and the last lap's
+music found none free. It stays in the present now, and so does each kart's "last lap announced" (`KeepSoundBooks`). The
+one-PC test of section 6 could have met this too and happened not to.
+
+The first version stood still for good at step 0 with `guess=0`: each game waited for the other's first inputs before
+sending its own. Inputs now go out before a game decides to wait.
+
+### Each game shows its own six players
+
+`own=1` (`Test-Link.ps1 -Own`). The picture is laid out as for two TVs, six screens each, and each game draws and shows
+only its half in its one window (`EightViewLinkedHalf`, aurora's `AuroraSetShownCanvasHalf`). The other half's models,
+effects and names aren't drawn and its karts' sounds aren't played as a player's. 12 players only so far.
+
+All 12 cameras still run in both games, because the race reads them:
+
+- A driver near any camera throws from its hands. Distances only, so the same in both.
+- **Coin Runners moves a coin group only while none of the first 4 screens shows it.** That test uses each screen's shape,
+  so it followed the window, and a 4:3 window could have moved other coins than a 16:9 one. In linked games the test is
+  done as for 16:9 (`LinkedCameraShapes`); it takes in about twice the view, so nothing seen is missed.
+- The same test also differed between two windows of the same shape: a rerun left it out between steps, and the cameras
+  went on gliding while the race stood still for the other game. Both are put right (`BetweenSteps`,
+  `EightViewLinkStands`). The checksum now includes which coin groups each of those screens shows; without that the
+  difference didn't show until a coin happened to move.
+
+| 12 players, own screens, Dec 31 | Steps compared | Result |
+| --- | --- | --- |
+| Luigi Circuit, **countdown to finish**, game 2 at 4:3 | 11,880 | the same |
+| Coin Runners | 1,927 | the same |
+| Coin Runners, game 2 at 4:3 | 2,049 | the same |
+| Coin Runners, game 2's window changing shape every second | 1,964 | the same |
+
+**It crashed**, a few seconds into the race, in the glow around bright things. The game lends out work textures from a list
+of 128 pieces; the list's two ends stay in the present and the pieces went back, so pieces were lost until none was left.
+With all 12 screens drawn the list ends every frame in the same order, which hid it. The pieces stay in the present now
+(`KeepWorkTextures`).
+
+**Screens went black** in one run after game 2's window changed shape. The game lays its screens out once, at that moment, and
+going back past it put the old layout back for good. Each saved step now knows the shape it had, and the screens are laid out
+again when it was another (`MkwScreenShapes`). The comparison can't see this, only the pictures: `-Shape1 960x720,1280x720`
+changes the shape every second to meet it.
+
+**Not covered.** Both games run on the same PC from the same build. Other numbers than 12 players. What skipping half the
+screens saves hasn't been timed.
+One side pausing leaves the other waiting (quitting: below). Nobody has played or listened.
+
+### The games agree on the race
+
+`agree=1` (`Test-Link.ps1 -Agree`). Each game has its own six people in its own menus. When they are ready to race, the game
+sends an offer and waits for the other's; then both set up the same race and start (`menu_front_end_link.part.h`,
+`race_link_plan.h`).
+
+- **Game 1 decides** the mode, class, CPUs, items, twist and number of races, and the seeds. Everyone votes for the course.
+- **Each game decides** its own players' characters, vehicles, drifts, teams and names.
+- **Seats.** Game 1's people race from seats 1-6 and game 2's from 7-12, in both games. Game 2's people take their
+  controllers along with the same seat trade the Join page uses. Back on the page everyone has their old seat again.
+- **The other game's controllers** count as connected, so nobody is asked to reconnect one and no CPU takes over.
+- **Games that differ don't race.** The build, race version, region and mod names must be the same. The page
+  says so.
+- **Lost offers** are sent again every frame until the other game is in the race.
+- **Names.** The other game's names show over the karts and aren't saved here. Each game rates its own six only: with an
+  Alex on both sides, each used to give its own Alex the other's race as well.
+
+In the test game 2 has another mode, course, class, CPUs, items and twist, other people with other karts, and no seeds from
+the test.
+
+| 12 players, six in each game's menus, Dec 31 | Steps compared | Result |
+| --- | --- | --- |
+| Luigi Circuit, **countdown to finish**, then back to each game's own page | 12,384 | the same |
+| Coin Runners, Miis picked in both games | 3,214 | the same |
+| Luigi Circuit, **countdown to finish**, Miis picked in both games | 13,085 | the same |
+| Luigi Circuit, **countdown to finish**, each game rates its own six | 12,279 | the same |
+| Game 2 has a mod game 1 hasn't (`-Differ`) | - | neither starts |
+
+**The games parted at the finish**, in three of the first four whole races. Everyone past the line is driven by the CPU, whose controls
+lie in the system memory that stays in the present. When a finish was guessed and then taken back, they kept their "gas on",
+and the real finish began with it. They go back with the race now (`PresentRanges`). The races before had the same fault and
+happened not to show it. In the next whole race it came up seven times and both games stayed the same.
+
+**A false alarm:** the statistics' checksum held the address of the last item that touched each racer. Miis picked in one
+game move things in memory, so it differed with everything else the same. It leaves the address out now.
+
+**Left out so far.** A Mii races as its weight class's stand-in (Baby Mario, Mario or Wario), in both games: its face would have to
+be sent too. Teams are evened out to six a side. Course and kart files aren't compared, only the mods' names.
+
+### A whole cup between the two games
+
+`Test-Link.ps1 -Agree -Races 3`: cups of two races, through both games' pages to the first race of cup 2.
+
+- **The night's table** has all twelve in both games, under the race's numbers (game 2's people are P7-P12 there) and with
+  the names they have at home. Every offer says who sits where by that game's own list, so they keep their points from race to
+  race, also if they change seats.
+- **The cup is game 1's**: its number, races done, rules and twist (`cup_score.h` `Follow`). Both games write the
+  grid and the totals of the race to come from it.
+- **Game 1's leader guides the night**, as player 1 does in one game: only they change the rules and end a cup or
+  the night. In game 2 Change rules says "Game 1 sets the rules.", and there is no End button.
+  What they end ends in game 2 too, as soon as it is on a page.
+- **No sudden death**: a night that ends level is a tie. Its racers could all sit at one of the two games.
+- **Each game's pages go at their own pace** and meet before every race. The one that is ready says "Waiting for the other
+  game." Its leader's B goes back to Join. That counts only once the other game knows, for it may have started in the meantime;
+  then this one starts too (`race_link_meeting.h`; its unit test plays 15,000 races over a line that loses up to 60% and
+  reorders the rest, with people going back and forth).
+
+**A crash as the second race closed.** The sound library keeps a list of who to tell when sound memory goes. It runs through
+the memory that stays in the present, but one link of it, the holder of a loaded bank at `809BDC78`, is among the game's own
+variables and went back with the race. The list was then broken, and the next clean-up followed it to address 0. The holder stays
+in the present now, and the list is walked as a race starts and ends ("NOT KEPT" in the log).
+
+**The ceremony after a cup runs as a race** in the game, and the two games tried to play it in step: the one that left it first
+kept the other waiting for good. Each game has its own now.
+
+| 12 players, six in each game's menus, Dec 31 | Result |
+| --- | --- |
+| Three whole races on Luigi Circuit over two cups, 20 ms lag, 4% of messages lost, run twice | all 41,279 and 39,856 settled steps the same; every place, point, coin and total equal in both games |
+| Game 2 takes its "ready" back while it waits, goes to Join and comes again | race 2 agreed and ran |
+
+Everyone votes for Luigi Circuit in this test: on another course a scripted driver never finished its race. The scripted drivers also let go of the gas
+for the ceremony now: a held A hid the press that leaves it.
+
+### All twelve vote
+
+Jan 1. The two games meet earlier now: once both have picked, not as the race starts. From there to the race the pages are
+**shared**: a new cup's twist, then Courses (or the arenas) with all twelve on it. The other game's six are see-through, as
+the other TV's are, and they move and vote as they do at home.
+
+- **Game 1 draws, for both.** Game 2 never decides from what it sees itself, so a vote taken back at the last moment can't give
+  two courses: the draw says who had voted for what, and that counts. Both play the same light from it.
+- **Each game says all the time** where its six are (`RaceLinkVotes`); the newest word counts, so a lost one doesn't matter.
+  Game 1 goes on saying the draw until both are in the race.
+- **In order and Random** (Courses row): no page; game 2 gets the course from game 1.
+- **Either leader's B** goes back, to Join or the picks. That calls the meeting off: the other game waits on Courses with its own
+  votes kept, and the two meet again. It is told as leaving the race is, so if the race had started after all, CPUs drive for them.
+- **The countdown** for the last few runs in each game and takes votes only for its own people.
+- **One game goes while everyone votes**: the other one goes on alone, its votes kept.
+- **The night's end and a cup ended early** reach game 2 by themselves (`RaceLinkEnd`), with who was still in at game 1, so
+  both name the same winner.
+
+**Found by the test:** with In order game 1 left for the race before it had told game 2 the course, and game 2 waited for good. It
+is told as soon as it is known now.
+
+| 12 players, six in each game's menus, 20 ms lag, 4% of messages lost, Jan 1 | Result |
+| --- | --- |
+| Twelve votes for twelve courses, one in each game taken back and cast again | the same votes, draw and light in both; the race starts the same |
+| The arenas (Coin Runners), game 2 set to VS at home | the same |
+| In order, 20% of messages lost | the same course, no vote |
+| Three whole races over two cups; game 2 takes its "ready" back once, and its leader leaves Courses once during the vote | all 39,298 settled steps the same; same places, points and totals |
+| A cup, then game 1 ends the night | game 2 shows the night's end too, with the same winner |
+| One game closed during the vote (game 1, game 2) | the other one votes and races on alone, its votes kept |
+| Game 2 frozen for 20 s in a race | as before: both race on, meet again, the cup starts over |
+
+**Not tested**: people voting by hand, the countdown between two games, a controller lost during the vote, a cup ended early, and
+the pages on two TVs (each linked game shows its people on one).
+
+### One of the two games goes
+
+`Test-Link.ps1 -Agree -Leave kill|close|freeze|quit|menu -Leaver 1|2`. Every 8 frames, paused or not, each game says it is
+there (`LinkNote`). The other one has gone when it says goodbye (the window was closed), says that its people quit the race, or
+says nothing for 10 seconds (30 while it loads the course).
+
+- **In a race** the one that stays takes the race over from the step it is at: no more waiting or going back, and **CPUs drive
+  the other six to the finish**. They are handed over as the game itself does with whoever crosses the line
+  (`EightViewCpuTakes`: the AI's holder, then USA `805898EC`). Their places count for that race. What was still guessed for
+  them stays: nobody is left to compare with.
+- **After it** the six go on alone: their own votes, twist and rules, with the cup's points as they are. The others stay in
+  the night's table as people who have left do.
+- **If it comes back** the two meet before the next race. Once one of them has raced alone the cups differ, so the cup starts
+  over; cups already won stay. A game started again counts on from the other's races (`race_link_meeting.h` `Forget`, `fresh`).
+- **Pausing stays possible**, unlike online at Nintendo's (section 7): these are two rooms of one party. The other game
+  stands still meanwhile, and so it does for a lost controller. Quit in the pause menu leaves only that race, for that game.
+- On screen: "Waiting for the other game." once a race has stood still for a second, "The other game has left. CPUs drive for
+  them." for six seconds, and "The other game has left." in the menus' band.
+
+Players 5-12 first stood still after the hand-over. They had been given the way of a player who never had a controller, which
+only starts a kart's AI at the start of a race.
+
+| One game goes, 12 players, Luigi Circuit, 20 ms lag, 4% of messages lost, Jan 1 | The other one |
+| --- | --- |
+| Killed mid-race (game 1, game 2) | waits 10 s, CPUs finish for the six, the night goes on alone |
+| Window closed mid-race (game 1, game 2) | the same, at once (game 2's run was before the goodbye worked: 10 s) |
+| Quit from the race (game 1) | the same; game 1 is back in its menus |
+| Frozen for 20 s mid-race (game 2) | both race on without each other, meet again, and start the cup over together |
+| Closed in the menus after a race (game 1, game 2) | goes on alone |
+
+Seen on the way: with CPUs in all of a cup's top three places, the ceremony's trophy looks for an effect that isn't there. The
+game logs it and goes on (backlog 4o39; not the link's).
+
+## 9. Next, in this order
+
+1. **Two PCs.** The same test between this PC and Mark (away until about January). If two PCs don't agree, nothing after
+   this works. The Mac (doc 126) would be a harder second case: another processor.
+2. **Play it and listen**: one person on each side, with rollbacks happening.
+3. A real connection between two homes, more than two games, and other numbers of players.

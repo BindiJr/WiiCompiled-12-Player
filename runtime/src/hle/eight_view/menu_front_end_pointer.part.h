@@ -229,6 +229,10 @@ void PointersStep(const PADStatus* statuses, bool waiting) {
     }
 }
 void OpenRules(uint32_t port) {
+    if (LinkFollows()) { // (two linked games: game 1's)
+        g_linkRules = 120;
+        return Sfx(kSndCant, port);
+    }
     g_fe.rulesOpen = true;
     g_fe.focus = kRowMode; // (mode first, then its rules)
     PointerHop(port, front_end::kPointRules); // (where it is again when they close)

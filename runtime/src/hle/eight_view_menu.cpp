@@ -22,6 +22,7 @@
 #include "mkw/guest_types.h"
 #include "music_log.h"
 #include "podium_stand.h"
+#include "race_link_plan.h"
 #include "runtime_config.h"
 #include "runtime_log.h"
 #include "vr.h"

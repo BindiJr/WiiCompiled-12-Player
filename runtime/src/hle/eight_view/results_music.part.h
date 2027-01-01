@@ -626,9 +626,9 @@ bool SpectatedKartStatus(uint32_t offset, uint32_t mask) {
     if (!IsGuestPointer(list)) {
         return false;
     }
-    for (uint32_t sc = table.nativeScreens; sc < table.screens; ++sc) {
+    for (uint32_t sc = EightViewLinkedHalf() >= 0 ? 0u : table.nativeScreens; sc < table.screens; ++sc) {
         const EightViewScreenInfo& e = table.screen[sc];
-        if (e.racer < 0 || (e.flags & kEvPlayerAudio) == 0) {
+        if (e.racer < 0 || (e.flags & kEvPlayerAudio) == 0 || !EightViewHere(sc)) {
             continue; // a TV screen's CPU, like the 3-player race's 4th screen: not a player
         }
         const uint32_t kart = Memory::Read32(list + static_cast<uint32_t>(e.racer) * 4);
@@ -640,29 +640,30 @@ bool SpectatedKartStatus(uint32_t offset, uint32_t mask) {
     }
     return false;
 }
+// The game's answer (r3) is for the first four screens' players; with a linked game, only this game's players count.
+void PlayerStatusHere(CpuContext* ctx, uint32_t offset, uint32_t mask) {
+    const bool linked = RaceTableLive().active && EightViewLinkedHalf() >= 0;
+    if (linked || ctx->gpr[3] == 0) {
+        ctx->gpr[3] = SpectatedKartStatus(offset, mask) ? 1u : 0u;
+    }
+}
 } // namespace
 
 extern "C" void AudioRaceMgr_IsAPlayerInMega_807117a0(CpuContext* ctx) {
     MKW_GUEST_NEXT(807117A0)(ctx);
-    if (ctx->gpr[3] == 0 && SpectatedKartStatus(0xC, 0x8000u)) {
-        ctx->gpr[3] = 1;
-    }
+    PlayerStatusHere(ctx, 0xC, 0x8000u);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x807117A0, AudioRaceMgr_IsAPlayerInMega_807117a0, "AudioRaceMgr_IsAPlayerInMega_807117a0");
 
 extern "C" void AudioRaceMgr_IsAPlayerInStar_8071172c(CpuContext* ctx) {
     MKW_GUEST_NEXT(8071172C)(ctx);
-    if (ctx->gpr[3] == 0 && SpectatedKartStatus(0x8, 0x80000000u)) {
-        ctx->gpr[3] = 1;
-    }
+    PlayerStatusHere(ctx, 0x8, 0x80000000u);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8071172C, AudioRaceMgr_IsAPlayerInStar_8071172c, "AudioRaceMgr_IsAPlayerInStar_8071172c");
 
 extern "C" void AudioRaceMgr_IsAPlayerSquishedOrSmall_80711668(CpuContext* ctx) {
     MKW_GUEST_NEXT(80711668)(ctx);
-    if (ctx->gpr[3] == 0 && SpectatedKartStatus(0xC, 0x80u)) {
-        ctx->gpr[3] = 1;
-    }
+    PlayerStatusHere(ctx, 0xC, 0x80u);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80711668, AudioRaceMgr_IsAPlayerSquishedOrSmall_80711668,
                            "AudioRaceMgr_IsAPlayerSquishedOrSmall_80711668");
@@ -676,7 +677,10 @@ REGISTER_NATIVE_WRAPPER_AS(0x80711668, AudioRaceMgr_IsAPlayerSquishedOrSmall_807
 // passed on to sound tables sized for 4 players.)
 namespace {
 // Spectated on a player's screen (a TV screen's CPU stays a quiet non-local kart, as in the game).
-bool IsPlayerSpectated(uint32_t racer) { return ExtraPlayerScreen(RaceTableLive(), racer) >= 0; }
+bool IsPlayerSpectated(uint32_t racer) { 
+    const int32_t screen = ExtraPlayerScreen(RaceTableLive(), racer);
+    return screen >= 0 && EightViewHere(static_cast<uint32_t>(screen));
+}
 } // namespace
 extern "C" void AudioKartActor_SetNonLocalVolumeAndPriority_8070be0c(CpuContext* ctx) {
     const uint32_t actor = ctx->gpr[3];
@@ -885,7 +889,12 @@ extern "C" void SoundArchivePlayer_SetupSoundImpl_800a1820(CpuContext* ctx) {
     music_log::SetArchivePlayer(archivePlayer);
     const uint32_t entryLr = static_cast<uint32_t>(ctx->lr);
     const uint32_t entrySp = ctx->gpr[1];
+    if (rollback_sound::Answer(ctx)) {
+        return;
+    }
+    const uint32_t handle = ctx->gpr[4], actor = ctx->gpr[7];
     MKW_GUEST_NEXT(800A1820)(ctx);
+    rollback_sound::Started(handle, soundId, actor, ctx->gpr[3]);
     // MKW_TEST_SOUNDLOG: every sound started (the menus' sounds, voices and music; for comparing our front end's
     // sounds with the game's pages), the first 3000.
     static const bool s_soundLog = EnvSwitches::Get("MKW_TEST_SOUNDLOG") != nullptr;

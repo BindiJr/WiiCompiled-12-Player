@@ -30,6 +30,7 @@ std::atomic_bool g_requestedForceAspect{false};
 bool g_policyDirty = false;
 uint32_t g_lastEggWidth43 = 0;
 uint32_t g_lastEggWidth169 = 0;
+uint32_t g_screenShapes = 0; // how often the screens were laid out again for another window shape
 
 // EGG::Screen's static canvas records (PAL). See gx_dynamic_aspect.h for the
 // record layout and the anamorphic presentation model.
@@ -163,6 +164,7 @@ void ApplyEggScreenRecords(uint32_t surfaceWidth, uint32_t surfaceHeight) {
     }
     g_lastEggWidth43 = width43;
     g_lastEggWidth169 = width169;
+    ++g_screenShapes;
     CpuContext callbackCpu = GetPersistentCpuContext();
     if (Memory::Read32(kSystemManagerInstance) != 0 && Memory::Read32(kMkwGfxDrawList) != 0) {
         InvokeIndirectCpu(kMkwUpdateAllScreens, &callbackCpu);
@@ -224,6 +226,16 @@ void SetMkwWidescreen(bool widescreen) {
 
 bool MkwWidescreenInUse() { return g_widescreen; }
 
+// For a rollback (doc 130): the game lays its screens out once when the window's shape changes, so going back past that
+// moment needs it done again. Changes with every such moment.
+uint32_t MkwScreenShapes() { return g_screenShapes; }
+void LayOutMkwScreensAgain() {
+    if (Memory::Read32(kSystemManagerInstance) != 0 && Memory::Read32(kMkwGfxDrawList) != 0) {
+        CpuContext callbackCpu = GetPersistentCpuContext();
+        InvokeIndirectCpu(kMkwUpdateAllScreens, &callbackCpu);
+    }
+}
+
 bool MkwWidescreenForSceneLoad() {
     const int requested = g_requestedWidescreen.exchange(-1, std::memory_order_acq_rel);
     if (requested >= 0 && (requested != 0) != g_widescreen) {
@@ -235,6 +247,7 @@ bool MkwWidescreenForSceneLoad() {
     return SceneWidescreen();
 }
 
+void RollbackSectionLoad(bool done); // race_rollback.part.h (MKW_ROLLBACK_TEST)
 // SectionMgr::LoadSection: a menu's or a race's scene is about to be made (the old one gone). Menus in a window narrower
 // than 16:9 take the 4:3 layout before their pages are built; anything else (every race) the layout it always had.
 // (0x3F-0x43 the title and main menu, 0x45-0x5F the pages after them; 0x44 is the attract demo.) Kept for the whole
@@ -255,7 +268,9 @@ extern "C" void SectionMgr_LoadSection_80634fbc(CpuContext* ctx) {
         RT_LOG(RT_TAG_RUNTIME) << "section 0x" << std::hex << next << std::dec << (in43 ? ": the 4:3 menu layout" : ": the 16:9 layout")
                                << " (window " << g_surfaceAspect << ")" << std::endl;
     }
+    RollbackSectionLoad(false);
     MKW_GUEST_NEXT(80634FBC)(ctx);
+    RollbackSectionLoad(true);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80634FBC, SectionMgr_LoadSection_80634fbc, "SectionMgr_LoadSection_80634fbc");
 

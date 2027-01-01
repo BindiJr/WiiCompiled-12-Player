@@ -72,6 +72,7 @@ inline std::vector<CardLine> CardLines(const Row& row, int done, int most) {
 struct Player { // the night's
     uint32_t id = 0;
     std::string tag; // empty: a guest
+    std::string elsewhere; // another linked game's (doc 130): the name they have there, for the tables only
     uint32_t port = 0, card = 0; // their colour and face, as last raced
     int cups = 0, points = 0;
     bool renamedOver = false;    // someone else took this (deleted) name: not who the name brings back
@@ -237,6 +238,23 @@ public:
         cup.battle = battle;
         cup.coins = coins;
         return true;
+    }
+
+    // Two linked games: the cup of the race to come as game 1 has it, `number` with `race` races done. Game 1's leader alone
+    // ends cups and nights: what they did since the last race is done here too. False: this night isn't at the same race (the
+    // cup then starts over, here and, told the same, in game 1).
+    bool Follow(int number, int race, int length, bool teams, bool battle, bool coins, const std::vector<uint32_t>& here) {
+        if (race > 0 && cup.number == number && cup.race == race && GoesOn(length, teams, battle)) return true;
+        if (race == 0 && number == 1 && (over || !won.empty())) NewNight();
+        else if (race == 0 && number == cup.number + 1 && UnderWay()) EndCupNow(here);
+        StartOver(number, length, teams, battle, coins);
+        return race == 0;
+    }
+    void StartOver(int number, int length, bool teams, bool battle, bool coins) {
+        cup = {};
+        cup.number = number;
+        Start(length, teams, battle, coins);
+        cup.number = number;
     }
 
     void Record(const std::vector<Result>& results, int course = -1) {

@@ -516,6 +516,22 @@ int main() {
         n.Record({Result{b, 1, 15, 0}});
         Expect(row(a).vr < 0, "vr: none for a race they weren't in");
     }
+    { // two linked games: game 2's night goes along with game 1's (Follow)
+        Night n;
+        const uint32_t a = n.Enter(0, "", 0, 0), b = n.Enter(0, "", 6, 0);
+        const std::vector<uint32_t> here{a, b};
+        const auto race = [&] { n.Record({Result{a, 1, 15, 0}, Result{b, 2, 12, 0}}); };
+        Expect(n.Follow(1, 0, 4, false, false, true, here) && n.cup.number == 1 && n.cup.length == 4 && n.cup.race == 0 && n.cup.coins, "follow: the first race");
+        race();
+        Expect(n.Follow(1, 1, 4, false, false, true, here) && n.cup.race == 1 && n.cup.rows[0].points == 15, "follow: the cup goes on");
+        race();
+        Expect(n.Follow(2, 0, 2, true, false, false, here) && n.won.size() == 1 && n.Find(a)->cups == 1 && n.cup.number == 2 && n.cup.race == 0 && n.cup.teams, "follow: game 1 ended the cup early");
+        race();
+        Expect(n.Follow(2, 0, 4, false, false, false, here) && n.won.size() == 1 && n.cup.number == 2 && n.cup.race == 0 && n.cup.rows.empty(), "follow: other rules, the cup starts over");
+        race();
+        Expect(!n.Follow(2, 3, 4, false, false, false, here) && n.cup.race == 0 && n.cup.number == 2, "follow: not at the same race");
+        Expect(n.Follow(1, 0, 4, false, false, false, here) && n.won.empty() && n.Find(a)->cups == 0 && n.cup.number == 1, "follow: a new night");
+    }
     for (uint32_t before = 0; before <= 5; ++before) {
         uint32_t seen = 0;
         for (uint32_t r = 0; r < 40; ++r) seen |= 1u << PickTwist(r, before);

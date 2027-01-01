@@ -113,6 +113,43 @@ extern "C" void RaceinfoPlayer_EndRace_805347f4(CpuContext* ctx) {
 }
 REGISTER_NATIVE_WRAPPER_AS(0x805347F4, RaceinfoPlayer_EndRace_805347f4, "RaceinfoPlayer_EndRace_805347f4");
 
+// Two linked games, and the other one has gone (race_link.part.h): the CPU drives its racers (a bit each) to the end, handed
+// over as EndRace does with whoever crosses the line: the AI's holder, and the kart told so (USA 0x805898EC), which starts its
+// AI. (The way of a player 5-12 without a controller, UpdateExtraPadDriver, is only for the start: later the kart stands still.)
+void EightViewCpuTakes(CpuContext* ctx, uint32_t racers) {
+    const mkw::Raceinfo raceinfo = mkw::Raceinfo::Get();
+    const CpuContext saved = *ctx;
+    for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+        const mkw::RaceinfoPlayer info = (racers >> r & 1u) != 0 && raceinfo.Valid() ? raceinfo.Player(r) : mkw::RaceinfoPlayer();
+        const uint32_t ai = info.Valid() && !info.Finished() ? AiHolderFor(r) : 0;
+        if (!IsGuestPointer(ai)) continue;
+        info.ControllerHolder().Set(ai);
+        for (ExtraPad& pad : g_extraPads) {
+            if (pad.racer == r && pad.info == info.Address()) pad.finished = true; // (no pad takes it back)
+        }
+        ctx->gpr[3] = r;
+        MKW_GUEST_FUNC(80590110)(ctx);
+        RT_LOGF("eight-view", "pads: racer %u's player has gone; the CPU drives it now%c", r + 1, 10);
+    }
+    *ctx = saved;
+}
+
+// Which of players 5-12's pads are past the line, a bit each: going back in time takes it back (race_rollback.part.h).
+uint32_t EightViewFinishedPads() {
+    uint32_t mask = 0;
+    for (size_t i = 0; i < g_extraPads.size(); ++i) {
+        mask |= g_extraPads[i].finished ? 1u << i : 0u;
+    }
+    return mask;
+}
+uint64_t EightViewDriverRandom() { return g_driverAnimationRandom; } // driver_random.part.h: the drivers' idle looks
+void EightViewSetDriverRandom(uint64_t state) { g_driverAnimationRandom = state; }
+void EightViewSetFinishedPads(uint32_t mask) {
+    for (size_t i = 0; i < g_extraPads.size(); ++i) {
+        g_extraPads[i].finished = (mask >> i & 1u) != 0;
+    }
+}
+
 void EightViewPicksApplyDrift(CpuContext* ctx, uint32_t holder, uint32_t slot); // eight_view_picks.cpp
 namespace SimpleControls { // input/simple_controls.h
 void SetPortRacer(uint32_t port, uint32_t racer, bool simple, bool bike);

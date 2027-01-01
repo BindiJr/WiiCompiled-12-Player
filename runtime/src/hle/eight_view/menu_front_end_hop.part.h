@@ -162,10 +162,12 @@ void HopVotesBack() {
     g_hop.votes = false;
     if (g_hop.battle != Battle()) return;
     std::string log;
-    for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-        if ((g_hop.stayed & g_fe.joined & 1u << p) == 0 || g_hop.vote[p] < 0) continue;
-        g_fe.vote[p] = g_hop.vote[p];
-        g_fe.voteOrder[p] = g_hop.order[p];
+    const uint32_t from = LinkSeated() && LinkFollows() ? kRaceLinkSeats : 0; // (game 2's people, on the shared page)
+    for (uint32_t h = 0; h + from < PAD_MAX_CONTROLLERS; ++h) {
+        const uint32_t p = h + from;
+        if ((g_hop.stayed & 1u << h) == 0 || (g_fe.joined >> p & 1u) == 0 || g_hop.vote[h] < 0) continue;
+        g_fe.vote[p] = g_hop.vote[h];
+        g_fe.voteOrder[p] = g_hop.order[h];
         log += " P" + std::to_string(p + 1);
     }
     g_fe.votes = g_hop.count;

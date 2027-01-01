@@ -139,6 +139,7 @@ bool Changed(const Sounds& before, const Sounds& now) {
 }
 } // namespace
 
+uint32_t ArchivePlayer() { return g_archivePlayer; } // (race_rollback.part.h)
 void SetArchivePlayer(uint32_t archivePlayer) { g_archivePlayer = archivePlayer; }
 
 std::string Now() { return Text(Read()); }

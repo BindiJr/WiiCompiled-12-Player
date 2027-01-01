@@ -304,8 +304,9 @@ bool FrontEndOn() {
             g_fe.mode = std::min<uint32_t>(EnvU("MKW_TEST_FRONT_END_MODE", g_fe.mode), 3); // (test: 1 team VS, 2 balloon, 3 coin)
             const uint32_t bt = EnvU("MKW_TEST_FRONT_END_BATTLE_RULES", g_fe.battleCpu * 10 + g_fe.battleItems); // (test: battle's, as VS's below)
             g_fe.battleCpu = bt / 10 % 4, g_fe.battleItems = bt % 10 % 4;
-            const uint32_t vs = EnvU("MKW_TEST_FRONT_END_VS_RULES", g_fe.cpu * 10 + g_fe.items); // (test: VS's CPU row, then its Items row)
+            const uint32_t vs = EnvU("MKW_TEST_FRONT_END_VS_RULES", g_fe.cpu * 10 + g_fe.items); // (test: VS's CPU row, then its Items row; 1xx, 2xx: Courses at Random, In order)
             g_fe.cpu = vs / 10 % 4, g_fe.items = vs % 10 % 4;
+            if (vs >= 100) g_fe.courses = vs / 100 % 3;
             g_fe.twist = std::min<uint32_t>(EnvU("MKW_TEST_FRONT_END_TWIST", g_fe.twist), 6); // (test: 0 Off, 1 Random, 2-6 the five)
         }
     }
@@ -707,6 +708,7 @@ void ToTvs();
 bool TeamsMode() { return g_fe.mode != 0; } // Team VS and the battles: the Teams page after the picks
 void TagsStartPicks(); // menu_front_end_tags.part.h, as the two below
 void TagsKeepPicks();
+bool LinkedSeatElsewhere(uint32_t port); // menu_front_end_link.part.h
 void SwapTags(uint32_t a, uint32_t b);
 void SwapCupIds(uint32_t a, uint32_t b);
 bool SuddenOn(); // (menu_front_end_cups.part.h) // menu_front_end_cups.part.h, as the two below
@@ -730,6 +732,22 @@ void HopGo();
 void HopVotesBack();
 void HopLookPress(uint32_t port, bool b);
 uint32_t DoneFrames();
+bool LinkFollows(); // menu_front_end_link.part.h, as the next five
+bool LinkWaiting();
+bool LinkSeated();
+extern bool g_linkFollowed;
+void NextRace();
+bool LinkFollows();
+void LinkTable();                // each frame on our page
+void LinkDrawn(uint32_t kind);   // game 1 has the course: both games' (1 by vote, 2 without)
+void LinkPagesLeave();
+bool LinkCourseWait();           // game 2, Courses without a vote: false once game 1's course is here
+bool LinkedSeatElsewhere(uint32_t port);
+void ReloadExtraKarts();
+uint32_t g_linkRules = 0; // frames left of "game 1 sets the rules"
+void LinkTakeBack();
+std::string LinkSays();
+void LinkIdsToo(std::vector<uint32_t>& ids);
 #include "menu_front_end_lead.part.h"
 void ToCharacters() {
     g_fe.screen = 1;
@@ -903,8 +921,11 @@ uint32_t AutoCourse() {
 void NextCourse() {
     if (CoursesRule() == kCoursesChoose) {
         ToCourses();
+    } else if (LinkSeated() && LinkFollows()) {
+        g_fe.startWanted = !LinkCourseWait();
     } else {
         g_fe.course = AutoCourse();
+        LinkDrawn(2);
         g_fe.startWanted = true;
     }
 }
@@ -1041,6 +1062,9 @@ void EnterTestChars() {
         g_fe.stage[p] = kMix[p % 4];
         g_fe.slot[p] = p % 12;
         g_fe.drift[p] = p % 3 == 1 ? 0u : 1u; // a mix of Modern and Classic
+        if (RaceLinkAgrees() && RaceLinkSide() == 1) { // (Test-Link -Agree: nothing like game 1's)
+            g_fe.card[p] = (p * 3 + 10) % 24, g_fe.slot[p] = (p * 5 + 7) % 12, g_fe.drift[p] = 1 - g_fe.drift[p];
+        }
     }
     // MKW_TEST_FRONT_END_CHAR_PILE=<card>[:<players>]: players 1-N (all by default) on that card (doc 109: who is on a
     // card, for a picture), still at their mix of stages: some choosing on it, some having picked it.
@@ -1185,7 +1209,7 @@ constexpr uint32_t kRouletteToRace = 180;
 
 // A vote (cursor index); once everyone joined has voted, one vote is drawn (each a ticket, as the game's online
 // vote) and the roulette shows it: the light runs down the vote list twice and slows onto the drawn row.
-void DrawWhenAllIn();
+void DrawWhenAllIn(int32_t drawn = -1);
 bool CountdownUp(); // menu_front_end_countdown.part.h
 void CastVote(uint32_t port, uint32_t index) {
     g_fe.vote[port] = static_cast<int32_t>(index % Picks());
@@ -1195,8 +1219,9 @@ void CastVote(uint32_t port, uint32_t index) {
     RT_LOGF("eight-view", "front end: vote: P%u %02X%s%c", port + 1, CourseAt(index % Picks()), g_fe.clockVote[port] ? " (the clock's)" : "", 10);
     DrawWhenAllIn();
 }
-void DrawWhenAllIn() {
-    if (g_fe.joined == 0) return;
+// `drawn`: the draw is made already, by game 1 of two linked games (menu_front_end_link.part.h).
+void DrawWhenAllIn(int32_t drawn) {
+    if (g_fe.joined == 0 || g_fe.roulette || (drawn < 0 && LinkSeated() && LinkFollows())) return;
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
         if ((g_fe.joined >> p & 1u) != 0 && g_fe.vote[p] < 0) {
             return;
@@ -1207,13 +1232,15 @@ void DrawWhenAllIn() {
     g_fe.oneCourse = std::all_of(rows, rows + n, [&](uint32_t p) { return g_fe.vote[p] == g_fe.vote[rows[0]]; });
     if (g_fe.oneCourse) {
         g_fe.drawn = static_cast<int32_t>(rows[0]);
+        LinkDrawn(1);
         g_fe.voters = 0;
         g_fe.roulette = true; // (the votes are in: nobody takes theirs back)
         g_fe.hopIn = 20;      // (the last vote's own light first)
         return;
     }
     const uint32_t win = static_cast<uint32_t>(SDL_GetTicks() * 2654435761ull >> 9) % n;
-    g_fe.drawn = static_cast<int32_t>(rows[win]);
+    g_fe.drawn = drawn >= 0 && std::find(rows, rows + n, static_cast<uint32_t>(drawn)) != rows + n ? drawn : static_cast<int32_t>(rows[win]);
+    LinkDrawn(1);
     g_fe.voters = n;
     std::sort(rows, rows + n); // (who is drawn is settled: the light goes down the rows as shown, by player number)
     std::copy(rows, rows + n, g_fe.voteRows.begin());
@@ -1301,6 +1328,7 @@ constexpr uint32_t kCupColumn[8] = {0, 2, 4, 6, 1, 3, 5, 7};
 constexpr uint32_t kColumnCup[8] = {0, 4, 1, 5, 2, 6, 3, 7};
 
 void CoursesGroupBack(uint32_t port) { // the page before, for everyone; after a race, Join
+    if (LinkSeated()) LinkPagesLeave(), port = Picker();
     if (!g_fe.fromPicks) return HopToJoin(port);
     Sfx(kSndBack, port);
     if (TeamsMode()) {
@@ -1802,6 +1830,7 @@ bool LobbyPress(uint32_t port, uint16_t now);
 #include "menu_front_end_early.part.h"
 #include "menu_front_end_players.part.h"
 uint32_t CupTwist() { return g_cup.twist; }
+#include "menu_front_end_link.part.h"
 // A player leaves on Join. False: not yet (HopJoinQuiet).
 bool LobbyLeave(uint32_t port) {
     if ((g_fe.joined >> port & 1u) == 0 || HopJoinQuiet()) return false;
@@ -1886,6 +1915,10 @@ void TakeClicks(bool waiting) {
     }
     for (const Click& c : clicks) {
         const uint32_t port = g_fe.mousePort;
+        if (LinkWaiting()) {
+            if (c.kind == front_end::kClickBack) LinkTakeBack();
+            break;
+        }
         if (AskOpen()) { // (the question takes them all)
             if (c.kind == front_end::kClickAsk) AskClick(c.index);
             else if (c.kind == front_end::kClickBack) AskClick(0);
@@ -2010,7 +2043,7 @@ void TakeClicks(bool waiting) {
         }
         case front_end::kClickCup:
         case front_end::kClickCourse: { // a cup: its row; a course: the vote (for the player the mouse acts for)
-            const uint32_t p = port < PAD_MAX_CONTROLLERS && (g_fe.joined >> port & 1u) != 0 ? port : Picker();
+            const uint32_t p = port < PAD_MAX_CONTROLLERS && (g_fe.joined >> port & 1u) != 0 && !LinkedSeatElsewhere(port) ? port : Picker();
             if (p >= PAD_MAX_CONTROLLERS || g_fe.vote[p] >= 0 || g_fe.roulette) break;
             const uint32_t to = c.kind != front_end::kClickCup ? c.index % Picks()
                                 : Battle()                     ? c.index % 2 * 5 + g_fe.cursor[p] % 5
@@ -2755,6 +2788,7 @@ void Step(CpuContext* ctx, uint32_t section); // title_hand_off.cpp
 // The pad read (menu_texts.part.h EightViewRouteRead, last): our page's input, taken from the game's pages.
 void EightViewFrontEndRead(PADStatus* statuses) {
     LogSectionTimes(CurrentSection());
+    RaceLinkKeepTalking(CurrentSection() != kSectionMultiMenus); // (two linked games)
     music_log::Step(CurrentSection(), MusicLogMenus());
     if (!FrontEndOn()) {
         return;
@@ -2806,8 +2840,10 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             // Back from a race: the next one (the standings, then Courses or straight on), Cup is over at its end, or the Lobby after a Quit.
             g_fe.screen = 0;
             g_fe.fromPicks = false;
+            if (g_fe.racing && g_fe.backReason != 1) RaceLinkLeaveRace(); // (however it was left)
             if (g_fe.racing) BackFromRace(g_fe.backReason == 1);
             else if (g_early.ceremony) EarlyOver(false);
+            LinkSeatsBack(); // (two linked games: the other one's players)
             g_fe.racing = false;
             g_fe.backReason = 0;
         }
@@ -2849,6 +2885,10 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS && !waiting; ++p) {
             const uint16_t now = PadPresses(p, statuses[p], !PointerUp(p));
             if (now == 0 || g_fe.pageFrames <= 30 || typing) {
+                continue;
+            }
+            if (LinkWaiting()) { // (for the other game: only the leader's B, back to Join)
+                if ((now & PAD_BUTTON_B) != 0 && Leads(p)) LinkTakeBack();
                 continue;
             }
             if (CountdownUp()) continue; // (time is up: the picks are being taken)
@@ -2928,6 +2968,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 }
             }
             for (const TestPress& t : kPresses) {
+                if (LinkSeated()) break; // (LinkTestVotes)
                 if (miiTest && t.screen == 1 && t.port == 2) continue;
                 if (t.screen == g_fe.screen && static_cast<int64_t>(t.frame) == at && (g_fe.joined >> t.port & 1u) != 0) {
                     if (t.screen == 0) (void)LobbyPress(t.port, t.buttons);
@@ -2948,6 +2989,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         if (g_fe.refused > 0) {
             --g_fe.refused;
         }
+        if (g_linkRules > 0) --g_linkRules;
         // The game's pages underneath get nothing (our page has the input), but for the pad the game's reconnect window
         // waits for (PadWait).
         for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
@@ -2975,7 +3017,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             // player 1's pick is refused; one of them unpicks and moves back, player 1 picks; a picture; the rest pick.
             if (PanelScreen() && !waiting && !PickIdleTest()) PanelsTest();
         }
-        const bool done = g_fe.screen == 1 ? AllDone() : PanelScreen() && PanelsDone();
+        const bool done = LinkWaiting() ? false : g_fe.screen == 1 ? AllDone() : PanelScreen() && PanelsDone();
         g_fe.allDone = done && !waiting ? g_fe.allDone + 1 : 0;
         const uint32_t doneFrames = DoneFrames();
         if (g_fe.allDone == doneFrames && HopOn()) {
@@ -2994,13 +3036,14 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 NextRace();
             }
         }
-        CountdownStep(waiting);
+        CountdownStep(waiting || LinkWaiting());
         ++g_fe.screenFrames;
+        LinkTable();
         if (g_fe.screen == 2 && !waiting) {
             DecideStep();
         }
-        if (CupScreen() && !waiting && !PageChanging()) CupPagesStep();
-        else if (CupScreen() && waiting) --g_fe.screenFrames; // (a controller gone: the page's time stands still)
+        if (CupScreen() && !waiting && !PageChanging() && !LinkWaiting()) CupPagesStep();
+        else if (CupScreen() && (waiting || LinkWaiting())) --g_fe.screenFrames; // (a controller gone: the page's time stands still)
         // A new page: presses wait while the old page goes out and the new one comes in.
         // (A row at a time, page_change.h: Join and Rules change the same way, and it takes the original's time.)
         static const bool s_rows = EnvU("MKW_FRONT_END_PAGE_ROWS", 1) != 0;
@@ -3026,7 +3069,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             }
         }
         // Test: the course page (Choose), a picture, then the test's course.
-        if (g_fe.testStart > 0 && g_fe.screen == 2 && g_fe.seriesRaces == 0 && !NightTestOn() && !PickIdleTest()) {
+        if (g_fe.testStart > 0 && g_fe.screen == 2 && g_fe.seriesRaces == 0 && !NightTestOn() && !PickIdleTest() && !LinkSeated()) {
             if (g_fe.screenFrames == 1) {
                 for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) { // cursors about, a mix of votes (players 1, 2 not:
                     g_fe.cursor[p] = (p * 11 + 5) % Picks() / (p % 4 == 1 ? 2 : 1); // player 2 votes with the test's presses)
@@ -3048,7 +3091,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         }
         (void)press;
         if (g_early.wanted) EarlyCeremony(ctx);
-        if (g_fe.startWanted && !waiting) {
+        if (g_fe.startWanted && !waiting && LinkReady()) {
             g_fe.startWanted = false;
             if (ctx != nullptr) {
                 StartRace(ctx);
@@ -3162,6 +3205,7 @@ extern "C" void SectionMgr_SetNextSection_80635a3c(CpuContext* ctx) {
         if (g_fe.racing && IsRaceSection(from) && to != kSectionMultiMenus && (!IsRaceSection(to) || RaceEnded())) {
             g_fe.backReason = RaceEnded() ? 1 : 2;
             if (g_fe.backReason == 1) RecordRace();
+            else RaceLinkLeaveRace(); // (two linked games: the other one races on)
             const uint32_t podium = PodiumSection(from, to); // (a cup's last race: the ceremony first)
             RT_LOGF("eight-view", "front end: section 0x%02X -> 0x%02X asked (%s); %s (0x%02X) instead%c", from, to,
                     g_fe.backReason == 1 ? "race over" : "left mid-race", podium != 0 ? "the ceremony" : "our page",
@@ -3318,6 +3362,8 @@ uint32_t CarryOnPort() { return g_padWin.asks; }
 bool CoursesBackToJoin() { return !g_fe.fromPicks; }
 bool PicksKept() { return HopOn(); }
 bool PicksWait() { return DoneFrames() > 40; }
+std::string LinkSays() { return ::LinkSays(); }
+bool LinkFollows() { return ::LinkFollows(); }
 uint32_t JoinEnds() {
     const std::lock_guard<std::mutex> lock(g_nightMutex);
     return ::JoinEnds();
@@ -3352,6 +3398,7 @@ uint32_t CardOfCharacter(uint32_t character) {
 }
 bool OneTeamOnly() { return OneTeam(); }
 // The name tags (menu_front_end_tags.part.h).
+bool SeatElsewhere(uint32_t port) { return LinkedSeatElsewhere(port); }
 std::string TagOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS && (g_fe.joined >> port & 1u) != 0 ? g_tags[port].name : std::string(); }
 std::string TagBoxText(uint32_t port) {
     if (port >= PAD_MAX_CONTROLLERS) return {};

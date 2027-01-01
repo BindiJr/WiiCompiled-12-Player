@@ -557,12 +557,14 @@ uint32_t GameRetracesPerFrame() {
 }
 
 void EightViewRaceTick(CpuContext* ctx); // eight_view_mode.cpp
+void RollbackAfterCalc();                  // race_rollback.part.h (MKW_ROLLBACK_TEST)
 void FrameCaptureRaceStep();               // frame_capture.cpp
 
 extern "C" void RaceScene_OnCalc_80554e6c(CpuContext* ctx) {
     static const bool log = EnvSwitches::Get("MKW_EXP_LOGIC_RATE") != nullptr;
     SimulateSlowMachine();
     MKW_GUEST_NEXT(80554E6C)(ctx);
+    RollbackAfterCalc();
     {
         // The 8-view mode's per-step work runs with this call's registers left as they were.
         const CpuContext saved = *ctx;

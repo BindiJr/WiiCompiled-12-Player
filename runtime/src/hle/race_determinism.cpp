@@ -11,6 +11,7 @@
 #include "hle/input/pad_hle.h"
 #include "env_switches.h"
 #include "guest_abi/guest_region.h"
+#include "guest_flat_memory.h"
 #include "guest_function_imports.h"
 #include "memory.h"
 #include "mkw/guest_addresses.h"
@@ -18,25 +19,57 @@
 #include "race_recorder.h"
 #include "runtime_log.h"
 
+#include "cup_twist.h"
+#include "gx_guest_write.h"
+#include "music_log.h"
+#include "net/race_link_socket.h"
+#include "race_link_plan.h"
+
+void EightViewSetDriverRandom(uint64_t state); // eight_view/race_input.part.h
+#include "race_rollback_sound.h"
+
+#include <dolphin/pad.h>
+
+#include <map>
+#include <set>
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <random>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+extern "C" IMAGE_DOS_HEADER __ImageBase; // (race_rollback.part.h reads our data section)
+#endif
+
 namespace {
+
+// Two linked games have agreed on a race: its seeds and where the counters below begin (race_link.part.h).
+struct AgreedSeeds {
+    bool on = false;
+    uint32_t seed1 = 0, seed2 = 0, count = 0;
+};
+AgreedSeeds s_agreed;
+uint32_t s_seatsHere = 0xFFF; // the racers whose controllers are on this PC
 
 bool Deterministic() {
     static const bool on = [] {
         const char* text = EnvSwitches::Get("MKW_RACE_DETERMINISTIC");
         return text != nullptr && text[0] != '\0' && text[0] != '0';
     }();
-    return on;
+    return on || s_agreed.on;
 }
 
 // Writes the seed the way the game does: the low words of the state (+12) and of the seed (+20),
@@ -142,8 +175,8 @@ REGISTER_NATIVE_FUNCTION_AS(0x805554D0, Random_Reset_805554d0, "Random_Reset_805
 // counter of timer resets, separate from s_seedCount so the seeds of every other generator, and so old
 // race files, stay as they were.
 namespace {
+uint32_t s_resets = 0;
 void ReseedRaceTimer(uint32_t timer) {
-    static uint32_t s_resets = 0;
     if (!Deterministic() || !mkw::IsGuestPointer(timer)) {
         return;
     }
@@ -653,6 +686,9 @@ bool RunRewind(InputTape& tape, int32_t stage, uint32_t humans, const mkw::Racei
 // at any tick of this race so far (sticky, as a pad that drops out mid-race keeps its racer: the race
 // pauses instead). Called before RaceInputsAfterInputUpdate counts the tick, so it looks one tick ahead.
 bool RaceReplayPadThere(uint32_t racer, bool live) {
+    if (racer < mkw::kRacerCount && (s_seatsHere >> racer & 1u) == 0) {
+        return true; // the other linked game's player
+    }
     const InputTape& tape = Tape();
     if (!tape.loaded || racer >= 32) {
         return live;
@@ -861,11 +897,266 @@ void RaceInputsAfterInputUpdate(uint32_t manager) {
     }
 }
 
+// MKW_RACE_SEEDS=<hex>,<hex>: every race's Seed1 and Seed2, which the game takes from the clock.
+void RaceSeedsAfterInitRace() {
+    if (s_agreed.on) {
+        if (const mkw::RaceScenario scenario = mkw::Racedata::Get().Race(); scenario.Valid()) {
+            scenario.Settings().Seed1().Set(s_agreed.seed1);
+            scenario.Settings().Seed2().Set(s_agreed.seed2);
+        }
+        s_seedCount = s_resets = s_agreed.count;
+        EightViewSetDriverRandom(s_agreed.seed1 | 1u);
+        return;
+    }
+    const char* seeds = EnvSwitches::Get("MKW_RACE_SEEDS");
+    if (seeds == nullptr || seeds[0] == 0) {
+        return;
+    }
+    char* end = nullptr;
+    const auto first = static_cast<uint32_t>(std::strtoul(seeds, &end, 16));
+    const auto second = *end == ',' ? static_cast<uint32_t>(std::strtoul(end + 1, nullptr, 16)) : first;
+    if (const mkw::RaceScenario scenario = mkw::Racedata::Get().Race(); scenario.Valid()) {
+        scenario.Settings().Seed1().Set(first);
+        scenario.Settings().Seed2().Set(second);
+    }
+}
+
+void EightViewCpuTakes(CpuContext* ctx, uint32_t racers); // eight_view/race_input.part.h
+void RaceLinkBye() noexcept; // race_link_notice.h
+#include "race_rollback_sound.part.h"
+#include "race_rollback.part.h"
+#include "race_link_meeting.h"
+#include "race_link.part.h"
+
+// The half of the 12 screens this game shows when it plays with another (screens.part.h), or -1.
+int32_t EightViewLinkedHalf() { return Link().on && Link().own && (!Link().agree || Link().together) ? static_cast<int32_t>(Link().side) : -1; }
+// Whether the race stands still in this frame, waiting for the other game: what follows a step (the cameras, what each
+// screen shows) must then not move on either, or the two games' next steps would begin from different cameras.
+bool EightViewLinkStands() { return Link().on && Link().standing; }
+bool EightViewLinkOn() { return Link().on; }
+
+bool RaceLinkAgrees() { return Link().on && Link().agree && !Link().absent; }
+uint32_t RaceLinkSide() { return Link().side; }
+bool RaceLinkRefused() { return Link().refused; }
+bool RaceLinkAgree(const RaceLinkOffer& ours, RaceLinkOffer& theirs) {
+    RaceLink& l = Link();
+    if (l.refused) {
+        return false;
+    }
+    if (l.offerWait++ == 0) { // this game's people have just got ready
+        std::random_device random;
+        l.offer.size = sizeof(LinkOffer);
+        l.offer.seed1 = random(), l.offer.seed2 = random(), l.offer.count = random() & 0xFFFFFu;
+        std::snprintf(l.offer.game.data(), l.offer.game.size(), "%s", race_recorder::GameName().c_str());
+        l.offer.offer = ours;
+        l.meeting.Offer();
+        RT_LOGF("race-link", "race %u: our players are ready; asking the other game%c", l.meeting.Plan(), 10);
+    }
+    if (l.meeting.Heard() && std::strcmp(l.theirOffer.game.data(), l.offer.game.data()) != 0) {
+        l.refused = true;
+        RT_LOGF("race-link", "NO RACE: the games aren't the same. Here: %s. There: %s%c", l.offer.game.data(), l.theirOffer.game.data(), 10);
+        return false;
+    }
+    if (!l.meeting.Starts()) {
+        if (l.offerWait % 600 == 0) {
+            RT_LOGF("race-link", "race %u: the other game isn't ready yet%c", l.meeting.Plan(), 10);
+        }
+        return false;
+    }
+    l.together = true;
+    l.gone = l.apart = false;
+    l.race = l.meeting.Plan();
+    l.heardAt = RollClock::now();
+    const LinkOffer& first = l.side == 0 ? l.offer : l.theirOffer;
+    s_agreed = {true, first.seed1, first.seed2, first.count};
+    theirs = l.theirOffer.offer;
+    for (RaceLinkSeat& seat : theirs.seats) {
+        seat.name.back() = 0;
+    }
+    RT_LOGF("race-link", "race %u: agreed (seeds %08X %08X, counter %u)%c", l.meeting.Plan(), s_agreed.seed1, s_agreed.seed2, s_agreed.count, 10);
+    l.last = l.offer;
+    l.last.word = l.meeting.Start();
+    l.lastNeeded = true;
+    l.offerWait = 0;
+    return true;
+}
+void RaceLinkTakeBack() {
+    RaceLink& l = Link();
+    l.meeting.TakeBack();
+    RT_LOGF("race-link", "race %u: taken back; the other game must know first%c", l.meeting.Plan(), 10);
+}
+bool RaceLinkTakenBack() {
+    RaceLink& l = Link();
+    const bool gone = RollClock::now() - l.heardAt > std::chrono::seconds(3); // (nobody there to start without us)
+    if (!l.refused && !gone && !l.absent && !l.meeting.TakenBack()) {
+        return false;
+    }
+    RT_LOGF("race-link", "race %u: it is off%s%c", l.meeting.Plan(), l.refused ? " (no race with that game)" : gone ? " (the other game isn't there)" : "", 10);
+    l.offerWait = 0;
+    return true;
+}
+bool RaceLinkTestBack() {
+    RaceLink& l = Link();
+    if (!l.testBack || l.meeting.Plan() != 1 || l.offerWait < 90) {
+        return false;
+    }
+    l.testBack = false;
+    l.testLeave = true;
+    return true;
+}
+bool RaceLinkTestEarly() { return Link().testBack && Link().meeting.Plan() == 1 && !Link().meeting.Wants(); }
+bool RaceLinkTestLeave() { return std::exchange(Link().testLeave, false); }
+void RaceLinkWithdraw() {
+    Link().meeting.TakeBack();
+    Link().offerWait = 0;
+}
+void RaceLinkTell(const RaceLinkVotes& votes, const RaceLinkEnd& end) {
+    Link().table.votes = votes;
+    Link().table.end = end;
+}
+bool RaceLinkTheirVotes(RaceLinkVotes& votes) {
+    const RaceLink& l = Link();
+    if (!l.together || l.theirTable.number == 0 || l.theirTable.race != l.race + 1) {
+        return false;
+    }
+    votes = l.theirTable.votes;
+    return true;
+}
+RaceLinkEnd RaceLinkTheirEnd() { return Link().theirTable.end; }
+bool RaceLinkPagesOff() {
+    const RaceLink& l = Link();
+    return l.together && (l.absent || l.gone || l.theirLeft == l.race + 1);
+}
+// (Also when the other one left: the same way to the next meeting. A word about it gets lost as any other, so it is said as
+// "left the race" for good; should the other game have started it already, the CPU drives our six there.)
+void RaceLinkLeavePages() {
+    RaceLink& l = Link();
+    RT_LOGF("race-link", "race %u: off before its start (%s)%c", l.race, RaceLinkPagesOff() ? "the other game" : "this game", 10);
+    l.leftRace = l.race + 1;
+    l.lastNeeded = false;
+    l.meeting.Forget();
+}
+void RaceLinkKeepTalking(bool racing) {
+    RaceLink& l = Link();
+    if (!l.on || !l.agree) {
+        return;
+    }
+    const auto say = [&l](const LinkOffer& o) {
+        std::vector<uint8_t> bytes(sizeof(o));
+        std::memcpy(bytes.data(), &o, sizeof(o));
+        LinkPost(l, std::move(bytes));
+    };
+    if (l.lastNeeded) { // (until the other game is in the race too: LinkRead)
+        l.last.session = l.session;
+        say(l.last);
+    } else if (l.meeting.Wants() || l.meeting.Heard() || (!racing && ++l.talk % 8 == 0)) {
+        l.offer.size = sizeof(LinkOffer);
+        l.offer.session = l.session;
+        l.offer.word = l.meeting.Say();
+        say(l.offer);
+    }
+    if ((!racing || l.lastNeeded) && ++l.tableIn % 4 == 0) {
+        l.table.session = l.session;
+        l.table.race = l.together ? l.race + 1 : 0;
+        ++l.table.number;
+        std::vector<uint8_t> bytes(sizeof(l.table));
+        std::memcpy(bytes.data(), &l.table, sizeof(l.table));
+        LinkPost(l, std::move(bytes));
+    }
+    if (++l.noteIn % 8 == 0) { // (a paused race or a page with nothing to say: still there)
+        LinkNote n;
+        n.session = l.session, n.leftRace = l.leftRace;
+        std::vector<uint8_t> bytes(sizeof(n));
+        std::memcpy(bytes.data(), &n, sizeof(n));
+        LinkPost(l, std::move(bytes));
+    }
+    if (racing && l.together && !l.lastNeeded) { // (in the race LinkHolds reads, between two steps)
+        LinkFlush(l);
+        return;
+    }
+    LinkPump(l);
+    if (l.together && racing) {
+        return; // (LinkHolds looks)
+    }
+    const bool there = l.theirSession != 0 && l.theirSession != l.goneSession && !LinkSilent(l, kGoneSeconds);
+    if (l.absent && there) {
+        l.absent = l.gone = false;
+        RT_LOGF("race-link", "the other game is back%c", 10);
+    } else if (!l.absent && !there && l.theirSession != 0) {
+        l.absent = l.apart = true;
+        l.absentAt = RollClock::now();
+        l.lastNeeded = false;
+        l.offerWait = 0;
+        l.meeting.TakeBack();
+        l.meeting.Forget();
+        RT_LOGF("race-link", "the other game has gone; this one goes on alone%c", 10);
+    }
+}
+// This game is being closed: the other one needn't wait to find out (a crash it finds out by itself).
+void RaceLinkBye() noexcept {
+    if (!s_linkOpen) {
+        return;
+    }
+    LinkNote n;
+    n.session = Link().session, n.leftRace = Link().leftRace, n.bye = 1;
+    for (int i = 0; i < 5; ++i) {
+        race_link_socket::Send(reinterpret_cast<const uint8_t*>(&n), sizeof(n));
+    }
+}
+bool RaceLinkLeftNotice() { return Link().absent && RollClock::now() - Link().absentAt < std::chrono::seconds(8); }
+bool RaceLinkApart() { return Link().apart; }
+uint32_t RaceLinkTheirSession() { return Link().theirSession; }
+void RaceLinkLeaveRace() {
+    RaceLink& l = Link();
+    if (!l.on || !l.agree || !l.together || l.over) {
+        return;
+    }
+    RT_LOGF("race-link", "race %u, step %u: our players quit the race%c", l.race, l.step, 10);
+    l.over = l.alone = l.apart = true;
+    l.leftRace = l.race + 1;
+    l.lastNeeded = false;
+    l.meeting.Forget();
+    if (l.tracking) {
+        GuestFlat::StopTrackingWrites();
+        l.tracking = false;
+    }
+}
+void RaceLinkBackOnPage() {
+    Link().together = false;
+    s_agreed.on = false;
+}
+// What a race shows: 1 it stands still for the other game, 2 the other game has just gone, 0 nothing.
+int RaceLinkRaceNotice() {
+    const RaceLink& l = Link();
+    return !l.on || !l.agree || !l.together ? 0 : l.alone ? (RollClock::now() - l.aloneAt < std::chrono::seconds(6) ? 2 : 0) : l.standFrames >= 60 ? 1 : 0;
+}
+void RaceLinkSeatsHere(uint32_t seats) { s_seatsHere = seats; }
+// The pad read, before the game sees it: the other game's players have a controller here too, which nobody touches (their
+// presses come over the line).
+void RaceLinkPads(PADStatus* statuses) {
+    for (uint32_t i = 0; i < mkw::kRacerCount; ++i) {
+        if ((s_seatsHere >> i & 1u) == 0) {
+            statuses[i] = {};
+            statuses[i].err = PAD_ERR_NONE;
+        }
+    }
+}
+
 // The race recorder (race_recorder.cpp) only reads in these three.
 // USA 0x8054EAB4, called by RaceScene::OnCalc only: one step of the race (not while paused), before anything in it runs.
 extern "C" void RaceScene_Step_80554ad4(CpuContext* ctx) {
+    Link().standing = LinkHolds(ctx);
+    Link().standFrames = Link().standing ? Link().standFrames + 1 : 0;
+    if (Link().standing) {
+        return; // the other game's inputs aren't here yet
+    }
     race_recorder::StepBegins();
-    MKW_GUEST_NEXT(80554AD4)(ctx);
+    const auto step = [ctx] { MKW_GUEST_NEXT(80554AD4)(ctx); };
+    if (Link().on) {
+        LinkStep(ctx, step);
+    } else {
+        RollbackStep(ctx, step);
+    }
     race_recorder::StepEnded();
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80554AD4, RaceScene_Step_80554ad4, "RaceScene_Step_80554ad4");
@@ -892,7 +1183,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x807cb198, DriverController_Near_807cb198, "DriverCo
 // coins are.
 extern "C" void CoinMgr_Update_80881994(CpuContext* ctx) {
     const uint32_t mgr = ctx->gpr[3];
-    if (race_recorder::Watching() && mkw::IsGuestPointer(mgr)) {
+    if ((race_recorder::Watching() || Link().on) && mkw::IsGuestPointer(mgr)) {
         constexpr uint32_t kHidden = 0x01010101u;
         const CpuContext saved = *ctx;
         const uint32_t groups = std::min<uint32_t>(Memory::Read8(mgr), race_file::kCoinGroups);
@@ -904,7 +1195,11 @@ extern "C" void CoinMgr_Update_80881994(CpuContext* ctx) {
             ctx->gpr[3] = object;
             InvokeIndirectCpu(Memory::Read32(Memory::Read32(object) + 48), ctx); // its model (a plain getter)
             if (const uint32_t model = ctx->gpr[3]; mkw::IsGuestPointer(model)) {
-                race_recorder::CoinGroup(i, (Memory::Read32(model + 32) & kHidden) == kHidden);
+                const uint32_t hidden = Memory::Read32(model + 32) & kHidden;
+                g_coinsInView = g_coinsInView * 31u + hidden;
+                if (race_recorder::Watching()) {
+                    race_recorder::CoinGroup(i, hidden == kHidden);
+                }
             }
         }
         *ctx = saved;

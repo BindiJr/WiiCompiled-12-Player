@@ -7,6 +7,7 @@
 // become local players. Each patch below handles one place the game assumes at most four screens or
 // players; see the docs for the evidence behind each one, and 09-audit.md for what is still open.
 
+#include "race_rollback_sound.h"
 #include "abi_bridge.h"
 #include "hle/input/pad_hle.h"
 #include "env_switches.h"
@@ -32,6 +33,7 @@
 #include <bit>
 #include <chrono>
 #include <functional>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <optional>

@@ -267,6 +267,10 @@ std::string Mods() {
 
 } // namespace
 
+std::string GameName() {
+    return BuildName() + ", race version " + std::to_string(race_file::kRaceVersion) + ", " + GuestRegion::CurrentFacts().area + ", mods [" + Mods() + "]";
+}
+
 std::string Pack(const std::string& data) {
     std::string out(ZSTD_compressBound(data.size()), '\0');
     const size_t size = ZSTD_compress(out.data(), out.size(), data.data(), data.size(), 19);

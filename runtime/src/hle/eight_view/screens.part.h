@@ -115,11 +115,19 @@ float SurfaceAspectNow() {
 // (mirror.cpp is_split_source, window.cpp get_present_aspect_ratio). Kept for a race once it has started.
 extern "C" bool EightPlayerSettingTwoScreenPreview(); // settings_page_players.cpp
 } // namespace
+// Two linked games with own=1 (doc 130): which half of the 12 screens this game shows, draws and plays the sound of (0 the
+// first six players, 1 the rest), or -1. Both games run all 12 screens' cameras and culling, so the race is the same in both.
+int32_t EightViewLinkedHalf(); // race_determinism.cpp
+bool EightViewLinkOn();        // the same: two linked games
+bool EightViewLinkStands();    // the same: no race step in this frame
 int32_t EightViewTwoScreensChosen(); // eight_view_menu.cpp (menu_screen_count.part.h): 1 two, 0 one, -1 not asked
 namespace {
 extern "C" void AuroraSetDualDisplayRequested(bool on); // aurora GXAurora.h: the second display's window
 extern "C" uint32_t AuroraDisplayCount();                // aurora GXAurora.h
 bool DualDisplay() {
+    if (EightViewLinkedHalf() >= 0) {
+        return true; // the race is laid out for two displays; this game's window is one of them, the other game's the other
+    }
     static const bool env = [] {
         const char* v = EnvSwitches::Get("MKW_DUAL_DISPLAY");
         return v != nullptr && std::strcmp(v, "1") == 0;
@@ -143,6 +151,7 @@ bool DualDisplay() {
     return s_kept;
 }
 extern "C" void AuroraSetDualCanvas(bool on); // aurora GXAurora.h
+extern "C" void AuroraSetShownCanvasHalf(int32_t half); // aurora GXAurora.h
 bool WideGrids() {
     if (DualDisplay()) {
         return true; // the double-wide canvas is 32:9-class (it is switched on at Activate, after the grid is picked)
@@ -634,8 +643,9 @@ float ColumnPan(uint32_t screen) {
         const float lo = 0.5f * ColumnWidthShare(0), hi = 1.0f - 0.5f * ColumnWidthShare(last);
         return hi > lo ? std::clamp(-1.0f + 2.0f * (centre - lo) / (hi - lo), -1.0f, 1.0f) : 0.0f;
     }
-    const uint32_t cols = GridColumns();
-    const uint32_t col = GridColumn(screen);
+    const bool linked = EightViewLinkedHalf() >= 0; // (across this game's half)
+    const uint32_t cols = GridColumns() / (linked ? 2u : 1u);
+    const uint32_t col = GridColumn(screen) % cols;
     if (cols == 4) {
         static constexpr float kPan4[4] = {-1.0f, -0.4f, 0.4f, 1.0f};
         return kPan4[col & 3u];
@@ -653,6 +663,12 @@ bool IsTvScreen(uint32_t screen) {
     }
     return tv;
 }
+}
+// Whether this game shows and plays the sound of `screen`: false only for the other game's players (EightViewLinkedHalf).
+bool EightViewHere(uint32_t screen) {
+    const int32_t half = g_state.active ? EightViewLinkedHalf() : -1;
+    const int display = half >= 0 ? DisplayOfScreen(screen) : -1;
+    return display < 0 || display == half;
 }
 // A screen that belongs to a player (not a TV screen, within this race's screen count): for the
 // files outside the unity build (eight_view_audio.cpp), which can't see g_state.
@@ -737,6 +753,7 @@ void Deactivate(const char* why) {
     // Menus and results: one image, shown whole on both windows. Unconditional: the F10 preview can be turned
     // off during a race, and DualDisplay() reads it again once g_state is cleared.
     AuroraSetDualCanvas(false);
+    AuroraSetShownCanvasHalf(-1);
     g_tvFirst = 0xFF;
     ClearHudControls();
     RT_LOGF("eight-view", "deactivated (%s)\n", why);
@@ -966,6 +983,7 @@ void Activate() {
         }
         RT_LOGF("eight-view", "dual display: screens 1-%u on display.cell %s%c", state.screens, cells, 10);
     } else if (DualDisplay()) {
+        AuroraSetShownCanvasHalf(EightViewLinkedHalf());
         AuroraSetDualCanvas(true); // from the next frame: double-wide render, halves on the two windows
         RT_LOGF("eight-view", "dual display: %u screens, %u-%u left, %u-%u right%c", state.screens, 1u,
                 state.screens / 2, state.screens / 2 + 1, state.screens, 10);
@@ -1082,6 +1100,7 @@ bool g_twistRace = false; // a cup twist is on in this race: read once, as the r
 // that copy, so this is the last point before RaceScene loads anything.
 void EightViewPicksBeforeInitRace(CpuContext* ctx, uint32_t racedata); // eight_view_picks.cpp
 void EightViewCpuPicksAfterInitRace(uint32_t racedata);                 // eight_view_cpu_picks.cpp
+void RaceSeedsAfterInitRace(); // race_determinism.cpp
 extern "C" void Racedata_InitRace_805302c4(CpuContext* ctx) {
     // Players 5-8's character, vehicle (eight_view_picks.cpp) into the menu scenario before it is copied.
     const uint32_t racedata = ctx->gpr[3];
@@ -1106,6 +1125,7 @@ extern "C" void Racedata_InitRace_805302c4(CpuContext* ctx) {
     if (const uint32_t scenario = RaceScenario(); scenario != 0) {
         aurora_set_view_count(mkw::RaceScenario(scenario).ScreenCount().Get());
     }
+    RaceSeedsAfterInitRace(); // MKW_RACE_SEEDS
 }
 REGISTER_NATIVE_WRAPPER_AS(0x805302C4, Racedata_InitRace_805302c4, "Racedata_InitRace_805302c4");
 
@@ -1464,7 +1484,8 @@ void ApplyRaceCamera() {
     // (The small split's players keep the game's own view with the course camera too.)
     const uint32_t screens = SmallSplit() ? g_state.nativeScreens : g_state.active ? g_state.screens : cols * rows;
     const float reference = MkwWidescreenInUse() ? 16.0f / 9.0f : 4.0f / 3.0f;
-    const float window = std::max(SurfaceAspectNow(), reference); // below the reference: Vert+, width as at it
+    // (Two linked games: 16:9 whatever each window is, so the cameras and what they show are the same in both.)
+    const float window = EightViewLinkOn() ? (DualDisplay() ? 2.0f : 1.0f) * 16.0f / 9.0f : std::max(SurfaceAspectNow(), reference); // below the reference: Vert+, width as at it
     // In canvas units: the game's 16:9 canvas is 832 x 456, 2.6% wider than the 16:9 picture it is shown as, and
     // each camera projects with its cell's canvas width / height (GameScreen +8 / +12), so that is the view's shape.
     constexpr float kCanvasStretch = 832.0f / (456.0f * 16.0f / 9.0f);

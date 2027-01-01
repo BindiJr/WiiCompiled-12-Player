@@ -40,6 +40,7 @@
 uint32_t EightViewScreenCount(); // eight_view_mode.cpp: 6 or 8 in a 6/8-screen race, else 0
 bool EightViewIsPlayerScreen(uint32_t screen); // eight_view_mode.cpp: not a TV screen, within the count
 #include "eight_view_race_table.h"
+bool EightViewHere(uint32_t screen); // eight_view_mode.cpp: false for the other linked game's players (doc 130)
 float EightViewColumnPan(uint32_t screen); // eight_view_mode.cpp: the screen's pan by grid column
 
 namespace {
@@ -400,13 +401,18 @@ extern "C" void Ambience_Update_806fd818(CpuContext* ctx) {
     const CpuContext saved = *ctx;
     float sum = 0.0f;
     float panned = 0.0f;
+    uint32_t heard = 0;
     const uint32_t screens = std::min<uint32_t>(std::max<uint32_t>(EightViewScreenCount(), kNativeLocals + 1), kMaxScreens); // 6, 8 or 12
     for (uint32_t s = 0; s < screens; ++s) {
         const float v = UpdateFader(ctx, Fader(AmbienceMgrFor(s), k, BankSlot(s)));
+        if (!EightViewHere(s)) {
+            continue;
+        }
+        ++heard;
         sum += v;
         panned += v * EightViewColumnPan(s);
     }
-    const float volume = sum / static_cast<float>(screens);
+    const float volume = heard != 0 ? sum / static_cast<float>(heard) : 0.0f;
     if (volume <= 0.0f) {
         ctx->gpr[3] = sound;
         ctx->gpr[4] = 0;
@@ -440,11 +446,12 @@ extern "C" void RaceMgr_UpdateLocalPlayerParams_80711514(CpuContext* ctx) {
     if (!IsRam(racedata) || !IsRam(players)) {
         return;
     }
-    uint8_t best = Memory::Read8(raceMgr + 62);
+    const bool all = EightViewHere(0) && EightViewHere(kMaxScreens - 1); // (else only this game's players count)
+    uint8_t best = all ? Memory::Read8(raceMgr + 62) : 0xFF;
     int32_t leader = -1;
-    for (uint32_t screen = kNativeLocals; screen < kMaxScreens; ++screen) {
+    for (uint32_t screen = all ? kNativeLocals : 0; screen < kMaxScreens; ++screen) {
         // A TV screen's racer is a CPU, and in a 6-screen race hudPlayerIds[6..7] are other data.
-        if (!EightViewIsPlayerScreen(screen)) {
+        if (!EightViewIsPlayerScreen(screen) || !EightViewHere(screen)) {
             continue;
         }
         const auto racer = static_cast<int8_t>(EightViewRacerOnScreen(screen)); // the race screen table
@@ -501,6 +508,9 @@ extern "C" void RaceRsarPlayer_RequestItemSound_80715648(CpuContext* ctx) {
     if (EightViewScreenCount() > kNativeLocals && screen >= 0 && screen < static_cast<int32_t>(kNativeLocals) &&
         EightViewItemSoundBank() != 0) {
         screen = static_cast<int8_t>(screen + static_cast<int32_t>(kBankSize * EightViewItemSoundBank()));
+    }
+    if (EightViewScreenCount() > kNativeLocals && screen >= 0 && !EightViewHere(static_cast<uint32_t>(screen))) {
+        return;
     }
     if (EightViewScreenCount() <= kNativeLocals || screen < static_cast<int32_t>(kNativeLocals) || screen >= static_cast<int32_t>(kMaxScreens)) {
         MKW_GUEST_NEXT(80715648)(ctx);

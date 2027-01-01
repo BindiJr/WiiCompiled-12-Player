@@ -202,7 +202,32 @@ void ComputeViewOutside(CpuContext* ctx, uint32_t manager, uint32_t cameras, uin
     g_viewOutsideValid = true;
 }
 
+// Two linked games (doc 130): the culled flags decide things in the race (which coins may move in Coin Runners), so both
+// games must find the same whatever shape their windows have. For the game's own passes each camera gets a 16:9 window's
+// cell. The game's frustum is about twice the view, so a wider window still loses nothing it shows.
+class LinkedCameraShapes {
+public:
+    LinkedCameraShapes(uint32_t cameras, uint32_t count) {
+        if (!EightViewLinkOn()) {
+            return;
+        }
+        const float cell = (DualDisplay() ? 2.0f : 1.0f) * (832.0f / 456.0f) * static_cast<float>(GridRows()) / static_cast<float>(GridColumns());
+        for (uint32_t s = 0; s < count && s < kMaxScreens; ++s) {
+            const uint32_t camera = Memory::Read32(cameras + s * 4u);
+            if (IsGuestPointer(camera)) {
+                widths_[s].emplace(mkw::GuestRef<float>(camera + 8), Memory::ReadFloat32(camera + 12) * cell);
+            }
+        }
+    }
+
+private:
+    std::array<std::optional<mkw::ScopedGuestWrite<float>>, kMaxScreens> widths_;
+};
+
 extern "C" void ClipInfoMgr_Update_80787774(CpuContext* ctx) {
+    if (EightViewLinkStands()) {
+        return; // as the last step left it
+    }
     LogCullingFrustums(ctx->gpr[3]);
     g_spectatorClipValid = false;
     g_viewOutsideValid = false;
@@ -240,6 +265,7 @@ extern "C" void ClipInfoMgr_Update_80787774(CpuContext* ctx) {
         ComputeViewOutside(ctx, manager, cameras, cameraCount); // first: the game's passes below overwrite all it leaves
     }
 
+    const LinkedCameraShapes shapes(cameras, spectatorPass ? g_state.screens : 0u);
     if (spectatorPass) {
         // One pass per bank: screens 4-7, then (12 screens) 8-11.
         for (uint32_t first = kNativeLocals; first < g_state.screens && first < kMaxScreens;
@@ -393,6 +419,15 @@ extern "C" void ClipInfoMgr_Update_80787774(CpuContext* ctx) {
     }
 }
 REGISTER_NATIVE_WRAPPER_AS(0x80787774, ClipInfoMgr_Update_80787774, "ClipInfoMgr_Update_80787774");
+
+// CameraLink::UpdateAllCameras (USA 0x80596AB8), after every frame's step: the cameras glide after their karts, so while
+// two linked games wait for each other they must wait too.
+extern "C" void CameraLink_UpdateAllCameras_805a1af0(CpuContext* ctx) {
+    if (!EightViewLinkStands()) {
+        MKW_GUEST_NEXT(805A1AF0)(ctx);
+    }
+}
+REGISTER_NATIVE_WRAPPER_AS(0x805A1AF0, CameraLink_UpdateAllCameras_805a1af0, "CameraLink_UpdateAllCameras_805a1af0");
 
 namespace {
 // Index of a ModelDirector's ClipInfo in the saved spectator flags, or -1.

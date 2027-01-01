@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace cup_twist {
 
@@ -34,6 +35,7 @@ int32_t LastChange(uint32_t racer);
 uint32_t Changes(uint32_t racer);
 // team[r]: 0 or 1 in team VS, else -1. battle: no twist this race.
 void RaceBegin(uint32_t racers, bool battle, const std::array<int8_t, cup_twist_rules::kRacers>& team);
+void RollbackState(std::vector<uint8_t>& bytes, bool load); // the race's counting, taken or put back (race_rollback.part.h)
 void RaceEnd(); // the coins stay readable until the next RaceBegin
 uint32_t RaceSerial(); // counts RaceBegin calls: tells one race from the next
 void OnItemUsed(uint32_t racer, uint32_t heldItemId, uint32_t step);

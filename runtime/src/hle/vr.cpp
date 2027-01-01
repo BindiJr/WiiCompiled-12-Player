@@ -25,6 +25,7 @@
 
 uint32_t ResultsExportPlayerNumber(uint32_t scenario, uint32_t racer); // results_export.cpp: 1-12, 0 for a CPU
 namespace front_end {
+bool SeatElsewhere(uint32_t port); // menu_front_end.part.h: that player is another linked game's (doc 130)
 std::string TagOf(uint32_t port); // menu_front_end.part.h: player `port`'s name tag, or empty
 bool SuddenDeath(); // the race that settles a night level on cups (doc 115): no VR
 }
@@ -164,7 +165,7 @@ void ProbeCurvesOnce(CpuContext* ctx) {
 int32_t VrOf(uint32_t player, bool battle) {
     if (player >= kPlayers) return -1;
     const std::string tag = front_end::TagOf(player);
-    const std::string id = tag.empty() ? std::string() : front_end_profiles::IdOf(tag);
+    const std::string id = tag.empty() || front_end::SeatElsewhere(player) ? std::string() : front_end_profiles::IdOf(tag);
     if (id.empty()) return -1;
     std::lock_guard<std::mutex> hold(g_lock);
     LoadOnce();
@@ -204,7 +205,7 @@ void OnRaceEnd(CpuContext* ctx, uint32_t scenarioAddress) {
         const uint32_t player = ResultsExportPlayerNumber(scenarioAddress, r);
         if (player == 0 || player > kPlayers) continue; // a CPU
         const std::string tag = front_end::TagOf(player - 1);
-        const std::string id = tag.empty() ? std::string() : front_end_profiles::IdOf(tag);
+        const std::string id = tag.empty() || front_end::SeatElsewhere(player - 1) ? std::string() : front_end_profiles::IdOf(tag);
         const mkw::RaceinfoPlayer ip = info.Player(r);
         if (id.empty() || !ip.Valid()) continue; // a guest
         counted[n++] = {player, id, ip.Position().Get(), teams ? static_cast<int32_t>(race.Player(r).Team().Get() & 1) : -1};

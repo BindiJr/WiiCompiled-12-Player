@@ -14,6 +14,7 @@
 #include "env_switches.h"
 #include "runtime_log.h"
 
+#include <type_traits>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -153,6 +154,17 @@ void RaceBegin(uint32_t racers, bool battle, const std::array<int8_t, kRacers>& 
     g.counting = twist != Twist::Off;
     Publish();
     if (g.counting) RT_LOGF("cup-twist", "race: twist %s, %u racers%c", TwistName(twist), racers, 10);
+}
+
+void RollbackState(std::vector<uint8_t>& bytes, bool load) {
+    static_assert(std::is_trivially_copyable_v<RaceState>);
+    if (load) {
+        std::memcpy(&g, bytes.data(), sizeof(g));
+        Publish();
+    } else {
+        bytes.resize(sizeof(g));
+        std::memcpy(bytes.data(), &g, sizeof(g));
+    }
 }
 
 void RaceEnd() {

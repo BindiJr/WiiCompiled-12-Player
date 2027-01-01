@@ -79,7 +79,7 @@ void CountdownStep(bool waiting) {
     if (ran && !g_countdown.runs) RT_LOGF("eight-view", "front end: countdown: off, page %u%c", g_fe.screen, 10);
     if (!CountdownUp() || paused || g_fe.screenFrames % 8 != 0) return;
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-        if ((g_fe.joined >> p & 1u) != 0 && !HasPicked(p)) TakeForThem(p);
+        if ((g_fe.joined >> p & 1u) != 0 && !HasPicked(p) && !LinkedSeatElsewhere(p)) TakeForThem(p); // (the other game: its own)
     }
 }
 

@@ -15,7 +15,8 @@ struct Ask {
 Ask g_ask; // (g_nightMutex: the page copies it)
 bool AskOpen() { return g_ask.open; }
 // What Join's fourth button ends: 0 nothing (it isn't there), 1 the cup, 2 the night.
-uint32_t JoinEnds() { return g_night.UnderWay() ? 1u : g_night.CanEndNight() ? 2u : 0u; }
+// (Two linked games: game 1's alone; and no sudden death, whose racers may sit at either.)
+uint32_t JoinEnds() { return LinkFollows() ? 0u : g_night.UnderWay() ? 1u : g_night.CanEndNight() ? 2u : 0u; }
 
 // MKW_TEST_NIGHT_LEVEL (menu_front_end_cups.part.h).
 void TestNightLevel(cup_score::Night& n) {
@@ -29,6 +30,7 @@ std::vector<uint32_t> IdsHere() {
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
         if ((g_fe.joined >> p & 1u) != 0) ids.push_back(g_cup.id[p]);
     }
+    LinkIdsToo(ids);
     return ids;
 }
 void OpenAsk(uint32_t port) {
@@ -41,7 +43,7 @@ void OpenAsk(uint32_t port) {
     g_ask.then = g_night;
     if (g_ask.night) TestNightLevel(g_ask.then), g_ask.then.EndNightNow(here);
     else g_ask.then.EndCupNow(here);
-    g_ask.sudden = !g_ask.then.SuddenDeath().empty();
+    g_ask.sudden = !RaceLinkAgrees() && !g_ask.then.SuddenDeath().empty();
     g_ask.open = true;
     g_fe.hold = 12; // (the A that opened it, pressed twice, isn't an answer)
     Sfx(kSndOk, port);
@@ -77,16 +79,18 @@ void EarlyCeremony(CpuContext* ctx) {
     g_early.ceremony = ctx != nullptr && PodiumFromPage(ctx);
     if (!g_early.ceremony) EarlyOver(true);
 }
-void EndEarly(bool night, bool tie) {
-    const std::vector<uint32_t> here = IdsHere();
+void LinkEnded(bool night);
+void EndEarly(bool night, bool tie, const std::vector<uint32_t>* who = nullptr) {
+    const std::vector<uint32_t> here = who != nullptr ? *who : IdsHere();
     const int race = g_night.cup.race, length = g_night.cup.length;
     {
         const std::lock_guard<std::mutex> lock(g_nightMutex);
         g_ask.open = false;
         if (night) TestNightLevel(g_night);
         if (!(night ? g_night.EndNightNow(here) : g_night.EndCupNow(here))) return;
-        if (tie) g_night.EndAsTie();
+        if (tie || RaceLinkAgrees()) g_night.EndAsTie();
     }
+    LinkEnded(night);
     std::string winners;
     if (night) {
         const int leaders = g_night.NightLeaders();
