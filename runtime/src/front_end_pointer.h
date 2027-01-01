@@ -113,6 +113,23 @@ struct PlayersView {
     std::vector<std::string> deleted;
 };
 PlayersView PlayersNow(uint32_t tv);
+// Online's Join: the other PC's address (menu_front_end_address.part.h).
+struct AddressView {
+    std::string text, says;
+    uint32_t focus = 0; // 0-11 the keys, 12 Call, 20+ the ones reached before
+    struct Known {
+        std::string address, names;
+    };
+    std::vector<Known> known;
+};
+AddressView AddressNow();
+// Online's globe, while the other game isn't ready, and the page of everyone in both (menu_front_end_link.part.h).
+struct GlobeView {
+    bool online = false;
+    bool calling = false; // this game called the other, and it isn't there yet
+};
+GlobeView GlobeNow();
+int HomesVr(uint32_t port); // -1: a guest
 bool PlayersShown();
 void SetPlayersColumns(uint32_t columns); // (the page's, at this window's shape)
 std::string PlayerNameOf(const std::string& id);

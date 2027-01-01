@@ -9,6 +9,7 @@ struct RaceLinkSeat {
     uint8_t card = 0, slot = 0, drift = 0, team = 0; // the menus' (FrontEnd in menu_front_end.part.h)
     std::array<char, 32> name{};                     // the name tag, UTF-8, "" none
     uint32_t id = 0;                                 // who they are in that game's night (cup_score.h): the same one race to race
+    int32_t vr = -1;                                 // (the races' or the battles', by the mode); -1 a guest
 };
 struct RaceLinkRules {
     uint32_t mode = 0, cls = 0, cpu = 0, items = 0, course = 0, twist = 0, races = 0;
@@ -70,8 +71,18 @@ void RaceLinkKeepTalking(bool racing); // every pad read: words get lost
 // The other game quit, crashed, left the race or hasn't said a word for a while. In a race the CPU drives its players to the
 // end; in the menus this game goes on alone, and they meet again before a race if it comes back.
 bool RaceLinkLeftNotice();     // for a few seconds after it went, in the menus
+bool RaceLinkHereNotice();     // for a few seconds after it came, in the menus
 bool RaceLinkApart();          // see RaceLinkRules::apart
 uint32_t RaceLinkTheirSession(); // another number each time the other game is started
 void RaceLinkLeaveRace();      // this game's people quit the race both are in
 void RaceLinkBackOnPage();     // no race with the other game any more, until the next RaceLinkAgree
+// Linked while the game runs (the main menu's Online, doc 130 section 10), as the switch's own=1,agree=1,delay=auto does from the
+// start. Side 0 waits to be called (host null), side 1 calls `host`. False: not with this disc, this address, or the port is taken.
+bool RaceLinkPossible();
+bool RaceLinkOpen(uint32_t side, const char* host);
+void RaceLinkClose(); // says goodbye; only in the menus
+bool RaceLinkOn();    // also before the other game came, and after it went
+bool RaceLinkThere(); // the other game is there
+float RaceLinkWay();  // how long a message takes to it, in ms; 0 not known yet
+uint32_t RaceLinkOwnAddress(); // what the other PC calls: 0 none
 void RaceLinkSeatsHere(uint32_t seats); // whose controllers are here, a bit a seat, until called again with all (0xFFF)

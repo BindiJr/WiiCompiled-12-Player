@@ -504,7 +504,7 @@ struct Courses {
     Rect preview{38, 604, 400, 150};
     int previewNameY = 760;
     bool previewShown = true;
-    int voteX = 458, voteY = 604, voteW = 690, voteH = 38, voteStepX = 724, voteStepY = 40, votePerColumn = 6;
+    int voteX = 458, voteY = 604, voteW = 690, voteH = 38, voteStepX = 724, voteStepY = 40, voteColumns = 2;
     Rect winner{};           // where the drawn course's picture goes big (ownPanels)
     // The own panels: half the players each side, as on Characters & Vehicles.
     int ownW = 0, ownH = 0, ownPerRow = 1, ownLeft = 0, ownRight = 0, ownTop = 148, ownGap = 10;
@@ -517,9 +517,15 @@ constexpr void VotesBelow(Courses& c, const Shape& s, int y, int players) { // (
     c.voteStepX = (in + 8) / 3;
     c.voteW = c.voteStepX - 8;
     c.voteY = y;
-    c.votePerColumn = std::max((players + 2) / 3, 1);
-    c.voteStepY = std::min(188 / c.votePerColumn, 64);
+    c.voteColumns = 3;
+    c.voteStepY = std::min(188 / std::max((players + 2) / 3, 1), 64);
     c.voteH = c.voteStepY - 5;
+}
+// 16:9 and 16:10: two columns beside the preview, the plates as tall as the players leave room for.
+constexpr void VotesBeside(Courses& c, int room, int columns, int players) {
+    c.voteColumns = columns;
+    c.voteStepY = std::min(room / std::max((players + columns - 1) / columns, 1), 72);
+    c.voteH = c.voteStepY - (c.voteStepY >= 48 ? 6 : 2);
 }
 constexpr void OwnPanels(Courses& c, int players, int inner, int reach) {
     const int half = (std::max(players, 1) + 1) / 2, side = (reach - inner) / 2 - 30;
@@ -539,6 +545,7 @@ constexpr Courses CoursesFor(const Shape& s, int players) {
     Courses c;
     if (s.kind == Kind::Normal) {
         const int in = std::min(s.width, 1920);
+        VotesBeside(c, 240, 2, players);
         if (in == 1920) return c;
         const int l = 960 - in / 2 + 16, room = in - 32;
         c.gridX = l;
@@ -593,7 +600,7 @@ constexpr Courses CoursesFor(const Shape& s, int players) {
     c.preview = {c.voteX, 148, votes, votes * 144 / 400};
     c.previewNameY = c.preview.Bottom() - 62; // (on the picture)
     c.voteY = c.preview.Bottom() + 10;
-    c.votePerColumn = 12;
+    c.voteColumns = 1;
     c.voteStepX = 0;
     c.voteStepY = std::min(64, (904 - c.voteY) / std::max(players, 1));
     c.voteH = c.voteStepY - 4;
@@ -606,8 +613,8 @@ constexpr Rect TileRect(const Courses& c, int column, int row) {
     if (c.rows) return {c.gridX + row * c.stepX, c.gridY + column * c.stepY, c.tileW, c.tileH};
     return {c.gridX + column * c.stepX, c.gridY + row * c.stepY, c.tileW, c.tileH};
 }
-constexpr Rect VoteRect(const Courses& c, int k) {
-    return {c.voteX + k / c.votePerColumn * c.voteStepX, c.voteY + k % c.votePerColumn * c.voteStepY, c.voteW, c.voteH};
+constexpr Rect VoteRect(const Courses& c, int k) { // (left and right in turn, as the game's twelve)
+    return {c.voteX + k % c.voteColumns * c.voteStepX, c.voteY + k / c.voteColumns * c.voteStepY, c.voteW, c.voteH};
 }
 constexpr Rect OwnRect(const Courses& c, int players, int index) {
     const int half = (players + 1) / 2;
@@ -686,7 +693,7 @@ constexpr Arenas ArenasFor(const Shape& s, int players, Courses& c) {
         c.voteW = in == 1920 ? 480 : 440;
         c.voteX = in == 1920 ? 1380 : r - 20 - c.voteW;
         c.voteY = 380;
-        c.votePerColumn = 12;
+        VotesBeside(c, 480, 1, players);
         c.voteStepX = 0;
         c.preview = {c.voteX, 136, c.voteW, in == 1920 ? 173 : 158};
         c.previewNameY = in == 1920 ? 314 : 300;

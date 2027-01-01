@@ -107,7 +107,7 @@ void PickIdleStep() {
         }
         return idle;
     }();
-    if (g_fe.screen == kScreenLobby || CupScreen() || PageChanging() || g_fe.visits != 1) return;
+    if (g_fe.screen == kScreenLobby || g_fe.screen >= kScreenAddress || CupScreen() || PageChanging() || g_fe.visits != 1) return;
     static uint32_t s_screen = 0, s_frames = 0, s_shots = 0;
     s_frames = g_fe.screen == s_screen ? s_frames + 1 : 0;
     s_screen = g_fe.screen;

@@ -170,7 +170,7 @@ void HopArrive(); // menu_front_end_hop.part.h, as the next
 void HopRaceDone();
 void OpenAsk(uint32_t port); // menu_front_end_early.part.h
 bool PanelScreen() { return g_fe.screen == kScreenTeams || g_fe.screen == kScreenTvs; }
-bool CupScreen() { return g_fe.screen >= kScreenTwist; }
+bool CupScreen() { return g_fe.screen >= kScreenTwist && g_fe.screen <= kScreenSudden; }
 
 // Cup is over's second half (cup_night.h; MKW_CUP_OVER_NIGHT=0: the page without it): from here each time a cup has ended.
 void CupNightBegin(uint32_t screen) {
@@ -775,7 +775,7 @@ void CarryOnWithout(uint32_t seat) {
     } else if (JoinedCount() < FewestHere()) {
         if (g_fe.screen == kScreenLobby) g_feNext = nullptr, g_fe.nextIn = 0; // (Go was on its way)
         else if (g_fe.screen != kScreenCupOver && g_fe.screen != kScreenStandings) ToJoinAgain(); // (those two: NextRace)
-    } else if (TeamEmpty() && (g_fe.screen == kScreenCourses || g_fe.screen == kScreenTwist)) {
+    } else if (TeamEmpty() && (g_fe.screen == kScreenCourses || g_fe.screen == kScreenTwist || g_fe.screen == kScreenHomes)) {
         g_fe.startWanted = false;
         ToTeams();
     } else if (TeamEmpty() && g_fe.screen == kScreenTeams) {

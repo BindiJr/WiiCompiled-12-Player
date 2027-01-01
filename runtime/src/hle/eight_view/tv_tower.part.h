@@ -198,7 +198,7 @@ void UpdateTvBoard(CpuContext* ctx) {
     const auto playerOf = [&](uint32_t racer) -> uint8_t {
         for (uint32_t i = 0; i < players; ++i) {
             if (static_cast<uint8_t>(ScreenRacerAt(i)) == racer) {
-                return static_cast<uint8_t>(i + 1);
+                return static_cast<uint8_t>(front_end::SeatNumber(i) + 1); // (0 too for another linked game's player)
             }
         }
         return 0;

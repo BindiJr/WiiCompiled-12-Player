@@ -61,15 +61,15 @@ constexpr uint32_t kMorePlayers = 13;    // the "player count" that stands for t
 constexpr uint32_t kTwelveRange = 14;    // ... and for the 9-12 button's (both fit the 4-bit field)
 constexpr uint32_t kBoxButtons = 5;
 // The texts made here, one 256-byte slot each: buttons 5-12, their instructions, the two range buttons'.
-constexpr uint32_t kTextSlots = 2 * (kTwelvePlayers - kNativeLocals) + 4;
+constexpr uint32_t kTextSlots = 2 * (kTwelvePlayers - kNativeLocals) + 6; // (+ main_menu_ours.part.h's)
 uint32_t TextSlot(uint32_t players, bool instruction) {
     if (players >= kMorePlayers) {
         return 2 * (kTwelvePlayers - kNativeLocals) + (players - kMorePlayers) * 2 + (instruction ? 1 : 0);
     }
     return (instruction ? kTwelvePlayers - kNativeLocals : 0) + players - (kNativeLocals + 1);
 }
-bool IsMadeText(uint32_t players) { // a player count (5-12) or range token (13, 14) this file makes texts for
-    return players > kNativeLocals && players <= kTwelveRange;
+bool IsMadeText(uint32_t players) { // a player count (5-12) or range token (13-15) this file makes texts for
+    return players > kNativeLocals && players <= 15;
 }
 enum class BoxMode { Normal, FiveToEight, NineToTwelve };
 BoxMode g_boxMode = BoxMode::Normal;
@@ -82,6 +82,10 @@ uint32_t g_extraButtonsThreeP = 0;
 } // namespace
 
 void EightViewMenuDriftButtonLoaded(CpuContext* ctx, uint32_t button, uint32_t variant); // menu_drift_select.part.h
+namespace {
+void OursLoad(CpuContext* ctx); // main_menu_ours.part.h, as the next
+void OursCrop(CpuContext* ctx);
+} // namespace
 // PushButton::Load(button, dir, ctrl, variant, playerFlags, ...): remember the Multiplayer buttons'.
 extern "C" void PushButton_Load_805bd518(CpuContext* ctx) {
     if (g_buildingMulti) {
@@ -90,6 +94,7 @@ extern "C" void PushButton_Load_805bd518(CpuContext* ctx) {
         }
         g_multiLoadSeen = true;
     }
+    OursLoad(ctx);
     const uint32_t button = ctx->gpr[3], variant = ctx->gpr[6];
     MKW_GUEST_NEXT(805BD518)(ctx);
     EightViewMenuDriftButtonLoaded(ctx, button, variant); // the drift pages' Modern / Classic (Simple controls)
@@ -105,6 +110,7 @@ extern "C" void LayoutUIControl_CropMovie_8063e5c4(CpuContext* ctx) {
         }
         g_multiCropSeen = true;
     }
+    OursCrop(ctx);
     MKW_GUEST_NEXT(8063E5C4)(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8063E5C4, LayoutUIControl_CropMovie_8063e5c4, "LayoutUIControl_CropMovie_8063e5c4");
@@ -217,8 +223,11 @@ void NoteMultiplayerMessage(uint32_t control, uint32_t message) {
     }
 }
 
+#include "main_menu_ours.part.h"
+
 // Pages::MainMenu::CreateControl(page, group index).
 extern "C" void MainMenu_CreateControl_80850580(CpuContext* ctx) {
+    if (OursCreate(ctx)) return;
     const uint32_t page = ctx->gpr[3];
     const uint32_t which = ctx->gpr[4];
     if (which != 1) {
@@ -323,6 +332,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x80850580, MainMenu_CreateControl_80850580, "MainMen
 
 // Pages::MainMenu::OnButtonClick(page, button, ...): record the player count; 5-8 click as 4P.
 extern "C" void MainMenu_OnButtonClick_8085110c(CpuContext* ctx) {
+    if (OursClick(ctx)) return;
     const uint32_t button = ctx->gpr[4];
     const uint32_t id = IsGuestPointer(button) ? Memory::Read32(button + kPushButtonId) : 0;
     if (id == kMoreButtonId || id == kTwelveButtonId) {
@@ -435,7 +445,9 @@ extern "C" void BMGHolder_GetMessageById_805f8cf0(CpuContext* ctx) {
     }
     if (instruction) {
         char line[128];
-        if (players == kMorePlayers) {
+        if (players == kAnyPlayers) {
+            std::snprintf(line, sizeof(line), "%s", g_ours.line);
+        } else if (players == kMorePlayers) {
             std::snprintf(line, sizeof(line), "Race with 5 to 8 players. Players 5-8 use extra controllers.");
         } else if (players == kTwelveRange) {
             std::snprintf(line, sizeof(line), "Race with 9 to 12 players on 12 screens. Players 5-12 use extra controllers.");
@@ -460,6 +472,8 @@ extern "C" void BMGHolder_GetMessageById_805f8cf0(CpuContext* ctx) {
     char digits[8];
     if (players == kMorePlayers) {
         std::snprintf(digits, sizeof(digits), "5-8");
+    } else if (players == kAnyPlayers) {
+        std::snprintf(digits, sizeof(digits), "2-12");
     } else if (players == kTwelveRange) {
         std::snprintf(digits, sizeof(digits), "9-12");
     } else {
@@ -510,6 +524,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x805F8D2C, BMGHolder_GetFontIndex_805f8d2c, "BMGHold
 // from a table by button id (ids 8-11 would read past it). A 5-8 player button gets the 4P button's
 // line with its own text (see BMGHolder::GetMsgId above).
 extern "C" void MainMenu_OnExternalButtonSelect_8085151c(CpuContext* ctx) {
+    if (OursSelect(ctx)) return;
     const uint32_t button = ctx->gpr[4];
     const uint32_t id = IsGuestPointer(button) ? Memory::Read32(button + kPushButtonId) : 0;
     if (id == kMoreButtonId) {
@@ -557,6 +572,7 @@ REGISTER_NATIVE_WRAPPER_AS(0x80850DB0, MainMenu_OnActivate_80850db0, "MainMenu_O
 // Pages::MainMenu::OnBackPress(page, ...) (USA 0x80832098): in 5-8 mode, B turns the box's buttons
 // back into 2, 3, 4 and 5-8 Players (with 5-8 selected) instead of leaving the main menu.
 extern "C" void MainMenu_OnBackPress_808516ac(CpuContext* ctx) {
+    if (OursBack(ctx)) return;
     const uint32_t page = ctx->gpr[3];
     if (g_boxMode != BoxMode::Normal && page == g_extraButtonsPage) {
         const bool twelve = g_boxMode == BoxMode::NineToTwelve;

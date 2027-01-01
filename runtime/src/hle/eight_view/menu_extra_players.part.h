@@ -559,12 +559,20 @@ void TvTitle(CpuContext* ctx, uint32_t control, uint32_t tv) {
 }
 } // namespace
 
+// The page title set last: other words in its place, or the game's again (main_menu_ours.part.h).
+std::array<uint32_t, 2> g_titleLast{};
+void EightViewTitleWords(CpuContext* ctx, const char* text) {
+    if (!IsGuestPointer(g_titleLast[0]) || Memory::Read32(g_titleLast[0]) != g_titleVtable) return;
+    SetTitleMessage(ctx, g_titleLast[0], text != nullptr ? EightViewCustomMessage(g_titleLast[1], text) : g_titleLast[1]);
+}
+
 // CtrlMenuPageTitleText::SetMessage (menu_screen_settings.part.h's hook): a page title and the game's message.
 void EightViewNoteTitle(uint32_t control, uint32_t message) {
     if (!IsGuestPointer(control)) {
         return;
     }
     g_titleVtable = Memory::Read32(control);
+    g_titleLast = {control, message};
     for (auto& t : g_titleMessages) {
         if (t[0] == control) {
             t[1] = message;

@@ -23,6 +23,7 @@ bool LinkFollows() { return RaceLinkAgrees() && RaceLinkSide() == 1; }
 bool g_linkFollowed = false; // ready, and waiting for the other game (NextRace)
 bool g_linkBack = false; // the leader wants back to Join: as soon as the other game knows
 bool g_linkCourse = false; // game 2: nobody votes, and game 1's course isn't here yet
+std::array<int32_t, PAD_MAX_CONTROLLERS> g_linkVr{}; // everyone's VR, -1 a guest's (the players page)
 bool LinkWaiting() { return g_linkSeats ? g_linkCourse : g_fe.startWanted && RaceLinkAgrees(); }
 void LinkPagesLeave();
 void LinkTakeBack() {
@@ -34,16 +35,20 @@ void LinkTakeBack() {
     g_linkBack = true;
     if (g_linkOffered != 0) RaceLinkTakeBack();
 }
+std::string LinkHint(); // menu_front_end_address.part.h, as the next
+void AddressReached(const std::string& names);
 // The band's line (front_end_page.cpp): why nothing happens.
 std::string LinkSays() {
     if (g_linkRules > 0) return "Game 1 sets the rules.";
     if (RaceLinkLeftNotice()) return "The other game has left.";
+    if (RaceLinkHereNotice() && !LinkWaiting() && !g_linkSeats && g_fe.screen != kScreenLobby) return "The other game is here."; // (Join: LinkHint)
     if (g_linkSeats && g_linkCourse) return "Waiting for the other game.";
     if (!LinkWaiting() || g_linkBack) return {};
     if (RaceLinkOtherFiles()) return "The other game has other course files.";
     if (RaceLinkRefused()) return "The other game has another version or other mods.";
     if (RaceLinkTooMany()) return "At most twelve players in both games.";
-    return JoinedCount() > kRaceLinkSeats ? "At most eight players here." : "Waiting for the other game.";
+    if (JoinedCount() > kRaceLinkSeats) return "At most eight players here.";
+    return RaceLinkThere() && g_fe.screen != kScreenGlobe ? "Waiting for the other game." : LinkHint(); // (the globe's window says so)
 }
 void LinkIdsToo(std::vector<uint32_t>& ids) {
     for (const uint32_t id : g_linkIds) {
@@ -81,6 +86,15 @@ void LinkPeople(const RaceLinkOffer& theirs) {
         }
         g_linkIds[p] = id;
     }
+    std::string names;
+    for (uint32_t p = 0; p < LinkTheirs(); ++p) {
+        std::string one;
+        for (const char c : std::string(theirs.seats[p].name.data())) {
+            if (front_end_profiles::Allowed(c)) one += c; // (whatever the other game sent)
+        }
+        if (!one.empty()) names += (names.empty() ? "" : ", ") + one;
+    }
+    if (!names.empty()) AddressReached(names);
 }
 bool LinkedSeatElsewhere(uint32_t port) { return g_linkSeats && port - LinkFirst(RaceLinkSide()) >= LinkOwn() && port < g_linkCount[0] + g_linkCount[1]; }
 
@@ -147,6 +161,37 @@ void LinkTrade(bool out) {
         if (g_fe.waitPort >= 0) g_fe.waitPort = static_cast<int32_t>(other(static_cast<uint32_t>(g_fe.waitPort)));
     }
 }
+// The game's own way online (doc 130 section 10): while the other game isn't ready, its globe; then everyone in both with their VR,
+// before each race's vote.
+constexpr uint32_t kGlobeAfter = 30;    // (not for a wait nobody would notice)
+constexpr uint32_t kHomesFrames = 240;
+void GlobeStep() {
+    static uint32_t s_waited = 0, s_last = 0;
+    s_waited = s_last + 1 == g_fe.pageFrames ? s_waited + 1 : 0;
+    s_last = g_fe.pageFrames;
+    if (g_fe.screen == kScreenGlobe || s_waited < kGlobeAfter || PageChanging()) return;
+    g_fe.screen = kScreenGlobe;
+    g_fe.screenFrames = g_fe.allDone = 0;
+    RT_LOGF("eight-view", "front end: linked games: the globe, waiting%c", 10);
+}
+void ToHomes() {
+    g_fe.screen = kScreenHomes;
+    g_fe.screenFrames = g_fe.allDone = 0;
+    std::string all;
+    for (uint32_t p = 0; p < g_linkCount[0] + g_linkCount[1]; ++p) all += " " + std::to_string(g_linkVr[p]);
+    RT_LOGF("eight-view", "front end: linked games: the players, VR%s%c", all.c_str(), 10);
+}
+void HomesStep(bool waiting) {
+    if (g_fe.screen != kScreenHomes) return;
+    if (waiting || PageChanging()) {
+        --g_fe.screenFrames; // (the page's time stands still)
+    } else if (g_fe.screenFrames >= kHomesFrames) {
+        TwistOrCourse();
+    }
+    if (g_fe.testStart > 0 && g_fe.screenFrames == 120 && g_fe.screen == kScreenHomes && EnvSwitches::Get("MKW_CAPTURE_DIR") != nullptr) {
+        FrameCaptureNamed(("fe-link-players-" + std::to_string(g_fe.visits)).c_str());
+    }
+}
 // Whether the race may start: at once without a linked game. With one, first both games' people take their seats, and the pages
 // they share come up; the race follows those.
 bool LinkReady() {
@@ -176,6 +221,7 @@ bool LinkReady() {
         if (!std::exchange(g_linkAnew, true)) RaceLinkTakeBack();
         if (RaceLinkTakenBack()) g_linkOffered = 0, g_linkAnew = false;
     }
+    GlobeStep();
     if (g_linkOffered == 0 && (JoinedCount() == 0 || JoinedCount() > kRaceLinkSeats || SuddenOn())) {
         static bool s_said = false;
         if (!s_said) RT_LOGF("eight-view", "front end: linked games: %u players here, it takes at most %u%c", JoinedCount(), kRaceLinkSeats, 10);
@@ -195,6 +241,7 @@ bool LinkReady() {
         s.team = static_cast<uint8_t>(g_fe.mode != 0 ? g_fe.team[p] % 2 : p % 2); // (none picked here: every other one)
         std::snprintf(s.name.data(), s.name.size(), "%s", g_tags[p].name.c_str());
         s.id = g_cup.id[p];
+        s.vr = vr::VrOf(p, Battle());
     }
     if (!RaceLinkAgree(ours, theirs)) return false;
     g_linkFollowed = g_linkBack = g_linkAnew = false; // (too late: the other game had started)
@@ -212,6 +259,7 @@ bool LinkReady() {
     for (uint32_t p = 0; p < ours.players; ++p) {
         g_fe.card[p + from] = ours.seats[p].card;
         g_fe.team[p + from] = ours.seats[p].team;
+        g_linkVr[p + from] = ours.seats[p].vr;
     }
     for (uint32_t p = 0; p < theirs.players; ++p) {
         const uint32_t other = p + LinkFirst(1 - side);
@@ -220,6 +268,7 @@ bool LinkReady() {
         g_mii[other] = {};
         g_tags[other] = {};
         g_tags[other].name = s.name.data();
+        g_linkVr[other] = s.vr;
     }
     const RaceLinkRules& rules = side == 0 ? ours.rules : theirs.rules;
     g_fe.mode = rules.mode % 4, g_fe.cls = rules.cls % 4;
@@ -242,7 +291,7 @@ bool LinkReady() {
     g_linkVotes = {};
     LeadUpdate();
     ReloadExtraKarts(); // (the seats traded with the page up)
-    TwistOrCourse();
+    ToHomes();
     return false;
 }
 // Back on our page (after the race's results were taken).

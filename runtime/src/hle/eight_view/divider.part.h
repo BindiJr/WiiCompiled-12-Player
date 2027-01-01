@@ -190,7 +190,9 @@ const int16_t* HudColourA(uint32_t slot) {
 // Sudden death (doc 115): its racers sit in the first seats but keep their own number's colours (menu_front_end.part.h).
 namespace front_end {
 bool SuddenDeath();
-uint32_t OwnNumber(uint32_t seat); // the player (0-11) in a seat: the seat itself in every other race
+bool OwnColours(); // the seats aren't the players' numbers: sudden death, or a race of two linked games
+uint32_t OwnNumber(uint32_t seat); // the player (0-11) in a seat: the seat itself in every other race, but for two linked games
+int SeatNumber(uint32_t seat); // the number (from 0) the pages show for them; -1 none: at the other linked game
 }
 bool TwelveColoursWanted(); // main_menu.part.h: a 9-12 player pick, or a race with more than 8 screens
 
@@ -214,7 +216,12 @@ extern "C" void ControlManipulator_GetHudSlotIdColor_805f0440(CpuContext* ctx) {
     if (g_colourSlotOverride >= 0) {
         ctx->gpr[3] = static_cast<uint32_t>(g_colourSlotOverride);
     }
-    const bool sudden = front_end::SuddenDeath() && ctx->gpr[3] < kColouredPlayers;
+    if (front_end::SeatNumber(ctx->gpr[3]) < 0) {
+        ctx->gpr[3] = kColouredPlayers; // (past every player: the game's neutral colour)
+        MKW_GUEST_NEXT(805F0440)(ctx);
+        return;
+    }
+    const bool sudden = (front_end::SuddenDeath() || front_end::SeatNumber(ctx->gpr[3]) != static_cast<int>(ctx->gpr[3])) && ctx->gpr[3] < kColouredPlayers;
     const uint32_t slot = sudden ? front_end::OwnNumber(ctx->gpr[3]) : ctx->gpr[3];
     ctx->gpr[3] = slot;
     // Slots 4-7: players 5-8, in an 8-screen race and in the 5-8 player menus (eight_view_menu.cpp);

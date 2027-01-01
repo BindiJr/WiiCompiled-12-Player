@@ -1,6 +1,7 @@
 // Two games playing one race (docs/8-player/130-rollback.md section 8), part of race_determinism.cpp. Off unless
 // MKW_ROLLBACK_LINK is set: side=<0|1>,port=<ours>,peer=<theirs>[,own=1][,delay=<steps>][,guess=<steps>][,lag=<ms>]
-// [,host=<the other PC's address; none: on this PC>][,jitter=<ms>][,loss=<percent>][,slow=0][,agree=1][,back=1]
+// (delay=auto: delay and guess by the connection as measured, race_link_line.h)
+// [,host=<the other PC's address; none: on this PC; any: this game waits to be called, peer= isn't needed>][,jitter=<ms>][,loss=<percent>][,slow=0][,agree=1][,back=1]
 // [,part=<step>][,bend=1][,drop=1][,trace=<file>]. drop: two of this game's people leave before the first race. part: from that step on this game's race is another one (the test of LinkPart);
 // bend: this game's camera angles are off by the last bit, as another processor's could be. agree=1: each game has its own
 // players in the menus, and the race begins from what both agreed on (race_link_plan.h).
@@ -25,6 +26,8 @@ struct LinkNote {
     uint32_t session = 0;
     uint32_t leftRace = 0; // the last race it left before the end, from 1; 0 none
     uint32_t bye = 0;      // it is being closed
+    uint32_t clock = 0;    // when it was sent, by the sender's clock in ms, never 0
+    uint32_t echo = 0, held = 0; // the newest `clock` of the receiver's, and how many ms ago it came: how long the way is
 };
 
 // Before a race (agree=1): where this game stands (race_link_meeting.h), with its people and rules.
@@ -37,6 +40,7 @@ struct LinkOffer {
     uint64_t files = 0;                       // race_link_files.h
     RaceLinkOffer offer;
 };
+static_assert(sizeof(LinkOffer) <= race_link_line::kMostBytes);
 
 // On the pages both share, and after (race_link_plan.h): the newest counts.
 struct LinkTable {
@@ -46,6 +50,7 @@ struct LinkTable {
     RaceLinkVotes votes;
     RaceLinkEnd end;
 };
+static_assert(sizeof(LinkTable) <= race_link_line::kMostBytes);
 
 // Two races that have parted: the checksums of the first step that differs, by part (StateWords: the generator, each racer),
 // so both games can say where. Sent a few times.
@@ -59,7 +64,7 @@ struct LinkParts {
 struct RaceLink {
     bool on = false;
     uint32_t side = 0, delay = 3, guess = 7, lag = 0, jitter = 0, loss = 0;
-    bool slow = true;
+    bool slow = true, autoSteps = false;
     bool own = false; // each game shows its own players only (EightViewLinkedHalf)
     std::FILE* trace = nullptr;
 
@@ -76,6 +81,9 @@ struct RaceLink {
     uint32_t session = 0, theirSession = 0, goneSession = 0; // a number per start of the game; the one that said goodbye or was replaced
     uint32_t leftRace = 0, theirLeft = 0;         // LinkNote::leftRace, ours and theirs
     uint32_t noteIn = 0, tableIn = 0;
+    race_link_line::Ping ping;
+    uint32_t theirClock = 0, lastEcho = 0;
+    RollClock::time_point theirClockAt{}, hereAt{}; // (hereAt: when it came, for RaceLinkHereNotice)
     bool gone = false;                            // the game we are (or were) in this race with was closed
     bool absent = false, apart = false;           // in the menus: it has gone; one of us raced alone since
     bool together = false;                        // the race to come or being run is with the other game
@@ -141,7 +149,8 @@ RaceLink& Link() {
             return at == nullptr ? otherwise : static_cast<uint32_t>(std::strtoul(at + std::strlen(name), nullptr, 10));
         };
         l->side = number("side=", 0) & 1u;
-        l->delay = std::min(number("delay=", 3), 30u);
+        l->autoSteps = std::strstr(text, "delay=auto") != nullptr;
+        l->delay = l->autoSteps ? 3u : std::min(number("delay=", 3), 30u);
         l->guess = std::min(number("guess=", 7), 30u);
         l->lag = number("lag=", 0);
         l->jitter = number("jitter=", 0);
@@ -168,7 +177,7 @@ RaceLink& Link() {
             std::atexit(RaceLinkBye); // (a closed window skips these: PrepareForAuroraWindowClose)
         }
         RT_LOGF("race-link", "%s (the other game: %s): side %u, %u steps of delay, %u of guessing, our messages take %u+%u ms, %u%% lost%c",
-                l->on ? "on" : "CANNOT OPEN THE PORT, or not a home network's address", host.empty() ? "on this PC" : host.c_str(), l->side, l->delay, l->guess, l->lag, l->jitter, l->loss, 10);
+                l->on ? "on" : "CANNOT OPEN THE PORT, or not a home or private network's address", host.empty() ? "on this PC" : host.compare(0, 3, "any") == 0 ? "whoever calls" : "another PC", l->side, l->delay, l->guess, l->lag, l->jitter, l->loss, 10);
         return l;
     }();
     return link;
@@ -188,6 +197,7 @@ struct LinkHead {
     uint32_t from = 0, count = 0;
 };
 constexpr size_t kMessageRoom = 1200;
+static_assert(kMessageRoom <= race_link_line::kMostBytes);
 
 // Onto the line, late or lost as the switch says.
 void LinkPost(RaceLink& l, std::vector<uint8_t> out) {
@@ -264,10 +274,16 @@ bool LinkHeard(RaceLink& l, uint32_t session) {
         l.theirLeft = 0;
         l.theirTable = {};
         l.meeting.Forget();
+        l.ping.Forget();
+        l.theirClock = l.lastEcho = 0;
+        l.hereAt = RollClock::now();
         RT_LOGF("race-link", "the other game is here (%08X)%c", session, 10);
     }
     l.heardAt = RollClock::now();
     return true;
+}
+uint32_t LinkClock() { // ms, never 0
+    return static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(RollClock::now().time_since_epoch()).count()) | 1u;
 }
 bool LinkSilent(const RaceLink& l, int seconds) { return RollClock::now() - l.heardAt > std::chrono::seconds(seconds); }
 
@@ -276,6 +292,11 @@ void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
         std::memcpy(&n, bytes, sizeof(n));
         if (LinkHeard(l, n.session)) {
             l.theirLeft = std::max(l.theirLeft, n.leftRace);
+            if (n.clock != 0 && static_cast<int32_t>(n.clock - l.theirClock) > 0) l.theirClock = n.clock, l.theirClockAt = RollClock::now();
+            if (n.echo != 0 && n.echo != l.lastEcho) { // (the same one again: it only waited there)
+                l.lastEcho = n.echo;
+                l.ping.Add(static_cast<float>(static_cast<int32_t>(LinkClock() - n.echo - n.held)));
+            }
             if (n.bye != 0) {
                 RT_LOGF("race-link", "the other game was closed%c", 10);
                 l.goneSession = n.session;
@@ -477,6 +498,11 @@ bool LinkHolds(CpuContext* ctx) {
     }
     if (l.lastStage <= 0) {
         l.startHash = race_recorder::StateHashNow();
+        if (l.autoSteps) { // (for the whole race; each game's own)
+            const race_link_line::Steps steps = race_link_line::StepsFor(l.ping);
+            l.delay = steps.delay, l.guess = steps.guess;
+            RT_LOGF("race-link", "%.0f ms one way (the slowest %.0f): %u steps of delay, %u of guessing%c", l.ping.OneWay(), l.ping.OneWay(0.95f), l.delay, l.guess, 10);
+        }
     }
     l.lastStage = stage;
     if (l.agree && !l.together) { // this game's people on their own

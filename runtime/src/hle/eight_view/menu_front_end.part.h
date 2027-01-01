@@ -50,6 +50,7 @@
 #include <mutex>
 
 #include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_clipboard.h>
 #include <SDL3/SDL_keyboard.h>
 
 void EightViewFrontEndSetPlayers(uint32_t players); // main_menu.part.h
@@ -65,7 +66,7 @@ enum : int {
     kClickVehicleRight, kClickVehicle, kClickDriftLeft, kClickDriftRight, kClickDrift, kClickBack, kClickCup, kClickCourse,
     kClickRules, kClickCupOver, kClickPlayers, kClickPlayerCard, kClickPlayerFlip, kClickPlayerButton,
     kClickVehicleSlot, // (port * 16 + slot)
-    kClickEnd, kClickAsk, kClickRandomTeams
+    kClickEnd, kClickAsk, kClickRandomTeams, kClickAddress
 };
 void Clicked(int kind, uint32_t index);
 uint32_t Tv(uint32_t port); // below
@@ -225,7 +226,8 @@ std::function<void()> g_feNext; // the page change waiting for the OK animation 
 // The lobby's rows, top to bottom.
 enum : uint32_t { kRowMode, kRowClass, kRowCpu, kRowItems, kRowCourses, kRowRaces, kRowTwist, kRowScreens, kRowStart, kRows };
 // The pages (g_fe.screen).
-enum : uint32_t { kScreenLobby, kScreenChars, kScreenCourses, kScreenTeams, kScreenTvs, kScreenTwist, kScreenStandings, kScreenCupOver, kScreenSudden };
+enum : uint32_t { kScreenLobby, kScreenChars, kScreenCourses, kScreenTeams, kScreenTvs, kScreenTwist, kScreenStandings, kScreenCupOver, kScreenSudden, kScreenAddress = 10 /* (9: the page's Rules) */, kScreenGlobe, kScreenHomes };
+constexpr uint32_t kSectionMainMenu = 0x41; // (title_hand_off.cpp)
 // A player's steps on Characters & Vehicles.
 enum : uint32_t { kStageCharacter, kStageVehicle, kStageDrift, kStageDone };
 constexpr uint32_t kCpuNone = 3;
@@ -748,6 +750,7 @@ uint32_t FewestHere();             // the players it takes here: 2, or 1 with an
 void ReloadExtraKarts();
 uint32_t g_linkRules = 0; // frames left of "game 1 sets the rules"
 void LinkTakeBack();
+void HomesStep(bool waiting); // the players of both games, before the twist and Courses
 std::string LinkSays();
 void LinkIdsToo(std::vector<uint32_t>& ids);
 #include "menu_front_end_lead.part.h"
@@ -1836,6 +1839,7 @@ bool LobbyPress(uint32_t port, uint16_t now);
 #include "menu_front_end_players.part.h"
 uint32_t CupTwist() { return g_cup.twist; }
 #include "menu_front_end_link.part.h"
+#include "menu_front_end_address.part.h"
 // A player leaves on Join. False: not yet (HopJoinQuiet).
 bool LobbyLeave(uint32_t port) {
     if ((g_fe.joined >> port & 1u) == 0 || HopJoinQuiet()) return false;
@@ -1851,6 +1855,10 @@ bool LobbyLeave(uint32_t port) {
 }
 bool LobbyPress(uint32_t port, uint16_t now) { // (port: the player it moves to on a join)
     const uint32_t bit = 1u << port;
+    if ((now & PAD_BUTTON_B) != 0 && !g_fe.rulesOpen && g_fe.joined == 0 && !HopJoinQuiet()) { // (nobody is in)
+        ToMainMenu(port);
+        return false;
+    }
     if ((g_fe.joined & bit) == 0) {
         if ((now & (PAD_BUTTON_A | PAD_BUTTON_START)) != 0) {
             // Onto the lowest free player, as the game's connect page moves a joining controller onto the next
@@ -1890,7 +1898,8 @@ bool LobbyPress(uint32_t port, uint16_t now) { // (port: the player it moves to 
     if ((now & PAD_BUTTON_B) != 0 && TagBack(port)) return false; // (the keyboard's or the list's)
     if ((now & PAD_BUTTON_B) != 0 && HopJoinQuiet()) return false; // (the B that came here pressed once more)
     if ((now & PAD_BUTTON_B) != 0) {
-        if (Leads(port)) LeaveHoldStart(); // (held for a second: menu_front_end_lead.part.h)
+        if (JoinedCount() == 1) ToMainMenu(port); // (alone: nobody to leave it to)
+        else if (Leads(port)) LeaveHoldStart(); // (held for a second: menu_front_end_lead.part.h)
         else (void)LobbyLeave(port);
         return false;
     }
@@ -2021,16 +2030,34 @@ void TakeClicks(bool waiting) {
         case front_end::kClickEnd: // Join's End cup, or End the night
             if (g_fe.screen == 0 && !g_fe.rulesOpen && !PlayersOpen() && Picker() < PAD_MAX_CONTROLLERS) OpenAsk(Picker());
             break;
+        case front_end::kClickAddress:
+            if (g_fe.screen == kScreenAddress) AddressPick(c.index, std::min<uint32_t>(Picker(), PAD_MAX_CONTROLLERS - 1));
+            break;
         case front_end::kClickBack: { // the Back button: a B press, as from the player the mouse acts for
             // Where that is a page back for everyone, it is the leader's press, whoever's box the mouse was on.
             const uint32_t p = port < PAD_MAX_CONTROLLERS && (g_fe.joined >> port & 1u) != 0 ? port : Picker(), lead = Picker();
+            if (g_fe.screen == kScreenAddress) {
+                ToMainMenu(0);
+                break;
+            }
+            if (g_fe.screen == kScreenHomes) {
+                LinkTakeBack();
+                break;
+            }
+            if (g_fe.screen == kScreenGlobe) break; // (LinkWaiting's, above)
+            if (g_fe.screen == 0 && !g_fe.rulesOpen && !PlayersOpen() && g_fe.joined == 0) {
+                ToMainMenu(0);
+                break;
+            }
             if (p >= PAD_MAX_CONTROLLERS || lead >= PAD_MAX_CONTROLLERS) break;
             if (PlayersOpen()) {
                 const players_page::Zone zone = g_players.cursors[p].zone;
                 PlayersPress(zone == players_page::Zone::Names || zone == players_page::Zone::Off ? lead : p, PAD_BUTTON_B);
             } else if (g_fe.screen == 0) {
                 if (g_fe.rulesOpen) (void)LobbyPress(lead, PAD_BUTTON_B);
-                else if (!TagBack(p)) (void)LobbyLeave(p); // (a joined player leaves; a click is no slip: at once)
+                else if (TagBack(p)) break;
+                else if (JoinedCount() == 1) ToMainMenu(p);
+                else (void)LobbyLeave(p); // (a joined player leaves; a click is no slip: at once)
             } else if (g_fe.screen == 1) {
                 if (g_fe.stage[p] == kStageCharacter && !g_mii[p].choosing) CharsGroupBack(lead);
                 else CharsStep(p, PAD_BUTTON_B);
@@ -2832,9 +2859,10 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             g_feNext = nullptr;
             ++g_fe.visits;
             if (g_fe.joinOnArrival != 0) {
-                g_fe.joined |= g_fe.joinOnArrival; // (the title's A: that controller, on port 1, is player 1)
+                const bool in = (g_fe.joined & 1u) != 0; // (still there, from before the main menu)
+                g_fe.joined |= g_fe.joinOnArrival; // (the main menu's A: that controller, on port 1, is player 1)
                 g_fe.joinOnArrival = 0;
-                TagJoined(0);
+                if (!in) TagJoined(0);
             }
             RT_LOGF("eight-view", "front end: our page (visit %u)%s%c", g_fe.visits,
                     g_fe.racing ? ", back from the race" : "", 10);
@@ -2849,6 +2877,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             if (g_fe.racing) BackFromRace(g_fe.backReason == 1);
             else if (g_early.ceremony) EarlyOver(false);
             LinkSeatsBack(); // (two linked games: the other one's players)
+            OpenAddress();
             g_fe.racing = false;
             g_fe.backReason = 0;
         }
@@ -2882,7 +2911,8 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         LeaveHoldStep(statuses, waiting);
         PlayersStep(statuses, waiting);
         PointersStep(statuses, waiting);
-        const bool typing = !waiting && KeyboardTyping();
+        AddressStep();
+        const bool typing = !waiting && (KeyboardTyping() || AddressTyping());
         // (A press that changes the page is the last to count in its poll: another player's B with it was for the old page, and on
         // Join it would take them out.)
         const auto view = [] { return std::pair(g_fe.screen, g_fe.rulesOpen); };
@@ -2912,6 +2942,10 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 if (p == Picker()) AskPress(p, now);
             } else if (PlayersOpen()) {
                 if ((g_fe.joined >> p & 1u) != 0) PlayersPress(p, now); // (as it closes, the rest of this frame's are dropped: PageChanging)
+            } else if (g_fe.screen == kScreenAddress) {
+                AddressPress(p, now);
+            } else if (g_fe.screen == kScreenGlobe || g_fe.screen == kScreenHomes) {
+                if (g_fe.screen == kScreenHomes && (now & PAD_BUTTON_B) != 0 && Leads(p)) LinkTakeBack();
             } else if (g_fe.screen == 0) {
                 press |= LobbyPress(p, now);
             } else if ((g_fe.joined >> p & 1u) != 0 || (CupScreen() && Leads(p))) { // (the leader, sitting out sudden death)
@@ -3049,6 +3083,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         }
         if (CupScreen() && !waiting && !PageChanging() && !LinkWaiting()) CupPagesStep();
         else if (CupScreen() && (waiting || LinkWaiting())) --g_fe.screenFrames; // (a controller gone: the page's time stands still)
+        HomesStep(waiting);
         // A new page: presses wait while the old page goes out and the new one comes in.
         // (A row at a time, page_change.h: Join and Rules change the same way, and it takes the original's time.)
         static const bool s_rows = EnvU("MKW_FRONT_END_PAGE_ROWS", 1) != 0;
@@ -3096,6 +3131,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         }
         (void)press;
         if (g_early.wanted) EarlyCeremony(ctx);
+        MainMenuStep(ctx);
         if (g_fe.startWanted && !waiting && LinkReady()) {
             g_fe.startWanted = false;
             if (ctx != nullptr) {
@@ -3231,6 +3267,15 @@ namespace front_end {
 bool On() { return FrontEndOn(); }
 void ChangeSectionTo(CpuContext* ctx, uint32_t section) { ChangeSection(ctx, section); }
 void HideGamePagesNow() { HideGamePages(); }
+void AskAddressOnArrival() { g_address.wanted = true; }
+std::string LinkHint() { return ::LinkHint(); }
+GlobeView GlobeNow() { return {RaceLinkOn(), RaceLinkSide() == 1 && !RaceLinkThere()}; }
+int HomesVr(uint32_t port) { return g_linkVr[port % PAD_MAX_CONTROLLERS]; }
+AddressView AddressNow() {
+    AddressView v{g_address.text, g_address.says, g_address.focus, {}};
+    for (const auto& k : g_address.known) v.known.push_back({k.address, k.names});
+    return v;
+}
 void JoinOnArrival(uint32_t port) { g_fe.joinOnArrival |= 1u << port; }
 bool Active() { return FrontEndOn() && g_fe.onPage; }
 // Into and out of a race or the ceremony (doc 108): our page goes out and comes in as the original's do, a row at a time under
@@ -3277,8 +3322,17 @@ bool CupTwistPicked() { return !TwistRuns() || g_fe.screenFrames >= HopFrame(kTw
 uint32_t CupOverPick() { return g_cup.pick; }
 int CupNight() { return g_cup.night; }
 bool SuddenDeath() { return SuddenOn(); }
+bool OwnColours() { return SuddenOn() || LinkSeated(); }
 uint32_t SuddenSeat(uint32_t port) { return SuddenSeatOf(port); }
-uint32_t OwnNumber(uint32_t seat) { return SuddenPortOf(seat); }
+uint32_t OwnNumber(uint32_t seat) { return LinkSeated() && !LinkedSeatElsewhere(seat) ? seat - LinkFirst(RaceLinkSide()) : SuddenPortOf(seat); }
+// Two linked games (the user, Jan 1, 2027): each numbers its own people from P1, as on its Join page, and the others have no
+// number, as nobody has in the game's own online. By the seat, and by the number the cup tables keep (the race's).
+int SeatNumber(uint32_t seat) { return LinkedSeatElsewhere(seat) ? -1 : LinkSeated() ? static_cast<int>(OwnNumber(seat)) : static_cast<int>(seat); }
+int TableNumber(const cup_score::Player& p) {
+    if (!RaceLinkAgrees()) return static_cast<int>(p.port);
+    const uint32_t own = p.port - LinkFirst(RaceLinkSide());
+    return !p.elsewhere.empty() || own >= (LinkSeated() ? LinkOwn() : std::max(LinkOwn(), JoinedCount())) ? -1 : static_cast<int>(own);
+}
 // The Rules page's line on what a pick does to the cup under way (empty: nothing).
 std::string CupRuleNote(uint32_t row) {
     const std::lock_guard<std::mutex> lock(g_nightMutex);
@@ -3370,7 +3424,6 @@ bool PicksWait() { return DoneFrames() > 40; }
 std::string LinkSays() { return ::LinkSays(); }
 bool LinkFollows() { return ::LinkFollows(); }
 uint32_t FewestHere() { return ::FewestHere(); }
-uint32_t LinkFrom() { return ::LinkFollows() ? LinkFirst(1) : 0u; }
 uint32_t JoinEnds() {
     const std::lock_guard<std::mutex> lock(g_nightMutex);
     return ::JoinEnds();

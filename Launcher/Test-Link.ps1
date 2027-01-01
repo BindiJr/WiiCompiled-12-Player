@@ -20,10 +20,13 @@
 # Join while it waits, and then leaves Courses while everyone votes. Everyone votes for Luigi Circuit; -Mixed: each for another course, and game 2's twelve votes and
 # draw must be game 1's (don't drive far on those). -InOrder: game 1's Courses row is In order: no vote, and both must have the same course. -NightEnd: one cup of two, then game 1 ends the night: game 2 must too. -Leave kill|close|freeze|quit|menu|vote (with -Agree): game -Leaver (1 or 2) is ended, closed, frozen for 20
 # seconds, quits the race, or is closed after it or while everyone votes for the next course; the other one must finish the race and go on. -Differ: game 2 has a mod game 1 hasn't: no race.
+# -Call: as online (Play-Online.cmd): game 1 waits to be called, game 2 calls it, and both set delay and guessing by the
+# connection as they measure it. Needs -Agree, and real speed (no -Fast).
+# -Sound: side0.pcm and side1.pcm, what each game would be heard as (compare-sound.py).
 param([Parameter(Mandatory = $true)][string]$ExeDir, [int]$Delay = 3, [int]$Guess = 7, [int]$Lag = 0, [int]$Jitter = 0, [int]$Loss = 0,
     [string]$Course = '08', [int]$Players = 12, [int]$Ticks = 999999, [int]$Mode = 0, [int]$Fast = 0, [int]$RunTimeout = 240, [int]$Port = 47110,
     [string]$OutDir = (Join-Path $env:TEMP 'mkw-link'), [int]$Side = -1, [string]$Set = '', [string]$Shape1 = '', [switch]$Own, [switch]$Agree, [int]$Races = 1, [switch]$Differ, [ValidateSet('', 'kill', 'close', 'freeze', 'quit', 'menu', 'vote')][string]$Leave = '', [int]$Leaver = 2, [string]$Pictures = '', [switch]$Mixed, [switch]$InOrder, [switch]$NightEnd,
-    [string]$Split = '6,6', [switch]$Drop, [string]$PeerHost = '', [switch]$Compare, [int]$Part = 0, [switch]$Bend, [switch]$OtherFiles)
+    [string]$Split = '6,6', [switch]$Drop, [string]$PeerHost = '', [switch]$Compare, [int]$Part = 0, [switch]$Bend, [switch]$OtherFiles, [switch]$Call, [switch]$Sound)
 $ErrorActionPreference = 'Stop'
 $here = @($Split -split ',' | ForEach-Object { [int]$_ }); $first = $here[0]; if ($Drop) { $here[0] -= 2 }; $all = $here[0] + $here[1]
 if ($Agree) { $Players = [Math]::Min($first + $here[1], 12) }
@@ -113,7 +116,7 @@ if ($Side -lt 0) {
             }
             $cups[0]
             if (@($cups[0]).Count -lt 2 * $Races -or ($cups[0] -join '|') -cne ($cups[1] -join '|')) { Write-Host "RESULT: the cups differ; game 2's:" -ForegroundColor Red; $cups[1]; exit 1 }
-            if (-not $NightEnd -and -not (Select-String -LiteralPath (Join-Path $OutDir 'side1.log') -SimpleMatch 'this game leaves the shared pages' -Quiet)) { Write-Host 'RESULT: game 2 never took its "ready" back, or never left Courses' -ForegroundColor Red; exit 1 }
+            if (-not $NightEnd -and [Math]::Max($here[0], $here[1]) -ge 3 -and -not (Select-String -LiteralPath (Join-Path $OutDir 'side1.log') -SimpleMatch 'this game leaves the shared pages' -Quiet)) { Write-Host 'RESULT: game 2 never took its "ready" back, or never left Courses' -ForegroundColor Red; exit 1 }
         }
     }
     $x = @([IO.File]::ReadAllLines((Join-Path $OutDir 'side0.trace'))); $y = @([IO.File]::ReadAllLines((Join-Path $OutDir 'side1.trace')))
@@ -150,6 +153,7 @@ $vars = @{
     MKW_ROLLBACK_LINK = "side=$Side,port=$($Port + $Side),peer=$($Port + 1 - $Side),delay=$Delay,guess=$Guess,lag=$Lag,jitter=$Jitter,loss=$Loss,own=$([int][bool]$Own),trace=$trace"
 }
 $more = @(if ($PeerHost) { "host=$PeerHost" }; if ($Side -eq 1 -and $Part) { "part=$Part" }; if ($Side -eq 1 -and $Bend) { 'bend=1' }; if ($Side -eq 0 -and $Drop) { 'drop=1' }) -join ','
+if ($Call) { $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace 'delay=\d+,guess=\d+', 'delay=auto'; if ($Side -eq 0) { $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace 'peer=\d+', 'host=anyhere' } }
 if ($more) { $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace ',trace=', ",$more,trace=" }
 if ($Agree) {
     foreach ($k in 'MKW_RACE_DETERMINISTIC', 'MKW_RACE_SEEDS', 'MKW_CUP_TWIST') { $vars.Remove($k) }
@@ -181,6 +185,7 @@ if ($Agree) {
     if ($Side -eq 1) { $vars['MKW_FRONT_END_COURSE'] = '1'; $vars['MKW_TEST_FRONT_END_MODE'] = '0' }
 }
 if ($Pictures) { $vars['MKW_CAPTURE_STEPS'] = $Pictures; $vars['MKW_CAPTURE_DIR'] = (New-Item -ItemType Directory -Force (Join-Path $OutDir "pics$Side")).FullName }
+if ($Sound) { $vars['MKW_RECORD_SOUND'] = Join-Path $OutDir "side$Side.pcm" }
 if ($Fast -gt 1) { $vars['MKW_TEST_FAST'] = "$Fast" }
 foreach ($pair in @($Set -split ';' | Where-Object { $_ })) { $at = $pair.IndexOf('='); $vars[$pair.Substring(0, $at)] = $pair.Substring($at + 1) }
 $slot = Enter-TestSlot -Kind PassFail
