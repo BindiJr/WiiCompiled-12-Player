@@ -815,17 +815,25 @@ constexpr Panels PanelsFor(const Shape& s) {
     p.rightKey = 760;
     return p;
 }
-// A panel's boxes: how many across, their size (196, 160 or 124 dp), the gaps, the first row's top.
+// A panel's boxes: how many across, their size (196, 160 or 124 dp) and the gaps.
 struct Boxes {
-    int columns, size, gapX, gapY, top;
+    int columns, size, gapX, gapY;
 };
 constexpr Boxes BoxesFor(const Panels& p, int n) {
     if (p.w > 1000) { // (wide: two rows whatever the number)
         const int columns = n > 10 ? 6 : n > 8 ? 5 : n > 6 ? 4 : 3, size = n > 10 ? 160 : 196;
-        return {columns, size, columns > 4 ? 8 : 60, 22, 240};
+        return {columns, size, columns > 4 ? 8 : 60, 22};
     }
     const int columns = n > 6 ? 4 : 3, size = n > 8 ? 124 : n > 6 ? 160 : 196;
-    return {columns, size, std::min(columns == 3 ? 60 : 30, (p.w - 24 - columns * size) / (columns - 1)), n > 8 ? 14 : 22, n > 8 ? 222 : 240};
+    return {columns, size, std::min(columns == 3 ? 60 : 30, (p.w - 24 - columns * size) / (columns - 1)), n > 8 ? 14 : 22};
+}
+
+// Box `i` of a panel's `n`: the rows in the middle of the panel, a short one in the middle of its row.
+constexpr int kPanelMiddle = 436;
+constexpr Rect PanelBox(const Panels& p, const Boxes& b, int panelX, int n, int i) {
+    const int rows = (std::max(n, 1) + b.columns - 1) / b.columns, row = i / b.columns, inRow = std::min(b.columns, n - row * b.columns);
+    return {panelX + (p.w - inRow * b.size - (inRow - 1) * b.gapX) / 2 + i % b.columns * (b.size + b.gapX),
+            kPanelMiddle - (rows * b.size + (rows - 1) * b.gapY) / 2 + row * (b.size + b.gapY), b.size, b.size};
 }
 
 // Screens: a panel is that TV, in the cells its race has (two_tv_layout.h: its players in order; a free cell is a camera's),

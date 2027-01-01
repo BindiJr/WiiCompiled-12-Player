@@ -185,15 +185,31 @@ void Move() {
         }
     }
 }
-// It comes in and goes out with the players' own places: how much of it is there.
+// It comes in and goes out with the players' own places, and goes once the race is over (a screen without a player of its own
+// keeps its place until the end: the faces lay over the results and their Next button): how much of it is there.
 float Shown() {
+    const mkw::Raceinfo race = mkw::Raceinfo::Get();
+    static bool s_over = false;
+    static std::chrono::steady_clock::time_point s_overAt{};
+    const bool over = race.Valid() && race.RaceStage().Get() >= mkw::Raceinfo::kStageFinished;
+    const auto at = std::chrono::steady_clock::now();
+    if (over && !s_over) s_overAt = at;
+    s_over = over;
+    const float left = over ? 1.0f - std::chrono::duration<float>(at - s_overAt).count() / 0.17f : 1.0f; // (10 frames)
+    static bool s_told = false;
+    if (!over) s_told = false;
+    if (left <= 0.0f) {
+        if (!s_told) RT_LOGF("eight-view", "order strip: gone with the end of the race%c", 10);
+        s_told = true;
+        return 0.0f;
+    }
     float most = 0.0f;
     for (const small_hud::Screen& s : small_hud::g_screens) {
         if (!s.on || s.place == 0 || UIControl(s.place).Hidden().Get() != 0) continue;
         const uint32_t null = FindChildPane(UIControl(s.place).RootPanePointer().Get(), "race_null");
         if (null != 0) most = std::max(most, 1.0f - std::max(std::fabs(Pane(null).TransX().Get()), std::fabs(Pane(null).TransY().Get())) / 200.0f);
     }
-    return most;
+    return std::min(most, left);
 }
 bool Ready(CpuContext* ctx, const Piece& any) {
     const small_hud::Screen* host = nullptr;
