@@ -501,7 +501,7 @@ extern "C" void Page_Draw_8060235c(CpuContext* ctx) {
         // 4x3 (12 screens): no horizontal line at the centre but two, between rows 1-2 and 2-3. The game's own
         // draw puts its "yoko_line" on the upper edge, the two extra draws (which add the column lines) on the
         // lower one; together the extra draws span the width, as they do for the 4x2 centre line.
-        const uint32_t rowLine = page == g_dividerPage && GridRows() == 3 && IsGuestPointer(g_dividerCtrl)
+        const uint32_t rowLine = page == g_dividerPage && GridRows() == 3 && !UnevenSplit() && IsGuestPointer(g_dividerCtrl)
                                      ? FindChildPane(Memory::Read32(g_dividerCtrl + kCtrlRootPane), "yoko_line")
                                      : 0;
         const float rowLineY = rowLine != 0 ? Memory::ReadFloat32(rowLine + kPaneTrans + 4) : 0.0f;

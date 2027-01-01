@@ -157,6 +157,9 @@ bool MapOffThisRace() {
     return !s_shown && (g_twistRace || (g_state.active && GridUniform() && GridColumns() == 3 && GridRows() == 3));
 }
 
+// The same for one of two TVs: 9 players on it, the other one keeps its map.
+bool MapOffDisplay(uint32_t display) { return UnevenSplit() && g_split.cols[display] == 3 && g_split.count[display] == 9; }
+
 // The TV timing tower (see BuildTower below): 12 result rows, HudControl owner kTowerOwner.
 constexpr uint32_t kTowerRows = 12;
 constexpr int32_t kTowerOwner = -2;
@@ -578,7 +581,7 @@ void PlaceOuterEdge(uint32_t pane, const std::string& name, const Rect& cell, ui
         x = leftHalf ? left + kPlaceBesideLap * k : right - kPlaceBesideLap * k;
         y = bottom + kPlaceFromBottomCompact * k;
     } else if (rank) {
-        const bool twelve = GridRows() == 3;
+        const bool twelve = CellAt(screen).rows == 3;
         x = leftHalf ? left + kRankFromLeft * (twelve ? kRankMarginTwelve : 1.0f) * k
                      : right - kRankFromRight * (twelve ? kRankMarginTwelveRight : 1.0f) * k;
         y = bottom + (twelve ? kRankFromBottomTwelve : kRankFromBottom) * k;
@@ -1264,6 +1267,10 @@ void DrawSharedHud(CpuContext* ctx) {
             Pane(sharedPanes[i]).TransY().Set(sharedAt[i][0]);
             Pane(sharedPanes[i]).ScaleX().Set(sharedAt[i][1]);
             Pane(sharedPanes[i]).ScaleY().Set(sharedAt[i][2]);
+            if (MapOffDisplay(d) && sharedNames[i]->rfind("map_", 0) == 0) {
+                Pane(sharedPanes[i]).TransY().Set(8.0f * halfH); // (past the picture)
+                continue;
+            }
             if (!own && !SmallSplit()) {
                 continue;
             }

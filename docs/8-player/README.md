@@ -142,7 +142,8 @@ not reused or renumbered.
 | [126](126-mac-version.md) | A Mac version | Upstream's Mac and Linux changes we lacked, what in our code stood in the way, what an M2 changes, the GitHub checks, first run on the MacBook step by step | on `w/mac-build`, compiles for Apple Silicon, not started on a Mac yet |
 | [128](128-small-screen-hud.md) | The race HUD at every player count | One plain-metal look and layout for place, lap, count, item frame and time, made from the shapes on the disc; the setting to go back | on `w/small-screen-hud`, not merged |
 | [129](129-name-tags.md) | Name tags that can be read whole | Why the game lets them run off the screen, and the rule that keeps them inside, clear of the HUD and of each other; counts before and after | on `w/name-tags`, not merged |
-| [130](130-rollback.md) | Rollback | Going back 7 steps and rerunning them inside a real race: exact and in 3.6 ms on one PC; what a save holds, what is left before online | on `w/rollback-proof`, not merged |
+| [130](130-rollback.md) | Rollback | Going back 7 steps and rerunning them inside a real race: exact and in 3.6 ms on one PC; what a save holds, what is left before online | merged Jan 1, switched off |
+| [131](131-two-tv-splits.md) | Two TVs: every split | All 66 splits of 2 to 12 players tested without the game, and a picture of them | on `w/split-rules` |
 
 Other files here: `aurora-buffer-sizes.patch` and `aurora-render-worker-busy.patch` (aurora patches kept for
 reference), `51-mod-support-poc/` (proof-of-concept scripts for doc 51), no `images/` folder: game screenshots are kept out of the repo since Dec 10, 2026 (docs name the picture that was there).

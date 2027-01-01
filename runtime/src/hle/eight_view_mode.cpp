@@ -24,6 +24,7 @@
 #include "mkw/guest_types.h"
 #include "music_log.h"
 #include "runtime_log.h"
+#include "two_tv_layout.h"
 
 #include <aurora/gfx.h>
 

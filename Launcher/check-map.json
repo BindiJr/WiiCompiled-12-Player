@@ -190,6 +190,7 @@
     {"files": ["runtime/src/hle/eight_view/menu_front_end_podium.part.h", "runtime/include/podium_*"], "need": [["CUPTIE6"], ["CUPOFF8", "CUPRULES8"]]},
     {"files": ["runtime/src/hle/vr.*", "runtime/include/vr_file.h"], "need": [["CUPOFF8", "CUPRULES8"], ["FETAG12"]]},
     {"files": ["runtime/src/hle/eight_view/menu_front_end_night_test.part.h"], "need": [["CUPOFF8", "CUPRULES8", "CUPTIE6"]], "note": "test code; its messy night is NIGHT10"},
+    {"files": ["runtime/include/two_tv_layout.h"], "need": [["CPUTEAM7TV2"], ["FETV5"], ["FETV3"], ["FETV11"], ["FEBATTLE10"]]},
     {"files": ["runtime/include/team_counts.h"], "need": [["FETEAM53"], ["FETEAM55"], ["FETEAM2", "FETEAM6"]]},
     {"files": ["runtime/include/pick_countdown.h", "runtime/src/hle/eight_view/menu_front_end_countdown.part.h"], "need": [["COUNTDOWN12"], ["COUNTBATTLE12"], ["COUNTTV2"], ["COUNTDROP"], ["COUNTNOBODY"], ["COUNTNOTHING"]]},
     {"files": ["runtime/include/group_lead.h", "runtime/src/hle/eight_view/menu_front_end_lead.part.h"], "need": [["PLAYERSLEFT"], ["CARRY8"], ["SUDDENCARRY2", "SUDDENCARRY"], ["PLAYERS12"]], "note": "who leads: also who may carry on without a lost controller"},

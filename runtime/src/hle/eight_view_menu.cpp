@@ -25,6 +25,7 @@
 #include "race_link_plan.h"
 #include "runtime_config.h"
 #include "runtime_log.h"
+#include "two_tv_layout.h"
 #include "vr.h"
 
 #include <dolphin/pad.h>

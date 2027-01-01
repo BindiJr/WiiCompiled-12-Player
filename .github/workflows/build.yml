@@ -149,6 +149,7 @@ jobs:
             mkw_indirect_dispatch_registry_tests \
             mkw_indirect_dispatch_registry_crosscheck_tests \
             mkw_front_end_layout_tests \
+            mkw_two_tv_layout_tests \
             mkw_page_change_tests \
             mkw_vehicle_stats_tests \
             mkw_front_end_profiles_tests \
