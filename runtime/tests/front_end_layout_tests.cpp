@@ -293,6 +293,11 @@ int main() {
         const Panels p = PanelsFor(s);
         Check("teams", s, 0, {{p.left, 178, p.w, 484}, {p.right, 178, p.w, 484}, {p.random, 720, 540, 100}, {p.ok, 720, 540, 100}}, 500);
         Check("team heads", s, 0, {{p.left + p.leftKey, 147, 64, 64}, {p.left + p.flag, 139, 78, 78}, {p.left + p.head, 144, p.headW, 68}, {p.left + p.rightKey, 147, 64, 64}}, 60);
+        for (int n = 1; n <= 11; ++n) { // Screens: a TV's cells, each with room for its player's box
+            const ScreenCells c = ScreenCellsFor(s, p, p.left, n);
+            const Rect last = ScreenCell(c, c.columns * c.rows - 1);
+            if (c.columns * c.rows < n || c.first.w < c.size + 4 || c.first.h < c.size + 4 || c.first.x < p.left + 8 || last.Right() > p.left + p.w - 8 || last.Bottom() > 656) Fail("screen cells", width, n, c.first, last);
+        }
         for (int n = 1; n <= 12; ++n) {
             const Boxes b = BoxesFor(p, n);
             const int w = b.columns * b.size + (b.columns - 1) * b.gapX, rows = (n + b.columns - 1) / b.columns;

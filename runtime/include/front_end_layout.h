@@ -10,6 +10,8 @@
 #include <array>
 #include <cstdint>
 
+#include "two_tv_layout.h"
+
 namespace front_end_layout {
 
 struct Rect {
@@ -824,6 +826,29 @@ constexpr Boxes BoxesFor(const Panels& p, int n) {
     }
     const int columns = n > 6 ? 4 : 3, size = n > 8 ? 124 : n > 6 ? 160 : 196;
     return {columns, size, std::min(columns == 3 ? 60 : 30, (p.w - 24 - columns * size) / (columns - 1)), n > 8 ? 14 : 22, n > 8 ? 222 : 240};
+}
+
+// Screens: a panel is that TV, in the cells its race has (two_tv_layout.h: its players in order; a free cell is a camera's),
+// each player's box in the middle of theirs.
+struct ScreenCells {
+    int columns = 1, rows = 1, size = 196; // (the box: 196, 160 or 124 dp)
+    Rect first{};                          // the first cell; the next ones w + kCellGap on
+};
+constexpr int kCellGap = 8;
+constexpr ScreenCells ScreenCellsFor(const Shape& s, const Panels& p, int panelX, int n) {
+    ScreenCells c;
+    const uint32_t players = static_cast<uint32_t>(std::max(n, 1));
+    c.columns = static_cast<int>(two_tv::Columns(players));
+    c.rows = static_cast<int>(two_tv::Rows(players));
+    if (n == 2 && s.width * 10 >= 1080 * 21) c.columns = 2, c.rows = 1; // (side by side: screens.part.h TwoPlayerVertical)
+    const int x = panelX + 14, y = 222, w = p.w - 28, h = 428;
+    c.first = {x, y, (w - (c.columns - 1) * kCellGap) / c.columns, (h - (c.rows - 1) * kCellGap) / c.rows};
+    const int room = std::min(c.first.w, c.first.h) - 8;
+    c.size = room >= 196 ? 196 : room >= 160 ? 160 : 124;
+    return c;
+}
+constexpr Rect ScreenCell(const ScreenCells& c, int i) {
+    return {c.first.x + i % c.columns * (c.first.w + kCellGap), c.first.y + i / c.columns * (c.first.h + kCellGap), c.first.w, c.first.h};
 }
 
 constexpr Rect ArenaTile(const Arenas& a, int i) { return {a.x + i / 5 * a.stepX, a.y + i % 5 * a.stepY, a.w, a.h}; }
