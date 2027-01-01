@@ -161,6 +161,7 @@ constexpr Entry kSwitches[] = {
     {"MKW_NAME_TAG_FIT", Tier::Kill},
     {"MKW_NIGHT_RACER_LIGHTING", Tier::Test},
     {"MKW_NIGHT_TABLE_SQUARES", Tier::Kill},
+    {"MKW_ORDER_STRIP", Tier::Kill},
     {"MKW_PACE_TRACE", Tier::Diagnostic},
     {"MKW_PAD_HEALTH", Tier::Diagnostic},
     {"MKW_PAD_WIRELESS_FRIENDLY", Tier::OptIn},

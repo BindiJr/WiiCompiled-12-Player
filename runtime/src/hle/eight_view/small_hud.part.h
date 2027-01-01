@@ -258,7 +258,7 @@ bool LoadLetter(uint32_t digit, uint32_t word) {
 }
 
 // ---- the painted pieces ----
-constexpr uint32_t kPiecePlace = 1, kPieceCount = 2, kPieceFrame = 3, kPieceDigit = 4, kPieceClock = 5, kPieceLap = 16; // + laps, + 128 with the word
+constexpr uint32_t kPiecePlace = 1, kPieceCount = 2, kPieceFrame = 3, kPieceDigit = 4, kPieceClock = 5, kPieceFace = 6, kPieceFill = 7, kPieceLap = 16; // + laps, + 128 with the word
 constexpr uint32_t kPlusOneTile = 6, kMinusOneTile = 7; // of kPieceCount, after 0-5
 // One piece at one size: an RGBA8 texture of how each pixel is mixed (race_hud_paint.part.h's Tile). The place's is two, one
 // above the other: its shadow, and the number without it. The others have theirs in it.
@@ -314,6 +314,7 @@ void Encode(const Tile& t, Piece& p) {
 // total and the word 0.32, the total a little lower than the lap.
 constexpr float kTotalTall = 0.70f, kTotalDown = 0.36f, kTotalIn = 0.02f; // of the lap digit's height
 constexpr float kWordGap = 0.16f;
+void PaintOrderFace(Piece& p); // order_strip.part.h
 void PaintPieces(const std::vector<Piece*>& todo) {
     // (By shape: the same one at other sizes is worked out once.)
     std::vector<std::vector<Piece*>> groups;
@@ -343,7 +344,14 @@ void PaintPieces(const std::vector<Piece*>& todo) {
             if ((kind & 128u) != 0) word = ShapeOf(*g_word);
         }
         for (Piece* p : groups[i]) {
-            if (kind == kPieceFrame) {
+            if (kind == kPieceFace) {
+                PaintOrderFace(*p);
+            } else if (kind == kPieceFill) { // (one colour: black, or the strip's light line)
+                p->w = p->h = p->inkW = p->inkH = 4, p->texW = p->texH = 4;
+                p->texels.assign(64, 0);
+                constexpr uint8_t kLine[4] = {255, 225, 228, 235};
+                for (size_t k = 0; k < 64; ++k) p->texels[k] = (k < 32 && k % 2 == 0) ? 255 : n == 0 ? 0 : kLine[(k < 32 ? 0 : 2) + k % 2];
+            } else if (kind == kPieceFrame) {
                 Encode(PaintFrame(p->px), *p);
             } else if (small.h > 0) {
                 // (The piece's height is the total's foot: the digit is 1 / (kTotalTall + kTotalDown) of it.)
@@ -636,18 +644,19 @@ struct Canvas {
     float tv = 1920;                     // one display's width
 };
 Canvas CanvasNow() {
-    uint32_t w = 0, h = 0;
-    AuroraGetSurfaceSize(&w, &h);
+    float w = 0, h = 0;
+    PictureSize(w, h);
     Canvas c;
-    if (w == 0 || h == 0) return c;
+    if (w <= 0 || h <= 0) return c;
     const bool dual = DualDisplay() && g_state.active;
-    c.h = static_cast<float>(h);
-    c.tv = static_cast<float>(w) * (dual && static_cast<float>(w) > 2.6f * static_cast<float>(h) ? 0.5f : 1.0f);
+    c.h = h;
+    c.tv = w * (dual && w > 2.6f * h ? 0.5f : 1.0f);
     c.w = dual ? 2.0f * c.tv : c.tv;
     return c;
 }
 struct Spots {
-    float x = 0, y = 0, w = 0, h = 0;    // the player's screen
+    float x = 0, y = 0, w = 0, h = 0;    // the part of the player's screen its numbers keep to
+    float cellX = 0, cellY = 0, cellW = 0, cellH = 0; // the whole screen's
     int place = 0, lap = 0, count = 0, item = 0, stack = 0, margin = 0, time = 0;
     bool word = false;                   // "LAP" before the lap
     bool right = false;                  // its numbers are on the right: away from the TV's middle, where the shared map, clock and scores are
@@ -661,6 +670,7 @@ Rect CellShare(uint32_t owner) { // of a layer from -1 to 1 both ways
     if (screens == 2 && TwoPlayerVertical()) return {owner == 0 ? -1.0f : 0.0f, 1.0f, 1.0f, 2.0f};
     return Hud14Region(owner, screens, 1.0f, 1.0f);
 }
+int OrderStripHalf(int display, int down, int place); // order_strip.part.h: half the height of the faces between the rows, 0 without
 Spots SpotsOf(uint32_t owner, const Canvas& c) {
     Spots s;
     const Rect r = CellShare(owner);
@@ -679,6 +689,18 @@ Spots SpotsOf(uint32_t owner, const Canvas& c) {
     // (A race too: the shared map lies over the middle screens. Also without a map, so a place is where it always is.)
     if (!g_battle && across >= 2) s.right = std::fmod(s.x, c.tv) + 0.5f * s.w > 0.55f * c.tv;
     s.word = across <= 3 && g_word.has_value();
+    // No further out than on a 16:9 TV: on an ultrawide window the corners of a wide screen are out of sight of the kart. A
+    // screen that is itself no wider than 16:9 keeps its corners.
+    s.cellX = s.x, s.cellW = s.w, s.cellY = s.y, s.cellH = s.h;
+    constexpr float kWide = 16.0f / 9.0f;
+    const float most = std::round(kWide * std::max(s.h, c.h / static_cast<float>(std::max(1, across))));
+    if (s.w > most + 1.0f) s.x += std::round(0.5f * (s.w - most)), s.w = most;
+    // Clear of the race order on the line above or under it.
+    if (const int half = OrderStripHalf(static_cast<int>((s.cellX + 1.0f) / c.tv), down, s.place); half > 0) {
+        const float in = static_cast<float>(std::max(0, half + px(0.07f) - s.margin));
+        if (s.cellY > 1.0f) s.y += in, s.h -= in;
+        if (s.cellY + s.cellH < c.h - 1.0f) s.h -= in;
+    }
     return s;
 }
 struct Layer { // the layer being drawn: its units a pixel, and where the window's corner is
@@ -751,7 +773,7 @@ struct Taken {
 };
 std::array<Taken, kMaxScreens> g_taken{};
 Box Share(const Spots& s, float left, float top, float w, float h) {
-    return {(left - s.x) / s.w, (left + w - s.x) / s.w, 1.0f - (top + h - s.y) / s.h, 1.0f - (top - s.y) / s.h};
+    return {(left - s.cellX) / s.cellW, (left + w - s.cellX) / s.cellW, 1.0f - (top + h - s.cellY) / s.cellH, 1.0f - (top - s.cellY) / s.cellH};
 }
 uint32_t LapDigit(uint32_t owner) { return FindChildPane(UIControl(g_screens[owner].lap).RootPanePointer().Get(), "race_null"); }
 uint32_t Laps() {
@@ -952,8 +974,8 @@ void DrawNumber(CpuContext* ctx, const NumberDraw& d) {
     // Nothing of it outside the player's own screen.
     const int32_t sl = g_scissorLeft, st = g_scissorTop, sw = g_scissorWidth, sh = g_scissorHeight;
     const float ex = g_viewportState[2] / d.canvas.w, ey = g_viewportState[3] / d.canvas.h;
-    const float x0 = std::round(g_viewportState[0] + d.at.x * ex), y0 = std::round(g_viewportState[1] + d.at.y * ey);
-    const float x1 = std::round(g_viewportState[0] + (d.at.x + d.at.w) * ex), y1 = std::round(g_viewportState[1] + (d.at.y + d.at.h) * ey);
+    const float x0 = std::round(g_viewportState[0] + d.at.cellX * ex), y0 = std::round(g_viewportState[1] + d.at.cellY * ey);
+    const float x1 = std::round(g_viewportState[0] + (d.at.cellX + d.at.cellW) * ex), y1 = std::round(g_viewportState[1] + (d.at.cellY + d.at.cellH) * ey);
     GX__SetScissor_80173430(static_cast<uint32_t>(std::max(0.0f, x0)), static_cast<uint32_t>(std::max(0.0f, y0)), static_cast<uint32_t>(x1 - std::max(0.0f, x0)),
                             static_cast<uint32_t>(y1 - std::max(0.0f, y0)));
     {
@@ -1365,7 +1387,7 @@ SharedSpots SharedOf(int display, const Canvas& canvas) {
     s.corner = screens <= 1;
     s.clock = s.corner ? at.time : px(0.36f), s.score = px(s.corner ? 0.505f : screens == 2 ? 0.6f : screens <= 4 ? 0.676f : 0.55f);
     const float x0 = static_cast<float>(display) * canvas.tv;
-    s.x = s.corner ? x0 + canvas.tv - static_cast<float>(at.margin) : x0 + 0.5f * canvas.tv;
+    s.x = s.corner ? at.x + at.w - static_cast<float>(at.margin) : x0 + 0.5f * canvas.tv;
     s.clockTop = s.corner ? static_cast<float>(at.margin) : std::round((screens <= 4 ? 0.19f : 0.163f) * p);
     s.scoreTop = s.clockTop + static_cast<float>(s.clock) + std::round((s.corner ? 0.18f : screens <= 4 ? 0.19f : 0.12f) * p);
     return s;
@@ -1538,6 +1560,11 @@ bool SmallHudStack(uint32_t slot, float out[2], float scale[2]) {
 }
 } // namespace
 
+#include "order_strip.part.h" // every racer's face between the rows, in race order
+namespace {
+void small_hud::PaintOrderFace(Piece& p) { order_strip::Paint(p); }
+} // namespace
+
 // The race HUD's controls are built (RaceHUD::InitCtrlRaceBase): the art read, the screens noted, and every piece this race
 // can show painted at its size, while the race is still loading.
 void SmallHudBuilt(CpuContext* ctx, uint32_t page) {
@@ -1546,6 +1573,7 @@ void SmallHudBuilt(CpuContext* ctx, uint32_t page) {
     g_screens = {};
     g_taken = {};
     g_moved = {};
+    order_strip::g_strips = {};
     g_numberDraws = {};
     g_flat.clear();
     g_flat.reserve(16);
@@ -1660,6 +1688,7 @@ void SmallHudBuilt(CpuContext* ctx, uint32_t page) {
             if (n < 10 || n == 12) need(kPieceDigit, n, at.score);
         }
     }
+    OrderStripNeeds(canvas, need);
     PaintPieces(todo);
     const auto t2 = std::chrono::steady_clock::now();
     uint32_t bytes = 0, arena = 0, count = 0;

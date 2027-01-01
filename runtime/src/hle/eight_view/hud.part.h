@@ -157,6 +157,9 @@ bool MapOffThisRace() {
     return !s_shown && (g_twistRace || (g_state.active && GridUniform() && GridColumns() == 3 && GridRows() == 3));
 }
 
+// The same for one of two TVs: 9 players on it, the other one keeps its map.
+bool MapOffDisplay(uint32_t display) { return UnevenSplit() && g_split.cols[display] == 3 && g_split.count[display] == 9; }
+
 // The TV timing tower (see BuildTower below): 12 result rows, HudControl owner kTowerOwner.
 constexpr uint32_t kTowerRows = 12;
 constexpr int32_t kTowerOwner = -2;
@@ -492,6 +495,19 @@ void LayoutTwoVertical(float k) {
         if (map) {
             p.TransX().Set(0.0f);
             p.TransY().Set(-halfH + 2.0f * halfH * kMapFromBottom);
+            // Its icons and finish line are controls of their own in the same units: with it, by as much.
+            const float byX = p.TransX().Get() - saved.x, byY = p.TransY().Get() - saved.y;
+            const mkw::ui::ControlGroup group = UIControl(c.ctrl).Children();
+            const uint32_t data = group.Data().Get(), count = group.Count().Get();
+            for (uint32_t i = 0; data != 0 && i < count && i < 64; ++i) {
+                const uint32_t child = Memory::Read32(data + i * 4); // UIControl*[i]
+                const uint32_t childPane = child != 0 ? UIControl(child).RootPanePointer().Get() : 0;
+                if (!IsGuestPointer(childPane)) continue;
+                const Pane icon(childPane);
+                g_hud14Saved.push_back({childPane, icon.TransX().Get(), icon.TransY().Get(), icon.ScaleX().Get(), icon.ScaleY().Get()});
+                icon.TransX().Set(icon.TransX().Get() + byX);
+                icon.TransY().Set(icon.TransY().Get() + byY);
+            }
             continue;
         }
         const uint32_t slot = static_cast<uint32_t>(c.owner);
@@ -578,7 +594,7 @@ void PlaceOuterEdge(uint32_t pane, const std::string& name, const Rect& cell, ui
         x = leftHalf ? left + kPlaceBesideLap * k : right - kPlaceBesideLap * k;
         y = bottom + kPlaceFromBottomCompact * k;
     } else if (rank) {
-        const bool twelve = GridRows() == 3;
+        const bool twelve = CellAt(screen).rows == 3;
         x = leftHalf ? left + kRankFromLeft * (twelve ? kRankMarginTwelve : 1.0f) * k
                      : right - kRankFromRight * (twelve ? kRankMarginTwelveRight : 1.0f) * k;
         y = bottom + (twelve ? kRankFromBottomTwelve : kRankFromBottom) * k;
@@ -1264,6 +1280,20 @@ void DrawSharedHud(CpuContext* ctx) {
             Pane(sharedPanes[i]).TransY().Set(sharedAt[i][0]);
             Pane(sharedPanes[i]).ScaleX().Set(sharedAt[i][1]);
             Pane(sharedPanes[i]).ScaleY().Set(sharedAt[i][2]);
+            if (MapOffDisplay(d) && sharedNames[i]->rfind("map_", 0) == 0) {
+                Pane(sharedPanes[i]).TransY().Set(8.0f * halfH); // (past the picture)
+                continue;
+            }
+            if (!own && UnevenSplit() && !SmallSplit() && sharedNames[i]->rfind("map_", 0) == 0) {
+                // (Its size and place are the fuller display's: here as large as this display's own count has it.)
+                const HudShape shape = DisplayHud(g_split.count[d]);
+                const float k = mapScale > 0.0f ? shape.map / mapScale : 1.0f;
+                Pane(sharedPanes[i]).TransX().Set(sharedX[i] * k + static_cast<float>(side) * halfW * 0.5f);
+                Pane(sharedPanes[i]).TransY().Set((sharedAt[i][0] - mapY) * k + shape.mapY * halfH);
+                Pane(sharedPanes[i]).ScaleX().Set(sharedAt[i][1] * k);
+                Pane(sharedPanes[i]).ScaleY().Set(sharedAt[i][2] * k);
+                continue;
+            }
             if (!own && !SmallSplit()) {
                 continue;
             }

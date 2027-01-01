@@ -68,6 +68,10 @@ add_executable(mkw_front_end_layout_tests "${MKW_TEST_RUNTIME_DIR}/tests/front_e
 target_include_directories(mkw_front_end_layout_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
 target_compile_features(mkw_front_end_layout_tests PRIVATE cxx_std_20)
 add_test(NAME mkw_front_end_layout_tests COMMAND mkw_front_end_layout_tests)
+add_executable(mkw_two_tv_layout_tests "${MKW_TEST_RUNTIME_DIR}/tests/two_tv_layout_tests.cpp")
+target_include_directories(mkw_two_tv_layout_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
+target_compile_features(mkw_two_tv_layout_tests PRIVATE cxx_std_20)
+add_test(NAME mkw_two_tv_layout_tests COMMAND mkw_two_tv_layout_tests)
 add_executable(mkw_page_change_tests "${MKW_TEST_RUNTIME_DIR}/tests/page_change_tests.cpp")
 target_include_directories(mkw_page_change_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")
 target_compile_features(mkw_page_change_tests PRIVATE cxx_std_20)
@@ -157,6 +161,11 @@ add_executable(mkw_name_tag_fit_tests "${MKW_TEST_RUNTIME_DIR}/tests/name_tag_fi
 target_include_directories(mkw_name_tag_fit_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/src/hle/eight_view")
 target_compile_features(mkw_name_tag_fit_tests PRIVATE cxx_std_20)
 add_test(NAME mkw_name_tag_fit_tests COMMAND mkw_name_tag_fit_tests)
+
+add_executable(mkw_order_strip_fit_tests "${MKW_TEST_RUNTIME_DIR}/tests/order_strip_fit_tests.cpp")
+target_include_directories(mkw_order_strip_fit_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/src/hle/eight_view")
+target_compile_features(mkw_order_strip_fit_tests PRIVATE cxx_std_20)
+add_test(NAME mkw_order_strip_fit_tests COMMAND mkw_order_strip_fit_tests)
 
 add_executable(mkw_race_file_tests "${MKW_TEST_RUNTIME_DIR}/tests/race_file_tests.cpp")
 target_include_directories(mkw_race_file_tests PRIVATE "${MKW_TEST_RUNTIME_DIR}/include")

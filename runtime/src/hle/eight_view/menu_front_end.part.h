@@ -936,7 +936,7 @@ uint32_t JoinRank(uint32_t port) { return static_cast<uint32_t>(std::popcount(g_
 uint32_t& PanelOf(uint32_t port) { return g_fe.screen == kScreenTvs ? g_fe.tvOf[port] : g_fe.team[port]; }
 // A panel's most picks: a team's 6 (the game's kTeamMax), a TV's 8 (Screen Settings' DisplayCells: a display's
 // most, 4x2; past half the race's screens the two displays get uneven grids, screens.part.h ComputeDualSplit).
-uint32_t FePanelCap() { return g_fe.screen == kScreenTvs ? kBankedScreens : kTeamMax; }
+uint32_t FePanelCap() { return g_fe.screen == kScreenTvs ? two_tv::kTvMost : kTeamMax; }
 uint32_t PanelCount(uint32_t panel, bool picked) {
     uint32_t n = 0;
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
@@ -993,11 +993,14 @@ void RandomTeams(uint32_t port) {
 // MultiTeamSelect::OnButtonClick USA 0x80856EFC, IsDifferentTeams), and in battle the race's AI, looking for a rival,
 // would read a racer that isn't there. The last pick is refused until someone switches.
 bool CpusOff();
+// Screens with everyone on one TV: that is the rules' "one TV", and the other would have nobody to show (with 3 or 4 players the
+// race moved some of them over).
 bool OneTeam() {
-    if (g_fe.screen != kScreenTeams || !CpusOff() || RaceLinkAgrees()) return false; // (two linked games: LinkTeams)
+    const bool tvs = g_fe.screen == kScreenTvs;
+    if (!tvs && (g_fe.screen != kScreenTeams || !CpusOff() || RaceLinkAgrees())) return false; // (two linked games: LinkTeams)
     uint32_t on[2] = {};
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-        if ((g_fe.joined >> p & 1u) != 0) ++on[g_fe.team[p] % 2];
+        if ((g_fe.joined >> p & 1u) != 0) ++on[(tvs ? g_fe.tvOf[p] : g_fe.team[p]) % 2];
     }
     return on[0] == 0 || on[1] == 0;
 }
@@ -1032,7 +1035,7 @@ void PanelStep(uint32_t port, uint16_t now) {
                     tvs ? (panel == 0 ? "TV 1" : "TV 2") : (panel == 0 ? "red" : "blue"), FePanelCap(), 10);
         } else if (((g_fe.ready | bit) & g_fe.joined) == g_fe.joined && OneTeam()) {
             Sfx(kSndCant, port);
-            RT_LOGF("eight-view", "front end: teams: player %u's pick refused, everyone is on one team%c", port + 1, 10);
+            RT_LOGF("eight-view", "front end: %s: player %u's pick refused, everyone is on one %s%c", tvs ? "screens" : "teams", port + 1, tvs ? "TV" : "team", 10);
         } else {
             Sfx(kSndOk, port, std::min(std::popcount(g_fe.ready & g_fe.joined), 7)); // (the note: picks before it)
             g_fe.ready |= bit;
@@ -1139,13 +1142,13 @@ void PanelsTest() {
     static uint32_t s_from = 0, s_partner = PAD_MAX_CONTROLLERS;
     // (Teams with L / R, Screens with left / right: both ways tested.)
     const uint16_t kTo[2] = {static_cast<uint16_t>(tvs ? PAD_BUTTON_LEFT : PAD_TRIGGER_L), static_cast<uint16_t>(tvs ? PAD_BUTTON_RIGHT : PAD_TRIGGER_R)};
-    if (f == 4 && tvs && FePanelCap() > JoinedCount() / 2) {
-        // Screens: the other TV filled to its cap (8, past the even half), so the mover's pick there is refused: the
-        // last players on the mover's TV move over until it has the cap (12 players: 2 move).
+    if (f == 4 && tvs) {
+        // Screens: an uneven split. The last players on the mover's TV move over until the other has 8 (12 players: 2 move), or
+        // everyone else: the mover's pick there is refused then.
         const uint32_t to = PanelOf(mover) ^ 1u;
         uint32_t there = 0;
         for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) there += (g_fe.joined >> p & 1u) != 0 && PanelOf(p) == to ? 1u : 0u;
-        for (int32_t p = PAD_MAX_CONTROLLERS - 1; p >= 0 && there < FePanelCap(); --p) {
+        for (int32_t p = PAD_MAX_CONTROLLERS - 1; p >= 0 && there < kBankedScreens; --p) {
             const uint32_t q = static_cast<uint32_t>(p);
             if (q != mover && (g_fe.joined >> q & 1u) != 0 && PanelOf(q) != to) {
                 PanelOf(q) = to;
@@ -1163,7 +1166,7 @@ void PanelsTest() {
             PanelStep(p, PAD_BUTTON_A);
         }
     } else if (f == 10) {
-        PanelStep(mover, PAD_BUTTON_A); // (refused with the other panel full)
+        PanelStep(mover, PAD_BUTTON_A); // (refused with the other panel full, or everyone there)
     } else if (f == 12 && s_partner < PAD_MAX_CONTROLLERS) {
         PanelStep(s_partner, kTo[s_from]); // (picked: stays put)
         if (Picked(s_partner)) PanelStep(s_partner, PAD_BUTTON_B);
@@ -1553,18 +1556,18 @@ void SetMenuState() {
     g_count.mode = false;
     g_screenSettings.chosen = g_fe.tvs >= 2 || LinkSeated(); // (two linked games: each is one TV of the race)
     // Racer r (the r-th joined port's player) on their port's TV: Screens' pick, else the even split, in order.
-    // 6 and 7 players race on 8 screens, 9-11 on 12: the spare ones claim no TV (-1), and the split gives them the room that is left
-    // (ComputeDualSplit, DualDisplayCellOf). Booked on TV 2 they counted towards its 8, and with 6 of 9, 7 of 10 or 8
-    // of 11 players there everyone's picks were dropped (FEBATTLE10, Dec 24, 2026); 6 players, 3 and 3, got 5 screens there (Jan 1, 2027).
+    // (The empty seats claim no TV: two_tv::ChoiceFor says why.)
     uint32_t ports = g_fe.joined;
     std::string log;
-    for (uint32_t p = 0; p < kMaxLocals; ++p) {
+    const two_tv::Choice tvs = two_tv::ChoiceFor(g_fe.players, [&ports](uint32_t p) {
         const uint32_t port = ports != 0 ? static_cast<uint32_t>(std::countr_zero(ports)) : PAD_MAX_CONTROLLERS;
         ports &= ports - 1;
-        g_screenSettings.display[p] = port < PAD_MAX_CONTROLLERS ? static_cast<int8_t>(front_end::Tv(port))
-                                                                 : int8_t{-1};
-        if (LinkSeated()) g_screenSettings.display[p] = p >= g_fe.players ? int8_t{-1} : LinkedSeatElsewhere(p) == LinkFollows() ? int8_t{0} : int8_t{1};
-        if (p < g_fe.players) log += g_screenSettings.display[p] == 0 ? " 1" : " 2";
+        if (LinkSeated()) return LinkedSeatElsewhere(p) == LinkFollows() ? 0 : 1;
+        return port < PAD_MAX_CONTROLLERS ? static_cast<int>(front_end::Tv(port)) : -1;
+    });
+    for (uint32_t p = 0; p < kMaxLocals; ++p) {
+        g_screenSettings.display[p] = static_cast<int8_t>(tvs[p]);
+        if (p < g_fe.players) log += tvs[p] == 0 ? " 1" : " 2";
     }
     if (g_screenSettings.chosen) RT_LOGF("eight-view", "front end: screens: players 1-%u on TVs%s%c", g_fe.players, log.c_str(), 10);
 }

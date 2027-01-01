@@ -4,6 +4,8 @@
 screens left and right, as a switch. The game's own 2-player split is top/bottom. Layout reference: Mario Kart 8
 Deluxe's vertical 2-player split (layout only).
 
+(Since Jan 1, 2027 on by itself from 2.1 wide, doc 132.)
+
 **Switch:** `MKW_TWO_PLAYER_VERTICAL=1` (off by default; branch `w/two-player-vertical`). It applies to the game's own
 2-player race (the normal 2-player menus and the `--race-players=2` boot race). It does nothing in an 8-view race (the
 M2 check, which races 2 players plus 2 watched screens in the game's 2x2).

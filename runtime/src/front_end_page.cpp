@@ -133,7 +133,7 @@ bool Picked(uint32_t port);
 uint32_t PanelCap();
 uint32_t CardOfCharacter(uint32_t character); // (a CPU's)
 bool CpuPlaces();         // CPUs take the free places
-bool OneTeamOnly();      // Teams with no CPUs and everyone on one side: the last pick waits
+bool OneTeamOnly();      // Teams with no CPUs, or Screens, and everyone on one side: the last pick waits
 // Cups (doc 115, menu_front_end_cups.part.h).
 uint32_t TwistRule();    // the Cup twist row: 0 Off, 1 Random, 2-6 the five
 cup_score::Night NightNow();
@@ -3467,7 +3467,7 @@ void DrawPanels(uint32_t joined, bool tvs) {
         SetText("pht" + n, kHeads[tvs ? 1 : 0][k]);
         char text[32];
         std::snprintf(text, sizeof(text), "%u / %u", count[k], cap);
-        SetText("pcn" + n, text);
+        SetText("pcn" + n, tvs ? N(count[k]) : text); // (a TV takes all but one)
         SetClasses("pcn" + n, count[k] > cap ? "pcn t-red" : "pcn t-white"); // (one too many: someone moves over)
         SetProp("ph" + n, "border-color", kFrames[tvs ? 1 : 0][k]);
         SetProp("pn" + n, "border-color", kPanelFrames[tvs ? 1 : 0][k]);
@@ -3525,7 +3525,7 @@ void DrawPanels(uint32_t joined, bool tvs) {
                       kHeads[tvs ? 1 : 0][k ^ 1u]);
         band = text;
     }
-    if (front_end::OneTeamOnly()) band = "Everyone is on one team.  Someone has to switch.";
+    if (front_end::OneTeamOnly()) band = tvs ? std::string("Everyone is on ") + kHeads[1][count[0] == 0 ? 1 : 0] + ".  Someone has to switch." : "Everyone is on one team.  Someone has to switch.";
     SetText("band", band);
     FitBand(at.reach);
 }

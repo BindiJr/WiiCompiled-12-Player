@@ -294,6 +294,15 @@ std::vector<uint8_t> ReadFile(const std::string& archive, std::string_view path)
     return file ? std::move(*file) : Bytes{};
 }
 
+// A picture inside a disc archive, decoded (straight alpha, not kept); false when it isn't there.
+bool ReadPicture(const std::string& archive, std::string_view path, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) {
+    const Bytes file = ReadFile(archive, path);
+    auto picture = file.empty() ? std::nullopt : DecodeTpl(file);
+    if (!picture) return false;
+    w = picture->width, h = picture->height, rgba = std::move(picture->rgba);
+    return w > 0 && h > 0 && rgba.size() >= size_t(w) * h * 4;
+}
+
 // "game://Scene/UI/MenuMulti.szs/button/timg/tt_mario_64x64.tpl" -> the decoded texture (straight alpha), or null.
 const Image* Load(std::string_view source) {
     if (const auto it = g_images.find(source); it != g_images.end()) {

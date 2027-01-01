@@ -25,19 +25,24 @@ inline constexpr uint32_t kEightLocals = 8;
 inline constexpr uint32_t kMenuExtraLocals = kEightLocals - kNativeLocals;
 // Players 5-8: the mod's extra pads, extra holders and "bank" tables (index = player - kNativeLocals).
 inline constexpr uint32_t kExtraLocals = kMaxLocals - kNativeLocals;
-// The screens the race grid can show (screens 0-11): 12 only with the 12-screen test switch
-// (MKW_TWELVE_VIEW=1, docs/8-player/66-twelve-player-plan.md section 7), 8 otherwise.
-inline constexpr uint32_t kMaxScreens = 12;
+// The screens of the biggest grid, one for every player (4x3, or 3x2 on each of two TVs).
+inline constexpr uint32_t kGridScreens = kMaxLocals;
+// Room for a race's screens (tables and masks, whole banks of 4). A race has up to 14 (two_tv::kScreens): with 12 players
+// split 7 and 5, 9 and 3, 10 and 2 or 11 and 1 over two TVs the free cells are spectator cameras, screens 12 and 13 (doc 132).
+// The masks and the POW block's flag bits have room for 16 at most.
+inline constexpr uint32_t kMaxScreens = 16;
 // The 8-screen sizes kept as they were: grown game managers have room for at least this many screens, and
 // the Boo groups, Coin Runners stacks and a few test switches stop here (12-screen battles are not built).
 inline constexpr uint32_t kBankedScreens = 8;
 // Banks: the game's per-screen objects hold 4 screens (Lakitu manager, sound listeners, ClipInfo slots,
 // ambience faders), so the mod runs a copy of one for each further 4 screens. Bank 0 is the game's own
-// (screens 0-3), bank 1 screens 4-7, bank 2 screens 8-11.
+// (screens 0-3), bank 1 screens 4-7, bank 2 screens 8-11, bank 3 screens 12-15 (spectator cameras only).
 inline constexpr uint32_t kBankSize = kNativeLocals;
 inline constexpr uint32_t kBanks = kMaxScreens / kBankSize;
 inline constexpr uint32_t kExtraBanks = kBanks - 1;
 static_assert(kMaxScreens % kBankSize == 0, "whole banks");
+// The banks that hold players (their Lakitus, sound listeners and menu models): none for bank 3.
+inline constexpr uint32_t kExtraPlayerBanks = kMaxLocals / kBankSize - 1;
 constexpr uint32_t BankOf(uint32_t screen) { return screen / kBankSize; }
 constexpr uint32_t BankSlot(uint32_t screen) { return screen % kBankSize; }
 // Screens 4-7 in the 8-screen tables still sized that way (Coin Runners). Not the same as kExtraLocals: a

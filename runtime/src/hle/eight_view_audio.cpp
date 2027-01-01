@@ -446,7 +446,7 @@ extern "C" void RaceMgr_UpdateLocalPlayerParams_80711514(CpuContext* ctx) {
     if (!IsRam(racedata) || !IsRam(players)) {
         return;
     }
-    const bool all = EightViewHere(0) && EightViewHere(kMaxScreens - 1); // (else only this game's players count)
+    const bool all = EightViewHere(0) && EightViewHere(kMaxLocals - 1); // (else only this game's players count)
     uint8_t best = all ? Memory::Read8(raceMgr + 62) : 0xFF;
     int32_t leader = -1;
     for (uint32_t screen = all ? kNativeLocals : 0; screen < kMaxScreens; ++screen) {

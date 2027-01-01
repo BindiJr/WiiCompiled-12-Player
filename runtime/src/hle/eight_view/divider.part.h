@@ -268,6 +268,45 @@ float ItemAlertScale() {
 }
 
 void SmallHudClearOfNumbers(uint32_t owner, float& x, float y, float hw, float hh); // small_hud.part.h
+void OrderStripOver(uint32_t owner, float x0, float x1, float& top, float& bottom); // order_strip.part.h
+void DrawOrderStrips(CpuContext* ctx);
+// 1-4 players, the game's own page and sizes: the badge only moves off the new HUD's numbers and the race order, while it is drawn.
+struct ClearAlerts14 {
+    std::vector<std::pair<uint32_t, std::array<float, 2>>> was;
+    ClearAlerts14(uint32_t page, uint32_t pass) {
+        if (g_hudPage != 0 || g_hud14Page == 0 || page != g_hud14Page || !g_inRaceScene || pass < 2 || pass >= 2 + kNativeLocals) return;
+        const float halfW = g_projectionVector[1] != 0.0f ? 1.0f / std::fabs(g_projectionVector[1]) : 0.0f;
+        const float halfH = g_projectionVector[3] != 0.0f ? 1.0f / std::fabs(g_projectionVector[3]) : 0.0f;
+        if (!(halfW > 0.0f) || !(halfH > 0.0f)) return;
+        for (const HudControl& c : g_hud14Controls) {
+            if (c.name.rfind("chase_icon", 0) != 0 || Memory::Read32(c.ctrl + kCtrlPass) != pass) continue;
+            const uint32_t root = Memory::Read32(c.ctrl + kCtrlRootPane), icon = Memory::Read32(c.ctrl + 0x190);
+            if (!IsGuestPointer(root) || !IsGuestPointer(icon)) continue;
+            const Pane r(root), i(icon);
+            const float rx = r.TransX().Get(), ry = r.TransY().Get();
+            constexpr float kInk = 0.62f; // the badge's disc in its box
+            const float hw = kInk * kItemAlertMargin * r.ScaleX().Get() / (2.0f * halfW), hh = kInk * kItemAlertMargin * r.ScaleY().Get() / (2.0f * halfH);
+            const float x0 = (rx + i.TransX().Get() * r.ScaleX().Get() + halfW) / (2.0f * halfW), y0 = (ry + i.TransY().Get() * r.ScaleY().Get() + halfH) / (2.0f * halfH);
+            float x = x0, y = y0, top = 0.0f, bottom = 0.0f;
+            OrderStripOver(pass - 2, x - hw, x + hw, top, bottom);
+            if (top > 0.0f) y = std::min(y, 1.0f - top - hh);
+            if (bottom > 0.0f) y = std::max(y, bottom + hh);
+            SmallHudClearOfNumbers(pass - 2, x, y, hw, hh);
+            if (x == x0 && y == y0) continue;
+            was.push_back({root, {rx, ry}});
+            r.TransX().Set(rx + (x - x0) * 2.0f * halfW);
+            r.TransY().Set(ry + (y - y0) * 2.0f * halfH);
+        }
+    }
+    ClearAlerts14(const ClearAlerts14&) = delete;
+    ClearAlerts14& operator=(const ClearAlerts14&) = delete;
+    ~ClearAlerts14() {
+        try {
+            for (const auto& [root, at] : was) Pane(root).TransX().Set(at[0]), Pane(root).TransY().Set(at[1]);
+        } catch (...) {
+        }
+    }
+};
 void DrawPlayerLayerWithSmallAlerts(CpuContext* ctx) {
     const uint32_t pass = ctx->gpr[4];
     struct Saved {
@@ -305,10 +344,15 @@ void DrawPlayerLayerWithSmallAlerts(CpuContext* ctx) {
             const float wx = rx + ix * k; // icon centre in layer units
             const float wy = ry + iy * k;
             float cx = std::clamp(wx, -halfW + margin, halfW - margin);
-            const float cy = std::clamp(wy, -halfH + margin, halfH - margin);
+            float cy = std::clamp(wy, -halfH + margin, halfH - margin);
             if (pass >= 2 && pass < 2 + kMaxScreens) { // (its layer is the screen's: 2 + screen)
                 constexpr float kInk = 0.62f; // the badge's disc in its box
                 float share = (cx + halfW) / (2.0f * halfW);
+                float top = 0.0f, bottom = 0.0f; // (the race order between the rows)
+                const float wide = kInk * margin / (2.0f * halfW);
+                OrderStripOver(pass - 2, share - wide, share + wide, top, bottom);
+                const float over = std::max(0.0f, 2.0f * halfH * bottom - (1.0f - kInk) * margin), under = std::max(0.0f, 2.0f * halfH * top - (1.0f - kInk) * margin);
+                cy = std::clamp(cy, -halfH + margin + over, halfH - margin - under);
                 SmallHudClearOfNumbers(pass - 2, share, (cy + halfH) / (2.0f * halfH), kInk * margin / (2.0f * halfW), kInk * margin / (2.0f * halfH));
                 cx = share * 2.0f * halfW - halfW;
             }
@@ -422,8 +466,9 @@ bool DrawTwoVerticalDivider(CpuContext* ctx) {
 // Dual display (doc 91): a page of the shared layer other than the HUD and the dividers' (results, team points, pause)
 // is being drawn: its controls are drawn once per display (wipe.part.h, DrawResultRowPerDisplay).
 bool g_perDisplayPage = false;
-extern "C" void Page_Draw_8060235c(CpuContext* ctx) {
+void DrawPage(CpuContext* ctx) {
     const HideMap14 hideMap(ctx->gpr[3]); // hud.part.h: 1-4 players, a race without a minimap
+    const ClearAlerts14 clearAlerts(ctx->gpr[3], ctx->gpr[4]);
     // L3: the 2-player race side by side (hud.part.h LayoutTwoVertical, the divider above).
     if (g_hudPage == 0 && g_inRaceScene && !g_state.active && TwoPlayerVertical()) {
         const uint32_t scenario = RaceScenario();
@@ -501,7 +546,7 @@ extern "C" void Page_Draw_8060235c(CpuContext* ctx) {
         // 4x3 (12 screens): no horizontal line at the centre but two, between rows 1-2 and 2-3. The game's own
         // draw puts its "yoko_line" on the upper edge, the two extra draws (which add the column lines) on the
         // lower one; together the extra draws span the width, as they do for the 4x2 centre line.
-        const uint32_t rowLine = page == g_dividerPage && GridRows() == 3 && IsGuestPointer(g_dividerCtrl)
+        const uint32_t rowLine = page == g_dividerPage && GridRows() == 3 && !UnevenSplit() && IsGuestPointer(g_dividerCtrl)
                                      ? FindChildPane(Memory::Read32(g_dividerCtrl + kCtrlRootPane), "yoko_line")
                                      : 0;
         const float rowLineY = rowLine != 0 ? Memory::ReadFloat32(rowLine + kPaneTrans + 4) : 0.0f;
@@ -537,6 +582,12 @@ extern "C" void Page_Draw_8060235c(CpuContext* ctx) {
     DumpHudControls();
     DrawSharedHud(ctx);
     g_hudLogNow = false;
+}
+extern "C" void Page_Draw_8060235c(CpuContext* ctx) {
+    const uint32_t page = ctx->gpr[3], pass = ctx->gpr[4];
+    DrawPage(ctx);
+    // The race order on the lines between the rows, once they are drawn.
+    if (g_inRaceScene && page != 0 && page == g_dividerPage && IsGuestPointer(g_dividerCtrl) && Memory::Read32(g_dividerCtrl + kCtrlPass) == pass) DrawOrderStrips(ctx);
 }
 REGISTER_NATIVE_WRAPPER_AS(0x8060235C, Page_Draw_8060235c, "Page_Draw_8060235c");
 

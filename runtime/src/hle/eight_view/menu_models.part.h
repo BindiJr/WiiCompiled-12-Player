@@ -58,19 +58,19 @@ static_assert(kMenuExtraLocals <= kNativeLocals, "a bank copies the game's 4 mod
 // after their pick round; doc 66 section 10 "(b)"). Code runs on the current bank (Bank()); BankScope picks one for
 // a call. Every caller outside the course page is bank 1's (the default). Bank b's karts load in ArchiveMgr kart
 // holders 4+4b .. 7+4b and draw as models 4+4b .. 7+4b with textures of their own.
-std::array<ModelBank, kExtraBanks> g_banks;
+std::array<ModelBank, kExtraPlayerBanks> g_banks;
 uint32_t g_curBank = 0;
 ModelBank& Bank() { return g_banks[g_curBank]; }
 struct BankScope {
     uint32_t previous;
-    explicit BankScope(uint32_t bank) : previous(g_curBank) { g_curBank = bank < kExtraBanks ? bank : 0u; }
+    explicit BankScope(uint32_t bank) : previous(g_curBank) { g_curBank = bank < kExtraPlayerBanks ? bank : 0u; }
     ~BankScope() { g_curBank = previous; }
     BankScope(const BankScope&) = delete;
     BankScope& operator=(const BankScope&) = delete;
 };
 uint32_t SelectModelBank(uint32_t bank) {
     const uint32_t previous = g_curBank;
-    g_curBank = bank < kExtraBanks ? bank : 0u;
+    g_curBank = bank < kExtraPlayerBanks ? bank : 0u;
     return previous;
 }
 // The first extra player of the current bank (0 or 4: player 5 or 9) and how many it has.
@@ -153,7 +153,7 @@ int32_t PlayerShownCharacter(uint32_t p) {
         return static_cast<int32_t>(Memory::Read32(drivers + kDriverSlots + p * 12));
     }
     const uint32_t i = p - kNativeLocals, b = i / kNativeLocals, slot = i % kNativeLocals;
-    if (b >= kExtraBanks) {
+    if (b >= kExtraPlayerBanks) {
         return -1;
     }
     return g_banks[b].in ? static_cast<int32_t>(Memory::Read32(drivers + kDriverSlots + slot * 12))
@@ -263,7 +263,7 @@ void UpdateExtraKarts(CpuContext* ctx) {
     EightViewMenuModelsB(true);
     if (!Bank().in || Bank().inRenderer == 0) {
         // (without the renderer page in, ModelRenderer::PrepareParams would mark players 1-4's blocks)
-        static std::array<bool, kExtraBanks> s_logged{};
+        static std::array<bool, kExtraPlayerBanks> s_logged{};
         if (!s_logged[g_curBank]) {
             s_logged[g_curBank] = true;
             RT_LOGF("eight-view", "menu: bank %u's karts wait for the model renderer page (in %d, page %08X)%c", g_curBank + 1,
@@ -835,7 +835,7 @@ extern "C" void MenuModelMgr_Update_8059e4a8(CpuContext* ctx) {
     MKW_GUEST_NEXT(8059E4A8)(ctx);
     TwoScreenCanvasUpdate(); // (menu_extra_players.part.h: the per-TV pick pages' canvas)
     UpdateModelCopies(ctx, mgr);
-    for (uint32_t b = 0; b < kExtraBanks; ++b) {
+    for (uint32_t b = 0; b < kExtraPlayerBanks; ++b) {
         const BankScope bank(b);
         UpdateBankModels(ctx, mgr);
     }
@@ -920,7 +920,7 @@ extern "C" void MenuModelMgr_Draw_8059e4fc(CpuContext* ctx) {
     // Index 4-7: bank 1's slot index-4 (players 5-8); 8-11: bank 2's (players 9-12).
     const uint32_t bankOfIndex = index >= kNativeLocals ? (index - kNativeLocals) / kNativeLocals : 0u;
     bool any = false;
-    for (uint32_t b = 0; b < kExtraBanks; ++b) {
+    for (uint32_t b = 0; b < kExtraPlayerBanks; ++b) {
         const BankScope bank(b);
         any = any || (mgr == Bank().mgr && !Bank().in && BankReady());
     }
@@ -947,13 +947,13 @@ extern "C" void MenuModelMgr_Draw_8059e4fc(CpuContext* ctx) {
         }
     };
     if (index < kNativeLocals) {
-        for (uint32_t b = 0; b < kExtraBanks; ++b) {
+        for (uint32_t b = 0; b < kExtraPlayerBanks; ++b) {
             hideBank(b);
         }
         gameDraw();
         return;
     }
-    for (uint32_t b = 0; b < kExtraBanks; ++b) {
+    for (uint32_t b = 0; b < kExtraPlayerBanks; ++b) {
         if (b != bankOfIndex) {
             hideBank(b);
         }
@@ -1016,7 +1016,7 @@ extern "C" void MenuModelMgr_DestroyInstance_8059e04c(CpuContext* ctx) {
     // directors out of the scene here touched a scene already being torn down: MenuScene::OnExit, a NULL ScnMdl.)
     g_copies = {};
     g_copiesMgr = 0;
-    for (uint32_t b = 0; b < kExtraBanks; ++b) {
+    for (uint32_t b = 0; b < kExtraPlayerBanks; ++b) {
         const BankScope bank(b);
         EightViewMenuModelsB(false);
         FreeExtraKarts(ctx);

@@ -344,7 +344,7 @@ bool LoadExtraKart(CpuContext* ctx, uint32_t i, uint32_t character) {
     Bank().kartCharacter[i] = -1;
     // Kart holder 4+i for bank 1 (players 5-8), 8+i for bank 2 (players 9-12): the ArchiveMgr has 12 (the race's
     // racers), all free in the menus past players 1-4's.
-    static_assert(kNativeLocals * (1 + kExtraBanks) <= kMaxLocals, "a kart holder per player");
+    static_assert(kNativeLocals * (1 + kExtraPlayerBanks) <= kMaxLocals, "a kart holder per player");
     const uint32_t holder = archives + kKartHolders + kKartHolderSize * (kNativeLocals + BankFirst() + i);
     ctx->gpr[3] = holder;
     MKW_GUEST_FUNC(8052A800)(ctx); // ArchivesHolder::HasArchives
