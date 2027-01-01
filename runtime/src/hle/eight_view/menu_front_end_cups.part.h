@@ -240,11 +240,19 @@ bool TeamEmpty() {
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) on[g_fe.team[p] % 2] += g_fe.joined >> p & 1u;
     return on[0] == 0 || on[1] == 0;
 }
+void TwistOrCourse() {
+    if (g_cup.twist != 0 && !g_cup.shown) {
+        g_cup.shown = true;
+        ToCupScreen(kScreenTwist);
+        return;
+    }
+    NextCourse();
+}
 void NextRace() {
     // (Someone gone from the standings or Cup is over: too few to race, or a team with nobody.)
     if (JoinedCount() < 2) return ToJoinAgain();
     if (TeamEmpty()) return ToTeams();
-    if (LinkFollows()) { // (the cup, its twist and the course are game 1's: LinkReady)
+    if (LinkFollows()) { // (the cup and its twist are game 1's: LinkReady)
         g_fe.startWanted = g_linkFollowed = true;
         return;
     }
@@ -264,12 +272,11 @@ void NextRace() {
                 g_night.cup.length, cup_twist::TwistName(static_cast<cup_twist::Twist>(g_cup.twist)), g_fe.twist == kTwistRandom ? " (random)" : "", 10);
     }
     g_fe.seriesRaces = static_cast<uint32_t>(g_night.cup.race);
-    if (g_cup.twist != 0 && !g_cup.shown) {
-        g_cup.shown = true;
-        ToCupScreen(kScreenTwist);
+    if (RaceLinkAgrees()) { // (the other game's people first: the pages from here on are both games')
+        g_fe.startWanted = g_linkFollowed = true;
         return;
     }
-    NextCourse();
+    TwistOrCourse();
 }
 
 // What the picks on the Rules page do to a cup under way: nothing, start it over (Mode or Races), or a twist that waits
@@ -741,6 +748,7 @@ void SuddenLeave(uint32_t seat) { // (they have left before it: with one leader 
 void SplitsAfterLeaving(uint32_t was); // menu_front_end_hop.part.h, as the next
 void HopCarriedOn(uint32_t seat);
 void CarryOnWithout(uint32_t seat) {
+    if (LinkSeated()) LinkPagesLeave(), seat %= kRaceLinkSeats; // (the race takes six from here)
     const uint32_t bit = 1u << seat, was = g_fe.joined;
     {
         const std::lock_guard<std::mutex> lock(g_nightMutex);

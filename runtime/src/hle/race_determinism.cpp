@@ -1001,7 +1001,40 @@ bool RaceLinkTestBack() {
         return false;
     }
     l.testBack = false;
+    l.testLeave = true;
     return true;
+}
+bool RaceLinkTestEarly() { return Link().testBack && Link().meeting.Plan() == 1 && !Link().meeting.Wants(); }
+bool RaceLinkTestLeave() { return std::exchange(Link().testLeave, false); }
+void RaceLinkWithdraw() {
+    Link().meeting.TakeBack();
+    Link().offerWait = 0;
+}
+void RaceLinkTell(const RaceLinkVotes& votes, const RaceLinkEnd& end) {
+    Link().table.votes = votes;
+    Link().table.end = end;
+}
+bool RaceLinkTheirVotes(RaceLinkVotes& votes) {
+    const RaceLink& l = Link();
+    if (!l.together || l.theirTable.number == 0 || l.theirTable.race != l.race + 1) {
+        return false;
+    }
+    votes = l.theirTable.votes;
+    return true;
+}
+RaceLinkEnd RaceLinkTheirEnd() { return Link().theirTable.end; }
+bool RaceLinkPagesOff() {
+    const RaceLink& l = Link();
+    return l.together && (l.absent || l.gone || l.theirLeft == l.race + 1);
+}
+// (Also when the other one left: the same way to the next meeting. A word about it gets lost as any other, so it is said as
+// "left the race" for good; should the other game have started it already, the CPU drives our six there.)
+void RaceLinkLeavePages() {
+    RaceLink& l = Link();
+    RT_LOGF("race-link", "race %u: off before its start (%s)%c", l.race, RaceLinkPagesOff() ? "the other game" : "this game", 10);
+    l.leftRace = l.race + 1;
+    l.lastNeeded = false;
+    l.meeting.Forget();
 }
 void RaceLinkKeepTalking(bool racing) {
     RaceLink& l = Link();
@@ -1021,6 +1054,14 @@ void RaceLinkKeepTalking(bool racing) {
         l.offer.session = l.session;
         l.offer.word = l.meeting.Say();
         say(l.offer);
+    }
+    if ((!racing || l.lastNeeded) && ++l.tableIn % 4 == 0) {
+        l.table.session = l.session;
+        l.table.race = l.together ? l.race + 1 : 0;
+        ++l.table.number;
+        std::vector<uint8_t> bytes(sizeof(l.table));
+        std::memcpy(bytes.data(), &l.table, sizeof(l.table));
+        LinkPost(l, std::move(bytes));
     }
     if (++l.noteIn % 8 == 0) { // (a paused race or a page with nothing to say: still there)
         LinkNote n;

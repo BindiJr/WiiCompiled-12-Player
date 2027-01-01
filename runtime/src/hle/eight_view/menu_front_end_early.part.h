@@ -79,8 +79,9 @@ void EarlyCeremony(CpuContext* ctx) {
     g_early.ceremony = ctx != nullptr && PodiumFromPage(ctx);
     if (!g_early.ceremony) EarlyOver(true);
 }
-void EndEarly(bool night, bool tie) {
-    const std::vector<uint32_t> here = IdsHere();
+void LinkEnded(bool night);
+void EndEarly(bool night, bool tie, const std::vector<uint32_t>* who = nullptr) {
+    const std::vector<uint32_t> here = who != nullptr ? *who : IdsHere();
     const int race = g_night.cup.race, length = g_night.cup.length;
     {
         const std::lock_guard<std::mutex> lock(g_nightMutex);
@@ -89,6 +90,7 @@ void EndEarly(bool night, bool tie) {
         if (!(night ? g_night.EndNightNow(here) : g_night.EndCupNow(here))) return;
         if (tie || RaceLinkAgrees()) g_night.EndAsTie();
     }
+    LinkEnded(night);
     std::string winners;
     if (night) {
         const int leaders = g_night.NightLeaders();

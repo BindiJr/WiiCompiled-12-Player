@@ -35,6 +35,15 @@ struct LinkOffer {
     RaceLinkOffer offer;
 };
 
+// On the pages both share, and after (race_link_plan.h): the newest counts.
+struct LinkTable {
+    static constexpr uint32_t kMagic = 0x54524B4Du;
+    uint32_t magic = kMagic, session = 0;
+    uint32_t race = 0, number = 0;
+    RaceLinkVotes votes;
+    RaceLinkEnd end;
+};
+
 struct RaceLink {
     bool on = false;
     uint32_t side = 0, delay = 3, guess = 7, lag = 0, jitter = 0, loss = 0;
@@ -43,16 +52,17 @@ struct RaceLink {
     std::FILE* trace = nullptr;
 
     // before a race (agree=1)
-    bool agree = false, refused = false, testBack = false;
+    bool agree = false, refused = false, testBack = false, testLeave = false;
     RaceLinkMeeting meeting;                      // about the race to come
     LinkOffer offer, theirOffer, last;            // ours and theirs for it; our last word about the race before
     bool lastNeeded = false;                      // the other game isn't in that race yet
     uint32_t offerWait = 0, talk = 0;
     RollClock::time_point heardAt{};              // when the other game last said anything
+    LinkTable table, theirTable;                  // theirTable.number 0: nothing yet
     // is it there?
     uint32_t session = 0, theirSession = 0, goneSession = 0; // a number per start of the game; the one that said goodbye or was replaced
     uint32_t leftRace = 0, theirLeft = 0;         // LinkNote::leftRace, ours and theirs
-    uint32_t noteIn = 0;
+    uint32_t noteIn = 0, tableIn = 0;
     bool gone = false;                            // the game we are (or were) in this race with was closed
     bool absent = false, apart = false;           // in the menus: it has gone; one of us raced alone since
     bool together = false;                        // the race to come or being run is with the other game
@@ -224,6 +234,7 @@ bool LinkHeard(RaceLink& l, uint32_t session) {
         }
         l.theirSession = session;
         l.theirLeft = 0;
+        l.theirTable = {};
         l.meeting.Forget();
         RT_LOGF("race-link", "the other game is here (%08X)%c", session, 10);
     }
@@ -252,6 +263,13 @@ void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
                 l.theirOffer = o;
                 l.theirOffer.game.back() = 0;
             }
+        }
+        return;
+    }
+    if (LinkTable t; size == sizeof(t) && std::memcmp(bytes, &t.magic, sizeof(t.magic)) == 0) {
+        std::memcpy(&t, bytes, sizeof(t));
+        if (LinkHeard(l, t.session) && t.number > l.theirTable.number) {
+            l.theirTable = t;
         }
         return;
     }

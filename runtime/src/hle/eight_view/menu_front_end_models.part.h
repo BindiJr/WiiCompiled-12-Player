@@ -776,7 +776,7 @@ void FrontEndSetsTest() {
         return;
     }
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-        if ((g_fe.joined >> p & 1u) == 0) continue;
+        if ((g_fe.joined >> p & 1u) == 0 || LinkSeated()) continue; // (two linked games: LinkTestVotes)
         if (g_fe.screen == 1 && g_fe.stage[p] != kStageDone) CharsStep(p, PAD_BUTTON_A);
         else if (g_fe.screen == 2 && g_fe.seriesRaces > 0) CoursesStep(p, PAD_BUTTON_A);
         else if (PanelScreen() && (g_fe.ready >> p & 1u) == 0) PanelStep(p, PAD_BUTTON_A);

@@ -44,7 +44,7 @@ void LeadUpdate(bool now = true) { // (now: someone has come or gone; else each 
     s_in = in;
     s_frames = 0;
     if (in == 0 && !CupUnderWay()) g_lead.Reset();
-    g_lead.Update(in, [](uint32_t seat) { return g_fe.goneFor[seat] != 0 ? std::string() : PadKey(seat); });
+    g_lead.Update(in, [](uint32_t seat) { return g_fe.goneFor[seat] != 0 || LinkedSeatElsewhere(seat) ? std::string() : PadKey(seat); });
     if (const uint32_t now = Picker(); now != s_seat) {
         s_seat = now;
         if (now < PAD_MAX_CONTROLLERS) RT_LOGF("eight-view", "front end: player %u leads%c", now + 1, 10);

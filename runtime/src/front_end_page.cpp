@@ -102,6 +102,7 @@ float LeaveHeld();     // their B on Join, held to leave: 0 to 1
 int LeadersPointerOn(); // the player whose box their pointer is on, not their own; -1 nobody
 uint32_t CarryOnPort();
 std::string LinkSays();  // two linked games: what the band says instead, or empty
+bool SeatElsewhere(uint32_t port); // (this player is at the other one)
 bool LinkFollows();      // and this is game 2: game 1's leader guides the night
 uint32_t JoinEnds(); // Join's fourth button: 0 none, 1 End cup, 2 End the night
 AskView AskNow();
@@ -4491,8 +4492,8 @@ void DrawCourses(uint32_t joined, bool two) {
                       [](uint32_t a, uint32_t b) { return front_end::VoteOrderOf(a) < front_end::VoteOrderOf(b); });
         }
     }
-    // (Two TVs: the other TV's players a step back, except the one under the roulette's light, the drawn one too.)
-    const auto far = [&](uint32_t p) { return g_perTv && front_end::Tv(p) != g_tv && static_cast<int32_t>(p) != front_end::RoulettePlayer() ? " far" : ""; };
+    // (Two TVs, or two linked games: the others' players a step back, except the one under the roulette's light, the drawn one too.)
+    const auto far = [&](uint32_t p) { return (front_end::SeatElsewhere(p) || (g_perTv && front_end::Tv(p) != g_tv)) && static_cast<int32_t>(p) != front_end::RoulettePlayer() ? " far" : ""; };
     // (No draw, every vote for one course: once it is chosen, everyone who voted for it is as the drawn one.)
     const auto chosen = [&](uint32_t p) {
         return static_cast<int32_t>(p) == front_end::RoulettePlayer() ||

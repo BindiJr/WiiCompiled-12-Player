@@ -10,11 +10,12 @@
 # and names in its menus, and no seeds from here: they agree on the race themselves (game 1's rules are the ones the race must
 # have), and after a whole race each is back on its own page with its own six. -Races 3 (with -Agree): on through the
 # pages to the third race, in cups of two: the same cup, points and table in both games; game 2 once takes its "ready" back to
-# Join while it waits. -Leave kill|close|freeze|quit|menu (with -Agree): game -Leaver (1 or 2) is ended, closed, frozen for 20
-# seconds, quits the race, or is closed after it; the other one must finish the race and go on. -Differ: game 2 has a mod game 1 hasn't: no race.
+# Join while it waits, and then leaves Courses while everyone votes. Everyone votes for Luigi Circuit; -Mixed: each for another course, and game 2's twelve votes and
+# draw must be game 1's (don't drive far on those). -InOrder: game 1's Courses row is In order: no vote, and both must have the same course. -NightEnd: one cup of two, then game 1 ends the night: game 2 must too. -Leave kill|close|freeze|quit|menu|vote (with -Agree): game -Leaver (1 or 2) is ended, closed, frozen for 20
+# seconds, quits the race, or is closed after it or while everyone votes for the next course; the other one must finish the race and go on. -Differ: game 2 has a mod game 1 hasn't: no race.
 param([Parameter(Mandatory = $true)][string]$ExeDir, [int]$Delay = 3, [int]$Guess = 7, [int]$Lag = 0, [int]$Jitter = 0, [int]$Loss = 0,
     [string]$Course = '08', [int]$Players = 12, [int]$Ticks = 999999, [int]$Mode = 0, [int]$Fast = 0, [int]$RunTimeout = 240, [int]$Port = 47110,
-    [string]$OutDir = (Join-Path $env:TEMP 'mkw-link'), [int]$Side = -1, [string]$Set = '', [string]$Shape1 = '', [switch]$Own, [switch]$Agree, [int]$Races = 1, [switch]$Differ, [ValidateSet('', 'kill', 'close', 'freeze', 'quit', 'menu')][string]$Leave = '', [int]$Leaver = 2, [string]$Pictures = '')
+    [string]$OutDir = (Join-Path $env:TEMP 'mkw-link'), [int]$Side = -1, [string]$Set = '', [string]$Shape1 = '', [switch]$Own, [switch]$Agree, [int]$Races = 1, [switch]$Differ, [ValidateSet('', 'kill', 'close', 'freeze', 'quit', 'menu', 'vote')][string]$Leave = '', [int]$Leaver = 2, [string]$Pictures = '', [switch]$Mixed, [switch]$InOrder, [switch]$NightEnd)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 if ($Side -lt 0) {
@@ -35,8 +36,9 @@ if ($Side -lt 0) {
     if ($Leave) {
         $stay = 2 - $Leaver
         $need = [ordered]@{ "side$stay.log" = @('front end: linked games: cup 1, race 1 of 2', 'our page (visit 2)') }
-        if ($Leave -ne 'menu') { $need["side$stay.log"] += 'the CPU drives its players from here' }
-        if ($Leave -in 'kill', 'close', 'menu') { $need["side$stay.log"] += 'the other game has gone; this one goes on alone', 'our page (visit 3)' }
+        if ($Leave -eq 'vote') { $need["side$stay.log"] += 'the other game left the shared pages' }
+        if ($Leave -notin 'menu', 'vote') { $need["side$stay.log"] += 'the CPU drives its players from here' }
+        if ($Leave -in 'kill', 'close', 'menu', 'vote') { $need["side$stay.log"] += 'the other game has gone; this one goes on alone', 'our page (visit 3)' }
         if ($Leave -eq 'freeze') { foreach ($s in 0, 1) { $need["side$s.log"] = @('the CPU drives its players from here', 'front end: linked games: cup 1, race 1 of 2', 'race 1: agreed', 'the cup starts over', 'race 1: the other game is here; the start is the same') } }
         $bad = @(foreach ($f in @($need.Keys)) { foreach ($t in $need[$f]) { if (-not (Select-String -LiteralPath (Join-Path $OutDir $f) -SimpleMatch $t -Quiet)) { "${f}: no '$t'" } } })
         foreach ($s in 0, 1) { Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'race-link\] (race|the other|the race)|linked games:|CPU drives it now|races as a CPU|cup starts over|front end: cup \d|runtime\] PC=' -ErrorAction SilentlyContinue | ForEach-Object { "side ${s}: $($_.Line)" } }
@@ -60,6 +62,7 @@ if ($Side -lt 0) {
         if ($ok) { Write-Host 'RESULT: both games say they differ, and neither starts' -ForegroundColor Green; return }
         Write-Host 'RESULT: games that differ were not refused' -ForegroundColor Red; exit 1
     }
+    if ($Agree -and -not ($said -match 'ran to its last step')) { Write-Host 'RESULT: a game got stuck or crashed' -ForegroundColor Red; exit 1 }
     if ($Agree) { # what each raced with: the same 12 racers and names, in the same seats, and two different halves
         $raced = foreach ($s in 0, 1) { (Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'front end: race racers: (.*)' | Select-Object -First 1).Matches.Groups[1].Value }
         $half = @($raced[0] -split ' ')
@@ -73,13 +76,23 @@ if ($Side -lt 0) {
             "side ${s}: rated racers $rated"
         }
         foreach ($s in 0, 1) { Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'linked games:' | ForEach-Object { "side ${s}: $($_.Line)" } }
+        $draws = foreach ($s in 0, 1) { , @(Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'front end: (the vote draws .*|every vote is for .*)' | ForEach-Object { $_.Matches[0].Groups[1].Value }) }
+        $draws[0] | ForEach-Object { "both: $_" }
+        if ((@($draws[0]).Count -lt $Races -and -not $InOrder) -or ($draws[0] -join '|') -cne ($draws[1] -join '|')) { Write-Host "RESULT: the draws differ, or nobody voted; game 2's: $($draws[1] -join '; ')" -ForegroundColor Red; exit 1 }
+        if ($NightEnd) {
+            $ends = foreach ($s in 0, 1) { (Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'front end: the night ends after .*' | Select-Object -First 1).Line -replace '^.*front end: ' }
+            # (Each game counts its own six first: 6 there is 12 here.)
+            if ($ends[1] -match '^(.*?:|.*won by)((?: \d+)+)(.*)$') { $ends[1] = $Matches[1] + (-join (($Matches[2].Trim() -split ' ') | ForEach-Object { " $(([int]$_ + 5) % 12 + 1)" })) + $Matches[3] }
+            "the end: $($ends[0])"
+            if (-not $ends[0] -or $ends[0] -cne $ends[1]) { Write-Host "RESULT: the night's end differs; game 2's: $($ends[1])" -ForegroundColor Red; exit 1 }
+        }
         if ($Races -gt 1) { # the cups as each game has them: every race's places and points by player, and the table after it
             $cups = foreach ($s in 0, 1) {
                 , @(Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'front end: (cup \d+, race .*|cup \d+ totals:.*)' | ForEach-Object { $_.Matches[0].Groups[1].Value -replace '(?<= )\d+(?=:\d+( |$|;))', 'x' })
             }
             $cups[0]
             if (@($cups[0]).Count -lt 2 * $Races -or ($cups[0] -join '|') -cne ($cups[1] -join '|')) { Write-Host "RESULT: the cups differ; game 2's:" -ForegroundColor Red; $cups[1]; exit 1 }
-            if (-not (Select-String -LiteralPath (Join-Path $OutDir 'side1.log') -SimpleMatch 'race 1: it is off' -Quiet)) { Write-Host 'RESULT: game 2 never went back to Join' -ForegroundColor Red; exit 1 }
+            if (-not $NightEnd -and -not (Select-String -LiteralPath (Join-Path $OutDir 'side1.log') -SimpleMatch 'this game leaves the shared pages' -Quiet)) { Write-Host 'RESULT: game 2 never took its "ready" back, or never left Courses' -ForegroundColor Red; exit 1 }
         }
     }
     $x = @([IO.File]::ReadAllLines((Join-Path $OutDir 'side0.trace'))); $y = @([IO.File]::ReadAllLines((Join-Path $OutDir 'side1.trace')))
@@ -125,9 +138,11 @@ if ($Agree) {
     foreach ($n in $names) { ++$k; $text += "tag`t$n`t-1`t0`t1`t-1`npad`tplayer $k`t$n`n" }
     [IO.File]::WriteAllText($tags, $text); $vars['MKW_TEST_FRONT_END_TAGS'] = $tags
     if ($Leave -eq 'quit' -and $Side -eq $Leaver - 1) { $vars['MKW_TEST_FRONT_END_BACK'] = 'quit' }
+    if (-not $Mixed) { $vars['MKW_TEST_FRONT_END_PILE'] = '0' } # (everyone votes for Luigi Circuit: some courses stop a scripted driver for good)
+    if ($InOrder -and $Side -eq 0) { $vars['MKW_TEST_FRONT_END_VS_RULES'] = '211' }
     if ($Races -gt 1 -or $Leave) {
-        $vars['MKW_TEST_FRONT_END_SETS'] = '201'; $vars['MKW_TEST_FRONT_END_PILE'] = '0' # (everyone votes for Luigi Circuit: some courses stop a scripted driver for good)
-        if ($Side -eq 1 -and -not $Leave) { $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace ',trace=', ',back=1,trace=' }
+        $vars['MKW_TEST_FRONT_END_SETS'] = if ($NightEnd) { '101' } else { '201' }
+        if ($Side -eq 1 -and -not $Leave -and -not $NightEnd) { $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace ',trace=', ',back=1,trace=' }
     }
     if ($Differ -and $Side -eq 1) {
         $mods = Join-Path $OutDir 'mods'; New-Item -ItemType Directory -Force (Join-Path $mods 'another-mod') | Out-Null
@@ -155,7 +170,7 @@ try {
             $has = { param($t) Select-String -LiteralPath $live.FullName -SimpleMatch $t -Quiet }
             if ($Side -eq $Leaver - 1 -and -not $left -and -not $frozen -and $Leave -ne 'quit') {
                 $at = [string](Get-Content -LiteralPath $trace -Tail 2 -ErrorAction SilentlyContinue | Select-Object -First 1)
-                $now = if ($Leave -eq 'menu') { & $has 'our page (visit 2)' } else { $at -match '^(\d+) ' -and [int]$Matches[1] -ge 1500 }
+                $now = if ($Leave -eq 'menu') { & $has 'our page (visit 2)' } elseif ($Leave -eq 'vote') { & $has 'courses (race 2' } else { $at -match '^(\d+) ' -and [int]$Matches[1] -ge 1500 }
                 if (-not $now) { continue }
                 $left = $Leave -ne 'freeze'
                 if (-not ('Link.Proc' -as [type])) { Add-Type -Namespace Link -Name Proc -MemberDefinition @'
@@ -214,7 +229,7 @@ try {
             if ($Agree) { # back on its page
                 $live = Get-ChildItem -LiteralPath (Join-Path $dir 'UserData\Logs') -Recurse -Filter 'console.log' | Select-Object -First 1
                 $back = $false
-                for ($i = 0; $i -lt 60 -and -not $back -and -not $proc.HasExited; ++$i) { Start-Sleep -Seconds 1; $back = Select-String -LiteralPath $live.FullName -SimpleMatch "our page (visit $($Races + 1))" -Quiet }
+                for ($i = 0; $i -lt 60 -and -not $back -and -not $proc.HasExited; ++$i) { Start-Sleep -Seconds 1; $back = Select-String -LiteralPath $live.FullName -SimpleMatch $(if ($NightEnd) { 'sets done' } else { "our page (visit $($Races + 1))" }) -Quiet }
                 Start-Sleep -Seconds 3
                 if ($proc.HasExited) { $why = "the game ended by itself after the race (exit code $($proc.ExitCode))" } elseif (-not $back) { $why = 'timed out on the way back to its page' }
             }

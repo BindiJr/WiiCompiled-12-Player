@@ -16,7 +16,9 @@ again before the next picture. Sections 2 to 6 are about that part; section 8 jo
 | Sending inputs, waiting, guessing, going back | **yes, between two games on one PC** (section 8) |
 | Each game shows only its own players | **yes**, 12 players, six a side (section 8) |
 | The games agree on the race themselves | **yes**, six players a side, whole cups (section 8) |
-| Connecting over the internet, someone leaving | not started |
+| All twelve vote for the course, in both games | **yes** (section 8) |
+| One game quits or drops out | **yes**, the other one goes on (section 8) |
+| Connecting over the internet | not started |
 
 ## 2. How the test works
 
@@ -246,7 +248,7 @@ One side pausing leaves the other waiting (quitting: below). Nobody has played o
 sends an offer and waits for the other's; then both set up the same race and start (`menu_front_end_link.part.h`,
 `race_link_plan.h`).
 
-- **Game 1 decides** the mode, class, CPUs, items, course, twist and number of races, and the seeds.
+- **Game 1 decides** the mode, class, CPUs, items, twist and number of races, and the seeds. Everyone votes for the course.
 - **Each game decides** its own players' characters, vehicles, drifts, teams and names.
 - **Seats.** Game 1's people race from seats 1-6 and game 2's from 7-12, in both games. Game 2's people take their
   controllers along with the same seat trade the Join page uses. Back on the page everyone has their old seat again.
@@ -286,11 +288,11 @@ be sent too. Teams are evened out to six a side. Course and kart files aren't co
 - **The night's table** has all twelve in both games, under the race's numbers (game 2's people are P7-P12 there) and with
   the names they have at home. Every offer says who sits where by that game's own list, so they keep their points from race to
   race, also if they change seats.
-- **The cup is game 1's**: its number, races done, rules, twist and course (`cup_score.h` `Follow`). Both games write the
+- **The cup is game 1's**: its number, races done, rules and twist (`cup_score.h` `Follow`). Both games write the
   grid and the totals of the race to come from it.
-- **Game 1's leader guides the night**, as player 1 does in one game: only they change the rules, pick the course with
-  their people, and end a cup or the night. In game 2 Change rules says "Game 1 sets the rules.", and there is no End button.
-  A cup ended early in game 1 ends in game 2 too, as the next race starts.
+- **Game 1's leader guides the night**, as player 1 does in one game: only they change the rules and end a cup or
+  the night. In game 2 Change rules says "Game 1 sets the rules.", and there is no End button.
+  What they end ends in game 2 too, as soon as it is on a page.
 - **No sudden death**: a night that ends level is a tie. Its racers could all sit at one of the two games.
 - **Each game's pages go at their own pace** and meet before every race. The one that is ready says "Waiting for the other
   game." Its leader's B goes back to Join. That counts only once the other game knows, for it may have started in the meantime;
@@ -313,8 +315,39 @@ kept the other waiting for good. Each game has its own now.
 Everyone votes for Luigi Circuit in this test: on another course a scripted driver never finished its race. The scripted drivers also let go of the gas
 for the ceremony now: a held A hid the press that leaves it.
 
-**Left out so far.** Game 2's people don't vote for the course and don't see the cup's twist page. Game 2 isn't told that the night is over:
-it waits.
+### All twelve vote
+
+Jan 1. The two games meet earlier now: once both have picked, not as the race starts. From there to the race the pages are
+**shared**: a new cup's twist, then Courses (or the arenas) with all twelve on it. The other game's six are see-through, as
+the other TV's are, and they move and vote as they do at home.
+
+- **Game 1 draws, for both.** Game 2 never decides from what it sees itself, so a vote taken back at the last moment can't give
+  two courses: the draw says who had voted for what, and that counts. Both play the same light from it.
+- **Each game says all the time** where its six are (`RaceLinkVotes`); the newest word counts, so a lost one doesn't matter.
+  Game 1 goes on saying the draw until both are in the race.
+- **In order and Random** (Courses row): no page; game 2 gets the course from game 1.
+- **Either leader's B** goes back, to Join or the picks. That calls the meeting off: the other game waits on Courses with its own
+  votes kept, and the two meet again. It is told as leaving the race is, so if the race had started after all, CPUs drive for them.
+- **The countdown** for the last few runs in each game and takes votes only for its own people.
+- **One game goes while everyone votes**: the other one goes on alone, its votes kept.
+- **The night's end and a cup ended early** reach game 2 by themselves (`RaceLinkEnd`), with who was still in at game 1, so
+  both name the same winner.
+
+**Found by the test:** with In order game 1 left for the race before it had told game 2 the course, and game 2 waited for good. It
+is told as soon as it is known now.
+
+| 12 players, six in each game's menus, 20 ms lag, 4% of messages lost, Jan 1 | Result |
+| --- | --- |
+| Twelve votes for twelve courses, one in each game taken back and cast again | the same votes, draw and light in both; the race starts the same |
+| The arenas (Coin Runners), game 2 set to VS at home | the same |
+| In order, 20% of messages lost | the same course, no vote |
+| Three whole races over two cups; game 2 takes its "ready" back once, and its leader leaves Courses once during the vote | all 39,298 settled steps the same; same places, points and totals |
+| A cup, then game 1 ends the night | game 2 shows the night's end too, with the same winner |
+| One game closed during the vote (game 1, game 2) | the other one votes and races on alone, its votes kept |
+| Game 2 frozen for 20 s in a race | as before: both race on, meet again, the cup starts over |
+
+**Not tested**: people voting by hand, the countdown between two games, a controller lost during the vote, a cup ended early, and
+the pages on two TVs (each linked game shows its people on one).
 
 ### One of the two games goes
 
@@ -354,5 +387,4 @@ game logs it and goes on (backlog 4o39; not the link's).
 1. **Two PCs.** The same test between this PC and Mark (away until about January). If two PCs don't agree, nothing after
    this works. The Mac (doc 126) would be a harder second case: another processor.
 2. **Play it and listen**: one person on each side, with rollbacks happening.
-3. All twelve vote for the course; the night's end in both games.
-4. A real connection between two homes, more than two games, and other numbers of players.
+3. A real connection between two homes, more than two games, and other numbers of players.

@@ -13,12 +13,30 @@ struct RaceLinkSeat {
 struct RaceLinkRules {
     uint32_t mode = 0, cls = 0, cpu = 0, items = 0, course = 0, twist = 0, races = 0;
     uint32_t cup = 0, cupRace = 0; // the cup's number and how many of its races are done
+    uint32_t courses = 0, twistRule = 0; // the Courses row; the twist as picked on the Rules page (Random or one)
     uint32_t apart = 0;            // one of the two raced without the other since: the cups aren't the same any more
 };
 constexpr uint32_t kRaceLinkSeats = 6; // a game
 struct RaceLinkOffer {
     RaceLinkRules rules;
     std::array<RaceLinkSeat, kRaceLinkSeats> seats;
+};
+
+// From there to the race the two games share the pages (the twist, Courses): each tells, all the time, where its six are, and
+// game 1 alone draws, for both. Game 2's own view never decides anything, so nobody can take a vote back too late.
+struct RaceLinkVotes {
+    std::array<uint8_t, kRaceLinkSeats> cursor{}, clock{}; // (clock: the countdown's vote, not theirs)
+    std::array<int8_t, kRaceLinkSeats> vote{-1, -1, -1, -1, -1, -1};
+    uint8_t draw = 0;   // game 1's: 1 the votes below are drawn from, 2 no vote (Courses: In order, Random)
+    int8_t drawn = -1;  // the seat whose vote it is
+    uint8_t course = 0; // (draw 2)
+    std::array<int8_t, kRaceLinkSeats * 2> all{};
+    std::array<uint8_t, kRaceLinkSeats * 2> order{}, clocks{};
+};
+// Game 1's leader ended the cup or the night on its pages: `count` goes up each time. here: its people still in, by its own ids.
+struct RaceLinkEnd {
+    uint32_t count = 0, night = 0;
+    std::array<uint32_t, kRaceLinkSeats> here{};
 };
 
 bool RaceLinkAgrees(); // the switch: races start from what both games agreed on. Not while the other game is gone (it was there before)
@@ -32,6 +50,15 @@ bool RaceLinkRefused();
 void RaceLinkTakeBack();
 bool RaceLinkTakenBack();
 bool RaceLinkTestBack(); // back=1 in the switch, once: the test takes its first "ready" of the second race back
+bool RaceLinkTestEarly(); // (it goes on from that race's standings at once, to have to wait)
+bool RaceLinkTestLeave(); // and once: its leader's B on the shared Courses page after that
+void RaceLinkWithdraw(); // not ready after all, without waiting to hear that it is known (the night went elsewhere)
+// On the shared pages.
+void RaceLinkTell(const RaceLinkVotes& votes, const RaceLinkEnd& end);
+bool RaceLinkTheirVotes(RaceLinkVotes& votes); // false: nothing heard yet about this race
+RaceLinkEnd RaceLinkTheirEnd();
+void RaceLinkLeavePages(); // back to this game's own pages; the other one finds out
+bool RaceLinkPagesOff();   // the other one did, or has gone
 void RaceLinkKeepTalking(bool racing); // every pad read: words get lost
 // The other game quit, crashed, left the race or hasn't said a word for a while. In a race the CPU drives its players to the
 // end; in the menus this game goes on alone, and they meet again before a race if it comes back.

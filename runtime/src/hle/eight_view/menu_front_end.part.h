@@ -304,8 +304,9 @@ bool FrontEndOn() {
             g_fe.mode = std::min<uint32_t>(EnvU("MKW_TEST_FRONT_END_MODE", g_fe.mode), 3); // (test: 1 team VS, 2 balloon, 3 coin)
             const uint32_t bt = EnvU("MKW_TEST_FRONT_END_BATTLE_RULES", g_fe.battleCpu * 10 + g_fe.battleItems); // (test: battle's, as VS's below)
             g_fe.battleCpu = bt / 10 % 4, g_fe.battleItems = bt % 10 % 4;
-            const uint32_t vs = EnvU("MKW_TEST_FRONT_END_VS_RULES", g_fe.cpu * 10 + g_fe.items); // (test: VS's CPU row, then its Items row)
+            const uint32_t vs = EnvU("MKW_TEST_FRONT_END_VS_RULES", g_fe.cpu * 10 + g_fe.items); // (test: VS's CPU row, then its Items row; 1xx, 2xx: Courses at Random, In order)
             g_fe.cpu = vs / 10 % 4, g_fe.items = vs % 10 % 4;
+            if (vs >= 100) g_fe.courses = vs / 100 % 3;
             g_fe.twist = std::min<uint32_t>(EnvU("MKW_TEST_FRONT_END_TWIST", g_fe.twist), 6); // (test: 0 Off, 1 Random, 2-6 the five)
         }
     }
@@ -736,6 +737,13 @@ bool LinkWaiting();
 bool LinkSeated();
 extern bool g_linkFollowed;
 void NextRace();
+bool LinkFollows();
+void LinkTable();                // each frame on our page
+void LinkDrawn(uint32_t kind);   // game 1 has the course: both games' (1 by vote, 2 without)
+void LinkPagesLeave();
+bool LinkCourseWait();           // game 2, Courses without a vote: false once game 1's course is here
+bool LinkedSeatElsewhere(uint32_t port);
+void ReloadExtraKarts();
 uint32_t g_linkRules = 0; // frames left of "game 1 sets the rules"
 void LinkTakeBack();
 std::string LinkSays();
@@ -913,8 +921,11 @@ uint32_t AutoCourse() {
 void NextCourse() {
     if (CoursesRule() == kCoursesChoose) {
         ToCourses();
+    } else if (LinkSeated() && LinkFollows()) {
+        g_fe.startWanted = !LinkCourseWait();
     } else {
         g_fe.course = AutoCourse();
+        LinkDrawn(2);
         g_fe.startWanted = true;
     }
 }
@@ -1198,7 +1209,7 @@ constexpr uint32_t kRouletteToRace = 180;
 
 // A vote (cursor index); once everyone joined has voted, one vote is drawn (each a ticket, as the game's online
 // vote) and the roulette shows it: the light runs down the vote list twice and slows onto the drawn row.
-void DrawWhenAllIn();
+void DrawWhenAllIn(int32_t drawn = -1);
 bool CountdownUp(); // menu_front_end_countdown.part.h
 void CastVote(uint32_t port, uint32_t index) {
     g_fe.vote[port] = static_cast<int32_t>(index % Picks());
@@ -1208,8 +1219,9 @@ void CastVote(uint32_t port, uint32_t index) {
     RT_LOGF("eight-view", "front end: vote: P%u %02X%s%c", port + 1, CourseAt(index % Picks()), g_fe.clockVote[port] ? " (the clock's)" : "", 10);
     DrawWhenAllIn();
 }
-void DrawWhenAllIn() {
-    if (g_fe.joined == 0) return;
+// `drawn`: the draw is made already, by game 1 of two linked games (menu_front_end_link.part.h).
+void DrawWhenAllIn(int32_t drawn) {
+    if (g_fe.joined == 0 || g_fe.roulette || (drawn < 0 && LinkSeated() && LinkFollows())) return;
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
         if ((g_fe.joined >> p & 1u) != 0 && g_fe.vote[p] < 0) {
             return;
@@ -1220,13 +1232,15 @@ void DrawWhenAllIn() {
     g_fe.oneCourse = std::all_of(rows, rows + n, [&](uint32_t p) { return g_fe.vote[p] == g_fe.vote[rows[0]]; });
     if (g_fe.oneCourse) {
         g_fe.drawn = static_cast<int32_t>(rows[0]);
+        LinkDrawn(1);
         g_fe.voters = 0;
         g_fe.roulette = true; // (the votes are in: nobody takes theirs back)
         g_fe.hopIn = 20;      // (the last vote's own light first)
         return;
     }
     const uint32_t win = static_cast<uint32_t>(SDL_GetTicks() * 2654435761ull >> 9) % n;
-    g_fe.drawn = static_cast<int32_t>(rows[win]);
+    g_fe.drawn = drawn >= 0 && std::find(rows, rows + n, static_cast<uint32_t>(drawn)) != rows + n ? drawn : static_cast<int32_t>(rows[win]);
+    LinkDrawn(1);
     g_fe.voters = n;
     std::sort(rows, rows + n); // (who is drawn is settled: the light goes down the rows as shown, by player number)
     std::copy(rows, rows + n, g_fe.voteRows.begin());
@@ -1314,6 +1328,7 @@ constexpr uint32_t kCupColumn[8] = {0, 2, 4, 6, 1, 3, 5, 7};
 constexpr uint32_t kColumnCup[8] = {0, 4, 1, 5, 2, 6, 3, 7};
 
 void CoursesGroupBack(uint32_t port) { // the page before, for everyone; after a race, Join
+    if (LinkSeated()) LinkPagesLeave(), port = Picker();
     if (!g_fe.fromPicks) return HopToJoin(port);
     Sfx(kSndBack, port);
     if (TeamsMode()) {
@@ -2028,7 +2043,7 @@ void TakeClicks(bool waiting) {
         }
         case front_end::kClickCup:
         case front_end::kClickCourse: { // a cup: its row; a course: the vote (for the player the mouse acts for)
-            const uint32_t p = port < PAD_MAX_CONTROLLERS && (g_fe.joined >> port & 1u) != 0 ? port : Picker();
+            const uint32_t p = port < PAD_MAX_CONTROLLERS && (g_fe.joined >> port & 1u) != 0 && !LinkedSeatElsewhere(port) ? port : Picker();
             if (p >= PAD_MAX_CONTROLLERS || g_fe.vote[p] >= 0 || g_fe.roulette) break;
             const uint32_t to = c.kind != front_end::kClickCup ? c.index % Picks()
                                 : Battle()                     ? c.index % 2 * 5 + g_fe.cursor[p] % 5
@@ -2953,6 +2968,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 }
             }
             for (const TestPress& t : kPresses) {
+                if (LinkSeated()) break; // (LinkTestVotes)
                 if (miiTest && t.screen == 1 && t.port == 2) continue;
                 if (t.screen == g_fe.screen && static_cast<int64_t>(t.frame) == at && (g_fe.joined >> t.port & 1u) != 0) {
                     if (t.screen == 0) (void)LobbyPress(t.port, t.buttons);
@@ -3020,8 +3036,9 @@ void EightViewFrontEndRead(PADStatus* statuses) {
                 NextRace();
             }
         }
-        CountdownStep(waiting);
+        CountdownStep(waiting || LinkWaiting());
         ++g_fe.screenFrames;
+        LinkTable();
         if (g_fe.screen == 2 && !waiting) {
             DecideStep();
         }
@@ -3052,7 +3069,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             }
         }
         // Test: the course page (Choose), a picture, then the test's course.
-        if (g_fe.testStart > 0 && g_fe.screen == 2 && g_fe.seriesRaces == 0 && !NightTestOn() && !PickIdleTest()) {
+        if (g_fe.testStart > 0 && g_fe.screen == 2 && g_fe.seriesRaces == 0 && !NightTestOn() && !PickIdleTest() && !LinkSeated()) {
             if (g_fe.screenFrames == 1) {
                 for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) { // cursors about, a mix of votes (players 1, 2 not:
                     g_fe.cursor[p] = (p * 11 + 5) % Picks() / (p % 4 == 1 ? 2 : 1); // player 2 votes with the test's presses)
