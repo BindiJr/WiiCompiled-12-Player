@@ -22,7 +22,7 @@ changes are doc 108's; not looked at again.
 |---|---|---|---|
 | 5 | All: text sizes | About 33 in the page's styles | Steps: 97.8, 83.1, 75.6, 64.2, 56.7, 50, 45.3, 40, 36, 30, 25 dp; 97.8 to 56.7 and 45.3 are the game's own. New text takes the nearest |
 | 6 | Join | "No tag" in every box | "Name tag" while they point at their own box (A there picks one; where everyone starts); pointing elsewhere without a name, no plate |
-| 7 | Courses and Arenas, two TVs | The other TV's votes faded in the list, hard to read while the roulette's light went over them | Everyone as bright once the votes are in. (Tried: large cards for a TV with 4 or fewer of its own. Taken out, user, Jan 1: the roulette needs everyone's vote on both TVs) |
+| 7 | Courses and Arenas, two TVs | Everyone's vote listed on both TVs, the other TV's see-through | Unchanged. (Tried: large cards for a TV with 4 or fewer of its own. Taken out, user, Jan 1: everyone's vote has to be on screen for the roulette; the other TV's may be see-through) |
 | 8 | Team Settings | Boxes from the top left | In the middle of their panel, a short row in the middle too (`PanelBox`). 2 to 4 players with CPUs: six places, as before |
 | 9 | Characters, 7 or more on a TV | The countdown would lie over the other TV's row under the cards | Under the bottom band, as on Courses with cards |
 | 10 | Two TVs, after a race | The order strip's faces lay over the results and their Next button (a screen without a player of its own kept them) | They go as the race ends |

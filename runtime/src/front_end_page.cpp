@@ -4569,8 +4569,8 @@ void DrawCourses(uint32_t joined) {
                       [](uint32_t a, uint32_t b) { return front_end::VoteOrderOf(a) < front_end::VoteOrderOf(b); });
         }
     }
-    // (Two TVs, or two linked games: the others' players a step back while voting; for the roulette everyone is as bright.)
-    const auto far = [&](uint32_t p) { return !in && (front_end::SeatElsewhere(p) || (g_perTv && front_end::Tv(p) != g_tv)) ? " far" : ""; };
+    // (Two TVs, or two linked games: the others' players a step back, except the one under the roulette's light, the drawn one too.)
+    const auto far = [&](uint32_t p) { return (front_end::SeatElsewhere(p) || (g_perTv && front_end::Tv(p) != g_tv)) && static_cast<int32_t>(p) != front_end::RoulettePlayer() ? " far" : ""; };
     // (No draw, every vote for one course: once it is chosen, everyone who voted for it is as the drawn one.)
     const auto chosen = [&](uint32_t p) {
         return static_cast<int32_t>(p) == front_end::RoulettePlayer() ||
