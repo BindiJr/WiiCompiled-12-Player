@@ -1,6 +1,7 @@
 // Two games playing one race (docs/8-player/130-rollback.md section 8), part of race_determinism.cpp. Off unless
 // MKW_ROLLBACK_LINK is set: side=<0|1>,port=<ours>,peer=<theirs>[,own=1][,delay=<steps>][,guess=<steps>][,lag=<ms>]
-// [,jitter=<ms>][,loss=<percent>][,slow=0][,trace=<file>] (both games on this PC).
+// [,jitter=<ms>][,loss=<percent>][,slow=0][,agree=1][,trace=<file>] (both games on this PC). agree=1: each game has its own six
+// players in the menus, and the race begins from what both agreed on (race_link_plan.h).
 //
 // Both games run the whole race; each drives half of the racers and sends their inputs. An input counts <delay> steps
 // after it was pressed, so with a fast enough connection it is there in time. Where it is not, the step runs with a guess
@@ -19,6 +20,13 @@ struct RaceLink {
     bool slow = true;
     bool own = false; // each game shows its own players only (EightViewLinkedHalf)
     std::FILE* trace = nullptr;
+
+    // before a race (agree=1)
+    bool agree = false, offering = false, refused = false, theirsHere = false;
+    uint32_t plans = 0; // races agreed on
+    std::vector<uint8_t> offer, theirs0; // ours, and theirs for the race to come
+    std::string game; // GameName()
+    uint32_t offerWait = 0;
 
     // this race
     int32_t lastStage = -1;
@@ -76,6 +84,7 @@ RaceLink& Link() {
         l->loss = number("loss=", 0);
         l->slow = number("slow=", 1) != 0;
         l->own = number("own=", 0) != 0;
+        l->agree = number("agree=", 0) != 0;
         l->random ^= l->side * 0x9E3779B9u;
         if (const char* file = std::strstr(text, "trace="); file != nullptr) { // (the rest of the text)
             l->trace = std::fopen(file + 6, "w");
@@ -102,8 +111,34 @@ struct LinkHead {
 };
 constexpr size_t kMessageRoom = 1200;
 
-void LinkSend(RaceLink& l) {
+// The offer before a race (agree=1).
+struct LinkOffer {
+    static constexpr uint32_t kMagic = 0x4F524B4Du;
+    uint32_t magic = kMagic, size = sizeof(LinkOffer), plan = 0;
+    uint32_t seed1 = 0, seed2 = 0, count = 0; // game 1's count
+    std::array<char, 256> game{};
+    RaceLinkOffer offer;
+};
+
+// Onto the line, late or lost as the switch says.
+void LinkPost(RaceLink& l, std::vector<uint8_t> out) {
     const auto now = RollClock::now();
+    ++l.sent;
+    l.sentBytes += out.size();
+    const auto draw = [&l] {
+        l.random ^= l.random << 13;
+        l.random ^= l.random >> 17;
+        l.random ^= l.random << 5;
+        return l.random;
+    };
+    if (draw() % 100 < l.loss) {
+        ++l.lost;
+    } else {
+        l.sending.push_back({now + std::chrono::milliseconds(l.lag + (l.jitter != 0 ? draw() % (l.jitter + 1) : 0)), std::move(out)});
+    }
+}
+
+void LinkSend(RaceLink& l) {
     LinkHead h;
     h.race = l.race;
     h.startHash = l.startHash;
@@ -143,33 +178,30 @@ void LinkSend(RaceLink& l) {
         last = l.inputs[s];
     }
     std::memcpy(out.data(), &h, sizeof(h));
-    ++l.sent;
-    l.sentBytes += out.size();
-    const auto draw = [&l] {
-        l.random ^= l.random << 13;
-        l.random ^= l.random >> 17;
-        l.random ^= l.random << 5;
-        return l.random;
-    };
-    if (draw() % 100 < l.loss) {
-        ++l.lost;
-    } else {
-        l.sending.push_back({now + std::chrono::milliseconds(l.lag + (l.jitter != 0 ? draw() % (l.jitter + 1) : 0)), std::move(out)});
-    }
+    LinkPost(l, std::move(out));
 }
 
 void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
+    if (LinkOffer o; size == sizeof(o) && std::memcmp(bytes, &o.magic, sizeof(o.magic)) == 0) {
+        std::memcpy(&o, bytes, sizeof(o));
+        if (o.size == sizeof(o) && o.plan == l.plans && !l.theirsHere) { // (an older one: they haven't ours yet, and we still send it)
+            l.theirs0.assign(bytes, bytes + size);
+            l.theirsHere = true;
+        }
+        return;
+    }
     LinkHead h;
     if (size < sizeof(h)) {
         return;
     }
     std::memcpy(&h, bytes, sizeof(h));
-    if (h.magic != LinkHead{}.magic || h.race != l.race) {
+    if (h.magic != LinkHead{}.magic || h.race != l.race || l.lastStage <= 0) { // (not in our race yet: it is sent again)
         return;
     }
     ++l.got;
     if (!l.met) {
         l.met = true;
+        l.offering = false; // they are in the race: they had it
         RT_LOGF("race-link", "race %u: the other game is here; the start is %s (%08X, %08X)%c", l.race,
                 h.startHash == l.startHash ? "the same" : "DIFFERENT", l.startHash, h.startHash, 10);
     }

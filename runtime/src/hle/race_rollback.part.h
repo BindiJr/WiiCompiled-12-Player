@@ -94,7 +94,18 @@ std::vector<std::pair<uint32_t, uint32_t>> PresentRanges() {
     // disc, Bluetooth, controllers, graphics. They hold on to each other (the music is read from the disc while it plays),
     // so they stay as one piece; a race step writes only the sound library's part of it.
     out.emplace_back(0x80280000u, 0x80390400u);
-    out.emplace_back(0x90000000u, 0x90379000u);
+    // But for the CPU drivers' controls, which the input manager in there holds: a step writes them, and the CPU drives
+    // everyone past the finish (left in the present, a finish guessed and taken back left its "gas on" for the real one).
+    constexpr uint32_t kSystem = 0x90000000u, kSystemEnd = 0x90379000u;
+    const uint32_t ai = mkw::input::Manager::Get().AiHolder(0), aiEnd = ai + mkw::kRacerCount * mkw::input::Manager::kAiHolderSize;
+    if (ai > kSystem && ai < kSystemEnd) { // (it isn't in there every time)
+        out.emplace_back(kSystem, ai);
+        if (aiEnd < kSystemEnd) {
+            out.emplace_back(aiEnd, kSystemEnd);
+        }
+    } else {
+        out.emplace_back(kSystem, kSystemEnd);
+    }
     out.insert(out.end(), MenuMemory().begin(), MenuMemory().end());
     const uint32_t archive = music_log::ArchivePlayer();
     if (!mkw::IsGuestPointer(archive)) {

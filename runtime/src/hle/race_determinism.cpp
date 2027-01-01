@@ -23,7 +23,12 @@
 #include "gx_guest_write.h"
 #include "music_log.h"
 #include "net/race_link_socket.h"
+#include "race_link_plan.h"
+
+void EightViewSetDriverRandom(uint64_t state); // eight_view/race_input.part.h
 #include "race_rollback_sound.h"
+
+#include <dolphin/pad.h>
 
 #include <map>
 #include <set>
@@ -35,6 +40,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <random>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -50,12 +56,20 @@ extern "C" IMAGE_DOS_HEADER __ImageBase; // (race_rollback.part.h reads our data
 
 namespace {
 
+// Two linked games have agreed on a race: its seeds and where the counters below begin (race_link.part.h).
+struct AgreedSeeds {
+    bool on = false;
+    uint32_t seed1 = 0, seed2 = 0, count = 0;
+};
+AgreedSeeds s_agreed;
+uint32_t s_seatsHere = 0xFFF; // the racers whose controllers are on this PC
+
 bool Deterministic() {
     static const bool on = [] {
         const char* text = EnvSwitches::Get("MKW_RACE_DETERMINISTIC");
         return text != nullptr && text[0] != '\0' && text[0] != '0';
     }();
-    return on;
+    return on || s_agreed.on;
 }
 
 // Writes the seed the way the game does: the low words of the state (+12) and of the seed (+20),
@@ -161,8 +175,8 @@ REGISTER_NATIVE_FUNCTION_AS(0x805554D0, Random_Reset_805554d0, "Random_Reset_805
 // counter of timer resets, separate from s_seedCount so the seeds of every other generator, and so old
 // race files, stay as they were.
 namespace {
+uint32_t s_resets = 0;
 void ReseedRaceTimer(uint32_t timer) {
-    static uint32_t s_resets = 0;
     if (!Deterministic() || !mkw::IsGuestPointer(timer)) {
         return;
     }
@@ -672,6 +686,9 @@ bool RunRewind(InputTape& tape, int32_t stage, uint32_t humans, const mkw::Racei
 // at any tick of this race so far (sticky, as a pad that drops out mid-race keeps its racer: the race
 // pauses instead). Called before RaceInputsAfterInputUpdate counts the tick, so it looks one tick ahead.
 bool RaceReplayPadThere(uint32_t racer, bool live) {
+    if (racer < mkw::kRacerCount && (s_seatsHere >> racer & 1u) == 0) {
+        return true; // the other linked game's player
+    }
     const InputTape& tape = Tape();
     if (!tape.loaded || racer >= 32) {
         return live;
@@ -882,6 +899,15 @@ void RaceInputsAfterInputUpdate(uint32_t manager) {
 
 // MKW_RACE_SEEDS=<hex>,<hex>: every race's Seed1 and Seed2, which the game takes from the clock.
 void RaceSeedsAfterInitRace() {
+    if (s_agreed.on) {
+        if (const mkw::RaceScenario scenario = mkw::Racedata::Get().Race(); scenario.Valid()) {
+            scenario.Settings().Seed1().Set(s_agreed.seed1);
+            scenario.Settings().Seed2().Set(s_agreed.seed2);
+        }
+        s_seedCount = s_resets = s_agreed.count;
+        EightViewSetDriverRandom(s_agreed.seed1 | 1u);
+        return;
+    }
     const char* seeds = EnvSwitches::Get("MKW_RACE_SEEDS");
     if (seeds == nullptr || seeds[0] == 0) {
         return;
@@ -905,6 +931,73 @@ int32_t EightViewLinkedHalf() { return Link().on && Link().own ? static_cast<int
 // screen shows) must then not move on either, or the two games' next steps would begin from different cameras.
 bool EightViewLinkStands() { return Link().on && Link().standing; }
 bool EightViewLinkOn() { return Link().on; }
+
+bool RaceLinkAgrees() { return Link().on && Link().agree; }
+uint32_t RaceLinkSide() { return Link().side; }
+bool RaceLinkAgree(const RaceLinkOffer& ours, RaceLinkOffer& theirs) {
+    RaceLink& l = Link();
+    if (l.refused) {
+        return false;
+    }
+    if (!l.offering || l.offerWait == 0) { // this game's people have just got ready
+        std::random_device random;
+        LinkOffer o;
+        o.plan = l.plans;
+        o.seed1 = random(), o.seed2 = random(), o.count = random() & 0xFFFFFu;
+        l.game = race_recorder::GameName();
+        std::snprintf(o.game.data(), o.game.size(), "%s", l.game.c_str());
+        o.offer = ours;
+        l.offer.resize(sizeof(o));
+        std::memcpy(l.offer.data(), &o, sizeof(o));
+        l.offering = true;
+        RT_LOGF("race-link", "race %u: our players are ready; asking the other game%c", l.plans, 10);
+    }
+    ++l.offerWait;
+    if (!l.theirsHere) {
+        if (l.offerWait % 600 == 0) {
+            RT_LOGF("race-link", "race %u: the other game isn't ready yet%c", l.plans, 10);
+        }
+        return false;
+    }
+    LinkOffer mine, other;
+    std::memcpy(&mine, l.offer.data(), sizeof(mine));
+    std::memcpy(&other, l.theirs0.data(), sizeof(other));
+    other.game.back() = 0;
+    if (other.game != mine.game) {
+        l.refused = true;
+        RT_LOGF("race-link", "NO RACE: the games aren't the same. Here: %s. There: %s%c", mine.game.data(), other.game.data(), 10);
+        return false;
+    }
+    const LinkOffer& first = l.side == 0 ? mine : other;
+    s_agreed = {true, first.seed1, first.seed2, first.count};
+    theirs = other.offer;
+    for (RaceLinkSeat& seat : theirs.seats) {
+        seat.name.back() = 0;
+    }
+    l.theirsHere = false;
+    l.offerWait = 0;
+    ++l.plans;
+    RT_LOGF("race-link", "race %u: agreed (seeds %08X %08X, counter %u)%c", l.plans - 1, s_agreed.seed1, s_agreed.seed2, s_agreed.count, 10);
+    return true;
+}
+void RaceLinkKeepOffering() {
+    RaceLink& l = Link();
+    if (l.offering) { // (until the other game is in the race too: LinkRead)
+        LinkPost(l, l.offer);
+        LinkPump(l);
+    }
+}
+void RaceLinkSeatsHere(uint32_t seats) { s_seatsHere = seats; }
+// The pad read, before the game sees it: the other game's players have a controller here too, which nobody touches (their
+// presses come over the line).
+void RaceLinkPads(PADStatus* statuses) {
+    for (uint32_t i = 0; i < mkw::kRacerCount; ++i) {
+        if ((s_seatsHere >> i & 1u) == 0) {
+            statuses[i] = {};
+            statuses[i].err = PAD_ERR_NONE;
+        }
+    }
+}
 
 // The race recorder (race_recorder.cpp) only reads in these three.
 // USA 0x8054EAB4, called by RaceScene::OnCalc only: one step of the race (not while paused), before anything in it runs.

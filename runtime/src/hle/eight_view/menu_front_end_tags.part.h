@@ -93,7 +93,7 @@ void TagsStartPicks() {
 void TagsKeepPicks() {
     if (TagsFile().empty()) return;
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-        if ((g_fe.joined >> p & 1u) == 0) continue;
+        if ((g_fe.joined >> p & 1u) == 0 || LinkedSeatElsewhere(p)) continue; // (another PC's players: not this one's names)
         front_end_profiles::SetLast(PadKey(p), g_tags[p].name);
         if (!g_tags[p].name.empty()) {
             // (Racing as someone else, the Mii they were last seen on; none this time: the one their name has.)

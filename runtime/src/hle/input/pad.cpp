@@ -274,6 +274,7 @@ extern "C" bool PAD_HLE_TestPadsUnplug() {
 }
 
 void RaceTestDrive(PADStatus* statuses); // race_test_drive.cpp
+void RaceLinkPads(PADStatus* statuses);  // race_determinism.cpp
 extern "C" bool PAD_HLE_TestPadsActive() { return EnvSwitches::Get("MKW_TEST_PADS") != nullptr; }
 
 // Solo testing (F10 "8 players" > "Solo testing", Config.toml [eight_player] solo_testing; MKW_SOLO_TESTING
@@ -504,6 +505,7 @@ extern "C" uint32_t PAD__Read_HLE(uint32_t statusPtr)
         }
     }
     RaceTestDrive(statuses); // MKW_TEST_DRIVE
+    RaceLinkPads(statuses); // two linked games: the other one's players
     SimpleControls::ApplyTestInput(statuses); // test switches MKW_TEST_STICK / MKW_TEST_TRIGGER (simple_controls.cpp)
     PAD_HLE_TriggerFeel(statuses); // L / R press at the click, as on a GameCube pad (trigger_feel.cpp)
     SimpleControls::Apply(statuses); // players on Simple controls, in a race (simple_controls.cpp)

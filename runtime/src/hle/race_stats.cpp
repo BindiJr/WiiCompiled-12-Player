@@ -67,6 +67,7 @@ std::string ResultsExportModeName(uint32_t scenario);
 std::string ResultsExportSetId(uint32_t& race); // the set's id and this race's number in it, or empty
 uint32_t ResultsExportPlayerNumber(uint32_t scenario, uint32_t racer);
 namespace front_end {
+bool SeatElsewhere(uint32_t port); // menu_front_end.part.h: that player is another linked game's (doc 130)
 std::string TagOf(uint32_t port); // menu_front_end.part.h: player `port`'s name tag, or empty
 bool SuddenDeath(); // the race that settles a night level on cups (doc 115)
 }
@@ -733,7 +734,8 @@ void Finish(uint32_t scenarioAddress) {
             }
         }
         x.tag = x.player != 0 ? front_end::TagOf(x.player - 1) : std::string();
-        x.tagId = x.tag.empty() ? std::string() : front_end_profiles::IdOf(x.tag);
+        // (Another game's Alex isn't ours: their race goes to no name here.)
+        x.tagId = x.tag.empty() || front_end::SeatElsewhere(x.player - 1) ? std::string() : front_end_profiles::IdOf(x.tag);
         x.vr = x.player != 0 ? vr::LastVr(x.player - 1) : -1;
         x.vrChange = x.player != 0 ? vr::LastChange(x.player - 1) : 0;
         s->players += x.player != 0;
@@ -782,7 +784,9 @@ uint32_t RaceStatsHash() { // the counts and the last events
     const auto add = [&h](const void* p, size_t n) {
         for (const auto* b = static_cast<const uint8_t*>(p); n-- != 0; ++b) h = (h ^ *b) * 16777619u;
     };
-    add(&race_stats::g, sizeof(race_stats::g));
+    race_stats::State counts = race_stats::g;
+    counts.touchObj.fill(0); // (where an item is in memory: another place in another game)
+    add(&counts, sizeof(counts));
     const uint32_t count = race_stats::g.count, from = count > 64 ? count - 64 : 0;
     add(race_stats::g_events + from, (count - from) * sizeof(race_stats::Event));
     return h;

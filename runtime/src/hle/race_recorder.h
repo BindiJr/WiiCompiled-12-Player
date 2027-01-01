@@ -32,6 +32,9 @@ struct Recording {
 };
 std::shared_ptr<Recording> Take();
 
+// The build, its race version, the game's region and the mods: two games with the same text run the same races.
+std::string GameName();
+
 // `details` are the header's fields about the race, as JSON members. Any error leaves no file.
 void WriteFile(const Recording& recording, const std::filesystem::path& file, const std::string& details);
 

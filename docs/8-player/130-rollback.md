@@ -15,7 +15,8 @@ again before the next picture. Sections 2 to 6 are about that part; section 8 jo
 | Two different PCs get the same race | **never tested** |
 | Sending inputs, waiting, guessing, going back | **yes, between two games on one PC** (section 8) |
 | Each game shows only its own players | **yes**, 12 players, six a side (section 8) |
-| Connecting over the internet, agreeing on the race, someone leaving | not started |
+| The games agree on the race themselves | **yes**, six players a side, one race at a time (section 8) |
+| Connecting over the internet, someone leaving | not started |
 
 ## 2. How the test works
 
@@ -239,11 +240,52 @@ changes the shape every second to meet it.
 screens saves hasn't been timed.
 One side pausing or quitting leaves the other waiting. Nobody has played or listened.
 
+### The games agree on the race
+
+`agree=1` (`Test-Link.ps1 -Agree`). Each game has its own six people in its own menus. When they are ready to race, the game
+sends an offer and waits for the other's; then both set up the same race and start (`menu_front_end_link.part.h`,
+`race_link_plan.h`).
+
+- **Game 1 decides** the mode, class, CPUs, items, course, twist and number of races, and the seeds.
+- **Each game decides** its own players' characters, vehicles, drifts, teams and names.
+- **Seats.** Game 1's people race from seats 1-6 and game 2's from 7-12, in both games. Game 2's people take their
+  controllers along with the same seat trade the Join page uses. Back on the page everyone has their old seat again.
+- **The other game's controllers** count as connected, so nobody is asked to reconnect one and no CPU takes over.
+- **Games that differ don't race.** The build, race version, region and mod names must be the same. It is only said in
+  the log so far.
+- **Lost offers** are sent again every frame until the other game is in the race.
+- **Names.** The other game's names show over the karts and aren't saved here. Each game rates its own six only: with an
+  Alex on both sides, each used to give its own Alex the other's race as well.
+
+In the test game 2 has another mode, course, class, CPUs, items and twist, other people with other karts, and no seeds from
+the test.
+
+| 12 players, six in each game's menus, Dec 31 | Steps compared | Result |
+| --- | --- | --- |
+| Luigi Circuit, **countdown to finish**, then back to each game's own page | 12,384 | the same |
+| Coin Runners, Miis picked in both games | 3,214 | the same |
+| Luigi Circuit, **countdown to finish**, Miis picked in both games | 13,085 | the same |
+| Luigi Circuit, **countdown to finish**, each game rates its own six | 12,279 | the same |
+| Game 2 has a mod game 1 hasn't (`-Differ`) | - | neither starts |
+
+**The games parted at the finish**, in three of the first four whole races. Everyone past the line is driven by the CPU, whose controls
+lie in the system memory that stays in the present. When a finish was guessed and then taken back, they kept their "gas on",
+and the real finish began with it. They go back with the race now (`PresentRanges`). The races before had the same fault and
+happened not to show it. In the next whole race it came up seven times and both games stayed the same.
+
+**A false alarm:** the statistics' checksum held the address of the last item that touched each racer. Miis picked in one
+game move things in memory, so it differed with everything else the same. It leaves the address out now.
+
+**Left out so far.** A Mii races as its weight class's stand-in (Baby Mario, Mario or Wario), in both games: its face would have to
+be sent too. One race at a time: the other game's players are gone on the page after it, so cup points between races and the second race's starting
+order don't count them. The two games' pages don't show that they are waiting, or why they won't race. Teams are evened out
+to six a side. Course and kart files aren't compared, only the mods' names.
+
 ## 9. Next, in this order
 
 1. **Two PCs.** The same test between this PC and Mark (away until about January). If two PCs don't agree, nothing after
    this works. The Mac (doc 126) would be a harder second case: another processor.
 2. **Play it and listen**: one person on each side, with rollbacks happening.
-3. Agreeing on the race before it starts: settings, seeds, twist, who drives what; the same build on both.
+3. A whole cup between two games: the other game's players stay for the standings, and the pages say what they wait for.
 4. Someone leaving or going quiet, no pausing (section 7).
 5. A real connection between two homes, more than two games, and other numbers of players.

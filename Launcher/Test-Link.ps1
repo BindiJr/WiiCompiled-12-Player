@@ -6,10 +6,12 @@
 # drivers about 13,000 steps, two and a half minutes that way. -Own: each game shows its own six players only; -Pictures
 # '600,1200' saves what each shows at those race steps (pics0, pics1). -Shape1 960x720 gives game 2's window another shape as
 # the race begins: what its screens show must not change the race (Coin Runners moves coins nobody sees).
-# Two shapes (960x720,1280x720) change it every second for a while.
+# Two shapes (960x720,1280x720) change it every second for a while. -Agree: each game has its own six players and other rules
+# and names in its menus, and no seeds from here: they agree on the race themselves (game 1's rules are the ones the race must
+# have), and after a whole race each is back on its own page with its own six. -Differ: game 2 has a mod game 1 hasn't: no race.
 param([Parameter(Mandatory = $true)][string]$ExeDir, [int]$Delay = 3, [int]$Guess = 7, [int]$Lag = 0, [int]$Jitter = 0, [int]$Loss = 0,
     [string]$Course = '08', [int]$Players = 12, [int]$Ticks = 999999, [int]$Mode = 0, [int]$Fast = 0, [int]$RunTimeout = 240, [int]$Port = 47110,
-    [string]$OutDir = (Join-Path $env:TEMP 'mkw-link'), [int]$Side = -1, [string]$Set = '', [string]$Shape1 = '', [switch]$Own, [string]$Pictures = '')
+    [string]$OutDir = (Join-Path $env:TEMP 'mkw-link'), [int]$Side = -1, [string]$Set = '', [string]$Shape1 = '', [switch]$Own, [switch]$Agree, [switch]$Differ, [string]$Pictures = '')
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 if ($Side -lt 0) {
@@ -26,6 +28,32 @@ if ($Side -lt 0) {
         Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern '\[race-link\]|whole rollback between|NOT KEPT|GIVEN TWICE|TOOK MEMORY' -ErrorAction SilentlyContinue |
             ForEach-Object Line | Where-Object { $_ -match 'DIFFERENT RACES|the start is|CANNOT|NOT KEPT|GIVEN|TOOK|waiting for' } | Select-Object -First 6 | ForEach-Object { "side ${s}: $_" }
         Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'settled;|whole rollback between' -ErrorAction SilentlyContinue | ForEach-Object Line | Select-Object -Last 2 | ForEach-Object { "side ${s}: $_" }
+    }
+    if ($Differ) {
+        $ok = $true
+        foreach ($s in 0, 1) {
+            $log = Join-Path $OutDir "side$s.log"
+            $no = @(Select-String -LiteralPath $log -SimpleMatch 'NO RACE' -ErrorAction SilentlyContinue)
+            $started = @(Select-String -LiteralPath $log -SimpleMatch 'front end: start:' -ErrorAction SilentlyContinue)
+            "side ${s}: $($no | Select-Object -First 1 | ForEach-Object Line)"
+            if ($no.Count -ne 1 -or $started.Count -ne 0) { $ok = $false }
+        }
+        if ($ok) { Write-Host 'RESULT: both games say they differ, and neither starts' -ForegroundColor Green; return }
+        Write-Host 'RESULT: games that differ were not refused' -ForegroundColor Red; exit 1
+    }
+    if ($Agree) { # what each raced with: the same 12 racers and names, in the same seats, and two different halves
+        $raced = foreach ($s in 0, 1) { (Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'front end: race racers: (.*)' | Select-Object -First 1).Matches.Groups[1].Value }
+        $half = @($raced[0] -split ' ')
+        "racers (character/vehicle): $($raced[0])"
+        if ($raced[0] -cne $raced[1] -or ($half[0..5] -join ' ') -eq ($half[6..11] -join ' ')) { Write-Host "RESULT: the games' racers differ, or game 2's are game 1's: $($raced[1])" -ForegroundColor Red; exit 1 }
+        foreach ($s in 0, 1) { # (both games have an Alex: each rates its own six only)
+            $file = Join-Path $OutDir "side$s.stats.jsonl"
+            if (-not (Test-Path -LiteralPath $file)) { continue } # (not a whole race)
+            $rated = @(Get-Content -LiteralPath $file | ForEach-Object { $r = $_ | ConvertFrom-Json; if ($null -ne $r.vr) { $r.racer } } | Sort-Object)
+            if (($rated -join ' ') -ne ((1..6 | ForEach-Object { $_ + 6 * $s }) -join ' ')) { Write-Host "RESULT: game $($s + 1) rated racers $rated" -ForegroundColor Red; exit 1 }
+            "side ${s}: rated racers $rated"
+        }
+        foreach ($s in 0, 1) { Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'linked games:' | ForEach-Object { "side ${s}: $($_.Line)" } }
     }
     $x = @([IO.File]::ReadAllLines((Join-Path $OutDir 'side0.trace'))); $y = @([IO.File]::ReadAllLines((Join-Path $OutDir 'side1.trace')))
     $n = [Math]::Min($x.Count, $y.Count)
@@ -55,6 +83,22 @@ $vars = @{
     MKW_TEST_DRIVE = "$(7 + 14 * $Side),$Players" # other drivers on each side: what the other game's racers do can only come over the line
     MKW_ROLLBACK_LINK = "side=$Side,port=$($Port + $Side),peer=$($Port + 1 - $Side),delay=$Delay,guess=$Guess,lag=$Lag,jitter=$Jitter,loss=$Loss,own=$([int][bool]$Own),trace=$trace"
 }
+if ($Agree) {
+    foreach ($k in 'MKW_RACE_DETERMINISTIC', 'MKW_RACE_SEEDS', 'MKW_CUP_TWIST') { $vars.Remove($k) }
+    $vars['MKW_FRONT_END_PLAYERS'] = '6'
+    $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace ',trace=', ',agree=1,trace='
+    $vars['MKW_TEST_FRONT_END_TWIST'] = "$(2 + $Side)"
+    $vars['MKW_TEST_FRONT_END_VS_RULES'] = @('11', '22')[$Side]; $vars['MKW_TEST_FRONT_END_BATTLE_RULES'] = @('11', '22')[$Side]
+    $names = @(@('Alex', 'Morgan', 'Jordan', 'Riley', 'Bailey', 'DJ Max'), @('Taylor', 'Sam', 'Casey', 'Quinn', 'Alex', 'Toni'))[$Side]
+    $tags = Join-Path $OutDir "tags$Side.txt"; $k = 0; $text = "tags`t1`n"
+    foreach ($n in $names) { ++$k; $text += "tag`t$n`t-1`t0`t1`t-1`npad`tplayer $k`t$n`n" }
+    [IO.File]::WriteAllText($tags, $text); $vars['MKW_TEST_FRONT_END_TAGS'] = $tags
+    if ($Differ -and $Side -eq 1) {
+        $mods = Join-Path $OutDir 'mods'; New-Item -ItemType Directory -Force (Join-Path $mods 'another-mod') | Out-Null
+        $vars['MKW_MODS_DIR'] = $mods
+    }
+    if ($Side -eq 1) { $vars['MKW_FRONT_END_COURSE'] = '1'; $vars['MKW_TEST_FRONT_END_MODE'] = '0' }
+}
 if ($Pictures) { $vars['MKW_CAPTURE_STEPS'] = $Pictures; $vars['MKW_CAPTURE_DIR'] = (New-Item -ItemType Directory -Force (Join-Path $OutDir "pics$Side")).FullName }
 if ($Fast -gt 1) { $vars['MKW_TEST_FAST'] = "$Fast" }
 foreach ($pair in @($Set -split ';' | Where-Object { $_ })) { $at = $pair.IndexOf('='); $vars[$pair.Substring(0, $at)] = $pair.Substring($at + 1) }
@@ -67,6 +111,11 @@ try {
     while (((Get-Date) - $began).TotalSeconds -lt $RunTimeout) {
         if ($proc.HasExited) { $why = "the game ended by itself (exit code $($proc.ExitCode))"; break }
         Start-Sleep -Seconds 1
+        if ($Differ) {
+            $live = Get-ChildItem -LiteralPath (Join-Path $dir 'UserData\Logs') -Recurse -Filter 'console.log' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($live -and (Select-String -LiteralPath $live.FullName -SimpleMatch 'NO RACE' -Quiet)) { $why = ''; Start-Sleep -Seconds 8; break }
+            continue
+        }
         $tail = @(Get-Content -LiteralPath $trace -Tail 2 -ErrorAction SilentlyContinue)
         if ($tail.Count -lt 2) { continue }
         if ($Shape1 -and $Side -eq 1) {
@@ -89,6 +138,13 @@ try {
             $why = ''
             for ($i = 0; $i -lt 25 -and -not (Get-ChildItem (Join-Path $dir 'UserData\Stats\races') -Recurse -Filter *.jsonl -ErrorAction SilentlyContinue); ++$i) { Start-Sleep -Seconds 1 }
             Start-Sleep -Seconds 4
+            if ($Agree) { # back on its page
+                $live = Get-ChildItem -LiteralPath (Join-Path $dir 'UserData\Logs') -Recurse -Filter 'console.log' | Select-Object -First 1
+                $back = $false
+                for ($i = 0; $i -lt 60 -and -not $back -and -not $proc.HasExited; ++$i) { Start-Sleep -Seconds 1; $back = Select-String -LiteralPath $live.FullName -SimpleMatch 'our page (visit 2)' -Quiet }
+                Start-Sleep -Seconds 3
+                if ($proc.HasExited) { $why = "the game ended by itself after the race (exit code $($proc.ExitCode))" } elseif (-not $back) { $why = 'timed out on the way back to its page' }
+            }
             break
         }
         if ($tail[0] -match '^(\d+) ' -and [int]$Matches[1] -ge $Ticks) { $why = ''; Start-Sleep -Seconds 2; break }

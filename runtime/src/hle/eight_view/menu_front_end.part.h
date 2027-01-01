@@ -707,6 +707,7 @@ void ToTvs();
 bool TeamsMode() { return g_fe.mode != 0; } // Team VS and the battles: the Teams page after the picks
 void TagsStartPicks(); // menu_front_end_tags.part.h, as the two below
 void TagsKeepPicks();
+bool LinkedSeatElsewhere(uint32_t port); // menu_front_end_link.part.h
 void SwapTags(uint32_t a, uint32_t b);
 void SwapCupIds(uint32_t a, uint32_t b);
 bool SuddenOn(); // (menu_front_end_cups.part.h) // menu_front_end_cups.part.h, as the two below
@@ -1041,6 +1042,9 @@ void EnterTestChars() {
         g_fe.stage[p] = kMix[p % 4];
         g_fe.slot[p] = p % 12;
         g_fe.drift[p] = p % 3 == 1 ? 0u : 1u; // a mix of Modern and Classic
+        if (RaceLinkAgrees() && RaceLinkSide() == 1) { // (Test-Link -Agree: nothing like game 1's)
+            g_fe.card[p] = (p * 3 + 10) % 24, g_fe.slot[p] = (p * 5 + 7) % 12, g_fe.drift[p] = 1 - g_fe.drift[p];
+        }
     }
     // MKW_TEST_FRONT_END_CHAR_PILE=<card>[:<players>]: players 1-N (all by default) on that card (doc 109: who is on a
     // card, for a picture), still at their mix of stages: some choosing on it, some having picked it.
@@ -1802,6 +1806,7 @@ bool LobbyPress(uint32_t port, uint16_t now);
 #include "menu_front_end_early.part.h"
 #include "menu_front_end_players.part.h"
 uint32_t CupTwist() { return g_cup.twist; }
+#include "menu_front_end_link.part.h"
 // A player leaves on Join. False: not yet (HopJoinQuiet).
 bool LobbyLeave(uint32_t port) {
     if ((g_fe.joined >> port & 1u) == 0 || HopJoinQuiet()) return false;
@@ -2755,6 +2760,7 @@ void Step(CpuContext* ctx, uint32_t section); // title_hand_off.cpp
 // The pad read (menu_texts.part.h EightViewRouteRead, last): our page's input, taken from the game's pages.
 void EightViewFrontEndRead(PADStatus* statuses) {
     LogSectionTimes(CurrentSection());
+    RaceLinkKeepOffering(); // (two linked games)
     music_log::Step(CurrentSection(), MusicLogMenus());
     if (!FrontEndOn()) {
         return;
@@ -2808,6 +2814,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
             g_fe.fromPicks = false;
             if (g_fe.racing) BackFromRace(g_fe.backReason == 1);
             else if (g_early.ceremony) EarlyOver(false);
+            LinkSeatsBack(); // (two linked games: the other one's players)
             g_fe.racing = false;
             g_fe.backReason = 0;
         }
@@ -3048,7 +3055,7 @@ void EightViewFrontEndRead(PADStatus* statuses) {
         }
         (void)press;
         if (g_early.wanted) EarlyCeremony(ctx);
-        if (g_fe.startWanted && !waiting) {
+        if (g_fe.startWanted && !waiting && LinkReady()) {
             g_fe.startWanted = false;
             if (ctx != nullptr) {
                 StartRace(ctx);
@@ -3352,6 +3359,7 @@ uint32_t CardOfCharacter(uint32_t character) {
 }
 bool OneTeamOnly() { return OneTeam(); }
 // The name tags (menu_front_end_tags.part.h).
+bool SeatElsewhere(uint32_t port) { return LinkedSeatElsewhere(port); }
 std::string TagOf(uint32_t port) { return port < PAD_MAX_CONTROLLERS && (g_fe.joined >> port & 1u) != 0 ? g_tags[port].name : std::string(); }
 std::string TagBoxText(uint32_t port) {
     if (port >= PAD_MAX_CONTROLLERS) return {};

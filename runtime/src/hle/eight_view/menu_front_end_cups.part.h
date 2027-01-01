@@ -50,7 +50,7 @@ void SwapCupIds(uint32_t a, uint32_t b) { std::swap(g_cup.id[a], g_cup.id[b]); }
 void SeatCupPlayers() {
     const std::lock_guard<std::mutex> lock(g_nightMutex);
     for (uint32_t p = 0; p < PAD_MAX_CONTROLLERS; ++p) {
-        g_cup.id[p] = (g_fe.joined >> p & 1u) != 0 ? g_night.Enter(g_cup.id[p], g_tags[p].name, p, g_fe.card[p]) : 0u;
+        g_cup.id[p] = (g_fe.joined >> p & 1u) != 0 ? g_night.Enter(g_cup.id[p], LinkedSeatElsewhere(p) ? std::string() : g_tags[p].name, p, g_fe.card[p]) : 0u;
     }
 }
 
