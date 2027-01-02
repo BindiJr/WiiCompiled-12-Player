@@ -792,6 +792,29 @@ uint32_t RaceStatsHash() { // the counts and the last events
     return h;
 }
 
+// A test's trace (race_link.part.h, deep=1): every part of the counts by its checksum, and the events from number `from` on.
+uint32_t RaceStatsCount() { return race_stats::g.count; }
+std::string RaceStatsText(uint32_t from) {
+    std::string out;
+    char text[96];
+    const auto add = [&](const char* name, const void* p, size_t n) {
+        uint32_t h = 2166136261u;
+        for (const auto* b = static_cast<const uint8_t*>(p); n-- != 0; ++b) h = (h ^ *b) * 16777619u;
+        std::snprintf(text, sizeof(text), " %s=%08X", name, h);
+        out += text;
+    };
+    const auto& s = race_stats::g;
+    add("totals", &s.t, sizeof(s.t)), add("lostItem", &s.lostItemStep, sizeof(s.lostItemStep)), add("touchStep", &s.touchStep, sizeof(s.touchStep));
+    add("touchOwner", &s.touchOwner, sizeof(s.touchOwner)), add("touchItem", &s.touchItem, sizeof(s.touchItem)), add("damage", &s.damageStep, sizeof(s.damageStep));
+    add("trick", &s.trickStep, sizeof(s.trickStep)), add("edges", &s.edges0, sizeof(s.edges0) + sizeof(s.edges1));
+    for (uint32_t i = from; i < s.count; ++i) {
+        const race_stats::Event& e = race_stats::g_events[i];
+        std::snprintf(text, sizeof(text), " event=%u:%u:%u:%u:%u:%u:%u:%u:%X", e.step, e.kind, e.racer, e.other, e.item, e.place, e.otherPlace, e.value, e.extra);
+        out += text;
+    }
+    return out;
+}
+
 bool RaceStatsOn() { return race_stats::Mode() != 0; }
 void RaceStatsOnPointsUpdated(uint32_t scenario) { // results_export.cpp's UpdatePoints hook
     if (race_stats::Mode() != 0) race_stats::Finish(scenario);
@@ -943,7 +966,7 @@ void Battle(CpuContext* ctx, uint8_t kind, const char* what) {
     if (!confirmed && Mode() != 2) return;
     const uint32_t a = ctx->gpr[4] < g.racers ? ctx->gpr[4] : 0xFF, b = ctx->gpr[5] < g.racers ? ctx->gpr[5] : 0xFF;
     if (kind == kBattleFall) Add(kind, a, 0xFF, 0, 0, ctx->gpr[5] & ~kByTiming); // r4 the racer? r5 a pointer
-    else Add(kind, b, a, 0, ctx->gpr[6] & 0xFFFF, confirmed ? 0 : ctx->gpr[7] & ~kByTiming);
+    else Add(kind, b, a, 0, confirmed ? 0 : ctx->gpr[6] & 0xFFFF, confirmed ? 0 : ctx->gpr[7] & ~kByTiming); // (an item hit's r6 is what was left in it)
 }
 } // namespace race_stats
 extern "C" void GMDataBalloonBattle_OnItemCollision_80538770(CpuContext* ctx) {

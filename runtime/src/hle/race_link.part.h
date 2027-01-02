@@ -1,7 +1,7 @@
 // Two games playing one race (docs/8-player/130-rollback.md section 8), part of race_determinism.cpp. Off unless
 // MKW_ROLLBACK_LINK is set: side=<0|1>,port=<ours>,peer=<theirs>[,own=1][,delay=<steps>][,guess=<steps>][,lag=<ms>]
 // (delay=auto: delay and guess by the connection as measured, in the race too, race_link_line.h; later=<step>:<ms>: our messages take
-// so long for 15 seconds from that step on; ease=0: no easing of the others' karts; ease=test: they are drawn above the ground)
+// so long for 15 seconds from that step on; deep=1: the trace also has what the first 4 cameras see and the statistics; ease=0: no easing of the others' karts; ease=test: they are drawn above the ground)
 // [,host=<the other PC's address; none: on this PC; any: this game waits to be called, peer= isn't needed>][,jitter=<ms>][,loss=<percent>][,slow=0][,agree=1][,back=1]
 // [,part=<step>][,bend=1][,drop=1][,trace=<file>]. drop: two of this game's people leave before the first race. part: from that step on this game's race is another one (the test of LinkPart);
 // bend: this game's camera angles are off by the last bit, as another processor's could be. agree=1: each game has its own
@@ -139,6 +139,7 @@ struct RaceLink {
     std::vector<int64_t> wholeUs;
     std::vector<float> jumps, turns;       // LinkJumps
     std::array<race_link_ease::Ease, mkw::kRacerCount> ease{};
+    bool deep = false;                     // deep=1: the trace has the cameras, the coin groups and the statistics too
     bool smooth = true, easeTest = false;  // ease=0: karts jump as they are put right; ease=test: they are drawn 150 above the ground
     std::array<uint32_t, 3> seen{};        // jumps of more than 10, 30 and 100 that nothing eased
 
@@ -165,6 +166,7 @@ RaceLink& Link() {
         l->guess = std::min(number("guess=", 7), 30u);
         l->lag = number("lag=", 0);
         l->smooth = number("ease=", 1) != 0 || std::strstr(text, "ease=test") != nullptr;
+        l->deep = number("deep=", 0) != 0;
         l->easeTest = std::strstr(text, "ease=test") != nullptr;
         l->laterAt = number("later=", 0);
         if (const char* at = std::strstr(text, "later="); at != nullptr && (at = std::strchr(at, ':')) != nullptr) {
@@ -730,6 +732,8 @@ void LinkParted(RaceLink& l) {
 
 // Which coin groups the first 4 screens show, as the coin manager's update in this step read it (it decides which may move).
 uint32_t g_coinsInView = 0;
+std::array<uint32_t, race_file::kCoinGroups> g_coinsHidden{}; // the same for each group
+std::string g_coinsDeep; // deep=1: the coin manager's own memory, in checksums
 
 template <typename Step>
 void LinkStep(CpuContext* ctx, Step&& step) {
@@ -760,6 +764,20 @@ void LinkStep(CpuContext* ctx, Step&& step) {
         });
         *ctx = before;
         g_coinsInView = 0;
+        std::string deep;
+        const uint32_t events = RaceStatsCount();
+        if (l.deep && l.trace != nullptr) {
+            const uint32_t clips = Memory::Read32(0x809BE738u), frustums = mkw::IsGuestPointer(clips) ? Memory::Read32(clips + 0x1C) : 0;
+            for (uint32_t c = 0; c < 4 && mkw::IsGuestPointer(frustums); ++c) { // (96 bytes a screen, the eye first)
+                uint32_t h = 2166136261u;
+                for (uint32_t w = 0; w < 24; ++w) h = (h ^ Memory::Read32(frustums + c * 96 + w * 4)) * 16777619u;
+                char text[96];
+                std::snprintf(text, sizeof(text), " cam%u=%08X:%.3f:%.3f:%.3f", c + 1, h, Memory::ReadFloat32(frustums + c * 96), Memory::ReadFloat32(frustums + c * 96 + 4), Memory::ReadFloat32(frustums + c * 96 + 8));
+                deep += text;
+            }
+            g_coinsHidden.fill(0);
+            g_coinsDeep.clear();
+        }
         RunRollbackStep(s, rerun, step);
         if (l.partAt != 0 && s == l.partAt) { // (the test)
             if (const uint32_t random = Memory::Read32(raceinfo.Address() + 4); mkw::IsGuestPointer(random)) {
@@ -788,6 +806,11 @@ void LinkStep(CpuContext* ctx, Step&& step) {
                               static_cast<unsigned>(raceinfo.Player(i).Position().Get()), Memory::Read32(items.Address() + 36),
                               Memory::Read32(items.Address() + 40), Memory::Read32(items.Address() + 44));
                 line += text;
+            }
+            if (l.deep) {
+                line += deep + " coins=";
+                for (const uint32_t h : g_coinsHidden) line += "0123456789ABCDEF"[(h >> 24 & 1) << 3 | (h >> 16 & 1) << 2 | (h >> 8 & 1) << 1 | (h & 1)];
+                line += g_coinsDeep + RaceStatsText(events);
             }
         }
     };

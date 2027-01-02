@@ -228,6 +228,13 @@ extern "C" void ClipInfoMgr_Update_80787774(CpuContext* ctx) {
     if (EightViewLinkStands()) {
         return; // as the last step left it
     }
+    // In which of a course's view areas an object is the game looks up for an eighth of the objects a frame, in turn by a frame
+    // counter of its own, which isn't the same in two linked games and doesn't go back with the race: a coin group beside an area's
+    // edge could be hidden some frames apart, and that decides which coins may move. Linked games count with the race's clock.
+    std::optional<mkw::ScopedGuestWrite<uint32_t>> areaTurn; // USA 0x809BF0C4
+    if (const mkw::Raceinfo raceinfo = mkw::Raceinfo::Get(); EightViewLinkOn() && raceinfo) {
+        areaTurn.emplace(mkw::GuestRef<uint32_t>(0x809BF0C4u), raceinfo.FrameCounter().Get() & 7u);
+    }
     LogCullingFrustums(ctx->gpr[3]);
     g_spectatorClipValid = false;
     g_viewOutsideValid = false;

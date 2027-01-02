@@ -1342,12 +1342,56 @@ extern "C" void CoinMgr_Update_80881994(CpuContext* ctx) {
             if (const uint32_t model = ctx->gpr[3]; mkw::IsGuestPointer(model)) {
                 const uint32_t hidden = Memory::Read32(model + 32) & kHidden;
                 g_coinsInView = g_coinsInView * 31u + hidden;
+                g_coinsHidden[i] = hidden;
+                if (Link().on && Link().deep) { // what the culling goes by: the place, size, reach, area and all flags
+                    char text[128];
+                    const uint32_t pos = Memory::Read32(model);
+                    const auto at = [&](uint32_t k) { return mkw::IsGuestPointer(pos) ? Memory::Read32(pos + k) : 0u; };
+                    std::snprintf(text, sizeof(text), " g%u=%08X:%08X:%08X:%08X:%08X:%08X:%08X", i, at(0), at(4), at(8), Memory::Read32(model + 4), Memory::Read32(model + 8), Memory::Read32(model + 28), Memory::Read32(model + 32));
+                    g_coinsDeep += text;
+                }
                 if (race_recorder::Watching()) {
                     race_recorder::CoinGroup(i, hidden == kHidden);
                 }
             }
         }
         *ctx = saved;
+        if (Link().on && Link().deep) { // the manager itself, 64 bytes a checksum, pointers left out
+            for (uint32_t i = 0; i < groups; ++i) { // a group's own words (its object left out)
+                char text[96];
+                const uint32_t e = mgr + i * 28u;
+                std::snprintf(text, sizeof(text), " e%u=%08X:%08X:%08X:%08X:%08X:%08X", i, Memory::Read32(e), Memory::Read32(e + 4), Memory::Read32(e + 8), Memory::Read32(e + 16), Memory::Read32(e + 20), Memory::Read32(e + 24));
+                g_coinsDeep += text;
+                const uint32_t object = Memory::Read32(mgr + i * 28u + 12u);
+                if (!mkw::IsGuestPointer(object)) continue;
+                std::snprintf(text, sizeof(text), " o%u=%08X:%08X:%08X", i, Memory::Read32(object + 356), Memory::Read32(object + 360), Memory::Read32(object + 364)); // its state machine
+                g_coinsDeep += text;
+            }
+            for (uint32_t at = 0; at < 17280u; at += 64) {
+                uint32_t h = 2166136261u;
+                for (uint32_t k = 0; k < 64; k += 4) {
+                    const uint32_t w = Memory::Read32(mgr + at + k);
+                    h = (h ^ (mkw::IsGuestPointer(w) ? 1u : w)) * 16777619u;
+                }
+                char text[32];
+                std::snprintf(text, sizeof(text), " c%u=%04X", at, (h >> 16 ^ h) & 0xFFFFu);
+                g_coinsDeep += text;
+            }
+        }
+    }
+    // Which group moves, and where to, is drawn from the race's second generator (Raceinfo +8), the one for looks: effects and
+    // the HUD draw from it too, between the steps as well, so two linked games are never at the same number for long (and a
+    // step run again isn't either). For this call it stands at a number made of the race's own generator and clock.
+    const mkw::Raceinfo raceinfo = mkw::Raceinfo::Get();
+    const uint32_t fair = raceinfo ? Memory::Read32(raceinfo.Address() + 4) : 0, looks = raceinfo ? Memory::Read32(raceinfo.Address() + 8) : 0;
+    if (Link().on && mkw::IsGuestPointer(fair) && mkw::IsGuestPointer(looks)) {
+        uint64_t n = (static_cast<uint64_t>(Memory::Read32(fair + 8)) << 32 | Memory::Read32(fair + 12)) + raceinfo.FrameCounter().Get() * 0x9E3779B97F4A7C15ull;
+        n = (n ^ n >> 30) * 0xBF58476D1CE4E5B9ull;
+        n ^= n >> 31;
+        const mkw::ScopedGuestWrite<uint32_t> high(mkw::GuestRef<uint32_t>(looks + 8), static_cast<uint32_t>(n >> 32));
+        const mkw::ScopedGuestWrite<uint32_t> low(mkw::GuestRef<uint32_t>(looks + 12), static_cast<uint32_t>(n));
+        MKW_GUEST_NEXT(80881994)(ctx);
+        return;
     }
     MKW_GUEST_NEXT(80881994)(ctx);
 }

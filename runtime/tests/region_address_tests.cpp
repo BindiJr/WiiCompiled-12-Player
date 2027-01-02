@@ -66,6 +66,8 @@ const RawAllowed kRawAllowed[] = {
     {"menu_front_end_podium.part.h", 0x809BF780u, "USA award stand, read only when GuestRegion::Current() is NtscU"},
     {"race_rollback.part.h", 0x80596AB8u, "USA camera update; rollback is off unless GuestRegion::Current() is NtscU (RollbackDisc)"},
     {"race_rollback.part.h", 0x809BE738u, "USA ClipInfoMgr; rollback is off unless GuestRegion::Current() is NtscU (RollbackDisc)"},
+    {"race_link.part.h", 0x809BE738u, "USA ClipInfoMgr, a linked game's deep trace; linked games need the same disc as rollback (RollbackDisc)"},
+    {"detail_culling.part.h", 0x809BF0C4u, "USA view area turn, used in linked games only; they need the same disc as rollback (RollbackDisc)"},
     {"race_rollback.part.h", 0x80783344u, "USA ClipInfoMgr update; rollback is off unless GuestRegion::Current() is NtscU (RollbackDisc)"},
     {"race_rollback.part.h", 0x80280000u, "USA start of the main program's data; rollback is off unless GuestRegion::Current() is NtscU (RollbackDisc)"},
     {"race_rollback.part.h", 0x80381C48u, "USA EGG system; rollback is off unless GuestRegion::Current() is NtscU (RollbackDisc)"},

@@ -11,6 +11,8 @@ uint64_t EightViewDriverRandom();
 void EightViewSetDriverRandom(uint64_t state);
 void RaceStatsState(std::vector<uint8_t>& bytes, bool load); // race_stats.cpp
 uint32_t RaceStatsHash();
+uint32_t RaceStatsCount();
+std::string RaceStatsText(uint32_t from);
 uint32_t MkwScreenShapes(); // dynamic_aspect.cpp
 void LayOutMkwScreensAgain();
 
