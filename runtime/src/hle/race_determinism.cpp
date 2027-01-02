@@ -1193,6 +1193,18 @@ int RaceLinkRaceNotice() {
     const RaceLink& l = Link();
     return !l.on || !l.agree || !l.together ? 0 : l.alone ? (RollClock::now() - l.aloneAt < std::chrono::seconds(6) ? 2 : 0) : l.standFrames >= 60 ? 1 : 0;
 }
+uint32_t RaceLinkEased(std::array<race_link_ease::Place, 12>& shifts) {
+    const RaceLink& l = Link();
+    uint32_t racers = 0;
+    for (uint32_t i = 0; l.on && l.tracking && i < mkw::kRacerCount; ++i) {
+        if (race_link_ease::Place now; l.ease[i].On() && KartPlace(i, now)) {
+            shifts[i] = l.ease[i].Shift(now);
+            racers |= 1u << i;
+        }
+    }
+    return racers;
+}
+uint32_t RaceLinkEaseStep() { return Link().step; }
 void RaceLinkSeatsHere(uint32_t seats) { s_seatsHere = seats; }
 
 // ---- Linked from the menus --------------------------------------------------------------------------------------------------

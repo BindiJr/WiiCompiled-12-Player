@@ -1,7 +1,7 @@
 // Two games playing one race (docs/8-player/130-rollback.md section 8), part of race_determinism.cpp. Off unless
 // MKW_ROLLBACK_LINK is set: side=<0|1>,port=<ours>,peer=<theirs>[,own=1][,delay=<steps>][,guess=<steps>][,lag=<ms>]
 // (delay=auto: delay and guess by the connection as measured, in the race too, race_link_line.h; later=<step>:<ms>: our messages take
-// so long for 15 seconds from that step on)
+// so long for 15 seconds from that step on; ease=0: no easing of the others' karts; ease=test: they are drawn above the ground)
 // [,host=<the other PC's address; none: on this PC; any: this game waits to be called, peer= isn't needed>][,jitter=<ms>][,loss=<percent>][,slow=0][,agree=1][,back=1]
 // [,part=<step>][,bend=1][,drop=1][,trace=<file>]. drop: two of this game's people leave before the first race. part: from that step on this game's race is another one (the test of LinkPart);
 // bend: this game's camera angles are off by the last bit, as another processor's could be. agree=1: each game has its own
@@ -138,6 +138,9 @@ struct RaceLink {
     std::array<uint32_t, 33> depth{};
     std::vector<int64_t> wholeUs;
     std::vector<float> jumps, turns;       // LinkJumps
+    std::array<race_link_ease::Ease, mkw::kRacerCount> ease{};
+    bool smooth = true, easeTest = false;  // ease=0: karts jump as they are put right; ease=test: they are drawn 150 above the ground
+    std::array<uint32_t, 3> seen{};        // jumps of more than 10, 30 and 100 that nothing eased
 
     bool Of(uint32_t game, uint32_t racer) const { return racer < humans && (racer >= first) == (game == 1); }
     bool Ours(uint32_t racer) const { return Of(side, racer); }
@@ -161,6 +164,8 @@ RaceLink& Link() {
         l->delay = l->autoSteps ? 3u : std::min(number("delay=", 3), 30u);
         l->guess = std::min(number("guess=", 7), 30u);
         l->lag = number("lag=", 0);
+        l->smooth = number("ease=", 1) != 0 || std::strstr(text, "ease=test") != nullptr;
+        l->easeTest = std::strstr(text, "ease=test") != nullptr;
         l->laterAt = number("later=", 0);
         if (const char* at = std::strstr(text, "later="); at != nullptr && (at = std::strchr(at, ':')) != nullptr) {
             l->laterLag = static_cast<uint32_t>(std::strtoul(at + 1, nullptr, 10));
@@ -484,12 +489,14 @@ void LinkReport(const RaceLink& l) {
     };
     RT_LOGF("race-link", "going back moved their karts by (median) %s; turned them by %s degrees (%u times)%c", parts(l.jumps).c_str(), parts(l.turns).c_str(),
             static_cast<uint32_t>(l.jumps.size()), 10);
+    RT_LOGF("race-link", "jumps left on the screen: %u of more than 10, %u of more than 30, %u of more than 100%c", l.seen[0], l.seen[1], l.seen[2], 10);
 }
 
 // The other game has gone in the middle of the race: from this step on it is this game's alone, and the CPU drives the
 // others to the end. What was guessed for them stays.
 void LinkAlone(RaceLink& l, CpuContext* ctx, const char* why) {
     RT_LOGF("race-link", "race %u, step %u: %s; the CPU drives its players from here%c", l.race, l.step, why, 10);
+    l.ease = {};
     l.over = l.alone = l.apart = true;
     l.aloneAt = RollClock::now();
     l.leftRace = l.race + 1; // (it may only have been quiet: then it must go on alone too)
@@ -538,6 +545,9 @@ void LinkJumps(RaceLink& l, const KartPlaces& before, const KartPlaces& after) {
         float trace = 0;
         for (const size_t k : {0, 1, 2, 4, 5, 6, 8, 9, 10}) trace += a[k] * b[k];
         l.jumps.push_back(moved);
+        if (l.smooth) l.ease[i].Correct(a, b);
+        const float jump = l.smooth && l.ease[i].On() ? 0.0f : moved;
+        l.seen[0] += jump > 10, l.seen[1] += jump > 30, l.seen[2] += jump > 100;
         l.turns.push_back(std::acos(std::clamp((trace - 1) * 0.5f, -1.0f, 1.0f)) * 57.29578f);
     }
 }
@@ -563,6 +573,7 @@ bool LinkHolds(CpuContext* ctx) {
             l.met = l.over = l.alone = l.tracking = false;
             l.step = l.ours = l.theirs = l.theyHave = l.settled = l.theirSettled = 0;
             l.ahead = 0;
+            l.ease = {};
             l.desyncs = 0, l.compared = false, l.parts = {}, l.theirParts = {};
             l.inputs.clear(), l.used.clear(), l.hashes.clear(), l.statHashes.clear(), l.theirHashes.clear(), l.stages.clear();
             l.race += l.agree ? 0 : 1; // (else RaceLinkAgree's)
@@ -866,6 +877,10 @@ void LinkStep(CpuContext* ctx, Step&& step) {
         WriteInput(previousOf(i), previous[i]);
     });
     ++l.step;
+    for (uint32_t i = 0; i < mkw::kRacerCount; ++i) {
+        l.ease[i].Fade();
+        if (l.easeTest && l.Theirs(i)) l.ease[i].Set({0, 150, 0}, {});
+    }
     if (l.step % 600 == 0) {
         LinkReport(l);
     }

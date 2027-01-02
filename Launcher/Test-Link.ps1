@@ -23,11 +23,12 @@
 # -Call: as online (Play-Online.cmd): game 1 waits to be called, game 2 calls it, and both set delay and guessing by the
 # connection as they measure it. Needs -Agree, and real speed (no -Fast).
 # -Later '600:150': for 15 seconds from step 600 on the line is so slow (ms one way); with -Call both change their delay.
+# -Ease 0: the other game's karts jump when a guess is put right; -Ease test: they are drawn above the ground (is everything of them moved?).
 # -Sound: side0.pcm and side1.pcm, what each game would be heard as (compare-sound.py).
 param([Parameter(Mandatory = $true)][string]$ExeDir, [int]$Delay = 3, [int]$Guess = 7, [int]$Lag = 0, [int]$Jitter = 0, [int]$Loss = 0,
     [string]$Course = '08', [int]$Players = 12, [int]$Ticks = 999999, [int]$Mode = 0, [int]$Fast = 0, [int]$RunTimeout = 240, [int]$Port = 47110,
     [string]$OutDir = (Join-Path $env:TEMP 'mkw-link'), [int]$Side = -1, [string]$Set = '', [string]$Shape1 = '', [switch]$Own, [switch]$Agree, [int]$Races = 1, [switch]$Differ, [ValidateSet('', 'kill', 'close', 'freeze', 'quit', 'menu', 'vote')][string]$Leave = '', [int]$Leaver = 2, [string]$Pictures = '', [switch]$Mixed, [switch]$InOrder, [switch]$NightEnd,
-    [string]$Split = '6,6', [switch]$Drop, [string]$PeerHost = '', [switch]$Compare, [int]$Part = 0, [switch]$Bend, [switch]$OtherFiles, [switch]$Call, [switch]$Sound, [string]$Later = '')
+    [string]$Split = '6,6', [switch]$Drop, [string]$PeerHost = '', [switch]$Compare, [int]$Part = 0, [switch]$Bend, [switch]$OtherFiles, [switch]$Call, [switch]$Sound, [string]$Later = '', [string]$Ease = '')
 $ErrorActionPreference = 'Stop'
 $here = @($Split -split ',' | ForEach-Object { [int]$_ }); $first = $here[0]; if ($Drop) { $here[0] -= 2 }; $all = $here[0] + $here[1]
 if ($Agree) { $Players = [Math]::Min($first + $here[1], 12) }
@@ -153,7 +154,7 @@ $vars = @{
     MKW_TEST_DRIVE = "$(7 + 14 * $Side),$Players" # other drivers on each side: what the other game's racers do can only come over the line
     MKW_ROLLBACK_LINK = "side=$Side,port=$($Port + $Side),peer=$($Port + 1 - $Side),delay=$Delay,guess=$Guess,lag=$Lag,jitter=$Jitter,loss=$Loss,own=$([int][bool]$Own),trace=$trace"
 }
-$more = @(if ($PeerHost) { "host=$PeerHost" }; if ($Side -eq 1 -and $Part) { "part=$Part" }; if ($Side -eq 1 -and $Bend) { 'bend=1' }; if ($Side -eq 0 -and $Drop) { 'drop=1' }; if ($Later) { "later=$Later" }) -join ','
+$more = @(if ($PeerHost) { "host=$PeerHost" }; if ($Side -eq 1 -and $Part) { "part=$Part" }; if ($Side -eq 1 -and $Bend) { 'bend=1' }; if ($Side -eq 0 -and $Drop) { 'drop=1' }; if ($Later) { "later=$Later" }; if ($Ease) { "ease=$Ease" }) -join ','
 if ($Call) { $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace 'delay=\d+,guess=\d+', 'delay=auto'; if ($Side -eq 0) { $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace 'peer=\d+', 'host=anyhere' } }
 if ($more) { $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace ',trace=', ",$more,trace=" }
 if ($Agree) {

@@ -14,6 +14,9 @@ void ResetPerRaceState() {
     EightViewAudioReset();
     g_spectatorClipValid = false;
     g_clipPool = 0;
+    g_easeModels.clear();
+    g_easeStep = 0xFFFFFFFFu;
+    g_easeShadows = 0;
     g_distanceScratch = 0; // detail_culling.part.h: in the race heap
     g_spectatorClip.clear();
     g_spectatorDistance.clear();

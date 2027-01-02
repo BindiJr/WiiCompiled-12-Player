@@ -1,3 +1,4 @@
+#include "race_link_ease.h"
 #include "race_link_line.h"
 
 #include <cstdio>
@@ -65,6 +66,35 @@ int main() {
     Check(frames(1, 30) == 1 && frames(1200, 30) == 1 && pace.Now().delay == 1, "then one at a time");
     frames(600, 400);
     Check(pace.Now().delay == 5 && pace.Now().guess == 9, "far: 5 steps, guessing covers the rest");
+
+    using race_link_ease::Ease;
+    using race_link_ease::Place;
+    const auto at = [](float x, float y, float z, float turn) {
+        const float s = std::sin(turn), c = std::cos(turn);
+        return Place{c, 0, s, x, 0, 1, 0, y, -s, 0, c, z};
+    };
+    const auto near = [](const Place& a, const Place& b, float by) {
+        for (size_t i = 0; i < 12; ++i) {
+            if (std::fabs(a[i] - b[i]) > (i % 4 == 3 ? by : 0.001f)) return false;
+        }
+        return true;
+    };
+    Ease ease;
+    const Place before = at(5000, 100, -8000, 0.3f), after = at(5030, 90, -8020, 0.5f), then = at(5040, 90, -7990, 0.45f);
+    Check(!ease.On() && ease.Shown(before) == before, "nothing to ease: as it is");
+    ease.Correct(before, after);
+    Check(ease.On() && near(ease.Shown(after), before, 0.05f), "put right: it stays where it was seen");
+    ease.Fade();
+    const Place half = ease.Shown(after);
+    Check(half[3] > 5003 && half[3] < 5010, "then a fifth of the way a step");
+    ease.Correct(after, then);
+    Check(near(ease.Shown(then), half, 0.05f), "put right again on the way: no jump either");
+    for (int i = 0; i < 40; ++i) ease.Fade();
+    Check(!ease.On(), "and it gets there");
+    ease.Correct(before, at(9000, 100, -8000, 0.3f));
+    Check(!ease.On(), "put back on the course: at once");
+    ease.Correct(before, at(5000, 100, -8000, 2.5f));
+    Check(!ease.On(), "a spin: at once");
 
     const auto line = [](float there, float slowest = 0, int lose = 0) {
         Ping ping;

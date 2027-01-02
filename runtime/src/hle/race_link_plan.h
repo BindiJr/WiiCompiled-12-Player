@@ -2,6 +2,7 @@
 // sends its players and its rules; the race is game 1's rules with both games' players, game 1's on the first seats.
 #pragma once
 
+#include "race_link_ease.h"
 #include "race_link_line.h"
 
 #include <array>
@@ -92,4 +93,6 @@ bool RaceLinkRefusedCall(); // the PC called is there, with no game waiting on i
 bool RaceLinkOnHomeNetworkOf(uint32_t address); // this PC reaches it without leaving home
 float RaceLinkWay();  // how long a message takes to it, in ms; 0 not known yet
 uint32_t RaceLinkOwnAddress(); // what the other PC calls: 0 none
+uint32_t RaceLinkEased(std::array<race_link_ease::Place, 12>& shifts); // whose karts are drawn elsewhere than they are, and by how much (race_link_ease.h)
+uint32_t RaceLinkEaseStep(); // another number each step
 void RaceLinkSeatsHere(uint32_t seats); // whose controllers are here, a bit a seat, until called again with all (0xFFF)

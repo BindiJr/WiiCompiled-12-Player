@@ -25,6 +25,7 @@
 #include "music_log.h"
 #include "runtime_log.h"
 #include "two_tv_layout.h"
+#include "race_link_plan.h"
 
 #include <aurora/gfx.h>
 
@@ -221,6 +222,7 @@ private:
 #include "eight_view/detail_culling.part.h"
 #include "eight_view/model_visibility.part.h"
 #include "eight_view/stale_view.part.h"
+#include "eight_view/link_ease.part.h"
 #include "eight_view/shadows.part.h"
 #include "eight_view/screen_caps.part.h"
 #include "eight_view/coin_piles.part.h"

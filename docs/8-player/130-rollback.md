@@ -575,3 +575,38 @@ about 70% (a libp2p study) to over 90% (Tailscale's and iroh's own figures).
 Then `PrivateAddress` no longer protects the port: only an address the meeting point named may be heard, and both prove the room's secret.
 
 After 3 minutes without an answer Nintendo's pages give up (10,800 frames, `SELECTStageMgr::AfterControlUpdate`).
+
+## 11. How it feels: the delay in the race, and karts that ease over (Jan 1, 2027)
+
+**The button delay follows the line during the race** (`Pace`, `race_link_line.h`). Until now it was set as the race began and
+stayed. Up by one step after a second in which the line wants more, down by one after ten in which it wants less, and never down
+in the middle of a press. Each game changes its own: an input says which step it is for, so the other needn't know. At most 3 steps
+(50 ms) up to about 117 ms one way, as before; from there a fourth and a fifth (83 ms).
+
+**How far going back moves the others' karts** was measured (`LinkJumps`, in every linked race's log). Luigi Circuit, 11
+scripted drivers, 2% of messages lost, 2,400 steps; the kart's speed is about 80 a step:
+
+| One way | Delay | Half of the corrections under | 90% | 99%, game 1 and 2 |
+| --- | --- | --- | --- | --- |
+| 60 ms | 3 | 0.0 | 0.1 | 7.7 and 14.2 |
+| 150 ms | 3 | 0.0 | 2.1 | 28.5 and 34.1 |
+| 150 ms | 5 | 0.0 | 1.0 | 19.5 and 26.1 |
+
+So most can't be seen, and about one in a hundred is a twitch. People steer more suddenly than the scripted drivers do.
+
+**Those ease over** (`race_link_ease.h`). A kart that is put right stays where it was seen and goes over to its true place by a
+fifth of what is left each step, about ten steps in all. More than 400 (put back on the course) or 60 degrees (a spin) is shown
+at once. Drawing only: while a screen's view of the models is worked out, the matrices of that kart's models (body, wheels,
+driver, shadows) are moved and put straight back (`link_ease.part.h`), because driver animation and hands belong to the race (doc 65).
+Only the other game's karts: one's own camera follows the true place.
+
+`-Ease test` draws the other game's karts 150 above the road: body, wheels and driver go up together, the shadow stays on the road. Name tags,
+held items and effects don't move along.
+
+| With both, real speed, Jan 1 | Steps compared | Times back | Result |
+| --- | --- | --- | --- |
+| 6 and 5, 75 to 90 ms one way, 2% lost | 2,548 | 562 and 540, 2 to 5 steps | the same; every correction eased, none shown at once (the largest was 47) |
+| Coin Runners, 5 and 5, 20 ms, then 150 ms for 15 s, 2% lost | 1,928 | 138 and 75 | the same; the delay went up with the line |
+| 6 and 5, 15 ms, then 150 ms for 15 s, 1% lost (before the easing was built) | 2,550 | 252 and 251 | the same; 5 steps of delay 5 s later, back down from 26 s on |
+
+Moving the matrices took 8 us a screen. **Not tested:** how it feels to play (nobody has), real connections, real drivers' steering.
