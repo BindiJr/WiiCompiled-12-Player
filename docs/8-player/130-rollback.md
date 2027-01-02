@@ -639,4 +639,7 @@ speed, 2 steps of delay, a line with lag, jitter and 3% lost. About a minute eac
 themselves are left out: words 68 to 80 of a group just switched on hold leftovers until it is set up (looked like a parting in
 2 of 10; everything else was the same at every step).
 
+The nightly checks run one linked race and one linked battle (`LINKRACE`, `LINKBATTLE` in `Overnight-Check.ps1`) on another course and
+arena every night, so each course comes by in 32 nights.
+
 **Not tested:** two PCs; real drivers; the whole of a cup on each.
