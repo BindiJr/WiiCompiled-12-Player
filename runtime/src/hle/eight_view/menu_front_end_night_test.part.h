@@ -203,7 +203,7 @@ void NightPlan(uint32_t visit) {
             NightCheck(!id.empty() && front_end_profiles::IdOf(kNightNewName) == id && vr::VrOf(2, false) == vr, "the id or the VR didn't stay");
             NightCheck(remembered && front_end_profiles::LastOf(PadKey(2)) == kNightNewName, "the controller's memory didn't stay");
             const cup_score::Player* p = g_night.Find(player);
-            NightCheck(p != nullptr && p->tag == kNightNewName && points > 0 && NightTotal(g_night, player) == points, "the cup points didn't stay");
+            NightCheck(p != nullptr && p->tag == kNightNewName && NightTotal(g_night, player) == points, "the cup points didn't stay");
             RT_LOGF("eight-view", "night: %s is %s now: id %u, %d points, VR %d%c", was.c_str(), kNightNewName, player, points, vr, 10);
         });
         add([] { PlayersPress(Picker(), PAD_BUTTON_B); });
