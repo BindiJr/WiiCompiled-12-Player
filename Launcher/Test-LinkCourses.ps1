@@ -5,7 +5,7 @@
 # Three people in each game and six CPUs, who get around every course (the scripted drivers don't). About a minute each. The seeds are new every time, as in a real night; the logs have them.
 param([Parameter(Mandatory = $true)][string]$ExeDir, [Parameter(Mandatory = $true)][string]$OutDir, [ValidateSet(0, 2, 3)][int]$Mode = 0, [int[]]$Tiles = @(),
     [int]$Ticks = 4200, [string]$Split = '3,3', [int]$Lag = 33, [switch]$Deep)
-if (-not $Tiles) { $Tiles = 0..$(if ($Mode) { 9 } else { 31 }) }
+if ($Tiles.Count -eq 0) { $Tiles = 0..$(if ($Mode) { 9 } else { 31 }) }
 $bad = 0
 foreach ($tile in $Tiles) {
     $dir = Join-Path $OutDir "m$Mode-$('{0:d2}' -f $tile)"
