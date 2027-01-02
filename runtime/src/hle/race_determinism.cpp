@@ -26,6 +26,7 @@
 #include "music_log.h"
 #include "net/race_link_files.h"
 #include "net/race_link_socket.h"
+#include "race_link_night.h"
 #include "race_link_plan.h"
 #include "race_link_address.h"
 
@@ -1031,6 +1032,7 @@ bool RaceLinkAgree(RaceLinkOffer& ours, RaceLinkOffer& theirs) {
     LinkSay("race %u: agreed (%u and %u players, seeds %08X %08X, counter %u)%c", l.meeting.Plan(), l.first, l.humans - l.first, s_agreed.seed1, s_agreed.seed2, s_agreed.count, 10);
     l.last = l.offer;
     l.last.word = l.meeting.Start();
+    LinkForgetNight(l);
     l.lastNeeded = true;
     l.offerWait = 0;
     return true;
@@ -1070,6 +1072,23 @@ void RaceLinkTell(const RaceLinkVotes& votes, const RaceLinkEnd& end) {
     Link().table.votes = votes;
     Link().table.end = end;
 }
+void RaceLinkTellNight(const race_link_night::Standing& standing, const std::vector<uint8_t>& night) {
+    RaceLink& l = Link();
+    l.ourStanding = standing;
+    if (l.night != night) l.night = night;
+}
+bool RaceLinkTheirNight(race_link_night::Standing& ours, race_link_night::Standing& theirs) {
+    const RaceLink& l = Link();
+    ours.plan = l.meeting.Plan();
+    theirs = l.theirStanding;
+    return l.standingHeard;
+}
+const std::vector<uint8_t>* RaceLinkNightBytes() {
+    const RaceLink& l = Link();
+    const bool all = !l.theirPieces.empty() && l.theirNightNumber == l.theirStanding.number && std::find(l.theirPieces.begin(), l.theirPieces.end(), false) == l.theirPieces.end();
+    return all ? &l.theirNight : nullptr;
+}
+void RaceLinkNightSay(const char* what) { LinkSay("race %u: %s%c", Link().meeting.Plan(), what, 10); }
 bool RaceLinkTheirVotes(RaceLinkVotes& votes) {
     const RaceLink& l = Link();
     if (!l.together || l.theirTable.number == 0 || l.theirTable.race != l.race + 1) {
@@ -1126,6 +1145,7 @@ void RaceLinkKeepTalking(bool racing) {
         std::memcpy(bytes.data(), &l.table, sizeof(l.table));
         LinkPost(l, std::move(bytes));
     }
+    if (!racing && !l.together) LinkSayNight(l);
     if (++l.noteIn % 8 == 0) { // (a paused race or a page with nothing to say: still there)
         LinkNote n;
         n.session = l.session, n.leftRace = l.leftRace, n.number = ++l.notes;
@@ -1159,6 +1179,7 @@ void RaceLinkKeepTalking(bool racing) {
         l.offerWait = 0;
         l.meeting.TakeBack();
         l.meeting.Forget();
+        LinkForgetNight(l);
         l.refused = l.otherFiles = l.otherMods = false;
         race_link_socket::Forget();
         LinkSay("the other game has gone; this one goes on alone%c", 10);

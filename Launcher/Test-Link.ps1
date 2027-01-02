@@ -19,7 +19,7 @@
 # pages to the third race, in cups of two: the same cup, points and table in both games; game 2 once takes its "ready" back to
 # Join while it waits, and then leaves Courses while everyone votes. Everyone votes for Luigi Circuit; -Mixed: each for another course, and game 2's twelve votes and
 # draw must be game 1's (don't drive far on those). -InOrder: game 1's Courses row is In order: no vote, and both must have the same course. -NightEnd: one cup of two, then game 1 ends the night: game 2 must too. -Leave kill|close|freeze|quit|menu|vote (with -Agree): game -Leaver (1 or 2) is ended, closed, frozen for 20
-# seconds, quits the race, or is closed after it or while everyone votes for the next course; the other one must finish the race and go on. -Leave return: killed in the race, started again 15 seconds later; the two must meet for the next race. -Differ: game 2 has a mod game 1 hasn't: no race.
+# seconds, quits the race, or is closed after it or while everyone votes for the next course; the other one must finish the race and go on. -Leave return: killed in the race, started again 15 seconds later; the two must meet for the next race and finish the same cup, everyone's points kept. -Differ: game 2 has a mod game 1 hasn't: no race.
 # -Call: as online (Play-Online.cmd): game 1 waits to be called, game 2 calls it, and both set delay and guessing by the
 # connection as they measure it. Needs -Agree, and real speed (no -Fast).
 # -Later '600:150': for 15 seconds from step 600 on the line is so slow (ms one way); with -Call both change their delay.
@@ -59,10 +59,16 @@ if ($Side -lt 0) {
         if ($Leave -eq 'vote') { $need["side$stay.log"] += 'the other game left the shared pages' }
         if ($Leave -notin 'menu', 'vote') { $need["side$stay.log"] += 'the CPU drives its players from here' }
         if ($Leave -in 'kill', 'close', 'menu', 'vote') { $need["side$stay.log"] += 'the other game has gone; this one goes on alone', 'our page (visit 3)' }
-        if ($Leave -eq 'freeze') { foreach ($s in 0, 1) { $need["side$s.log"] = @('the CPU drives its players from here', 'front end: linked games: cup 1, race 1 of 2', 'race 1: agreed', 'the cup starts over', 'race 1: the other game is here; the start is the same') } }
-        if ($Leave -eq 'return') { foreach ($s in 0, 1) { if ($s -ne $stay) { $need["side$s.log"] = @() }; $need["side$s.log"] += 'race 1: agreed', 'race 1: the other game is here; the start is the same' } }
+        if ($Leave -eq 'freeze') { foreach ($s in 0, 1) { $need["side$s.log"] = @('the CPU drives its players from here', 'front end: linked games: cup 1, race 1 of 2', 'race 1: agreed', 'the cup goes on', 'linked games: cup 1, race 2 of 2', 'race 1: the other game is here; the start is the same', 'cup 1 won by') } }
+        if ($Leave -eq 'return') { foreach ($s in 0, 1) { if ($s -ne $stay) { $need["side$s.log"] = @() }; $need["side$s.log"] += 'race 1: agreed', 'the cup goes on', 'linked games: cup 1, race 2 of 2', 'race 1: the other game is here; the start is the same', 'cup 1 won by' } }
         $bad = @(foreach ($f in @($need.Keys)) { foreach ($t in $need[$f]) { if (-not (Select-String -LiteralPath (Join-Path $OutDir $f) -SimpleMatch $t -Quiet)) { "${f}: no '$t'" } } })
         foreach ($s in 0, 1) { Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'race-link\] (race|the other|the race)|linked games:|CPU drives it now|races as a CPU|cup starts over|front end: cup \d|runtime\] PC=' -ErrorAction SilentlyContinue | ForEach-Object { "side ${s}: $($_.Line)" } }
+        if ($Leave -in 'freeze', 'return') { # one cup again: the same people with the same points, as it goes on and at its end
+            $cups = foreach ($s in 0, 1) { , @(Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'the cup goes on, .*?: (cup .*)', 'front end: (cup 1, race 2 .*|cup 1 won by.*)', 'front end: cup 1 totals:.*' | ForEach-Object { if ($_.Matches[0].Groups[1].Success) { $_.Matches[0].Groups[1].Value } else { $_.Matches[0].Value } } | Select-Object -Last 4) }
+            $cups[0]
+            if (@($cups[0]).Count -ne 4 -or ($cups[0] -join '|') -cne ($cups[1] -join '|')) { $bad += "the cups differ; game 2's: $($cups[1] -join ' | ')" }
+            foreach ($s in 0, 1) { if (Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'cup starts over|DIFFERENT RACES|WRONG' -Quiet) { $bad += "side${s}: starts over, different or wrong" } }
+        }
         $log = Get-Content -LiteralPath (Join-Path $OutDir "side$stay.log")
         # (The ceremony's cup without anybody's trophy reads a missing effect and goes on: doc 40 4o39, not the link's.)
         $known = @($log | Select-String -SimpleMatch 'Stack code refs' | Where-Object { $_ -match 'AwardCupModel::Update' }).Count
@@ -244,7 +250,7 @@ try {
                 }
                 if ($Leave -ne 'freeze') { continue }
             }
-            $end = if ($Leave -in 'freeze', 'return') { 'race 1: the other game is here' } elseif ($Leave -eq 'quit') { if ($Side -eq $Leaver - 1) { 'never' } else { 'our page (visit 2)' } } else { 'our page (visit 3)' }
+            $end = if ($Leave -in 'freeze', 'return') { 'cup 1 won by' } elseif ($Leave -eq 'quit') { if ($Side -eq $Leaver - 1) { 'never' } else { 'our page (visit 2)' } } else { 'our page (visit 3)' }
             if (& $has $end) { $why = ''; Start-Sleep -Seconds 5; if ($Leave -eq 'quit') { Set-Content $dead $Side }; break }
             continue
         }

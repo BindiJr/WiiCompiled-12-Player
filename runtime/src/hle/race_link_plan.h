@@ -4,9 +4,11 @@
 
 #include "race_link_ease.h"
 #include "race_link_line.h"
+#include "race_link_night.h"
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 struct RaceLinkSeat {
     uint8_t card = 0, slot = 0, drift = 0, team = 0; // the menus' (FrontEnd in menu_front_end.part.h)
@@ -68,6 +70,12 @@ void RaceLinkWithdraw(); // not ready after all, without waiting to hear that it
 void RaceLinkTell(const RaceLinkVotes& votes, const RaceLinkEnd& end);
 bool RaceLinkTheirVotes(RaceLinkVotes& votes); // false: nothing heard yet about this race
 RaceLinkEnd RaceLinkTheirEnd();
+// The evening, when the two aren't the same any more (race_link_night.h): what this game says of its own (`night`: to hand over,
+// empty when it isn't its turn), and the other's. `ours.plan` is filled in. False: nothing heard about the race to come.
+void RaceLinkTellNight(const race_link_night::Standing& standing, const std::vector<uint8_t>& night);
+bool RaceLinkTheirNight(race_link_night::Standing& ours, race_link_night::Standing& theirs);
+const std::vector<uint8_t>* RaceLinkNightBytes(); // the other's whole night, null until all of it is here
+void RaceLinkNightSay(const char* what);          // (for the online report)
 void RaceLinkLeavePages(); // back to this game's own pages; the other one finds out
 bool RaceLinkPagesOff();   // the other one did, or has gone
 void RaceLinkKeepTalking(bool racing); // every pad read: words get lost

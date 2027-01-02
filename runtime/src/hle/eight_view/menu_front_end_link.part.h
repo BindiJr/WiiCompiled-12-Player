@@ -11,6 +11,7 @@ bool g_linkSeats = false; // the seats are traded: all 12 in
 std::array<uint32_t, kRaceLinkSeats> g_linkIds{}; // the other game's people in our night, between two races
 std::array<uint32_t, kRaceLinkSeats> g_linkOwn{}; // and ours
 std::vector<std::pair<uint32_t, uint32_t>> g_linkPeople; // who they are there, and here
+uint32_t g_linkPeopleOf = 0;                             // (of which start of that game)
 std::array<uint32_t, 2> g_linkCount{}; // how many each game has in this race (or the last one)
 uint32_t LinkFirst(uint32_t game) { return game == 0 ? 0u : g_linkCount[0]; }
 uint32_t LinkOwn() { return g_linkCount[RaceLinkSide()]; }
@@ -58,8 +59,8 @@ void LinkIdsToo(std::vector<uint32_t>& ids) {
 // The other game's people take their place in our night, as who they were in the races before.
 void LinkPeople(const RaceLinkOffer& theirs) {
     // (Started again, that game's people have new numbers: whoever has a name is who had it before.)
-    if (static uint32_t s_session = 0; s_session != RaceLinkTheirSession()) {
-        s_session = RaceLinkTheirSession();
+    if (g_linkPeopleOf != RaceLinkTheirSession()) {
+        g_linkPeopleOf = RaceLinkTheirSession();
         const auto before = std::exchange(g_linkPeople, {});
         for (const RaceLinkSeat& seat : theirs.seats) {
             for (const auto& [there, here] : before) {
@@ -116,6 +117,134 @@ void LinkTeams() {
 }
 RaceLinkVotes g_linkVotes; // ours, as told
 RaceLinkEnd g_linkEnd;
+uint32_t g_linkEndsSeen = 0, g_linkEndsFrom = 0; // the ends game 1 told of that are done here (of which start of that game)
+
+// ---- One night again (race_link_night.h) ------------------------------------------------------------------------------------
+// One of the two was closed and started again, or raced on alone: before they meet, the one that got further hands its night
+// over, with what the next race needs of the last one: the rules, the twist, the starting order and who the CPUs are.
+struct LinkCarry {
+    cup_score::Night night;
+    std::array<uint32_t, 7> rules{}; // mode, class, CPUs, items, courses, races, the Rules page's twist
+    uint32_t twist = 0, before = 0;
+    std::array<uint32_t, kRaceLinkSeats> seats{}; // the other game's people by their seats there, as the night has them (guests have no name)
+    std::array<uint32_t, mkw::kRacerCount> places{}, ranks{}, karts{};
+    std::array<int, mkw::kRacerCount> cpus{};
+    void Fields(race_link_night::Pack& p) {
+        cup_score::NightFields::Of(p, night);
+        static constexpr int64_t kLast[7] = {3, 3, 3, 3, 2, 15, 6};
+        for (size_t i = 0; i < rules.size(); ++i) p.Num(rules[i], 0, kLast[i]);
+        p.Num(twist, 0, 5), p.Num(before, 0, 5);
+        for (uint32_t& id : seats) p.Id(id);
+        for (uint32_t r = 0; r < mkw::kRacerCount; ++r) p.Num(places[r], 0, 12), p.Num(ranks[r], 0, 12), p.Num(karts[r], 0, 35), p.Num(cpus[r], -1, race_link_night::kCharacters - 1);
+    }
+};
+std::vector<uint8_t> g_linkNight; // ours as last told, and its number
+uint32_t g_linkNightNumber = 0;
+uint32_t g_linkTaken = 0, g_linkTakenFrom = 0; // the other's night taken over, and of which start of that game
+bool g_linkCarried = false; // since the last race: it is one night again
+std::array<uint32_t, mkw::kRacerCount> g_linkPlaces{}, g_linkRanks{}; // the starting order that came with it (none: 0)
+// The place of the race before once more: the AI that takes over past the line drives by it. Left from another race, or 0 in a
+// game just started, the two games' karts parted there (Jan 2, 2027).
+constexpr uint32_t kRacerRank = 0xE2;
+
+void LinkNightNow(std::vector<uint8_t>& bytes) {
+    LinkCarry c;
+    c.night = g_night;
+    for (cup_score::Player& p : c.night.players) p.card = p.card < kMiiCard ? p.card : 8u; // (a Mii stays at home: LinkCard)
+    c.rules = {g_fe.mode, g_fe.cls, CpuPick(), ItemPick(), g_fe.courses, g_fe.races, g_fe.twist};
+    c.twist = g_cup.twist, c.before = g_cup.before, c.seats = g_linkIds;
+    const mkw::Racedata racedata = mkw::Racedata::Get();
+    for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+        c.places[r] = racedata.Valid() ? std::min(Memory::Read16(racedata.Menu().Player(r).Address() + kRacerPlaces) & 0xFFu, 12u) : 0u;
+        c.ranks[r] = racedata.Valid() ? std::min<uint32_t>(Memory::Read8(racedata.Menu().Player(r).Address() + kRacerRank), 12u) : 0u;
+        c.cpus[r] = g_cup.cpuCharacter[r] < static_cast<int>(race_link_night::kCharacters) ? g_cup.cpuCharacter[r] : -1;
+        c.karts[r] = c.cpus[r] < 0 ? 0u : std::min(g_cup.cpuKart[r], 35u);
+    }
+    race_link_night::Pack p;
+    c.Fields(p);
+    bytes = std::move(p.bytes);
+}
+// From here on everyone in the night has the same number in both games.
+void LinkOneNight(const char* how) {
+    g_linkPeople.clear();
+    for (const cup_score::Player& p : g_night.players) g_linkPeople.emplace_back(p.id, p.id);
+    g_linkPeopleOf = RaceLinkTheirSession();
+    g_linkCarried = true;
+    std::string totals;
+    for (const cup_score::Row* const row : g_night.cup.Table()) totals += " " + std::to_string(row->id) + ":" + std::to_string(row->Total());
+    for (const cup_score::Player& p : g_night.Standing()) totals += p.cups > 0 ? " cups " + std::to_string(p.id) + ":" + std::to_string(p.cups) : "";
+    RaceLinkNightSay(how);
+    RT_LOGF("eight-view", "front end: linked games: %s: cup %d, %d of %d races done, %zu cups won;%s%c", how, g_night.cup.number, g_night.cup.race, g_night.cup.length,
+            g_night.won.size(), totals.c_str(), 10);
+}
+void LinkTakeNight(const std::vector<uint8_t>& bytes) {
+    LinkCarry c;
+    race_link_night::Pack p(bytes);
+    c.Fields(p);
+    if (!p.Done()) return RaceLinkNightSay("the other game's night can't be read; the cup starts over");
+    race_link_night::OtherSide(c.night);
+    {
+        const std::lock_guard<std::mutex> lock(g_nightMutex);
+        g_night = std::move(c.night);
+    }
+    g_guestsLeft.clear(); // (numbers of the night that was here)
+    g_cup.id = {};
+    for (uint32_t k = 0; k < kRaceLinkSeats; ++k) {
+        const cup_score::Player* const x = g_night.Find(c.seats[k]);
+        if (x != nullptr && x->tag.empty() && g_tags[k].name.empty()) g_cup.id[k] = x->id; // (a guest: known by their seat)
+    }
+    if (RaceLinkSide() == 0) { // (game 2's rules are game 1's anyway: LinkReady)
+        const bool teams = TeamsMode();
+        g_fe.mode = c.rules[0], g_fe.cls = c.rules[1];
+        CpuPick() = c.rules[2], ItemPick() = c.rules[3]; // (this mode's own, so after it)
+        g_fe.courses = c.rules[4], g_fe.races = c.rules[5], g_fe.twist = c.rules[6];
+        SeatCupPlayers();
+        for (const cup_score::Row& row : g_night.cup.rows) {
+            for (uint32_t k = 0; k < PAD_MAX_CONTROLLERS && TeamsMode() && !teams; ++k) {
+                if (g_cup.id[k] == row.id) g_fe.team[k] = static_cast<uint32_t>(row.team); // (nobody has picked one here)
+            }
+        }
+    }
+    SeatCupPlayers();
+    g_cup.twist = c.twist, g_cup.before = c.before, g_cup.twistCup = g_night.cup.number, g_cup.twistRule = g_fe.twist;
+    g_cup.shown = true; // (the twist's page has been, in the other game)
+    g_cup.cpuCharacter = c.cpus, g_cup.cpuKart = c.karts;
+    g_fe.seriesRaces = static_cast<uint32_t>(g_night.cup.race);
+    g_linkPlaces = c.places, g_linkRanks = c.ranks;
+    g_linkEndsSeen = RaceLinkTheirEnd().count, g_linkEndsFrom = RaceLinkTheirSession(); // (those were before)
+    LinkOneNight("the cup goes on, taken over from the other game");
+}
+// Each frame on our page without the other's people; `waits`: ours are ready. What comes next (kTake: our people must first
+// have taken their "ready" back).
+race_link_night::Step LinkNightStep(bool waits) {
+    using race_link_night::Step;
+    race_link_night::Standing ours, theirs;
+    const bool heard = RaceLinkTheirNight(ours, theirs);
+    if (g_linkTakenFrom != RaceLinkTheirSession()) g_linkTaken = 0;
+    if (g_linkPeopleOf != RaceLinkTheirSession()) g_linkCarried = false; // (started again once more)
+    ours.gate = waits ? 1 : 0;
+    ours.shared = g_linkPeople.empty() ? 0 : 1;
+    ours.anew = RaceLinkApart() || (ours.shared != 0 && g_linkPeopleOf != RaceLinkTheirSession()) ? 1 : 0;
+    ours.won = static_cast<uint32_t>(g_night.won.size()), ours.race = static_cast<uint32_t>(g_night.cup.race);
+    if (waits && heard && ours.anew + theirs.anew != 0 && ours.shared != 0) {
+        std::vector<uint8_t> now;
+        LinkNightNow(now);
+        if (now != g_linkNight) g_linkNight = std::move(now), ++g_linkNightNumber;
+    }
+    ours.number = g_linkNightNumber, ours.taken = g_linkTaken;
+    Step next = heard ? race_link_night::Next(ours, theirs, RaceLinkSide()) : Step::kWait;
+    const std::vector<uint8_t>* const night = next == Step::kTake ? RaceLinkNightBytes() : nullptr;
+    if (waits && night != nullptr && g_linkOffered == 0) {
+        g_linkTaken = ours.taken = theirs.number, g_linkTakenFrom = RaceLinkTheirSession();
+        g_linkCarried = false;
+        LinkTakeNight(*night);
+        next = Step::kGoOn;
+    } else if (waits && next == Step::kGoOn && !g_linkCarried && ours.number != 0 && theirs.taken == ours.number) {
+        LinkOneNight("the cup goes on, handed over to the other game");
+    }
+    RaceLinkTellNight(ours, g_linkNight);
+    return next;
+}
 // The cup and the grid of the race to come, the same in both games.
 void LinkCup(const RaceLinkRules& ours, const RaceLinkRules& theirs) {
     const RaceLinkRules& rules = LinkFollows() ? theirs : ours;
@@ -140,8 +269,17 @@ void LinkCup(const RaceLinkRules& ours, const RaceLinkRules& theirs) {
     if (const mkw::Racedata racedata = mkw::Racedata::Get(); racedata.Valid() && g_fe.seriesRaces == 0) {
         for (uint32_t r = 0; r < mkw::kRacerCount; ++r) { // (a new cup's grid: not each game's last race before they met)
             Memory::Write16(racedata.Menu().Player(r).Address() + kRacerPlaces, static_cast<uint16_t>((r + 1) << 8 | (r + 1)));
+            Memory::Write8(racedata.Menu().Player(r).Address() + kRacerRank, 0);
+        }
+    } else if (racedata.Valid() && same && g_linkPlaces[0] != 0) { // (the last race wasn't this game's: its places came with the night)
+        for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
+            Memory::Write16(racedata.Menu().Player(r).Address() + kRacerPlaces, static_cast<uint16_t>(g_linkPlaces[r] << 8 | g_linkPlaces[r]));
+            Memory::Write8(racedata.Menu().Player(r).Address() + kRacerRank, static_cast<uint8_t>(g_linkRanks[r]));
         }
     }
+    g_linkPlaces = {};
+    g_linkTaken = 0;
+    g_linkCarried = false;
     RT_LOGF("eight-view", "front end: linked games: cup %d, race %u of %d%s%c", g_night.cup.number, g_fe.seriesRaces + 1, g_night.cup.length,
             same ? "" : ": NOT AT THE SAME RACE, the cup starts over", 10);
 }
@@ -230,9 +368,17 @@ bool LinkReady() {
     }
     CloseGaps();
     SeatCupPlayers();
+    const race_link_night::Step night = LinkNightStep(true);
+    if (g_linkOffered == 0) {
+        if (night != race_link_night::Step::kGoOn) return false;
+    } else if (night == race_link_night::Step::kTake && !g_linkBack) { // (the other game's night has moved on since)
+        if (!std::exchange(g_linkAnew, true)) RaceLinkTakeBack();
+        if (RaceLinkTakenBack()) g_linkOffered = 0, g_linkAnew = false;
+        if (g_linkOffered == 0) return false;
+    }
     RaceLinkOffer ours, theirs;
     ours.rules = {g_fe.mode, g_fe.cls, CpuPick(), ItemPick(), g_fe.course, CupTwist(), g_fe.races,
-                  static_cast<uint32_t>(g_night.cup.number), static_cast<uint32_t>(g_night.cup.race), g_fe.courses, g_fe.twist, RaceLinkApart() ? 1u : 0u};
+                  static_cast<uint32_t>(g_night.cup.number), static_cast<uint32_t>(g_night.cup.race), g_fe.courses, g_fe.twist, RaceLinkApart() && !g_linkCarried ? 1u : 0u};
     ours.players = std::min(JoinedCount(), kRaceLinkSeats);
     if (g_linkOffered == 0) g_linkOffered = ours.players;
     for (uint32_t p = 0; p < ours.players; ++p) {
@@ -400,7 +546,6 @@ void LinkTestVotes() {
     }
 }
 // ---- Game 1's leader ended the cup or the night on its pages: game 2 does the same, as soon as it is on a page --------------
-uint32_t g_linkEndsSeen = 0, g_linkEndsFrom = 0; // (of which start of that game)
 void LinkEnded(bool night) {
     if (!RaceLinkAgrees() || LinkFollows()) return;
     ++g_linkEnd.count;
@@ -430,6 +575,7 @@ void LinkEndStep() {
 void LinkTable() {
     if (!RaceLinkAgrees() && !g_linkSeats) return;
     LinkEndStep();
+    if (RaceLinkAgrees() && !g_linkSeats && !g_fe.startWanted) LinkNightStep(false);
     if (g_fe.screen == kScreenStandings && g_fe.screenFrames == 90 && RaceLinkTestEarly()) CupPageDone();
     if (g_linkSeats && RaceLinkPagesOff()) { // (then LinkReady: meet again, or on alone)
         RT_LOGF("eight-view", "front end: linked games: the other game left the shared pages%c", 10);

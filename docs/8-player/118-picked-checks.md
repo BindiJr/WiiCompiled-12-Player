@@ -12,7 +12,7 @@ full set runs overnight. **The cost: some bugs show up the next morning instead 
 | `Launcher\Pick-Checks.ps1 -Branch w/x` | Prints the cases a branch needs, why, and the minutes. `-Add CUP8` adds, `-MaxMinutes 0` lifts the limit |
 | `Launcher\Merge-Branch.ps1 -Branch w/x -Checks auto` | Merges with that set. `-Checks auto,CUP8` adds CUP8 |
 | `Launcher\Overnight-Check.ps1 -Build` | Builds the main checkout's tip, runs all cases, writes a report. Makes no scheduled task |
-| `Launcher\Overnight-Task.ps1` | What the scheduled task "MKW Overnight Checks" runs on the main PC, 4 AM every night (user, Dec 24). Skips the night if the game is open; always leaves a `latest.md`. Since Jan 2, 2027 also one linked race and one linked battle (`LINKRACE`, `LINKBATTLE`: two games on this PC, another course every night; doc [130](130-rollback.md) section 12) |
+| `Launcher\Overnight-Task.ps1` | What the scheduled task "MKW Overnight Checks" runs on the main PC, 4 AM every night (user, Dec 24). Skips the night if the game is open; always leaves a `latest.md`. Since Jan 2, 2027 also one linked race and one linked battle (`LINKRACE`, `LINKBATTLE`: two games on this PC, another course every night) and one cup with a game killed and started again (`LINKBACK`; doc [130](130-rollback.md) section 12) |
 | `Launcher\Update-CheckMap.py` | Measures the map again from the test games' logs. Run it after adding a case |
 | `Launcher\Test-CheckPicker.ps1` | Tests of all this: no games, a few seconds |
 

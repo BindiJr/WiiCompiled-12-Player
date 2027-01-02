@@ -69,9 +69,19 @@ function Invoke-Checks([string[]]$Names, [int]$AtOnce) {
 # Two linked games (doc 130), not in Pre-Playtest-Check's table: one race and one battle a night, on another course and arena
 # each night, so every course comes by in 32 nights, with other numbers of people, every second night drivers who swerve, every third a line
 # that goes bad for a while. A race that parts says what differed first. Both games must be the same at every step. About a minute each.
-$linked = @('LINKRACE', 'LINKBATTLE')
+# LINKBACK: one of the two is killed in a cup's first race and started again; they must finish that cup together (4 minutes).
+$linked = @('LINKRACE', 'LINKBATTLE', 'LINKBACK')
 function Invoke-Linked([string]$Name) {
     $day = $started.DayOfYear
+    if ($Name -eq 'LINKBACK') {
+        $dir = Join-Path $OutDir 'linked\back'
+        $began = Get-Date
+        $said = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Test-Link.ps1') -ExeDir $ExeDir -OutDir $dir -Agree -Own -Call -Split '4,3' -Fast 3 -Leave return -Leaver (1 + $day % 2))
+        $line = "$($said | Where-Object { $_ -match '^RESULT' } | Select-Object -Last 1)"
+        $ok = $line -match 'RESULT: game \d left \(return\); game \d went on$'
+        "$(if ($ok) { 'PASS' } else { 'FAIL' })  $Name  $line" | Out-Host
+        return [pscustomobject]@{ Case = $Name; Ok = $ok; Why = @(if (-not $ok) { if ($line) { $line } else { 'no result' } }); Log = (Join-Path $dir "side$($day % 2).log"); Seconds = [int]((Get-Date) - $began).TotalSeconds }
+    }
     $mode = if ($Name -eq 'LINKRACE') { 0 } else { 2 + $day % 2 }
     $tile = if ($mode) { [Math]::Floor($day / 2) % 10 } else { $day % 32 }
     $dir = Join-Path $OutDir 'linked'

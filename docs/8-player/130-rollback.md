@@ -350,7 +350,7 @@ is told as soon as it is known now.
 | Three whole races over two cups; game 2 takes its "ready" back once, and its leader leaves Courses once during the vote | all 39,298 settled steps the same; same places, points and totals |
 | A cup, then game 1 ends the night | game 2 shows the night's end too, with the same winner |
 | One game closed during the vote (game 1, game 2) | the other one votes and races on alone, its votes kept |
-| Game 2 frozen for 20 s in a race | as before: both race on, meet again, the cup starts over |
+| Game 2 frozen for 20 s in a race | both race on, meet again (the cup started over then; since Jan 2 it goes on) |
 
 **Not tested**: people voting by hand, the countdown between two games, a controller lost during the vote, a cup ended early, and
 the pages on two TVs (each linked game shows its people on one).
@@ -367,12 +367,22 @@ says nothing for 10 seconds (30 while it loads the course).
   them stays: nobody is left to compare with.
 - **After it** the six go on alone: their own votes, twist and rules, with the cup's points as they are. The others stay in
   the night's table as people who have left do.
-- **If it comes back** the two meet before the next race. Once one of them has raced alone the cups differ, so the cup starts
-  over; cups already won stay. A game started again counts on from the other's races (`race_link_meeting.h` `Forget`, `fresh`).
+- **If it comes back** the two meet before the next race and **the cup goes on** (user, Jan 2: "Keep the cup going"). The game
+  whose night got further (more cups won, then more races of the cup; level: game 1) hands the whole night over: the table with
+  everyone's points and coins, cups won, rules, twist, last race's places. The other one takes it in place of its own, so races it drove alone
+  meanwhile don't count. That holds for a game started again, one that froze, and one that lost the line.
+  A game started again counts on from the other's races (`race_link_meeting.h` `Forget`, `fresh`), and a guest without a name is known
+  by their seat. The rule is `race_link_night.h` `Next`; the night travels as `LinkNight` messages, and one that is cut short or has a value out of
+  bounds isn't taken.
 - **Pausing stays possible**, unlike online at Nintendo's (section 7): these are two rooms of one party. The other game
   stands still meanwhile, and so it does for a lost controller. Quit in the pause menu leaves only that race, for that game.
 - On screen: "Waiting for the other game." once a race has stood still for a second, "The other game has left. CPUs drive for
   them." for six seconds, and "The other game has left." in the menus' band.
+
+**The race after that parted** at the step the first person crossed the line (found Jan 2). Every CPU driver keeps its
+last input from race to race (`AIControllerHolder`, 384 bytes each in the input manager), and a kart handed to it drives on with
+that for one step. The game that had stayed open had race 1's input there, the one started again had none. Both clear it as a linked race
+starts now (`LinkForgetCpuInputs`).
 
 Players 5-12 first stood still after the hand-over. They had been given the way of a player who never had a controller, which
 only starts a kart's AI at the start of a race.
@@ -382,9 +392,9 @@ only starts a kart's AI at the start of a race.
 | Killed mid-race (game 1, game 2) | waits 10 s, CPUs finish for the six, the night goes on alone |
 | Window closed mid-race (game 1, game 2) | the same, at once (game 2's run was before the goodbye worked: 10 s) |
 | Quit from the race (game 1) | the same; game 1 is back in its menus |
-| Frozen for 20 s mid-race (game 2) | both race on without each other, meet again, and start the cup over together |
+| Frozen for 20 s mid-race (game 2; again Jan 2) | both race on without each other, meet again, and go on with game 1's cup; all 12,852 steps of the next race the same |
 | Closed in the menus after a race (game 1, game 2) | goes on alone |
-| Killed mid-race and started again 15 s later (`-Leave return`, game 1, game 2; Jan 2) | CPUs finish for the six; the two meet before the next race, its start is the same in both; the cup starts over |
+| Killed mid-race and started again 15 s later (`-Leave return`, game 1, game 2; Jan 2) | CPUs finish for the other home; the two meet before the next race, the cup goes on with the same points in both, and that race stays the same to its end (13,192 and 12,260 steps), with the same totals and cup winner |
 
 Seen on the way: with CPUs in all of a cup's top three places, the ceremony's trophy looks for an effect that isn't there. The
 game logs it and goes on (backlog 4o39; not the link's).
@@ -641,7 +651,8 @@ themselves are left out: words 68 to 80 of a group just switched on hold leftove
 2 of 10; everything else was the same at every step).
 
 The nightly checks run one linked race and one linked battle (`LINKRACE`, `LINKBATTLE` in `Overnight-Check.ps1`) on another course and
-arena every night, so each course comes by in 32 nights.
+arena every night, so each course comes by in 32 nights. `LINKBACK` kills one of the two in a race, starts it again and has them
+finish the cup (game 1 one night, game 2 the next).
 
 `MKW_TEST_DRIVE=<seed>,<players>,rough` (`-Rough`) has every driver throw the stick over, let go, hop, brake or lift several times a
 second, as no CPU would. Jan 2, three courses and two arenas, 33 ms of lag, 3% lost:

@@ -1,6 +1,7 @@
 // The cup maths (cup_score.h, doc 115).
 #include "cup_score.h"
 #include "cup_night.h"
+#include "race_link_night.h"
 
 #include <cstdio>
 
@@ -531,6 +532,60 @@ int main() {
         race();
         Expect(!n.Follow(2, 3, 4, false, false, false, here) && n.cup.race == 0 && n.cup.number == 2, "follow: not at the same race");
         Expect(n.Follow(1, 0, 4, false, false, false, here) && n.won.empty() && n.Find(a)->cups == 0 && n.cup.number == 1, "follow: a new night");
+    }
+    { // Two linked games, one closed and started again (race_link_night.h): the whole night comes over, and both go on the same.
+        using namespace race_link_night;
+        Night n;
+        const uint32_t ann = n.Enter(0, "Ann", 0, 3), guest = n.Enter(0, "", 1, 4), zoe = n.Enter(0, "", 2, 5);
+        for (Player& p : n.players) p.elsewhere = p.id == zoe ? "Zoe" : "";
+        const auto race = [&](Night& x, uint32_t first, uint32_t second, uint32_t third) {
+            x.Start(2, false, false, true);
+            Result cpu{CpuId(5), 4, 8};
+            cpu.cpu = 7;
+            x.Record({{first, 1, 15, 2}, {second, 2, 12, 0}, {third, 3, 10, 5}, cpu}, 8);
+        };
+        race(n, ann, zoe, guest), race(n, ann, zoe, guest), race(n, zoe, ann, guest);
+        Pack out;
+        NightFields::Of(out, n);
+        Night back;
+        Pack in(out.bytes);
+        NightFields::Of(in, back);
+        Expect(in.Done() && back.cup.number == 2 && back.cup.race == 1 && back.won.size() == 1 && back.Find(ann)->cups == 1 && back.cup.rows.size() == 3 && back.cup.cpus.size() == 1 &&
+                   back.cup.cpus[0].cpu == 7 && back.cup.courses == n.cup.courses, "a night as bytes: the same night");
+        OtherSide(back);
+        Expect(back.Enter(0, "Zoe", 0, 5) == zoe && back.Find(ann)->tag.empty() && back.Find(ann)->elsewhere == "Ann" && back.Enter(guest, "", 1, 4) == guest, "everyone is who they were, seen from the other game");
+        Expect(back.Enter(0, "New", 3, 1) == 4, "someone new gets the next number");
+        race(n, guest, zoe, ann), race(back, guest, zoe, ann);
+        Expect(back.won.size() == 2 && back.won[1].winners == n.won[1].winners && back.Find(zoe)->points == n.Find(zoe)->points, "and the cup ends the same in both");
+        for (size_t cut = 0; cut < out.bytes.size(); ++cut) { // (half a night, and a broken one: refused or harmless, never read past its end)
+            Night bad;
+            Pack half(std::vector<uint8_t>(out.bytes.begin(), out.bytes.begin() + static_cast<std::ptrdiff_t>(cut)));
+            NightFields::Of(half, bad);
+            Expect(!half.Done(), "half a night is refused");
+            for (const uint8_t flip : {0x01, 0x40, 0x80, 0xFF}) {
+                std::vector<uint8_t> broken = out.bytes;
+                broken[cut] ^= flip;
+                Night odd;
+                Pack p(broken);
+                NightFields::Of(p, odd);
+                if (!p.Done()) continue;
+                Expect(odd.cup.race <= odd.cup.length && odd.players.size() <= 64, "a broken night keeps its bounds");
+            }
+        }
+        // Who hands over: both games say the same from the same two standings.
+        const auto pair = [&](Standing a, Standing b, Step game1, Step game2, const char* what) { Expect(Next(a, b, 0) == game1 && Next(b, a, 1) == game2, what); };
+        const Standing fresh{3, 1, 0, 0, 0, 0, 0, 0}, going{3, 1, 1, 1, 1, 1, 5, 0};
+        pair(going, fresh, Step::kGive, Step::kTake, "game 2 was started again");
+        pair(fresh, going, Step::kTake, Step::kGive, "game 1 was started again");
+        pair(going, going, Step::kGive, Step::kTake, "both raced on as far: game 1's");
+        Standing behind = going, took = going, early = going, before = going;
+        behind.race = 0, behind.number = 9, took.number = 9, took.taken = 5, early.gate = 0, before.plan = 2;
+        pair(behind, going, Step::kTake, Step::kGive, "the one that got further");
+        pair(going, took, Step::kGoOn, Step::kGoOn, "taken over by game 2");
+        pair(took, going, Step::kGoOn, Step::kGoOn, "taken over by game 1: it doesn't hand it back");
+        Expect(Next(going, early, 0) == Step::kWait && Next(going, before, 0) == Step::kWait, "not ready yet, or about the race before");
+        pair({3, 0, 1, 0, 1, 1, 5, 0}, {3, 1, 1, 0, 2, 0, 9, 0}, Step::kGoOn, Step::kGoOn, "never apart: nothing to hand over");
+        pair({3, 1, 0, 1, 2, 0, 0, 0}, {3, 1, 0, 0, 0, 0, 0, 0}, Step::kGoOn, Step::kGoOn, "no race together yet: each its own night, as before");
     }
     for (uint32_t before = 0; before <= 5; ++before) {
         uint32_t seen = 0;
