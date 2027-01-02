@@ -3720,11 +3720,11 @@ void DrawAsk() {
     }
 }
 
-// Online's Join (menu_front_end_address.part.h): the address as typed, the ones reached before, the number pad and Call.
+// Online's Join (menu_front_end_address.part.h): the code or address as typed, the ones reached before, the pad and Call.
 std::string AddressRml() {
     std::string out = "<div class=\"opt\" id=\"nfield\"><div class=\"t-lit\" id=\"ntext\"></div></div>";
-    for (int k = 0; k < 25; ++k) {
-        if (k >= 13 && k < 20) continue;
+    for (int k = 0; k < 45; ++k) {
+        if (k > 36 && k < 40) continue;
         out += "<div class=\"cbtn opt\" id=\"nk" + std::to_string(k) + "\"></div>";
     }
     return out;
@@ -3732,7 +3732,7 @@ std::string AddressRml() {
 void DrawAddress() {
     const front_end::AddressView v = front_end::AddressNow();
     const int known = static_cast<int>(std::min<size_t>(v.known.size(), 5));
-    constexpr int kGap = 12, kKeyW = 180, kKeyH = 116, kPadW = 3 * kKeyW + 2 * kGap, kListW = 700, kListGap = 48, kTop = 168, kFieldH = 104;
+    constexpr int kGap = 12, kKeyW = 84, kKeyH = 80, kRowH = 116, kPadW = 6 * kKeyW + 5 * kGap, kListW = 700, kListGap = 48, kTop = 168, kFieldH = 104;
     const int w = known != 0 ? kListW + kListGap + kPadW : kPadW, x = 960 - w / 2, padX = x + w - kPadW, rows = kTop + kFieldH + kGap + 8;
     PlaceFrame(std::max(w, front_end_layout::CupFor(g_shape).w) + 60); // (the title and Back keep off the curves on a wide window)
     SetText("title", "Join");
@@ -3741,26 +3741,29 @@ void DrawAddress() {
     SetProp("ntext", "line-height", std::to_string(kFieldH - 4) + "dp");
     SetText("ntext", v.text);
     FitText("ntext", kPadW - 40, 83.1f);
-    const auto button = [&](int k, int bx, int by, int bw, int bh, const std::string& text, float size) {
+    const auto button = [&](int k, int bx, int by, int bw, int bh, const std::string& text, float size, int room = 36) {
         const std::string id = "nk" + std::to_string(k);
         const bool on = v.focus == static_cast<uint32_t>(k);
         SetClasses(id, on ? "cbtn opt picked t-lit" : "cbtn opt t-dim");
         SetBox(id, bx, by, bw, bh);
         SetProp(id, "line-height", std::to_string(bh - (on ? 8 : 6)) + "dp");
         SetText(id, text);
-        FitText(id, bw - 36, size);
+        FitText(id, bw - room, size);
     };
-    static constexpr const char* kKeys[12] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "Del"};
-    for (int k = 0; k < 12; ++k) button(k, padX + k % 3 * (kKeyW + kGap), rows + k / 3 * (kKeyH + kGap), kKeyW, kKeyH, kKeys[k], 83.1f);
-    button(12, padX, rows + 4 * (kKeyH + kGap), kPadW, kKeyH, "Call", 83.1f);
+    static constexpr std::string_view kKeys = "ABCDEFGHJKLMNPQRSTUVWXYZ2345678901."; // (menu_front_end_address.part.h kAddressKeys)
+    for (int k = 0; k < 36; ++k) {
+        button(k, padX + k % 6 * (kKeyW + kGap), rows + k / 6 * (kKeyH + kGap), kKeyW, kKeyH, k < 35 ? std::string(1, kKeys[static_cast<size_t>(k)]) : "Del", 64.2f, k < 35 ? 14 : 28);
+    }
+    button(36, padX, rows + 6 * (kKeyH + kGap), kPadW, kKeyH - 4, "Call", 64.2f);
     for (int k = 0; k < 5; ++k) {
-        SetClass("nk" + std::to_string(20 + k), "hide", k >= known);
+        SetClass("nk" + std::to_string(40 + k), "hide", k >= known);
         if (k >= known) continue;
         const front_end::AddressView::Known& o = v.known[static_cast<size_t>(k)];
-        button(20 + k, x, rows + k * (kKeyH + kGap), kListW, kKeyH, o.names.empty() ? o.address : o.names, 64.2f); // (who, or where)
+        button(40 + k, x, rows + k * (kRowH + kGap), kListW, kRowH, o.names.empty() ? o.address : o.names, 64.2f); // (who, or where)
     }
     std::string band = v.says;
-    if (band.empty() && v.focus >= 20 && v.focus - 20 < v.known.size()) band = "Call " + v.known[v.focus - 20].address + ".";
+    if (band.empty() && v.focus >= 40 && v.focus - 40 < v.known.size()) band = "Call " + v.known[v.focus - 40].address + ".";
+    if (band.empty() && v.text.empty()) band = "Type the code on the host's screen.";
     SetText("band", band);
     FitBand(w + 60);
 }

@@ -36,6 +36,7 @@ void LinkTakeBack() {
     if (g_linkOffered != 0) RaceLinkTakeBack();
 }
 std::string LinkHint(); // menu_front_end_address.part.h, as the next
+std::string LinkRefusal();
 void AddressReached(const std::string& names);
 // The band's line (front_end_page.cpp): why nothing happens.
 std::string LinkSays() {
@@ -44,8 +45,7 @@ std::string LinkSays() {
     if (RaceLinkHereNotice() && !LinkWaiting() && !g_linkSeats && g_fe.screen != kScreenLobby) return "The other game is here."; // (Join: LinkHint)
     if (g_linkSeats && g_linkCourse) return "Waiting for the other game.";
     if (!LinkWaiting() || g_linkBack) return {};
-    if (RaceLinkOtherFiles()) return "The other game has other course files.";
-    if (RaceLinkRefused()) return "The other game has another version or other mods.";
+    if (RaceLinkRefused()) return LinkRefusal();
     if (RaceLinkTooMany()) return "At most twelve players in both games.";
     if (JoinedCount() > kRaceLinkSeats) return "At most eight players here.";
     return RaceLinkThere() && g_fe.screen != kScreenGlobe ? "Waiting for the other game." : LinkHint(); // (the globe's window says so)

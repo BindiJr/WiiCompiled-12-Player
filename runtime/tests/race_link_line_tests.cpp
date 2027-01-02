@@ -44,6 +44,27 @@ int main() {
     Check(!p.Known(), "nonsense doesn't count");
     p.Add(20);
     Check(p.Known() && p.OneWay() == 10.0f, "one way is half");
+
+    const auto line = [](float there, float slowest = 0, int lose = 0) {
+        Ping ping;
+        Lost lost;
+        for (int i = 0; i < 100; ++i) ping.Add(slowest != 0 && i % 10 == 0 ? slowest : there);
+        for (uint32_t i = 1; i <= 100; ++i) {
+            if (lose == 0 || i % static_cast<uint32_t>(lose) != 0) lost.Add(i);
+        }
+        return LineOf(ping, lost);
+    };
+    Check(LineOf(Ping{}, Lost{}) == Line::Unknown, "nothing known yet");
+    Check(line(40) == Line::Good && line(160) == Line::Ok && line(300) == Line::Slow, "by the way's length");
+    Check(line(40, 400) == Line::Uneven && line(40, 160) == Line::Ok, "now and then much slower");
+    Check(line(40, 0, 10) == Line::Losing && line(40, 0, 50) == Line::Good, "one of ten lost, one of fifty");
+    Lost late;
+    for (uint32_t i = 1; i <= 64; ++i) late.Add(i % 2 == 0 ? i - 1 : i + 1); // (each two the wrong way round)
+    Check(late.Percent() == 0, "late isn't lost");
+    late.Add(5000);
+    Check(late.Percent() >= 90, "a long silence is");
+    late.Forget(), late.Add(900);
+    Check(!late.Known() && late.Percent() == 0, "begins anywhere");
     if (g_failed == 0) std::printf("race_link_line: all pass\n");
     return g_failed;
 }
