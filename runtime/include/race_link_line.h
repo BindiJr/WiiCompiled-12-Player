@@ -88,11 +88,43 @@ inline Line LineOf(const Ping& ping, const Lost& lost) {
 struct Steps {
     uint32_t delay, guess;
 };
-// Delay is felt with every press, so at most 3 steps (50 ms); guessing covers the rest of the way, with 2 steps to spare.
+// Delay is felt with every press, so at most 3 steps (50 ms) while the rest of the way is guessed without much to see. From
+// about 130 ms one way a fourth and a fifth: each step less to guess is a smaller jump of the others' karts. Guessing covers
+// the rest of the way, with 2 steps to spare.
+inline uint32_t GuessFor(const Ping& ping, uint32_t delay) {
+    const uint32_t slow = static_cast<uint32_t>(std::ceil(ping.OneWay(0.95f) / kStepMs)) + 2;
+    return std::clamp(slow > delay ? slow - delay : 0u, 7u, 12u);
+}
 inline Steps StepsFor(const Ping& ping) {
     if (!ping.Known()) return {3, 7};
-    const auto steps = [](float ms) { return static_cast<uint32_t>(std::ceil(ms / kStepMs)); };
-    const uint32_t delay = std::clamp(steps(ping.OneWay()), 1u, 3u), slow = steps(ping.OneWay(0.95f)) + 2;
-    return {delay, std::clamp(slow > delay ? slow - delay : 0u, 7u, 12u)};
+    const uint32_t way = static_cast<uint32_t>(std::ceil(ping.OneWay() / kStepMs));
+    const uint32_t delay = way <= 7 ? std::clamp(way, 1u, 3u) : std::min(way - 4, 5u);
+    return {delay, GuessFor(ping, delay)};
 }
+
+// The same while a race runs: the line can get worse, or better again. One step at a time: up after a second of it, down only
+// after ten, and not while a press would be skipped (`same`: this game's people hold what they held). Each game's own; an
+// input says which step it is for, so the other game needn't know.
+class Pace {
+public:
+    void Start(const Ping& ping) { m_now = StepsFor(ping), m_up = m_down = 0; }
+    Steps Now() const { return m_now; }
+    bool Next(const Ping& ping, bool same) { // every frame of the race; whether the delay is another now
+        if (!ping.Known()) return false;
+        const uint32_t wanted = StepsFor(ping).delay, before = m_now.delay;
+        m_up = wanted > before ? m_up + 1 : 0;
+        m_down = wanted < before ? m_down + 1 : 0;
+        if (m_up >= 60) {
+            ++m_now.delay, m_up = 0;
+        } else if (m_down >= 600 && same) {
+            --m_now.delay, m_down = 0;
+        }
+        m_now.guess = GuessFor(ping, m_now.delay);
+        return m_now.delay != before;
+    }
+
+private:
+    Steps m_now{3, 7};
+    uint32_t m_up = 0, m_down = 0;
+};
 } // namespace race_link_line
