@@ -19,20 +19,22 @@
 # pages to the third race, in cups of two: the same cup, points and table in both games; game 2 once takes its "ready" back to
 # Join while it waits, and then leaves Courses while everyone votes. Everyone votes for Luigi Circuit; -Mixed: each for another course, and game 2's twelve votes and
 # draw must be game 1's (don't drive far on those). -InOrder: game 1's Courses row is In order: no vote, and both must have the same course. -NightEnd: one cup of two, then game 1 ends the night: game 2 must too. -Leave kill|close|freeze|quit|menu|vote (with -Agree): game -Leaver (1 or 2) is ended, closed, frozen for 20
-# seconds, quits the race, or is closed after it or while everyone votes for the next course; the other one must finish the race and go on. -Leave return: killed in the race, started again 15 seconds later; the two must meet for the next race and finish the same cup, everyone's points kept. -Differ: game 2 has a mod game 1 hasn't: no race.
+# seconds, quits the race, or is closed after it or while everyone votes for the next course; the other one must finish the race and go on. -Leave return: killed in the race, started again 15 seconds later; the two must meet for the next race and finish the same cup, everyone's points kept. -Leave part: game 2's first race becomes another one (-Part, 1500): both must finish it and go on with one cup. -Differ: game 2 has a mod game 1 hasn't: no race.
 # -Call: as online (Play-Online.cmd): game 1 waits to be called, game 2 calls it, and both set delay and guessing by the
 # connection as they measure it. Needs -Agree, and real speed (no -Fast).
 # -Later '600:150': for 15 seconds from step 600 on the line is so slow (ms one way); with -Call both change their delay.
 # -Deep: the trace also has what the first 4 cameras see, which coin groups, and the statistics: the first difference says where to look.
 # -Seeds <hex>:<hex>:<hex>: the first race again with the seeds and counter of a log's "agreed" line (the counter in hex); -Rough: the drivers swerve, brake
 # and hop several times a second.
+# -Drag 20: game 2 draws slowly, a picture every 20 ms or more; -NoExtra: it doesn't run extra steps to keep up. (Real speed, no -Fast.)
 # -Ease 0: the other game's karts jump when a guess is put right; -Ease test: they are drawn above the ground (is everything of them moved?).
 # -Sound: side0.pcm and side1.pcm, what each game would be heard as (compare-sound.py).
 param([Parameter(Mandatory = $true)][string]$ExeDir, [int]$Delay = 3, [int]$Guess = 7, [int]$Lag = 0, [int]$Jitter = 0, [int]$Loss = 0,
     [string]$Course = '08', [int]$Players = 12, [int]$Ticks = 999999, [int]$Mode = 0, [int]$Fast = 0, [int]$RunTimeout = 240, [int]$Port = 47110,
-    [string]$OutDir = (Join-Path $env:TEMP 'mkw-link'), [int]$Side = -1, [string]$Set = '', [string]$Shape1 = '', [switch]$Own, [switch]$Agree, [int]$Races = 1, [switch]$Differ, [ValidateSet('', 'kill', 'close', 'freeze', 'quit', 'menu', 'vote', 'return')][string]$Leave = '', [int]$Leaver = 2, [string]$Pictures = '', [switch]$Mixed, [switch]$InOrder, [switch]$NightEnd,
-    [string]$Split = '6,6', [switch]$Drop, [string]$PeerHost = '', [switch]$Compare, [int]$Part = 0, [switch]$Bend, [switch]$OtherFiles, [switch]$Call, [switch]$Sound, [string]$Later = '', [string]$Ease = '', [switch]$Deep, [string]$Seeds = '', [switch]$Rough)
+    [string]$OutDir = (Join-Path $env:TEMP 'mkw-link'), [int]$Side = -1, [string]$Set = '', [string]$Shape1 = '', [switch]$Own, [switch]$Agree, [int]$Races = 1, [switch]$Differ, [ValidateSet('', 'kill', 'close', 'freeze', 'quit', 'menu', 'vote', 'return', 'part')][string]$Leave = '', [int]$Leaver = 2, [string]$Pictures = '', [switch]$Mixed, [switch]$InOrder, [switch]$NightEnd,
+    [string]$Split = '6,6', [switch]$Drop, [string]$PeerHost = '', [switch]$Compare, [int]$Part = 0, [switch]$Bend, [switch]$OtherFiles, [switch]$Call, [switch]$Sound, [string]$Later = '', [string]$Ease = '', [switch]$Deep, [int]$Drag = 0, [switch]$NoExtra, [string]$Seeds = '', [switch]$Rough)
 $ErrorActionPreference = 'Stop'
+if ($Leave -eq 'part' -and -not $Part) { $Part = 1500 }
 $here = @($Split -split ',' | ForEach-Object { [int]$_ }); $first = $here[0]; if ($Drop) { $here[0] -= 2 }; $all = $here[0] + $here[1]
 if ($Agree) { $Players = [Math]::Min($first + $here[1], 12) }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
@@ -60,14 +62,15 @@ if ($Side -lt 0) {
         if ($Leave -notin 'menu', 'vote') { $need["side$stay.log"] += 'the CPU drives its players from here' }
         if ($Leave -in 'kill', 'close', 'menu', 'vote') { $need["side$stay.log"] += 'the other game has gone; this one goes on alone', 'our page (visit 3)' }
         if ($Leave -eq 'freeze') { foreach ($s in 0, 1) { $need["side$s.log"] = @('the CPU drives its players from here', 'front end: linked games: cup 1, race 1 of 2', 'race 1: agreed', 'the cup goes on', 'linked games: cup 1, race 2 of 2', 'race 1: the other game is here; the start is the same', 'cup 1 won by') } }
+        if ($Leave -eq 'part') { foreach ($s in 0, 1) { $need["side$s.log"] = @("the races part at step $Part by", 'the CPU drives its players from here', 'race 1: agreed', 'the cup goes on', 'linked games: cup 1, race 2 of 2', 'race 1: the other game is here; the start is the same', 'cup 1 won by') } }
         if ($Leave -eq 'return') { foreach ($s in 0, 1) { if ($s -ne $stay) { $need["side$s.log"] = @() }; $need["side$s.log"] += 'race 1: agreed', 'the cup goes on', 'linked games: cup 1, race 2 of 2', 'race 1: the other game is here; the start is the same', 'cup 1 won by' } }
         $bad = @(foreach ($f in @($need.Keys)) { foreach ($t in $need[$f]) { if (-not (Select-String -LiteralPath (Join-Path $OutDir $f) -SimpleMatch $t -Quiet)) { "${f}: no '$t'" } } })
         foreach ($s in 0, 1) { Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'race-link\] (race|the other|the race)|linked games:|CPU drives it now|races as a CPU|cup starts over|front end: cup \d|runtime\] PC=' -ErrorAction SilentlyContinue | ForEach-Object { "side ${s}: $($_.Line)" } }
-        if ($Leave -in 'freeze', 'return') { # one cup again: the same people with the same points, as it goes on and at its end
+        if ($Leave -in 'freeze', 'return', 'part') { # one cup again: the same people with the same points, as it goes on and at its end
             $cups = foreach ($s in 0, 1) { , @(Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'the cup goes on, .*?: (cup .*)', 'front end: (cup 1, race 2 .*|cup 1 won by.*)', 'front end: cup 1 totals:.*' | ForEach-Object { if ($_.Matches[0].Groups[1].Success) { $_.Matches[0].Groups[1].Value } else { $_.Matches[0].Value } } | Select-Object -Last 4) }
             $cups[0]
             if (@($cups[0]).Count -ne 4 -or ($cups[0] -join '|') -cne ($cups[1] -join '|')) { $bad += "the cups differ; game 2's: $($cups[1] -join ' | ')" }
-            foreach ($s in 0, 1) { if (Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'cup starts over|DIFFERENT RACES|WRONG' -Quiet) { $bad += "side${s}: starts over, different or wrong" } }
+            foreach ($s in 0, 1) { if (Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern "cup starts over|$(if ($Leave -eq 'part') { 'DIFFERENT, ' } else { 'DIFFERENT RACES' })|WRONG" -Quiet) { $bad += "side${s}: starts over, different or wrong" } }
         }
         $log = Get-Content -LiteralPath (Join-Path $OutDir "side$stay.log")
         # (The ceremony's cup without anybody's trophy reads a missing effect and goes on: doc 40 4o39, not the link's.)
@@ -164,7 +167,7 @@ $vars = @{
     MKW_TEST_DRIVE = "$(7 + 14 * $Side),$Players$(if ($Rough) { ',rough' })" # other drivers on each side: what the other game's racers do can only come over the line
     MKW_ROLLBACK_LINK = "side=$Side,port=$($Port + $Side),peer=$($Port + 1 - $Side),delay=$Delay,guess=$Guess,lag=$Lag,jitter=$Jitter,loss=$Loss,own=$([int][bool]$Own),trace=$trace"
 }
-$more = @(if ($PeerHost) { "host=$PeerHost" }; if ($Side -eq 1 -and $Part) { "part=$Part" }; if ($Side -eq 1 -and $Bend) { 'bend=1' }; if ($Side -eq 0 -and $Drop) { 'drop=1' }; if ($Later) { "later=$Later" }; if ($Ease) { "ease=$Ease" }; if ($Deep) { 'deep=1' }; if ($Seeds) { "seeds=$Seeds" }) -join ','
+$more = @(if ($PeerHost) { "host=$PeerHost" }; if ($Side -eq 1 -and $Part) { "part=$Part" }; if ($Side -eq 1 -and $Bend) { 'bend=1' }; if ($Side -eq 1 -and $Drag) { "drag=$Drag" }; if ($NoExtra) { 'extra=0' }; if ($Side -eq 0 -and $Drop) { 'drop=1' }; if ($Later) { "later=$Later" }; if ($Ease) { "ease=$Ease" }; if ($Deep) { 'deep=1' }; if ($Seeds) { "seeds=$Seeds" }) -join ','
 if ($Call) { $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace 'delay=\d+,guess=\d+', 'delay=auto'; if ($Side -eq 0) { $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace 'peer=\d+', 'host=anyhere' } }
 if ($more) { $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace ',trace=', ",$more,trace=" }
 if ($Agree) {
@@ -215,7 +218,7 @@ try {
             $live = Get-ChildItem -LiteralPath (Join-Path $dir 'UserData\Logs') -Recurse -Filter 'console.log' -ErrorAction SilentlyContinue | Select-Object -First 1
             if (-not $live) { continue }
             $has = { param($t) Select-String -LiteralPath $live.FullName -SimpleMatch $t -Quiet }
-            if ($Side -eq $Leaver - 1 -and -not $left -and -not $frozen -and $Leave -ne 'quit') {
+            if ($Side -eq $Leaver - 1 -and -not $left -and -not $frozen -and $Leave -notin 'quit', 'part') {
                 $at = [string](Get-Content -LiteralPath $trace -Tail 2 -ErrorAction SilentlyContinue | Select-Object -First 1)
                 $now = if ($Leave -eq 'menu') { & $has 'our page (visit 2)' } elseif ($Leave -eq 'vote') { & $has 'courses (race 2' } else { $at -match '^(\d+) ' -and [int]$Matches[1] -ge 1500 }
                 if (-not $now) { continue }
@@ -250,7 +253,7 @@ try {
                 }
                 if ($Leave -ne 'freeze') { continue }
             }
-            $end = if ($Leave -in 'freeze', 'return') { 'cup 1 won by' } elseif ($Leave -eq 'quit') { if ($Side -eq $Leaver - 1) { 'never' } else { 'our page (visit 2)' } } else { 'our page (visit 3)' }
+            $end = if ($Leave -in 'freeze', 'return', 'part') { 'cup 1 won by' } elseif ($Leave -eq 'quit') { if ($Side -eq $Leaver - 1) { 'never' } else { 'our page (visit 2)' } } else { 'our page (visit 3)' }
             if (& $has $end) { $why = ''; Start-Sleep -Seconds 5; if ($Leave -eq 'quit') { Set-Content $dead $Side }; break }
             continue
         }

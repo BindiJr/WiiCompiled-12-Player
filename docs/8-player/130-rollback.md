@@ -187,7 +187,8 @@ over the connection. Off unless the switch is set.
   two races that part are noticed at once. The race is over only on a settled step.
 - **Lost messages.** Every message repeats all inputs the other hasn't confirmed; nothing waits for a resend.
 - **Who is ahead.** Both games see the other late by the time on the way; half the difference of the two is who is really
-  ahead, and that one stands still for a frame now and then.
+  ahead. Since Jan 2 the one **behind** runs a step more in some of its frames (section 13); the one ahead stands still for a frame now and then only
+  if that isn't enough.
 
 `Launcher\Test-Link.ps1 -ExeDir <build> [-Delay 2] [-Guess 7] [-Lag 60] [-Jitter 10] [-Loss 3]` runs both, each with other
 scripted drivers, and compares every settled step: inputs, places, positions, race and statistics checksums.
@@ -652,7 +653,7 @@ themselves are left out: words 68 to 80 of a group just switched on hold leftove
 
 The nightly checks run one linked race and one linked battle (`LINKRACE`, `LINKBATTLE` in `Overnight-Check.ps1`) on another course and
 arena every night, so each course comes by in 32 nights. `LINKBACK` kills one of the two in a race, starts it again and has them
-finish the cup (game 1 one night, game 2 the next).
+finish the cup (game 1 one night, game 2 the next); every third night their first race is made another one instead (section 13).
 
 `MKW_TEST_DRIVE=<seed>,<players>,rough` (`-Rough`) has every driver throw the stick over, let go, hop, brake or lift several times a
 second, as no CPU would. Jan 2, three courses and two arenas, 33 ms of lag, 3% lost:
@@ -673,3 +674,46 @@ A race that parts is run once more by `Test-LinkCourses.ps1` with the same seeds
 Each session's `online-report.txt`, beside the console log, has everything the link said with the time: no addresses, no names.
 
 **Not tested:** two PCs; real drivers; the whole of a cup on each.
+
+## 13. What Slippi has and we hadn't (Jan 2, 2027)
+
+Slippi is the rollback of Super Smash Bros. Melee (`project-slippi/Ishiiruka`, `EXI_DeviceSlippi.cpp`, `SlippiNetplay.cpp`). Read, not copied.
+
+| | Slippi | Here |
+| --- | --- | --- |
+| The games no longer match | both start the match again from the last lives, damage and time they agree on | **below** |
+| One PC falls behind | runs up to 1% faster and a few frames twice, the other up to 0.5% slower; stands still only when far ahead | **below**, as Nintendo's `ProcessLagFrames` does (section 7) |
+| A bad connection or a slow PC | says so; a ranked match can be ended | **says so**; the people decide |
+| Most steps guessed | 7 | 7 to 12, by the line |
+| Input delay | set by the player | by the line, in the race too |
+| PCs | up to 4 | 2 |
+
+**After a mismatch the race never ended.** The other home's people steer by what they see, which is another race by then: in this game
+their karts drove into walls and never finished, and the race waits for everyone. 30,000 steps (over 8 minutes) and still going in both games.
+Two seconds after the first difference (time to compare what differs) each game now goes on by itself: CPUs drive the other
+home's karts to the finish, as when it has left. At the next meeting the two nights are made one again as in
+section 8 ("If it comes back"): level, so **game 1's result counts**. Until then game 2's tables show its own race. A game can't take over the other's race
+midway: the same things lie at other addresses in the two games' memory.
+
+If one game finishes a race that is another's without either noticing, the one left waiting goes on after two seconds too (`LinkNote::doneRace`; not tested).
+
+**Keeping up** (`ExtraEvery`, `HoldsBack` in `race_link_line.h`). A race step costs 0.3 ms, a picture far more. So a PC that can't draw 60 a
+second runs two steps in some frames: every 12th when it is 0.75 steps behind, every 4th from 1.5, every one from 2.5. The one ahead
+only waits from 3 steps on. It needs a button delay of at least one step, which there always is online.
+
+**Messages**, at the bottom while people drive, each once a race: "The two games no longer match. CPUs drive for the other side, and game 1's result counts.",
+"The connection is slow." (3 s of a slow, uneven or losing line), "The other PC is running slowly." and "This PC is running slowly." (5 s more than 3 steps apart).
+
+| Two games on this PC, 4 and 3 players, Jan 2 | Result |
+| --- | --- |
+| Game 2's first race of two changed on purpose at step 1500 (`Test-Link.ps1 -Leave part`), before | both still in the race after 30,000 steps |
+| The same, now | both finish it alone, go on with game 1's points, the second race the same in both, the same cup winner |
+| Game 2 draws a picture every 20 ms (50 a second), before | game 1 stood still in 309 of the first 1,200 steps' frames, and 38 more to let it catch up |
+| The same, now | 0 and 0; game 2 ran 247 extra steps |
+| Every 28 ms (36 a second) | game 1 stood still for 1 frame |
+| Every 45 ms (22 a second) | 452 frames: two steps a picture can't make that up; both say so |
+| About 50 ms one way, 2% lost | no waiting; 4 extra steps |
+| About 160 ms one way | 1 and 9 frames; "The connection is slow." in both |
+
+In every test but the one changed on purpose all steps were the same in both games.
+**Not tested:** two real PCs, a real slow PC (the test only makes its frames longer), people looking at it.

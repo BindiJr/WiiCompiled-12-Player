@@ -70,15 +70,16 @@ function Invoke-Checks([string[]]$Names, [int]$AtOnce) {
 # each night, so every course comes by in 32 nights, with other numbers of people, every second night drivers who swerve, every third a line
 # that goes bad for a while. A race that parts says what differed first. Both games must be the same at every step. About a minute each.
 # LINKBACK: one of the two is killed in a cup's first race and started again; they must finish that cup together (4 minutes).
+# Every third night their first race stops being the same instead (Test-Link -Leave part).
 $linked = @('LINKRACE', 'LINKBATTLE', 'LINKBACK')
 function Invoke-Linked([string]$Name) {
     $day = $started.DayOfYear
     if ($Name -eq 'LINKBACK') {
         $dir = Join-Path $OutDir 'linked\back'
         $began = Get-Date
-        $said = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Test-Link.ps1') -ExeDir $ExeDir -OutDir $dir -Agree -Own -Call -Split '4,3' -Fast 3 -Leave return -Leaver (1 + $day % 2))
+        $said = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Test-Link.ps1') -ExeDir $ExeDir -OutDir $dir -Agree -Own -Call -Split '4,3' -Fast 3 -Leave $(if ($day % 3 -eq 2) { 'part' } else { 'return' }) -Leaver (1 + $day % 2))
         $line = "$($said | Where-Object { $_ -match '^RESULT' } | Select-Object -Last 1)"
-        $ok = $line -match 'RESULT: game \d left \(return\); game \d went on$'
+        $ok = $line -match 'RESULT: game \d left \((return|part)\); game \d went on$'
         "$(if ($ok) { 'PASS' } else { 'FAIL' })  $Name  $line" | Out-Host
         return [pscustomobject]@{ Case = $Name; Ok = $ok; Why = @(if (-not $ok) { if ($line) { $line } else { 'no result' } }); Log = (Join-Path $dir "side$($day % 2).log"); Seconds = [int]((Get-Date) - $began).TotalSeconds }
     }

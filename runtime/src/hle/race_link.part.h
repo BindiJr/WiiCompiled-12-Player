@@ -2,8 +2,8 @@
 // MKW_ROLLBACK_LINK is set: side=<0|1>,port=<ours>,peer=<theirs>[,own=1][,delay=<steps>][,guess=<steps>][,lag=<ms>]
 // (delay=auto: delay and guess by the connection as measured, in the race too, race_link_line.h; later=<step>:<ms>: our messages take
 // so long for 15 seconds from that step on; seeds=<hex>:<hex>:<hex>: game 1's first race has these seeds and counter, to run a race again; deep=1: the trace also has what the first 4 cameras see and the statistics; ease=0: no easing of the others' karts; ease=test: they are drawn above the ground)
-// [,host=<the other PC's address; none: on this PC; any: this game waits to be called, peer= isn't needed>][,jitter=<ms>][,loss=<percent>][,slow=0][,agree=1][,back=1]
-// [,part=<step>][,bend=1][,drop=1][,trace=<file>]. drop: two of this game's people leave before the first race. part: from that step on this game's race is another one (the test of LinkPart);
+// [,host=<the other PC's address; none: on this PC; any: this game waits to be called, peer= isn't needed>][,jitter=<ms>][,loss=<percent>][,slow=0][,extra=0][,drag=<ms>][,agree=1][,back=1]
+// [,part=<step>][,bend=1][,drop=1][,trace=<file>]. drop: two of this game's people leave before the first race. part: from that step on this game's first race is another one (the test of LinkPart); drag: each of this game's frames takes so long;
 // bend: this game's camera angles are off by the last bit, as another processor's could be. agree=1: each game has its own
 // players in the menus, and the race begins from what both agreed on (race_link_plan.h).
 //
@@ -57,6 +57,7 @@ struct LinkNote {
     uint32_t magic = 0x4E524B4Du;
     uint32_t session = 0;
     uint32_t leftRace = 0; // the last race it left before the end, from 1; 0 none
+    uint32_t doneRace = 0; // the last race it finished, from 1
     uint32_t bye = 0;      // it is being closed
     uint32_t clock = 0;    // when it was sent, by the sender's clock in ms, never 0
     uint32_t number = 0;   // from 1, each the next: which ones got lost
@@ -164,6 +165,17 @@ struct RaceLink {
     float ahead = 0;                       // steps we are ahead of the other game, averaged
     bool standing = false;                 // no race step in this frame (LinkHolds)
     bool holdOne = false;                  // stand still for a frame: the other game is behind
+    float theirAhead = 0;                  // LinkHead::ahead, as last heard
+    bool catchUp = true;                   // extra=0: a game that is behind only waits to be waited for
+    uint32_t sinceExtra = 0;
+    uint32_t drag = 0;                     // the test: a frame of this game takes at least so many ms
+    RollClock::time_point lastFrame{};
+    race_link_line::Troubles troubles;
+    race_link_line::Trouble trouble = race_link_line::Trouble::None;
+    RollClock::time_point troubleAt{}, partedAt{};
+    uint32_t doneRace = 0, theirDone = 0;  // LinkNote::doneRace, ours and theirs
+    // Both see the other late by the same time on the way: half the difference is who is really behind.
+    float Behind() const { return (theirAhead - ahead) * 0.5f; }
     std::array<race_recorder::StateWords, 128> words; // what each step's checksum is made of
     std::array<uint32_t, 128> coins{};
     uint32_t partAt = 0;                   // the test: this game's race is made another from here on
@@ -180,6 +192,7 @@ struct RaceLink {
     uint64_t sentBytes = 0;
 
     // counts
+    uint32_t extra = 0;                    // steps run on top of a frame's own, to catch up
     uint32_t waits = 0, slowed = 0, backs = 0, guessed = 0, longestWait = 0, waitNow = 0;
     std::array<uint32_t, 33> depth{};
     std::vector<int64_t> wholeUs;
@@ -229,6 +242,8 @@ RaceLink& Link() {
         l->jitter = number("jitter=", 0);
         l->loss = number("loss=", 0);
         l->slow = number("slow=", 1) != 0;
+        l->catchUp = number("extra=", 1) != 0;
+        l->drag = number("drag=", 0);
         l->own = number("own=", 0) != 0;
         l->agree = number("agree=", 0) != 0;
         l->testBack = number("back=", 0) != 0;
@@ -397,7 +412,7 @@ bool LinkHeard(RaceLink& l, uint32_t session) {
             l.gone = true;
         }
         l.theirSession = session;
-        l.theirLeft = 0;
+        l.theirLeft = l.theirDone = 0;
         l.theirTable = {};
         LinkForgetNight(l);
         l.meeting.Forget();
@@ -438,6 +453,7 @@ void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
         std::memcpy(&n, bytes, sizeof(n));
         if (LinkHeard(l, n.session)) {
             l.theirLeft = std::max(l.theirLeft, n.leftRace);
+            l.theirDone = std::max(l.theirDone, n.doneRace);
             l.missing.Add(n.number);
             if (n.clock != 0 && static_cast<int32_t>(n.clock - l.theirClock) > 0) l.theirClock = n.clock, l.theirClockAt = RollClock::now();
             if (n.echo != 0 && n.echo != l.lastEcho) { // (the same one again: it only waited there)
@@ -507,10 +523,10 @@ void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
     }
     l.theyHave = std::max(l.theyHave, std::min(h.have, l.ours));
     if (std::isfinite(h.ahead) && h.step <= l.step + 1000 && l.step <= h.step + 1000) {
-        // Both see the other late by the same time on the way: half the difference is who is really ahead.
+        l.theirAhead = h.ahead;
         l.ahead += (static_cast<float>(static_cast<int32_t>(l.step - h.step)) - l.ahead) * 0.1f;
         l.sinceSlow += 1;
-        if (l.slow && l.sinceSlow > 30 && (l.ahead - h.ahead) * 0.5f > 0.75f) {
+        if (l.slow && l.sinceSlow > 30 && race_link_line::HoldsBack(l.Behind(), l.catchUp)) {
             l.sinceSlow = 0;
             l.ahead -= 1.0f;
             ++l.slowed;
@@ -590,9 +606,9 @@ void LinkReport(const RaceLink& l) {
             depths += " " + std::to_string(d) + ":" + std::to_string(l.depth[d]);
         }
     }
-    LinkSay("step %u: %u settled; %u steps guessed, %u times back (steps back:%s); waited %u frames (longest %u), %u to let the other catch up; "
+    LinkSay("step %u: %u settled; %u steps guessed, %u times back (steps back:%s); waited %u frames (longest %u), %u to let the other catch up, %u steps extra to catch up; "
             "%u messages of %u bytes, %u lost, %u received; %u DIFFERENT%c",
-            l.step, l.settled, l.guessed, l.backs, depths.c_str(), l.waits, l.longestWait, l.slowed, l.sent,
+            l.step, l.settled, l.guessed, l.backs, depths.c_str(), l.waits, l.longestWait, l.slowed, l.extra, l.sent,
             static_cast<uint32_t>(l.sentBytes / std::max(l.sent, 1u)), l.lost, l.got, l.desyncs, 10);
     LogTimes("a whole rollback between the two games", l.wholeUs);
     const auto parts = [](std::vector<float> v) {
@@ -689,6 +705,7 @@ bool LinkHolds(CpuContext* ctx) {
             l.step = l.ours = l.theirs = l.theyHave = l.settled = l.theirSettled = 0;
             l.ahead = 0;
             l.ease = {};
+            l.theirAhead = 0, l.troubles.Start(), l.trouble = race_link_line::Trouble::None, l.partedAt = {};
             l.desyncs = 0, l.compared = false, l.parts = {}, l.theirParts = {};
             l.inputs.clear(), l.used.clear(), l.hashes.clear(), l.statHashes.clear(), l.theirHashes.clear(), l.stages.clear();
             l.race += l.agree ? 0 : 1; // (else RaceLinkAgree's)
@@ -710,10 +727,17 @@ bool LinkHolds(CpuContext* ctx) {
         l.over = true;
         return false;
     }
+    if (l.drag != 0 && !l.over) { // (the test: a PC that draws slowly)
+        std::this_thread::sleep_until(l.lastFrame + std::chrono::milliseconds(l.drag));
+        l.lastFrame = RollClock::now();
+    }
     LinkPump(l);
     if (l.agree && !l.over) {
         const char* const why = l.gone ? "the other game was closed" : l.theirLeft == l.race + 1 ? "the other game left the race"
-                              : LinkSilent(l, l.met ? kGoneSeconds : kGoneStartSeconds) ? "nothing heard from the other game" : nullptr;
+                              : LinkSilent(l, l.met ? kGoneSeconds : kGoneStartSeconds) ? "nothing heard from the other game"
+                              // (Steered for another race, their karts would hit walls and never finish. Two seconds: LinkParted first.)
+                              : l.desyncs > 120 ? "the two races are no longer the same"
+                              : l.theirDone == l.race + 1 && l.waitNow > 120 ? "the other game has finished, and its race was another" : nullptr;
         if (why != nullptr) {
             LinkAlone(l, ctx, why);
         }
@@ -723,6 +747,12 @@ bool LinkHolds(CpuContext* ctx) {
             LinkSend(l);
         }
         return false;
+    }
+    if (l.met) {
+        if (const auto trouble = l.troubles.Next(race_link_line::LineOf(l.ping, l.missing), l.Behind()); trouble != race_link_line::Trouble::None) {
+            l.trouble = trouble, l.troubleAt = RollClock::now();
+            LinkSay("step %u: %s%c", l.step, trouble == race_link_line::Trouble::Line ? "the connection is slow" : trouble == race_link_line::Trouble::TheirPc ? "the other PC is running slowly" : "this PC is running slowly", 10);
+        }
     }
     StepInputs now{};
     EachHuman([&](uint32_t i, const mkw::input::RaceInputState& s) {
@@ -893,7 +923,7 @@ void LinkStep(CpuContext* ctx, Step&& step) {
             g_coinsDeep.clear();
         }
         RunRollbackStep(s, rerun, step);
-        if (l.partAt != 0 && s == l.partAt) { // (the test)
+        if (l.partAt != 0 && s == l.partAt && l.race == 0) { // (the test)
             if (const uint32_t random = Memory::Read32(raceinfo.Address() + 4); mkw::IsGuestPointer(random)) {
                 const mkw::Random r(random);
                 r.StateLow().Set(r.StateLow().Get() ^ 1u);
@@ -971,7 +1001,11 @@ void LinkStep(CpuContext* ctx, Step&& step) {
         const uint32_t theirs = l.theirHashes[s_compared];
         if (theirs != 0 && theirs != l.hashes[s_compared] && ++l.desyncs <= 5) {
             LinkSay("DIFFERENT RACES at step %u: %08X here, %08X there%c", s_compared, l.hashes[s_compared], theirs, 10);
-            if (l.desyncs == 1) LinkPart(l, s_compared);
+            if (l.desyncs == 1) { // (the next meeting makes one night of the two again: LinkNightStep)
+                l.apart = true;
+                l.partedAt = RollClock::now();
+                LinkPart(l, s_compared);
+            }
         }
     }
     LinkParted(l);
@@ -979,6 +1013,7 @@ void LinkStep(CpuContext* ctx, Step&& step) {
         std::fflush(l.trace);
     }
     if (l.over) {
+        l.doneRace = l.race + 1;
         if (l.trace != nullptr) {
             std::fprintf(l.trace, "over %u%c", l.settled, 10);
             std::fflush(l.trace);
@@ -991,32 +1026,43 @@ void LinkStep(CpuContext* ctx, Step&& step) {
         step();
         return;
     }
-    const uint32_t at = l.step;
-    l.used.resize(at + 1);
-    l.hashes.resize(at + 1);
-    l.statHashes.resize(at + 1);
-    l.stages.resize(at + 1);
-    l.saves[at % 64].Take();
-    l.pads[at % 64] = present;
-    l.guessed += at >= l.theirs ? 1 : 0;
-    // The next controller update compares with what was really pressed here (which button is newly down).
-    StepInputs pressed{}, previous{};
-    const auto previousOf = [&raceinfo](uint32_t i) {
-        return mkw::input::ControllerHolder(raceinfo.Player(i).ControllerHolder().Get()).PreviousInput();
+    const auto forward = [&] {
+        const uint32_t at = l.step;
+        l.used.resize(at + 1);
+        l.hashes.resize(at + 1);
+        l.statHashes.resize(at + 1);
+        l.stages.resize(at + 1);
+        l.saves[at % 64].Take();
+        l.pads[at % 64] = present;
+        l.guessed += at >= l.theirs ? 1 : 0;
+        // The next controller update compares with what was really pressed here (which button is newly down).
+        StepInputs pressed{}, previous{};
+        const auto previousOf = [&raceinfo](uint32_t i) {
+            return mkw::input::ControllerHolder(raceinfo.Player(i).ControllerHolder().Get()).PreviousInput();
+        };
+        EachHuman([&](uint32_t i, const mkw::input::RaceInputState& state) {
+            pressed[i] = ReadInput(state);
+            previous[i] = ReadInput(previousOf(i));
+        });
+        run(at, false);
+        EachHuman([&](uint32_t i, const mkw::input::RaceInputState& state) {
+            WriteInput(state, pressed[i]);
+            WriteInput(previousOf(i), previous[i]);
+        });
+        ++l.step;
+        for (uint32_t i = 0; i < mkw::kRacerCount; ++i) {
+            l.ease[i].Fade();
+            if (l.easeTest && l.Theirs(i)) l.ease[i].Set({0, 150, 0}, {});
+        }
     };
-    EachHuman([&](uint32_t i, const mkw::input::RaceInputState& state) {
-        pressed[i] = ReadInput(state);
-        previous[i] = ReadInput(previousOf(i));
-    });
-    run(at, false);
-    EachHuman([&](uint32_t i, const mkw::input::RaceInputState& state) {
-        WriteInput(state, pressed[i]);
-        WriteInput(previousOf(i), previous[i]);
-    });
-    ++l.step;
-    for (uint32_t i = 0; i < mkw::kRacerCount; ++i) {
-        l.ease[i].Fade();
-        if (l.easeTest && l.Theirs(i)) l.ease[i].Set({0, 150, 0}, {});
+    forward();
+    const uint32_t every = l.catchUp && l.met ? race_link_line::ExtraEvery(l.Behind()) : 0;
+    if (every != 0 && ++l.sinceExtra >= every && l.step < l.ours && l.step + 1 <= l.theirs + l.guess) {
+        l.sinceExtra = 0;
+        l.ahead += 1.0f;
+        ++l.extra;
+        BetweenSteps(ctx, before);
+        forward();
     }
     if (l.step % 600 == 0) {
         LinkReport(l);
