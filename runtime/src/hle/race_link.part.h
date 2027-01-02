@@ -372,6 +372,21 @@ void LinkHearNight(RaceLink& l, const LinkNight& n) {
     l.theirPieces[n.from / LinkNight::kPiece] = true;
 }
 
+// Every CPU driver keeps its last input from race to race, and whoever crosses the line drives on with that for one step
+// before the CPU gives its own. A game that was closed in between has none, and the race would part there.
+void LinkForgetCpuInputs() {
+    const mkw::input::Manager input = mkw::input::Manager::Get();
+    for (uint32_t racer = 0; racer < mkw::kRacerCount && input.Valid(); ++racer) {
+        for (const uint32_t state : {0x28u, 0x40u, 0xDCu, 0x168u}) { // this step's input, the last one's, and where they come from
+            const uint32_t at = input.AiHolder(racer) + state;
+            for (const uint32_t word : {0x4u, 0x8u, 0xCu, 0x14u}) { // buttons, the stick, and a CPU's own marks
+                Memory::Write32(at + word, 0);
+            }
+            Memory::Write32(at + 0x10, 0x07070000); // (the stick in the middle, as in a recording)
+        }
+    }
+}
+
 // Something from the other game. False: from one that has gone (late on the way).
 bool LinkHeard(RaceLink& l, uint32_t session) {
     if (!l.agree) return true;
@@ -682,6 +697,7 @@ bool LinkHolds(CpuContext* ctx) {
         return false;
     }
     if (l.lastStage <= 0) {
+        LinkForgetCpuInputs();
         l.startHash = race_recorder::StateHashNow();
         if (l.autoSteps) { // (each game's own)
             l.pace.Start(l.ping);

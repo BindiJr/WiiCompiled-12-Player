@@ -127,7 +127,7 @@ struct LinkCarry {
     std::array<uint32_t, 7> rules{}; // mode, class, CPUs, items, courses, races, the Rules page's twist
     uint32_t twist = 0, before = 0;
     std::array<uint32_t, kRaceLinkSeats> seats{}; // the other game's people by their seats there, as the night has them (guests have no name)
-    std::array<uint32_t, mkw::kRacerCount> places{}, karts{};
+    std::array<uint32_t, mkw::kRacerCount> places{}, ranks{}, karts{};
     std::array<int, mkw::kRacerCount> cpus{};
     void Fields(race_link_night::Pack& p) {
         cup_score::NightFields::Of(p, night);
@@ -135,14 +135,17 @@ struct LinkCarry {
         for (size_t i = 0; i < rules.size(); ++i) p.Num(rules[i], 0, kLast[i]);
         p.Num(twist, 0, 5), p.Num(before, 0, 5);
         for (uint32_t& id : seats) p.Id(id);
-        for (uint32_t r = 0; r < mkw::kRacerCount; ++r) p.Num(places[r], 0, 12), p.Num(karts[r], 0, 35), p.Num(cpus[r], -1, race_link_night::kCharacters - 1);
+        for (uint32_t r = 0; r < mkw::kRacerCount; ++r) p.Num(places[r], 0, 12), p.Num(ranks[r], 0, 12), p.Num(karts[r], 0, 35), p.Num(cpus[r], -1, race_link_night::kCharacters - 1);
     }
 };
 std::vector<uint8_t> g_linkNight; // ours as last told, and its number
 uint32_t g_linkNightNumber = 0;
 uint32_t g_linkTaken = 0, g_linkTakenFrom = 0; // the other's night taken over, and of which start of that game
 bool g_linkCarried = false; // since the last race: it is one night again
-std::array<uint32_t, mkw::kRacerCount> g_linkPlaces{}; // the starting order that came with it (none: 0)
+std::array<uint32_t, mkw::kRacerCount> g_linkPlaces{}, g_linkRanks{}; // the starting order that came with it (none: 0)
+// The place of the race before once more: the AI that takes over past the line drives by it. Left from another race, or 0 in a
+// game just started, the two games' karts parted there (Jan 2, 2027).
+constexpr uint32_t kRacerRank = 0xE2;
 
 void LinkNightNow(std::vector<uint8_t>& bytes) {
     LinkCarry c;
@@ -153,6 +156,7 @@ void LinkNightNow(std::vector<uint8_t>& bytes) {
     const mkw::Racedata racedata = mkw::Racedata::Get();
     for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
         c.places[r] = racedata.Valid() ? std::min(Memory::Read16(racedata.Menu().Player(r).Address() + kRacerPlaces) & 0xFFu, 12u) : 0u;
+        c.ranks[r] = racedata.Valid() ? std::min<uint32_t>(Memory::Read8(racedata.Menu().Player(r).Address() + kRacerRank), 12u) : 0u;
         c.cpus[r] = g_cup.cpuCharacter[r] < static_cast<int>(race_link_night::kCharacters) ? g_cup.cpuCharacter[r] : -1;
         c.karts[r] = c.cpus[r] < 0 ? 0u : std::min(g_cup.cpuKart[r], 35u);
     }
@@ -206,7 +210,7 @@ void LinkTakeNight(const std::vector<uint8_t>& bytes) {
     g_cup.shown = true; // (the twist's page has been, in the other game)
     g_cup.cpuCharacter = c.cpus, g_cup.cpuKart = c.karts;
     g_fe.seriesRaces = static_cast<uint32_t>(g_night.cup.race);
-    g_linkPlaces = c.places;
+    g_linkPlaces = c.places, g_linkRanks = c.ranks;
     g_linkEndsSeen = RaceLinkTheirEnd().count, g_linkEndsFrom = RaceLinkTheirSession(); // (those were before)
     LinkOneNight("the cup goes on, taken over from the other game");
 }
@@ -265,10 +269,12 @@ void LinkCup(const RaceLinkRules& ours, const RaceLinkRules& theirs) {
     if (const mkw::Racedata racedata = mkw::Racedata::Get(); racedata.Valid() && g_fe.seriesRaces == 0) {
         for (uint32_t r = 0; r < mkw::kRacerCount; ++r) { // (a new cup's grid: not each game's last race before they met)
             Memory::Write16(racedata.Menu().Player(r).Address() + kRacerPlaces, static_cast<uint16_t>((r + 1) << 8 | (r + 1)));
+            Memory::Write8(racedata.Menu().Player(r).Address() + kRacerRank, 0);
         }
     } else if (racedata.Valid() && same && g_linkPlaces[0] != 0) { // (the last race wasn't this game's: its places came with the night)
         for (uint32_t r = 0; r < mkw::kRacerCount; ++r) {
             Memory::Write16(racedata.Menu().Player(r).Address() + kRacerPlaces, static_cast<uint16_t>(g_linkPlaces[r] << 8 | g_linkPlaces[r]));
+            Memory::Write8(racedata.Menu().Player(r).Address() + kRacerRank, static_cast<uint8_t>(g_linkRanks[r]));
         }
     }
     g_linkPlaces = {};
