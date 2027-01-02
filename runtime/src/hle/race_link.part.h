@@ -27,6 +27,7 @@ struct LinkNote {
     uint32_t leftRace = 0; // the last race it left before the end, from 1; 0 none
     uint32_t bye = 0;      // it is being closed
     uint32_t clock = 0;    // when it was sent, by the sender's clock in ms, never 0
+    uint32_t number = 0;   // from 1, each the next: which ones got lost
     uint32_t echo = 0, held = 0; // the newest `clock` of the receiver's, and how many ms ago it came: how long the way is
 };
 
@@ -82,6 +83,9 @@ struct RaceLink {
     uint32_t leftRace = 0, theirLeft = 0;         // LinkNote::leftRace, ours and theirs
     uint32_t noteIn = 0, tableIn = 0;
     race_link_line::Ping ping;
+    race_link_line::Lost missing;                 // of their notes
+    uint32_t notes = 0;
+    bool otherMods = false;                       // (refused: the same build, other mods)
     uint32_t theirClock = 0, lastEcho = 0;
     RollClock::time_point theirClockAt{}, hereAt{}; // (hereAt: when it came, for RaceLinkHereNotice)
     bool gone = false;                            // the game we are (or were) in this race with was closed
@@ -275,6 +279,8 @@ bool LinkHeard(RaceLink& l, uint32_t session) {
         l.theirTable = {};
         l.meeting.Forget();
         l.ping.Forget();
+        l.missing.Forget();
+        l.refused = l.otherFiles = l.otherMods = false; // (it may be another copy now: LinkCompare)
         l.theirClock = l.lastEcho = 0;
         l.hereAt = RollClock::now();
         RT_LOGF("race-link", "the other game is here (%08X)%c", session, 10);
@@ -285,6 +291,23 @@ bool LinkHeard(RaceLink& l, uint32_t session) {
 uint32_t LinkClock() { // ms, never 0
     return static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(RollClock::now().time_since_epoch()).count()) | 1u;
 }
+// Whether both games could race at all: as soon as each knows its own files, long before anyone is ready.
+void LinkCompare(RaceLink& l, const LinkOffer& theirs) {
+    if (l.refused || l.offer.game[0] == 0 || theirs.game[0] == 0) {
+        return;
+    }
+    const std::string_view here = l.offer.game.data(), there = theirs.game.data();
+    if (here != there) {
+        l.refused = true;
+        l.otherMods = here.substr(0, here.find(", mods [")) == there.substr(0, there.find(", mods ["));
+        RT_LOGF("race-link", "NO RACE: the games aren't the same. Here: %s. There: %s%c", l.offer.game.data(), theirs.game.data(), 10);
+    } else if (theirs.files != l.offer.files) {
+        l.refused = l.otherFiles = true;
+        RT_LOGF("race-link", "NO RACE: the course files aren't the same (%016llX here, %016llX there)%c", static_cast<unsigned long long>(l.offer.files),
+                static_cast<unsigned long long>(theirs.files), 10);
+        race_link_files::LogEach();
+    }
+}
 bool LinkSilent(const RaceLink& l, int seconds) { return RollClock::now() - l.heardAt > std::chrono::seconds(seconds); }
 
 void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
@@ -292,6 +315,7 @@ void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
         std::memcpy(&n, bytes, sizeof(n));
         if (LinkHeard(l, n.session)) {
             l.theirLeft = std::max(l.theirLeft, n.leftRace);
+            l.missing.Add(n.number);
             if (n.clock != 0 && static_cast<int32_t>(n.clock - l.theirClock) > 0) l.theirClock = n.clock, l.theirClockAt = RollClock::now();
             if (n.echo != 0 && n.echo != l.lastEcho) { // (the same one again: it only waited there)
                 l.lastEcho = n.echo;
@@ -313,6 +337,7 @@ void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
         return;
     }
     if (size >= 4 && size != sizeof(LinkOffer) && std::memcmp(bytes, &LinkOffer::kMagic, 4) == 0) { // (another build's)
+        l.heardAt = RollClock::now();
         if (!std::exchange(l.refused, true)) {
             RT_LOGF("race-link", "NO RACE: the other game's messages are another build's%c", 10);
         }
@@ -321,6 +346,8 @@ void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
     if (LinkOffer o; size == sizeof(o) && std::memcmp(bytes, &o.magic, sizeof(o.magic)) == 0) {
         std::memcpy(&o, bytes, sizeof(o));
         if (o.size == sizeof(o) && LinkHeard(l, o.session)) {
+            o.game.back() = 0;
+            LinkCompare(l, o);
             if (l.meeting.Hear(o.word)) {
                 l.theirOffer = o;
                 l.theirOffer.game.back() = 0;

@@ -116,7 +116,7 @@ PlayersView PlayersNow(uint32_t tv);
 // Online's Join: the other PC's address (menu_front_end_address.part.h).
 struct AddressView {
     std::string text, says;
-    uint32_t focus = 0; // 0-11 the keys, 12 Call, 20+ the ones reached before
+    uint32_t focus = 0; // 0-35 the keys, 36 Call, 40+ the ones reached before
     struct Known {
         std::string address, names;
     };

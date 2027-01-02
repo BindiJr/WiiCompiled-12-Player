@@ -2,6 +2,8 @@
 // sends its players and its rules; the race is game 1's rules with both games' players, game 1's on the first seats.
 #pragma once
 
+#include "race_link_line.h"
+
 #include <array>
 #include <cstdint>
 
@@ -83,6 +85,11 @@ bool RaceLinkOpen(uint32_t side, const char* host);
 void RaceLinkClose(); // says goodbye; only in the menus
 bool RaceLinkOn();    // also before the other game came, and after it went
 bool RaceLinkThere(); // the other game is there
+race_link_line::Line RaceLinkLine(); // what a race over it will be like
+int RaceLinkLost();   // messages that don't arrive, of 100
+bool RaceLinkOtherMods(); // refused: the same version with other mods
+bool RaceLinkRefusedCall(); // the PC called is there, with no game waiting on it (few networks tell)
+bool RaceLinkOnHomeNetworkOf(uint32_t address); // this PC reaches it without leaving home
 float RaceLinkWay();  // how long a message takes to it, in ms; 0 not known yet
 uint32_t RaceLinkOwnAddress(); // what the other PC calls: 0 none
 void RaceLinkSeatsHere(uint32_t seats); // whose controllers are here, a bit a seat, until called again with all (0xFFF)

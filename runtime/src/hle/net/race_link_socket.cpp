@@ -2,6 +2,7 @@
 
 #include "race_link_line.h"
 
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 
@@ -28,6 +29,10 @@ constexpr Socket kNone = -1;
 Socket g_socket = kNone;
 sockaddr_in g_peer{}; // (port 0: nobody yet)
 bool g_any = false;
+std::chrono::steady_clock::time_point g_unreachable{};
+
+// The address this PC would call `to` from, 0 none. (Nothing is sent.)
+uint32_t From(uint32_t to);
 
 sockaddr_in Address(uint16_t port, uint32_t address) {
     sockaddr_in a{};
@@ -94,32 +99,39 @@ void Close() {
     g_socket = kNone;
     g_peer = {};
     g_any = false;
+    g_unreachable = {};
 }
 
-uint32_t OwnAddress() {
+namespace {
+uint32_t From(uint32_t to) {
 #if defined(_WIN32)
     WSADATA data;
     if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
         return 0;
     }
 #endif
+    const Socket s = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (s == kNone) {
+        return 0;
+    }
+    const sockaddr_in there = Address(53, to);
+    sockaddr_in here{};
+    socklen_t size = sizeof(here);
+    const bool ok = ::connect(s, reinterpret_cast<const sockaddr*>(&there), sizeof(there)) == 0 &&
+                    ::getsockname(s, reinterpret_cast<sockaddr*>(&here), &size) == 0;
+#if defined(_WIN32)
+    ::closesocket(s);
+#else
+    ::close(s);
+#endif
+    return ok ? ntohl(here.sin_addr.s_addr) : 0;
+}
+} // namespace
+
+uint32_t OwnAddress() {
     // (100.100.100.100 is in Tailscale's range; 192.0.2.1 is nobody's: the way out of here.)
     for (const uint32_t to : {100u << 24 | 100u << 16 | 100u << 8 | 100u, 192u << 24 | 2u << 8 | 1u}) {
-        const Socket s = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        if (s == kNone) {
-            return 0;
-        }
-        const sockaddr_in there = Address(53, to);
-        sockaddr_in here{};
-        socklen_t size = sizeof(here);
-        const bool ok = ::connect(s, reinterpret_cast<const sockaddr*>(&there), sizeof(there)) == 0 &&
-                        ::getsockname(s, reinterpret_cast<sockaddr*>(&here), &size) == 0;
-#if defined(_WIN32)
-        ::closesocket(s);
-#else
-        ::close(s);
-#endif
-        const uint32_t a = ok ? ntohl(here.sin_addr.s_addr) : 0;
+        const uint32_t a = From(to);
         if (a != 0 && a >> 24 != 127 && race_link_line::PrivateAddress(a)) {
             return a;
         }
@@ -144,6 +156,7 @@ size_t Receive(uint8_t* bytes, size_t room) {
         if (n < 0) {
 #if defined(_WIN32)
             if (WSAGetLastError() == WSAECONNRESET) { // (the peer isn't listening yet: Windows tells the next receive)
+                g_unreachable = std::chrono::steady_clock::now();
                 continue;
             }
 #endif
@@ -159,6 +172,9 @@ size_t Receive(uint8_t* bytes, size_t room) {
     }
     return 0;
 }
+
+bool Unreachable() { return g_unreachable.time_since_epoch().count() != 0 && std::chrono::steady_clock::now() - g_unreachable < std::chrono::seconds(3); }
+bool SameHome(uint32_t address) { return From(address) >> 8 == address >> 8; }
 
 void Forget() {
     if (g_any) {

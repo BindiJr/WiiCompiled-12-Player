@@ -15,5 +15,7 @@ void Close(); // and Open again
 // This PC's own address to tell the other one: its private network's (Tailscale) if it has one, else the home network's; 0 none.
 // (Asked of the system's routes; nothing is sent.)
 uint32_t OwnAddress();
+bool Unreachable();               // within the last few seconds the PC called said that nobody listens there
+bool SameHome(uint32_t address); // the address this PC would call it from begins with the same three numbers
 void Forget(); // "any": the other game has gone, and the next one to call may be another PC
 } // namespace race_link_socket

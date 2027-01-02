@@ -3273,7 +3273,7 @@ GlobeView GlobeNow() { return {RaceLinkOn(), RaceLinkSide() == 1 && !RaceLinkThe
 int HomesVr(uint32_t port) { return g_linkVr[port % PAD_MAX_CONTROLLERS]; }
 AddressView AddressNow() {
     AddressView v{g_address.text, g_address.says, g_address.focus, {}};
-    for (const auto& k : g_address.known) v.known.push_back({k.address, k.names});
+    for (const auto& k : g_address.known) v.known.push_back({race_link_address::Told(race_link_address::Parse(k.address)), k.names});
     return v;
 }
 void JoinOnArrival(uint32_t port) { g_fe.joinOnArrival |= 1u << port; }

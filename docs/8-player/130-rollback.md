@@ -498,10 +498,20 @@ The user: "bring back the base game main menu repurposing it". Merged Jan 1 (60c
   pick pages read address 0. A save without a license gets the game's license page from Single Player. B goes to the title.
 - **The buttons** (`eight_view/main_menu_ours.part.h`): Single Player is the game's; Multiplayer is one button to Join; Online turns the page
   into Host and Join; the Mario Kart Channel is the game's. Join's B goes back here when nobody else is in.
-- **Host** opens the link at once (port 47110) and Join's line shows this PC's address. **Join** asks for one
-  (`menu_front_end_address.part.h`): number pad, keyboard, Ctrl+V, and the last five reached with who was there (`online.txt` beside
-  the rules file). Only home and private addresses. Then Join shows "Calling ...", "No answer from ...", or the round trip in ms.
-- **Tests**: `MKW_TEST_ONLINE=x` keeps Host on this PC only (also `lag=`, `jitter=`, `loss=`, `show=<address>`);
+- **Host** opens the link at once (port 47110) and Join's line shows this PC's code. **Join** asks for one
+  (`menu_front_end_address.part.h`): pad, keyboard, Ctrl+V, and the last five reached with who was there (`online.txt` beside
+  the rules file, as addresses). Only home and private addresses.
+- **Join codes** (`race_link_address.h`): five letters and digits (no I, O, 0, 1) that are the address itself written shorter, so there
+  is no server to ask and a PC keeps its code as long as Tailscale keeps its address. Tailscale's range (100.64.0.0/10) and
+  192.168.0.0/16 have one; other home ranges show the address, which Join takes too. Times 7: six slips of the finger in seven are
+  no code at all. Every address we call begins with a 1 and no code does, so Join knows which one is being typed.
+- **The connection check** (Join's line; `LinkHint`, `CallSays`, `LineSays`): no network here; Tailscale off here (a Tailscale code, and no
+  such address of our own); the PC is there but no game waits on it (only where the network tells: Windows usually keeps quiet);
+  a home code from another home; else, after 6 seconds, what it may be, in turn every 8: not on Host, Tailscale off there, its
+  firewall. Once connected: another version, other mods or other course files at once (`LinkCompare`, each offer has the game's name from
+  the menus on), else Good (the slowest twentieth within 50 ms one way), OK (100), Slow, Uneven (now and then Slow), or the messages
+  lost (5% or more of the last 64 notes, by their numbers) with the round trip.
+- **Tests**: `MKW_TEST_ONLINE=x` keeps Host and every call on this PC (also `lag=`, `jitter=`, `loss=`, `show=<address>`, `other=1`: another version);
   `mkw_race_link_address_tests`. Two games called each other through the pages and raced 1,200 steps in step (42 ms one way).
 - **Not tested**: two PCs, a keyboard and mouse on the address page, the main menu on a second TV.
 
@@ -548,5 +558,20 @@ list and the podium (`Retint`, `GreyedBack`). `SeatNumber` by the seat, `TableNu
 the tables, whose ports stay the race's. Logs and the results file keep the race's numbers, the same in both games.
 
 Open: on an ultrawide window the game's own main menu has a 16:9 backdrop with black at both sides.
+
+### Joining without Tailscale (looked into Jan 1, 2027, nothing built)
+
+Both games must be told each other's outside address, and some pairs of routers let nothing through directly, so it takes (a) a small
+meeting point both can reach, (b) UDP hole punching from our own socket, (c) a relay for the pairs that fail. Published direct rates run from
+about 70% (a libp2p study) to over 90% (Tailscale's and iroh's own figures).
+
+- **Ours**: a code room on a free web host (Cloudflare Workers: 100,000 requests a day), a public STUN server, Cloudflare's TURN as the relay
+  (1,000 GB a month free, then $0.05 a GB). No account for players. The socket, the messages and the codes stay; codes would be
+  rooms that end, no longer addresses. Needs an account of the user's, and the relay's secret stays on the server.
+- **Epic Online Services**: punching and relay done by Epic, free, players need no Epic account (device id). Closed library in an
+  open project; its terms for a mod of somebody else's game would have to be read first.
+- **iroh**: the same as a library; its free relays are for testing, a relay of ours or a paid plan for real use; written in Rust.
+
+Then `PrivateAddress` no longer protects the port: only an address the meeting point named may be heard, and both prove the room's secret.
 
 After 3 minutes without an answer Nintendo's pages give up (10,800 frames, `SELECTStageMgr::AfterControlUpdate`).

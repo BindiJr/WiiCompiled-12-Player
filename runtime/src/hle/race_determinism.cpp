@@ -956,6 +956,14 @@ float RaceLinkSameAngle(float degrees) {
 }
 constexpr uint32_t kLinkCourses = 42; // 32 courses, 10 arenas
 bool RaceLinkTooMany() { return Link().tooMany; }
+bool RaceLinkOtherMods() { return Link().otherMods; }
+static void LinkOwnFiles(RaceLink& l, const race_link_files::Sums& files) {
+    std::snprintf(l.offer.game.data(), l.offer.game.size(), "%s", race_recorder::GameNameFor(files.program).c_str());
+    l.offer.files = files.race;
+    if (EnvSwitches::Get("MKW_TEST_ONLINE") != nullptr && std::strstr(EnvSwitches::Get("MKW_TEST_ONLINE"), "other=1") != nullptr) {
+        l.offer.game[0] = '?'; // (the test of another version)
+    }
+}
 bool RaceLinkAgree(RaceLinkOffer& ours, RaceLinkOffer& theirs) {
     RaceLink& l = Link();
     if (l.refused) {
@@ -969,23 +977,14 @@ bool RaceLinkAgree(RaceLinkOffer& ours, RaceLinkOffer& theirs) {
         std::random_device random;
         l.offer.size = sizeof(LinkOffer);
         l.offer.seed1 = random(), l.offer.seed2 = random(), l.offer.count = random() & 0xFFFFFu;
-        std::snprintf(l.offer.game.data(), l.offer.game.size(), "%s", race_recorder::GameNameFor(files->program).c_str());
-        l.offer.files = files->race;
+        LinkOwnFiles(l, *files);
         l.offer.offer = ours;
         l.meeting.Offer();
         RT_LOGF("race-link", "race %u: our players are ready; asking the other game%c", l.meeting.Plan(), 10);
     }
-    if (l.meeting.Heard() && std::strcmp(l.theirOffer.game.data(), l.offer.game.data()) != 0) {
-        l.refused = true;
-        RT_LOGF("race-link", "NO RACE: the games aren't the same. Here: %s. There: %s%c", l.offer.game.data(), l.theirOffer.game.data(), 10);
-        return false;
-    }
-    if (l.meeting.Heard() && l.theirOffer.files != l.offer.files) {
-        l.refused = l.otherFiles = true;
-        RT_LOGF("race-link", "NO RACE: the course files aren't the same (%016llX here, %016llX there)%c", static_cast<unsigned long long>(l.offer.files),
-                static_cast<unsigned long long>(l.theirOffer.files), 10);
-        race_link_files::LogEach();
-        return false;
+    if (l.meeting.Heard()) {
+        LinkCompare(l, l.theirOffer);
+        if (l.refused) return false;
     }
     // (Both games see the same two offers, so neither starts. Someone goes back to Join and leaves: another offer.)
     const uint32_t here = l.offer.offer.players, there = l.theirOffer.offer.players;
@@ -1091,6 +1090,9 @@ void RaceLinkKeepTalking(bool racing) {
     }
     if (!racing) {
         race_link_files::Start();
+        if (const race_link_files::Sums* const files = race_link_files::Ready(); files != nullptr && l.offer.game[0] == 0) {
+            LinkOwnFiles(l, *files); // (told from here on: LinkCompare)
+        }
     }
     const auto say = [&l](const LinkOffer& o) {
         std::vector<uint8_t> bytes(sizeof(o));
@@ -1116,7 +1118,7 @@ void RaceLinkKeepTalking(bool racing) {
     }
     if (++l.noteIn % 8 == 0) { // (a paused race or a page with nothing to say: still there)
         LinkNote n;
-        n.session = l.session, n.leftRace = l.leftRace;
+        n.session = l.session, n.leftRace = l.leftRace, n.number = ++l.notes;
         n.clock = LinkClock(), n.echo = l.theirClock;
         n.held = l.theirClock == 0 ? 0u : static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(RollClock::now() - l.theirClockAt).count());
         std::vector<uint8_t> bytes(sizeof(n));
@@ -1132,6 +1134,10 @@ void RaceLinkKeepTalking(bool racing) {
         return; // (LinkHolds looks)
     }
     const bool there = l.theirSession != 0 && l.theirSession != l.goneSession && !LinkSilent(l, kGoneSeconds);
+    if (l.refused && l.theirSession == 0 && LinkSilent(l, kGoneSeconds)) { // (a build whose every word is another: it has gone)
+        l.refused = false;
+        race_link_socket::Forget();
+    }
     if (l.absent && there) {
         l.absent = l.gone = false;
         l.hereAt = RollClock::now();
@@ -1143,6 +1149,7 @@ void RaceLinkKeepTalking(bool racing) {
         l.offerWait = 0;
         l.meeting.TakeBack();
         l.meeting.Forget();
+        l.refused = l.otherFiles = l.otherMods = false;
         race_link_socket::Forget();
         RT_LOGF("race-link", "the other game has gone; this one goes on alone%c", 10);
     }
@@ -1189,12 +1196,16 @@ int RaceLinkRaceNotice() {
 void RaceLinkSeatsHere(uint32_t seats) { s_seatsHere = seats; }
 
 // ---- Linked from the menus --------------------------------------------------------------------------------------------------
-// MKW_TEST_ONLINE=[lag=<ms>][,jitter=<ms>][,loss=<percent>][,show=<address>]: the host listens on this PC only (no firewall question), with
-// a made-up line, and another address is shown as this PC's.
+// MKW_TEST_ONLINE=[lag=<ms>][,jitter=<ms>][,loss=<percent>][,show=<address>][,other=1]: the host listens on this PC only (no firewall question),
+// with a made-up line; another address is shown as this PC's, and every call goes to this PC; other: as another version.
 constexpr uint16_t kLinkPort = 47110; // the host's; the other game's is the next (Play-Online.cmd's too)
 bool RaceLinkPossible() { return GuestRegion::Current() == GuestRegion::Id::NtscU; }
 bool RaceLinkOn() { return Link().on && Link().agree; }
 bool RaceLinkThere() { return RaceLinkOn() && Link().theirSession != 0 && !Link().absent; }
+race_link_line::Line RaceLinkLine() { return race_link_line::LineOf(Link().ping, Link().missing); }
+int RaceLinkLost() { return Link().missing.Percent(); }
+bool RaceLinkRefusedCall() { return race_link_socket::Unreachable(); }
+bool RaceLinkOnHomeNetworkOf(uint32_t address) { return race_link_socket::SameHome(address); }
 float RaceLinkWay() { return Link().ping.Known() ? Link().ping.OneWay() : 0.0f; }
 void RaceLinkClose() {
     RaceLink& l = Link();
@@ -1231,6 +1242,9 @@ bool RaceLinkOpen(uint32_t side, const char* host) {
     l.lag = number("lag="), l.jitter = number("jitter="), l.loss = number("loss=");
     l.random ^= l.side * 0x9E3779B9u;
     l.session = std::random_device{}() | 1u;
+    if (test != nullptr && side != 0) {
+        host = "127.0.0.1"; // (a test's call never leaves this PC)
+    }
     l.on = race_link_socket::Open(side == 0 ? kLinkPort : kLinkPort + 1, kLinkPort, side != 0 ? host : test != nullptr ? "anyhere" : "any");
     RT_LOGF("race-link", "%s, from the menus: %s%c", l.on ? "on" : "CANNOT OPEN THE PORT, or not a home or private network's address", side == 0 ? "waiting to be called" : "calling", 10);
     if (!l.on) {
