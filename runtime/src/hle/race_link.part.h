@@ -34,7 +34,9 @@ void LinkSay(const char* format, ...) {
         }
         return f;
     }();
-    if (file != nullptr) {
+    static std::string s_last; // (waiting says the same every few seconds: once is enough in the report)
+    if (file != nullptr && s_last != text) {
+        s_last = text;
         const std::time_t now = std::time(nullptr);
         char at[16] = "";
         if (const std::tm* const local = std::localtime(&now); local != nullptr) std::strftime(at, sizeof(at), "%H:%M:%S ", local);

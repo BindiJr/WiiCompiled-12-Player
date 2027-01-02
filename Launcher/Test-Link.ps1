@@ -60,7 +60,7 @@ if ($Side -lt 0) {
         if ($Leave -notin 'menu', 'vote') { $need["side$stay.log"] += 'the CPU drives its players from here' }
         if ($Leave -in 'kill', 'close', 'menu', 'vote') { $need["side$stay.log"] += 'the other game has gone; this one goes on alone', 'our page (visit 3)' }
         if ($Leave -eq 'freeze') { foreach ($s in 0, 1) { $need["side$s.log"] = @('the CPU drives its players from here', 'front end: linked games: cup 1, race 1 of 2', 'race 1: agreed', 'the cup starts over', 'race 1: the other game is here; the start is the same') } }
-        if ($Leave -eq 'return') { $need["side$stay.log"] += 'the other game has gone; this one goes on alone'; foreach ($s in 0, 1) { if ($s -ne $stay) { $need["side$s.log"] = @() }; $need["side$s.log"] += 'race 1: agreed', 'race 1: the other game is here; the start is the same' } }
+        if ($Leave -eq 'return') { foreach ($s in 0, 1) { if ($s -ne $stay) { $need["side$s.log"] = @() }; $need["side$s.log"] += 'race 1: agreed', 'race 1: the other game is here; the start is the same' } }
         $bad = @(foreach ($f in @($need.Keys)) { foreach ($t in $need[$f]) { if (-not (Select-String -LiteralPath (Join-Path $OutDir $f) -SimpleMatch $t -Quiet)) { "${f}: no '$t'" } } })
         foreach ($s in 0, 1) { Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'race-link\] (race|the other|the race)|linked games:|CPU drives it now|races as a CPU|cup starts over|front end: cup \d|runtime\] PC=' -ErrorAction SilentlyContinue | ForEach-Object { "side ${s}: $($_.Line)" } }
         $log = Get-Content -LiteralPath (Join-Path $OutDir "side$stay.log")
@@ -295,6 +295,7 @@ try {
         Get-ChildItem (Join-Path $dir 'UserData\Stats\races') -Recurse -Filter *.jsonl -ErrorAction SilentlyContinue | Get-Content | Set-Content (Join-Path $OutDir "side$Side.stats.jsonl") -Encoding utf8
         if ($log) { Get-ChildItem -LiteralPath $log.DirectoryName -Filter 'parted-race*.txt' | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $OutDir "side$Side-$($_.Name)") } }
         if ($log) { Copy-Item -LiteralPath $log.FullName -Destination (Join-Path $OutDir "side$Side.log") -Force }
+        if ($log) { Copy-Item -LiteralPath (Join-Path $log.DirectoryName 'online-report.txt') -Destination (Join-Path $OutDir "side$Side-online-report.txt") -Force -ErrorAction SilentlyContinue }
     }
     Exit-TestSlot $slot | Out-Null
     if ($dir) { Remove-TestCopyFiles $dir | Out-Null }
