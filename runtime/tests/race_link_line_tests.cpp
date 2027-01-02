@@ -2,6 +2,7 @@
 #include "race_link_line.h"
 
 #include <cstdio>
+#include <utility>
 
 using namespace race_link_line;
 namespace {
@@ -116,6 +117,34 @@ int main() {
     Check(late.Percent() >= 90, "a long silence is");
     late.Forget(), late.Add(900);
     Check(!late.Known() && late.Percent() == 0, "begins anywhere");
+
+    Check(ExtraEvery(0.5f) == 0 && ExtraEvery(-5) == 0 && ExtraEvery(1) == 12 && ExtraEvery(2) == 4 && ExtraEvery(3) == 1, "the further behind, the more extra steps");
+    Check(HoldsBack(-1, false) && !HoldsBack(-1, true) && HoldsBack(-4, true) && !HoldsBack(4, false), "the one ahead waits when that isn't enough");
+    { // two games, one drawing at 45 a second: its race still goes at 60
+        float ours = 0, theirs = 0, held = 0;
+        uint32_t since = 0;
+        for (int frame = 0; frame < 3600; ++frame) {
+            theirs += 1;
+            if (frame % 4 == 3) continue;
+            ours += 1;
+            if (const uint32_t every = ExtraEvery(theirs - ours); every != 0 && ++since >= every) since = 0, ours += 1;
+            held = std::max(held, theirs - ours);
+        }
+        Check(held < 3.0f, "a slow PC keeps up");
+    }
+    Troubles troubles;
+    const auto first = [&troubles](Line l, float behind, int frames) {
+        for (int i = 1; i <= frames; ++i) {
+            if (const Trouble t = troubles.Next(l, behind); t != Trouble::None) return std::pair(t, i);
+        }
+        return std::pair(Trouble::None, 0);
+    };
+    Check(first(Line::Good, 0, 2000).first == Trouble::None && first(Line::Losing, 0, 100).first == Trouble::None, "a short while is nothing");
+    Check(first(Line::Good, 0, 1).first == Trouble::None && first(Line::Uneven, 0, 1000) == std::pair(Trouble::Line, 180), "a bad line for three seconds");
+    Check(first(Line::Slow, 0, 2000).first == Trouble::None, "said once a race");
+    Check(first(Line::Good, -4, 1000) == std::pair(Trouble::TheirPc, 300) && first(Line::Good, 4, 1000).first == Trouble::None, "who is slow, once too");
+    troubles.Start();
+    Check(first(Line::Good, 4, 1000) == std::pair(Trouble::OurPc, 300), "the next race says it again");
     if (g_failed == 0) std::printf("race_link_line: all pass\n");
     return g_failed;
 }

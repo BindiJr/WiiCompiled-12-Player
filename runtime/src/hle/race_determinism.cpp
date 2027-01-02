@@ -54,6 +54,7 @@ void EightViewSetDriverRandom(uint64_t state); // eight_view/race_input.part.h
 #include <string>
 #include <tuple>
 #include <unordered_map>
+#include <thread>
 #include <vector>
 
 #if defined(_WIN32)
@@ -1148,7 +1149,7 @@ void RaceLinkKeepTalking(bool racing) {
     if (!racing && !l.together) LinkSayNight(l);
     if (++l.noteIn % 8 == 0) { // (a paused race or a page with nothing to say: still there)
         LinkNote n;
-        n.session = l.session, n.leftRace = l.leftRace, n.number = ++l.notes;
+        n.session = l.session, n.leftRace = l.leftRace, n.doneRace = l.doneRace, n.number = ++l.notes;
         n.clock = LinkClock(), n.echo = l.theirClock;
         n.held = l.theirClock == 0 ? 0u : static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(RollClock::now() - l.theirClockAt).count());
         std::vector<uint8_t> bytes(sizeof(n));
@@ -1219,10 +1220,15 @@ void RaceLinkBackOnPage() {
     Link().together = false;
     s_agreed.on = false;
 }
-// What a race shows: 1 it stands still for the other game, 2 the other game has just gone, 0 nothing.
+// What a race shows: 1 it stands still for the other game, 2 the other game has just gone, 3 the two races are no longer the
+// same, 4 the line, 5 the other PC or 6 this one is slow, 0 nothing.
 int RaceLinkRaceNotice() {
     const RaceLink& l = Link();
-    return !l.on || !l.agree || !l.together ? 0 : l.alone ? (RollClock::now() - l.aloneAt < std::chrono::seconds(6) ? 2 : 0) : l.standFrames >= 60 ? 1 : 0;
+    if (!l.on || !l.agree || !l.together) return 0;
+    const auto since = [now = RollClock::now()](RollClock::time_point at, int seconds) { return at != RollClock::time_point{} && now - at < std::chrono::seconds(seconds); };
+    if (l.alone && l.desyncs == 0) return since(l.aloneAt, 6) ? 2 : 0;
+    if (!l.alone && l.standFrames >= 60) return 1;
+    return since(l.partedAt, 8) ? 3 : !l.over && since(l.troubleAt, 6) ? 3 + static_cast<int>(l.trouble) : 0;
 }
 uint32_t RaceLinkEased(std::array<race_link_ease::Place, 12>& shifts) {
     const RaceLink& l = Link();

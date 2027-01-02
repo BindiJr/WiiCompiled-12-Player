@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 
 namespace race_link_line {
 // A PC of the same home network, this PC, or one of the same private network over the internet (100.64.0.0/10 is what Tailscale
@@ -126,5 +127,33 @@ public:
 private:
     Steps m_now{3, 7};
     uint32_t m_up = 0, m_down = 0;
+};
+
+// Two games that don't keep step (`behind`: by how many steps this one is, below 0 ahead). The one behind runs a step more in
+// every so many frames (0: none), so a PC that draws slowly keeps up, as a step costs far less than a picture; only when that
+// isn't enough does the one ahead stand still for a frame now and then. (Slippi does both too, and also speeds up more than
+// it slows down.)
+constexpr uint32_t ExtraEvery(float behind) { return behind > 2.5f ? 1u : behind > 1.5f ? 4u : behind > 0.75f ? 12u : 0u; }
+constexpr bool HoldsBack(float behind, bool theyCatchUp) { return behind < (theyCatchUp ? -3.0f : -0.75f); }
+
+// What goes wrong in a race and is worth telling its people, each once a race: after three seconds of a bad line, or five of
+// one game being further behind than it can make up.
+enum class Trouble { None, Line, TheirPc, OurPc };
+class Troubles {
+public:
+    void Start() { *this = {}; }
+    Trouble Next(Line line, float behind) { // every frame of the race
+        m_line = line == Line::Slow || line == Line::Uneven || line == Line::Losing ? m_line + 1 : 0;
+        m_ahead = HoldsBack(behind, true) ? m_ahead + 1 : 0;
+        m_behind = behind > 3.0f ? m_behind + 1 : 0;
+        return m_line == 180 && !std::exchange(m_saidLine, true)       ? Trouble::Line
+               : m_ahead == 300 && !std::exchange(m_saidPc, true)  ? Trouble::TheirPc
+               : m_behind == 300 && !std::exchange(m_saidPc, true) ? Trouble::OurPc
+                                                                   : Trouble::None;
+    }
+
+private:
+    uint32_t m_line = 0, m_ahead = 0, m_behind = 0;
+    bool m_saidLine = false, m_saidPc = false;
 };
 } // namespace race_link_line
