@@ -66,6 +66,21 @@ function Invoke-Checks([string[]]$Names, [int]$AtOnce) {
     $rows = [IO.File]::ReadAllText($file) | ConvertFrom-Json
     return @($rows | ForEach-Object { $_ })
 }
+# Two linked games (doc 130), not in Pre-Playtest-Check's table: one race and one battle a night, on another course and arena
+# each night, so every course comes by in 32 nights. Both games must be the same at every step. About a minute each.
+$linked = @('LINKRACE', 'LINKBATTLE')
+function Invoke-Linked([string]$Name) {
+    $day = $started.DayOfYear
+    $mode = if ($Name -eq 'LINKRACE') { 0 } else { 2 + $day % 2 }
+    $tile = if ($mode) { [Math]::Floor($day / 2) % 10 } else { $day % 32 }
+    $dir = Join-Path $OutDir 'linked'
+    $began = Get-Date
+    $said = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Test-LinkCourses.ps1') -ExeDir $ExeDir -OutDir $dir -Mode $mode -Tiles $tile)
+    $ok = $LASTEXITCODE -eq 0
+    $line = "$($said | Where-Object { $_ -match '^mode ' } | Select-Object -First 1)"
+    "$(if ($ok) { 'PASS' } else { 'FAIL' })  $Name  $line" | Out-Host
+    return [pscustomobject]@{ Case = $Name; Ok = $ok; Why = @(if (-not $ok) { if ($line) { $line } else { 'no result' } }); Log = (Join-Path $dir ('m{0}-{1:d2}' -f $mode, [int]$tile)); Seconds = [int]((Get-Date) - $began).TotalSeconds }
+}
 $alone = Get-Flagged 'alone'; $reference = Get-Flagged 'referenceOnly'
 $tok = $null; $err = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'Pre-Playtest-Check.ps1'), [ref]$tok, [ref]$err)
@@ -73,8 +88,8 @@ $table = $ast.Find({ param($x) $x -is [Management.Automation.Language.Assignment
 $allCases = @([regex]::Matches($table.Extent.Text, "@\{ Name = '(\w+)'") | ForEach-Object { $_.Groups[1].Value })
 $want = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToUpperInvariant() } | Where-Object { $_ })
 $partial = $want.Count -gt 0
-if (-not $partial) { $want = $allCases }
-$unknown = @($want | Where-Object { $allCases -notcontains $_ })
+if (-not $partial) { $want = @($allCases) + $linked }
+$unknown = @($want | Where-Object { ($allCases + $linked) -notcontains $_ })
 if ($unknown.Count) { throw "No case named $($unknown -join ', ')" }
 $again = @{}
 if ($ResultsFrom) {
@@ -83,11 +98,12 @@ if ($ResultsFrom) {
     foreach ($x in @($given.again | ForEach-Object { $_ })) { $again[$x.Case] = $x }
 } else {
     $rows = @()
-    $together = @($want | Where-Object { $alone -notcontains $_ })
+    $together = @($want | Where-Object { $alone -notcontains $_ -and $linked -notcontains $_ })
     if ($together.Count) { $rows += @(Invoke-Checks $together $Parallel) }
     foreach ($n in @($want | Where-Object { $alone -contains $_ })) { $rows += @(Invoke-Checks @($n) 1) }
+    foreach ($n in @($want | Where-Object { $linked -contains $_ })) { $rows += @(Invoke-Linked $n) }
     foreach ($x in @($rows | Where-Object { -not $_.Ok -and $reference -notcontains $_.Case })) {
-        $second = @(Invoke-Checks @($x.Case) 1)
+        $second = @(if ($linked -contains $x.Case) { Invoke-Linked $x.Case } else { Invoke-Checks @($x.Case) 1 })
         if ($second.Count) { $again[$x.Case] = $second[0] }
     }
 }
@@ -131,7 +147,7 @@ if ($notRun.Count) { $o.Add("**Did not run:** $($notRun -join ', ')"); $o.Add(''
 if ($failed.Count) {
     $o.Add('## Failures'); $o.Add('')
     foreach ($x in $failed) {
-        $f = if ($map.cases.PSObject.Properties[$x.Case]) { $map.cases.($x.Case).feature } else { 'not in check-map.json' }
+        $f = if ($map.cases.PSObject.Properties[$x.Case]) { $map.cases.($x.Case).feature } elseif ($linked -contains $x.Case) { 'two linked games, the same at every step' } else { 'not in check-map.json' }
         $second = if (-not $again.ContainsKey($x.Case)) { 'not run again' } elseif ($again[$x.Case].Ok) { 'passed the second time: a race or a slow PC, still worth a look' } else { 'fails again' }
         $o.Add("- **$($x.Case)** ($f): $($x.Why -join '; ')")
         $o.Add("  - $second. Log: ``$($x.Log)``")
