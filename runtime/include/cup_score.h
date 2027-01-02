@@ -395,6 +395,7 @@ public:
     }
 
 private:
+    friend struct NightFields; // (race_link_night.h)
     uint32_t m_lastId = 0;
     Cup m_lastCup; // the last one that ended (the next one may have begun)
 

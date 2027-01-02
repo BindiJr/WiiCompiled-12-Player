@@ -85,6 +85,16 @@ struct LinkTable {
 };
 static_assert(sizeof(LinkTable) <= race_link_line::kMostBytes);
 
+// In the menus: where this game's night stands, and a piece of it when it is the one to hand over (race_link_night.h).
+struct LinkNight {
+    static constexpr uint32_t kMagic = 0x45524B4Du, kPiece = 1000;
+    uint32_t magic = kMagic, session = 0;
+    race_link_night::Standing standing;
+    uint32_t size = 0, from = 0;
+    std::array<uint8_t, kPiece> bytes{};
+};
+static_assert(sizeof(LinkNight) <= race_link_line::kMostBytes);
+
 // Two races that have parted: the checksums of the first step that differs, by part (StateWords: the generator, each racer),
 // so both games can say where. Sent a few times.
 struct LinkParts {
@@ -112,6 +122,11 @@ struct RaceLink {
     uint32_t offerWait = 0, talk = 0;
     RollClock::time_point heardAt{};              // when the other game last said anything
     LinkTable table, theirTable;                  // theirTable.number 0: nothing yet
+    race_link_night::Standing ourStanding, theirStanding; // (race_link_night.h)
+    bool standingHeard = false;
+    std::vector<uint8_t> night, theirNight;       // as bytes; theirs as far as it has come
+    std::vector<bool> theirPieces;
+    uint32_t theirNightNumber = 0, nightFrom = 0, nightIn = 0;
     // is it there?
     uint32_t session = 0, theirSession = 0, goneSession = 0; // a number per start of the game; the one that said goodbye or was replaced
     uint32_t leftRace = 0, theirLeft = 0;         // LinkNote::leftRace, ours and theirs
@@ -319,6 +334,44 @@ void LinkSend(RaceLink& l) {
     LinkPost(l, std::move(out));
 }
 
+void LinkForgetNight(RaceLink& l) {
+    l.ourStanding = l.theirStanding = {};
+    l.standingHeard = false;
+    l.night.clear(), l.theirNight.clear(), l.theirPieces.clear();
+    l.theirNightNumber = l.nightFrom = 0;
+}
+void LinkSayNight(RaceLink& l) {
+    const auto& theirs = l.theirStanding;
+    const bool wanted = l.ourStanding.gate != 0 && l.ourStanding.number != 0 && !l.night.empty() && theirs.gate != 0 && theirs.taken != l.ourStanding.number;
+    if (++l.nightIn % (wanted ? 2 : 8) != 0) return;
+    LinkNight n;
+    n.session = l.session;
+    n.standing = l.ourStanding;
+    n.standing.plan = l.meeting.Plan();
+    if (wanted) { // (round and round, until it says it has all of it)
+        n.size = static_cast<uint32_t>(l.night.size());
+        n.from = l.nightFrom < n.size ? l.nightFrom : 0;
+        l.nightFrom = n.from + LinkNight::kPiece;
+        std::copy_n(l.night.begin() + n.from, std::min(LinkNight::kPiece, n.size - n.from), n.bytes.begin());
+    }
+    std::vector<uint8_t> bytes(sizeof(n));
+    std::memcpy(bytes.data(), &n, sizeof(n));
+    LinkPost(l, std::move(bytes));
+}
+void LinkHearNight(RaceLink& l, const LinkNight& n) {
+    if (n.standing.plan != l.meeting.Plan()) return; // (about the race before, or this game doesn't know yet which one is next)
+    l.theirStanding = n.standing;
+    l.standingHeard = true;
+    if (n.size == 0 || n.size > 64 * LinkNight::kPiece || n.from >= n.size || n.from % LinkNight::kPiece != 0) return;
+    if (l.theirNightNumber != n.standing.number || l.theirNight.size() != n.size) {
+        l.theirNightNumber = n.standing.number;
+        l.theirNight.assign(n.size, 0);
+        l.theirPieces.assign((n.size + LinkNight::kPiece - 1) / LinkNight::kPiece, false);
+    }
+    std::copy_n(n.bytes.begin(), std::min(LinkNight::kPiece, n.size - n.from), l.theirNight.begin() + n.from);
+    l.theirPieces[n.from / LinkNight::kPiece] = true;
+}
+
 // Something from the other game. False: from one that has gone (late on the way).
 bool LinkHeard(RaceLink& l, uint32_t session) {
     if (!l.agree) return true;
@@ -331,6 +384,7 @@ bool LinkHeard(RaceLink& l, uint32_t session) {
         l.theirSession = session;
         l.theirLeft = 0;
         l.theirTable = {};
+        LinkForgetNight(l);
         l.meeting.Forget();
         l.ping.Forget();
         l.missing.Forget();
@@ -407,6 +461,11 @@ void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
                 l.theirOffer.game.back() = 0;
             }
         }
+        return;
+    }
+    if (LinkNight n; size == sizeof(n) && std::memcmp(bytes, &n.magic, sizeof(n.magic)) == 0) {
+        std::memcpy(&n, bytes, sizeof(n));
+        if (LinkHeard(l, n.session)) LinkHearNight(l, n);
         return;
     }
     if (LinkTable t; size == sizeof(t) && std::memcmp(bytes, &t.magic, sizeof(t.magic)) == 0) {
