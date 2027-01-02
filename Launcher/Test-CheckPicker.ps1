@@ -145,8 +145,9 @@ try {
     # ---- the overnight report, from made-up results on this repository's own history
     $night = Join-Path $tmp 'night'
     $res = Join-Path $tmp 'results.json'
-    function Night([scriptblock]$Fail, [string]$Commit, [string]$OnlyCases = '') {
-        $first = @($script:tableNames | Where-Object { -not $OnlyCases -or $OnlyCases.Split(',') -contains $_ } | ForEach-Object { $bad = & $Fail $_; @{ Case = $_; Ok = (-not $bad); Seconds = 40; Log = "C:\log\$_"; Why = @($(if ($bad) { $bad })) } } )
+    $nightNames = @($script:tableNames) + 'LINKRACE', 'LINKBATTLE' # (the night also has two linked games, which are in no table)
+    function Night([scriptblock]$Fail, [string]$Commit, [string]$OnlyCases = '', [string[]]$Names = $nightNames) {
+        $first = @($Names | Where-Object { -not $OnlyCases -or $OnlyCases.Split(',') -contains $_ } | ForEach-Object { $bad = & $Fail $_; @{ Case = $_; Ok = (-not $bad); Seconds = 40; Log = "C:\log\$_"; Why = @($(if ($bad) { $bad })) } } )
         $a = @{ first = $first; again = @($first | Where-Object { -not $_.Ok } | ForEach-Object { @{ Case = $_.Case; Ok = ($_.Case -eq 'M9'); Seconds = 40; Log = ''; Why = @() } }) }
         [IO.File]::WriteAllText($res, ($a | ConvertTo-Json -Depth 5), $utf8)
         $o = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Overnight-Check.ps1'), '-ResultsFrom', $res, '-OutDir', $night, '-Commit', $Commit)
@@ -157,6 +158,8 @@ try {
     $lastClean = Join-Path $night 'last-clean.json'
     $n1 = Night { } 'fa418fd' 'M8,B8'
     Assert 'a part of the set is never a clean run' ($n1.Code -eq 0 -and -not (Test-Path -LiteralPath $lastClean)) $n1.Text
+    $n0 = Night { } 'fa418fd' '' $script:tableNames
+    Assert 'a night without its linked games is not clean' ($n0.Code -eq 1 -and $n0.Text -match 'Did not run:\*\* LINKRACE, LINKBATTLE' -and -not (Test-Path -LiteralPath $lastClean)) $n0.Text
     $n2 = Night { param($c) if ($c -eq 'SNDREF') { 'ran out its time' } } 'fa418fd'
     Assert 'everything passed: clean, and remembered (a recording is not judged)' ($n2.Code -eq 0 -and $n2.Text -match ': CLEAN' -and (Test-Path -LiteralPath $lastClean) -and $n2.Text -match 'Recordings, not judged: SNDREF') $n2.Text
     $n3 = Night { param($c) if ($c -in 'M9', 'CARRYTEAM') { 'crash files' } } 'bf9e6b2'
