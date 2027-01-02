@@ -19,17 +19,19 @@
 # pages to the third race, in cups of two: the same cup, points and table in both games; game 2 once takes its "ready" back to
 # Join while it waits, and then leaves Courses while everyone votes. Everyone votes for Luigi Circuit; -Mixed: each for another course, and game 2's twelve votes and
 # draw must be game 1's (don't drive far on those). -InOrder: game 1's Courses row is In order: no vote, and both must have the same course. -NightEnd: one cup of two, then game 1 ends the night: game 2 must too. -Leave kill|close|freeze|quit|menu|vote (with -Agree): game -Leaver (1 or 2) is ended, closed, frozen for 20
-# seconds, quits the race, or is closed after it or while everyone votes for the next course; the other one must finish the race and go on. -Differ: game 2 has a mod game 1 hasn't: no race.
+# seconds, quits the race, or is closed after it or while everyone votes for the next course; the other one must finish the race and go on. -Leave return: killed in the race, started again 15 seconds later; the two must meet for the next race. -Differ: game 2 has a mod game 1 hasn't: no race.
 # -Call: as online (Play-Online.cmd): game 1 waits to be called, game 2 calls it, and both set delay and guessing by the
 # connection as they measure it. Needs -Agree, and real speed (no -Fast).
 # -Later '600:150': for 15 seconds from step 600 on the line is so slow (ms one way); with -Call both change their delay.
 # -Deep: the trace also has what the first 4 cameras see, which coin groups, and the statistics: the first difference says where to look.
+# -Seeds <hex>:<hex>:<hex>: the first race again with the seeds and counter of a log's "agreed" line (the counter in hex); -Rough: the drivers swerve, brake
+# and hop several times a second.
 # -Ease 0: the other game's karts jump when a guess is put right; -Ease test: they are drawn above the ground (is everything of them moved?).
 # -Sound: side0.pcm and side1.pcm, what each game would be heard as (compare-sound.py).
 param([Parameter(Mandatory = $true)][string]$ExeDir, [int]$Delay = 3, [int]$Guess = 7, [int]$Lag = 0, [int]$Jitter = 0, [int]$Loss = 0,
     [string]$Course = '08', [int]$Players = 12, [int]$Ticks = 999999, [int]$Mode = 0, [int]$Fast = 0, [int]$RunTimeout = 240, [int]$Port = 47110,
-    [string]$OutDir = (Join-Path $env:TEMP 'mkw-link'), [int]$Side = -1, [string]$Set = '', [string]$Shape1 = '', [switch]$Own, [switch]$Agree, [int]$Races = 1, [switch]$Differ, [ValidateSet('', 'kill', 'close', 'freeze', 'quit', 'menu', 'vote')][string]$Leave = '', [int]$Leaver = 2, [string]$Pictures = '', [switch]$Mixed, [switch]$InOrder, [switch]$NightEnd,
-    [string]$Split = '6,6', [switch]$Drop, [string]$PeerHost = '', [switch]$Compare, [int]$Part = 0, [switch]$Bend, [switch]$OtherFiles, [switch]$Call, [switch]$Sound, [string]$Later = '', [string]$Ease = '', [switch]$Deep)
+    [string]$OutDir = (Join-Path $env:TEMP 'mkw-link'), [int]$Side = -1, [string]$Set = '', [string]$Shape1 = '', [switch]$Own, [switch]$Agree, [int]$Races = 1, [switch]$Differ, [ValidateSet('', 'kill', 'close', 'freeze', 'quit', 'menu', 'vote', 'return')][string]$Leave = '', [int]$Leaver = 2, [string]$Pictures = '', [switch]$Mixed, [switch]$InOrder, [switch]$NightEnd,
+    [string]$Split = '6,6', [switch]$Drop, [string]$PeerHost = '', [switch]$Compare, [int]$Part = 0, [switch]$Bend, [switch]$OtherFiles, [switch]$Call, [switch]$Sound, [string]$Later = '', [string]$Ease = '', [switch]$Deep, [string]$Seeds = '', [switch]$Rough)
 $ErrorActionPreference = 'Stop'
 $here = @($Split -split ',' | ForEach-Object { [int]$_ }); $first = $here[0]; if ($Drop) { $here[0] -= 2 }; $all = $here[0] + $here[1]
 if ($Agree) { $Players = [Math]::Min($first + $here[1], 12) }
@@ -58,6 +60,7 @@ if ($Side -lt 0) {
         if ($Leave -notin 'menu', 'vote') { $need["side$stay.log"] += 'the CPU drives its players from here' }
         if ($Leave -in 'kill', 'close', 'menu', 'vote') { $need["side$stay.log"] += 'the other game has gone; this one goes on alone', 'our page (visit 3)' }
         if ($Leave -eq 'freeze') { foreach ($s in 0, 1) { $need["side$s.log"] = @('the CPU drives its players from here', 'front end: linked games: cup 1, race 1 of 2', 'race 1: agreed', 'the cup starts over', 'race 1: the other game is here; the start is the same') } }
+        if ($Leave -eq 'return') { foreach ($s in 0, 1) { if ($s -ne $stay) { $need["side$s.log"] = @() }; $need["side$s.log"] += 'race 1: agreed', 'race 1: the other game is here; the start is the same' } }
         $bad = @(foreach ($f in @($need.Keys)) { foreach ($t in $need[$f]) { if (-not (Select-String -LiteralPath (Join-Path $OutDir $f) -SimpleMatch $t -Quiet)) { "${f}: no '$t'" } } })
         foreach ($s in 0, 1) { Select-String -LiteralPath (Join-Path $OutDir "side$s.log") -Pattern 'race-link\] (race|the other|the race)|linked games:|CPU drives it now|races as a CPU|cup starts over|front end: cup \d|runtime\] PC=' -ErrorAction SilentlyContinue | ForEach-Object { "side ${s}: $($_.Line)" } }
         $log = Get-Content -LiteralPath (Join-Path $OutDir "side$stay.log")
@@ -152,10 +155,10 @@ $vars = @{
     MKW_FRONT_END_PLAYERS = "$Players"; MKW_FRONT_END_TVS = '1'; MKW_FRONT_END_COURSE = "$([Convert]::ToInt32($Course, 16))"
     MKW_TEST_FRONT_END_MODE = "$Mode"; MKW_TEST_PADS = '9999999:1:A'; MKW_TEST_DISPLAYS = '2'; MKW_TEST_SKIP_INTRO = '1'
     MKW_RACE_DETERMINISTIC = '1'; MKW_RACE_SEEDS = '74A1B095,1234567'; MKW_CUP_TWIST = 'bounty'
-    MKW_TEST_DRIVE = "$(7 + 14 * $Side),$Players" # other drivers on each side: what the other game's racers do can only come over the line
+    MKW_TEST_DRIVE = "$(7 + 14 * $Side),$Players$(if ($Rough) { ',rough' })" # other drivers on each side: what the other game's racers do can only come over the line
     MKW_ROLLBACK_LINK = "side=$Side,port=$($Port + $Side),peer=$($Port + 1 - $Side),delay=$Delay,guess=$Guess,lag=$Lag,jitter=$Jitter,loss=$Loss,own=$([int][bool]$Own),trace=$trace"
 }
-$more = @(if ($PeerHost) { "host=$PeerHost" }; if ($Side -eq 1 -and $Part) { "part=$Part" }; if ($Side -eq 1 -and $Bend) { 'bend=1' }; if ($Side -eq 0 -and $Drop) { 'drop=1' }; if ($Later) { "later=$Later" }; if ($Ease) { "ease=$Ease" }; if ($Deep) { 'deep=1' }) -join ','
+$more = @(if ($PeerHost) { "host=$PeerHost" }; if ($Side -eq 1 -and $Part) { "part=$Part" }; if ($Side -eq 1 -and $Bend) { 'bend=1' }; if ($Side -eq 0 -and $Drop) { 'drop=1' }; if ($Later) { "later=$Later" }; if ($Ease) { "ease=$Ease" }; if ($Deep) { 'deep=1' }; if ($Seeds) { "seeds=$Seeds" }) -join ','
 if ($Call) { $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace 'delay=\d+,guess=\d+', 'delay=auto'; if ($Side -eq 0) { $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace 'peer=\d+', 'host=anyhere' } }
 if ($more) { $vars['MKW_ROLLBACK_LINK'] = $vars['MKW_ROLLBACK_LINK'] -replace ',trace=', ",$more,trace=" }
 if ($Agree) {
@@ -210,7 +213,7 @@ try {
                 $at = [string](Get-Content -LiteralPath $trace -Tail 2 -ErrorAction SilentlyContinue | Select-Object -First 1)
                 $now = if ($Leave -eq 'menu') { & $has 'our page (visit 2)' } elseif ($Leave -eq 'vote') { & $has 'courses (race 2' } else { $at -match '^(\d+) ' -and [int]$Matches[1] -ge 1500 }
                 if (-not $now) { continue }
-                $left = $Leave -ne 'freeze'
+                $left = $Leave -notin 'freeze', 'return'
                 if (-not ('Link.Proc' -as [type])) { Add-Type -Namespace Link -Name Proc -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("ntdll.dll")] public static extern int NtSuspendProcess(System.IntPtr p);
 [System.Runtime.InteropServices.DllImport("ntdll.dll")] public static extern int NtResumeProcess(System.IntPtr p);
@@ -218,6 +221,16 @@ try {
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(System.IntPtr w, out int pid);
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr w, uint m, System.IntPtr a, System.IntPtr b);
 '@ }
+                if ($Leave -eq 'return') { # closed the hard way, and a new copy of the game started, as its people would
+                    $frozen = $true; Stop-Process -Id $proc.Id -Force; $proc.WaitForExit(15000) | Out-Null
+                    Copy-Item -LiteralPath $live.FullName -Destination (Join-Path $OutDir "side$Side-before.log") -Force
+                    Move-Item -LiteralPath $trace -Destination (Join-Path $OutDir "side$Side-before.trace") -Force
+                    Remove-TestCopyFiles $dir | Out-Null
+                    Start-Sleep -Seconds 15
+                    $dir = New-TestCopy -ExeDir $ExeDir -Name "link-$Side-again" -ShaderCacheFrom (Join-Path $env:LOCALAPPDATA 'Programs\WiiCompiled\MergePlay')
+                    $proc = Start-TestGame -Dir $dir -Arguments @('--headless', "--race=0x$Course") -Env $vars
+                    continue
+                }
                 if ($Leave -eq 'kill') { Stop-Process -Id $proc.Id -Force; $proc.WaitForExit(15000) | Out-Null }
                 elseif ($Leave -eq 'freeze') {
                     $frozen = $true; [Link.Proc]::NtSuspendProcess($proc.Handle) | Out-Null; Start-Sleep -Seconds 20; [Link.Proc]::NtResumeProcess($proc.Handle) | Out-Null
@@ -231,7 +244,7 @@ try {
                 }
                 if ($Leave -ne 'freeze') { continue }
             }
-            $end = if ($Leave -eq 'freeze') { 'race 1: the other game is here' } elseif ($Leave -eq 'quit') { if ($Side -eq $Leaver - 1) { 'never' } else { 'our page (visit 2)' } } else { 'our page (visit 3)' }
+            $end = if ($Leave -in 'freeze', 'return') { 'race 1: the other game is here' } elseif ($Leave -eq 'quit') { if ($Side -eq $Leaver - 1) { 'never' } else { 'our page (visit 2)' } } else { 'our page (visit 3)' }
             if (& $has $end) { $why = ''; Start-Sleep -Seconds 5; if ($Leave -eq 'quit') { Set-Content $dead $Side }; break }
             continue
         }
@@ -282,6 +295,7 @@ try {
         Get-ChildItem (Join-Path $dir 'UserData\Stats\races') -Recurse -Filter *.jsonl -ErrorAction SilentlyContinue | Get-Content | Set-Content (Join-Path $OutDir "side$Side.stats.jsonl") -Encoding utf8
         if ($log) { Get-ChildItem -LiteralPath $log.DirectoryName -Filter 'parted-race*.txt' | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $OutDir "side$Side-$($_.Name)") } }
         if ($log) { Copy-Item -LiteralPath $log.FullName -Destination (Join-Path $OutDir "side$Side.log") -Force }
+        if ($log) { Copy-Item -LiteralPath (Join-Path $log.DirectoryName 'online-report.txt') -Destination (Join-Path $OutDir "side$Side-online-report.txt") -Force -ErrorAction SilentlyContinue }
     }
     Exit-TestSlot $slot | Out-Null
     if ($dir) { Remove-TestCopyFiles $dir | Out-Null }

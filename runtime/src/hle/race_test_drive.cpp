@@ -1,4 +1,4 @@
-// Test switch MKW_TEST_DRIVE=<seed>[,<players>]: scripted pads that really race (docs/8-player/29-race-replays.md).
+// Test switch MKW_TEST_DRIVE=<seed>[,<players>[,rough]]: scripted pads that really race (docs/8-player/29-race-replays.md).
 //
 // MKW_TEST_PADS presses buttons at fixed times, which drives the menus but no kart past the first corner. Here every
 // virtual pad 1-<players> (default 12) steers its racer (pad N drives racer N) along the course's own CPU route (the
@@ -10,7 +10,8 @@
 //
 // The driver only looks at the race (kart position, route, held item) and only writes pad statuses. It draws its noise
 // from its own generator, never the game's. A different seed drives a different race: a playback run uses one (or none)
-// to show that a match can't come from the pads.
+// to show that a match can't come from the pads. "rough" has every pad throw the stick over, let go, hop, brake or tap the gas
+// for a moment several times a second, as no CPU would: a linked game's guesses about them are wrong far more often (doc 130).
 #include "env_switches.h"
 #include "guest_abi/guest_region.h"
 #include "memory.h"
@@ -33,6 +34,7 @@ namespace {
 struct DriveConfig {
     uint32_t seed = 0; // 0: off
     uint32_t players = 12;
+    bool rough = false;
 };
 const DriveConfig& Config() {
     static const DriveConfig s_config = [] {
@@ -42,6 +44,7 @@ const DriveConfig& Config() {
             c.seed = static_cast<uint32_t>(std::strtoul(v, &end, 10));
             if (end != nullptr && *end == ',') {
                 c.players = std::clamp<uint32_t>(static_cast<uint32_t>(std::strtoul(end + 1, nullptr, 10)), 1, 12);
+                c.rough = std::strstr(end, ",rough") != nullptr;
             }
         }
         return c;
@@ -142,6 +145,7 @@ struct Driver {
     uint32_t nextItem = 0, nextWide = 0;
     float noise = 0;
     bool throwBack = false;
+    uint32_t roughFor = 0, roughWhat = 0;
 
     uint32_t Next() {
         random ^= random << 13;
@@ -362,6 +366,21 @@ void Drive(uint32_t player, uint32_t stage, uint32_t frame, const Route& route, 
         stickY = d.throwBack ? -80 : 0;
         if (--d.press == 0) {
             d.nextItem = 0;
+        }
+    }
+    if (Config().rough && d.reverse == 0) {
+        if (d.roughFor == 0) { // 3 to 14 reads of one thing, half of the time the ordinary driving
+            d.roughFor = 3 + d.Next() % 12;
+            d.roughWhat = d.Next() % 10;
+        }
+        --d.roughFor;
+        switch (d.roughWhat) {
+        case 0: steer = 1.0f; break;
+        case 1: steer = -1.0f; break;
+        case 2: steer = 0.0f; break;
+        case 3: s.button ^= PAD_TRIGGER_R; s.triggerR = (s.button & PAD_TRIGGER_R) != 0 ? 255 : 0; break; // hops and broken drifts
+        case 4: s.button = static_cast<uint16_t>(s.button & ~PAD_BUTTON_A); break;
+        default: break;
         }
     }
     s.stickX = static_cast<s8>(std::lround(steer * 90.0f));

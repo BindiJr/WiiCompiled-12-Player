@@ -1,7 +1,7 @@
 // Two games playing one race (docs/8-player/130-rollback.md section 8), part of race_determinism.cpp. Off unless
 // MKW_ROLLBACK_LINK is set: side=<0|1>,port=<ours>,peer=<theirs>[,own=1][,delay=<steps>][,guess=<steps>][,lag=<ms>]
 // (delay=auto: delay and guess by the connection as measured, in the race too, race_link_line.h; later=<step>:<ms>: our messages take
-// so long for 15 seconds from that step on; deep=1: the trace also has what the first 4 cameras see and the statistics; ease=0: no easing of the others' karts; ease=test: they are drawn above the ground)
+// so long for 15 seconds from that step on; seeds=<hex>:<hex>:<hex>: game 1's first race has these seeds and counter, to run a race again; deep=1: the trace also has what the first 4 cameras see and the statistics; ease=0: no easing of the others' karts; ease=test: they are drawn above the ground)
 // [,host=<the other PC's address; none: on this PC; any: this game waits to be called, peer= isn't needed>][,jitter=<ms>][,loss=<percent>][,slow=0][,agree=1][,back=1]
 // [,part=<step>][,bend=1][,drop=1][,trace=<file>]. drop: two of this game's people leave before the first race. part: from that step on this game's race is another one (the test of LinkPart);
 // bend: this game's camera angles are off by the last bit, as another processor's could be. agree=1: each game has its own
@@ -14,6 +14,37 @@
 // Every step whose inputs are all known is settled: both games' checksums of it must be the same, and they tell each other.
 // <lag>, <jitter> and <loss> hold back or drop what we send, as a real connection would.
 namespace {
+
+// Everything the link says goes to the console log and, with the time, to online-report.txt beside it: the one file to send when an
+// online session went wrong. No addresses and no names of people in either.
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((format(printf, 1, 2)))
+#endif
+void LinkSay(const char* format, ...) {
+    char text[1024];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(text, sizeof(text), format, args);
+    va_end(args);
+    RT_LOGF("race-link", "%s", text);
+    static std::FILE* const file = [] {
+        std::FILE* const f = std::fopen(RuntimeConfigFile::PathToUtf8(RuntimeCrash::RunLogDirectory() / "online-report.txt").c_str(), "wb");
+        if (f != nullptr) {
+            std::fputs("An online session of WiiCompiled 12-Player, as this PC saw it. Times are this PC's.\n", f);
+        }
+        return f;
+    }();
+    static std::string s_last; // (waiting says the same every few seconds: once is enough in the report)
+    if (file != nullptr && s_last != text) {
+        s_last = text;
+        const std::time_t now = std::time(nullptr);
+        char at[16] = "";
+        if (const std::tm* const local = std::localtime(&now); local != nullptr) std::strftime(at, sizeof(at), "%H:%M:%S ", local);
+        std::fputs(at, file);
+        std::fputs(text, file);
+        std::fflush(file);
+    }
+}
 
 using RacerInput = std::array<uint8_t, kStateBytes>;
 using StepInputs = std::array<RacerInput, mkw::kRacerCount>;
@@ -139,6 +170,7 @@ struct RaceLink {
     std::vector<int64_t> wholeUs;
     std::vector<float> jumps, turns;       // LinkJumps
     std::array<race_link_ease::Ease, mkw::kRacerCount> ease{};
+    std::array<uint32_t, 3> seeds{};       // seeds=: game 1's first race has these (seed 1, seed 2, counter), to run a race again
     bool deep = false;                     // deep=1: the trace has the cameras, the coin groups and the statistics too
     bool smooth = true, easeTest = false;  // ease=0: karts jump as they are put right; ease=test: they are drawn 150 above the ground
     std::array<uint32_t, 3> seen{};        // jumps of more than 10, 30 and 100 that nothing eased
@@ -168,6 +200,13 @@ RaceLink& Link() {
         l->smooth = number("ease=", 1) != 0 || std::strstr(text, "ease=test") != nullptr;
         l->deep = number("deep=", 0) != 0;
         l->easeTest = std::strstr(text, "ease=test") != nullptr;
+        if (const char* at = std::strstr(text, "seeds="); at != nullptr) {
+            char* end = const_cast<char*>(at) + 6;
+            for (uint32_t& seed : l->seeds) {
+                seed = static_cast<uint32_t>(std::strtoul(end, &end, 16));
+                end += *end == ':' ? 1 : 0;
+            }
+        }
         l->laterAt = number("later=", 0);
         if (const char* at = std::strstr(text, "later="); at != nullptr && (at = std::strchr(at, ':')) != nullptr) {
             l->laterLag = static_cast<uint32_t>(std::strtoul(at + 1, nullptr, 10));
@@ -195,7 +234,7 @@ RaceLink& Link() {
             s_linkOpen = true;
             std::atexit(RaceLinkBye); // (a closed window skips these: PrepareForAuroraWindowClose)
         }
-        RT_LOGF("race-link", "%s (the other game: %s): side %u, %u steps of delay, %u of guessing, our messages take %u+%u ms, %u%% lost%c",
+        LinkSay("%s (the other game: %s): side %u, %u steps of delay, %u of guessing, our messages take %u+%u ms, %u%% lost%c",
                 l->on ? "on" : "CANNOT OPEN THE PORT, or not a home or private network's address", host.empty() ? "on this PC" : host.compare(0, 3, "any") == 0 ? "whoever calls" : "another PC", l->side, l->delay, l->guess, l->lag, l->jitter, l->loss, 10);
         return l;
     }();
@@ -298,7 +337,7 @@ bool LinkHeard(RaceLink& l, uint32_t session) {
         l.refused = l.otherFiles = l.otherMods = false; // (it may be another copy now: LinkCompare)
         l.theirClock = l.lastEcho = 0;
         l.hereAt = RollClock::now();
-        RT_LOGF("race-link", "the other game is here (%08X)%c", session, 10);
+        LinkSay("the other game is here (%08X)%c", session, 10);
     }
     l.heardAt = RollClock::now();
     return true;
@@ -315,10 +354,10 @@ void LinkCompare(RaceLink& l, const LinkOffer& theirs) {
     if (here != there) {
         l.refused = true;
         l.otherMods = here.substr(0, here.find(", mods [")) == there.substr(0, there.find(", mods ["));
-        RT_LOGF("race-link", "NO RACE: the games aren't the same. Here: %s. There: %s%c", l.offer.game.data(), theirs.game.data(), 10);
+        LinkSay("NO RACE: the games aren't the same. Here: %s. There: %s%c", l.offer.game.data(), theirs.game.data(), 10);
     } else if (theirs.files != l.offer.files) {
         l.refused = l.otherFiles = true;
-        RT_LOGF("race-link", "NO RACE: the course files aren't the same (%016llX here, %016llX there)%c", static_cast<unsigned long long>(l.offer.files),
+        LinkSay("NO RACE: the course files aren't the same (%016llX here, %016llX there)%c", static_cast<unsigned long long>(l.offer.files),
                 static_cast<unsigned long long>(theirs.files), 10);
         race_link_files::LogEach();
     }
@@ -337,7 +376,7 @@ void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
                 l.ping.Add(static_cast<float>(static_cast<int32_t>(LinkClock() - n.echo - n.held)));
             }
             if (n.bye != 0) {
-                RT_LOGF("race-link", "the other game was closed%c", 10);
+                LinkSay("the other game was closed%c", 10);
                 l.goneSession = n.session;
                 l.gone = true;
             }
@@ -354,7 +393,7 @@ void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
     if (size >= 4 && size != sizeof(LinkOffer) && std::memcmp(bytes, &LinkOffer::kMagic, 4) == 0) { // (another build's)
         l.heardAt = RollClock::now();
         if (!std::exchange(l.refused, true)) {
-            RT_LOGF("race-link", "NO RACE: the other game's messages are another build's%c", 10);
+            LinkSay("NO RACE: the other game's messages are another build's%c", 10);
         }
         return;
     }
@@ -389,7 +428,7 @@ void LinkRead(RaceLink& l, const uint8_t* bytes, size_t size) {
     if (!l.met) {
         l.met = true;
         l.lastNeeded = false; // they are in the race: they had it
-        RT_LOGF("race-link", "race %u: the other game is here; the start is %s (%08X, %08X)%c", l.race,
+        LinkSay("race %u: the other game is here; the start is %s (%08X, %08X)%c", l.race,
                 h.startHash == l.startHash ? "the same" : "DIFFERENT", l.startHash, h.startHash, 10);
     }
     l.theyHave = std::max(l.theyHave, std::min(h.have, l.ours));
@@ -477,7 +516,7 @@ void LinkReport(const RaceLink& l) {
             depths += " " + std::to_string(d) + ":" + std::to_string(l.depth[d]);
         }
     }
-    RT_LOGF("race-link", "step %u: %u settled; %u steps guessed, %u times back (steps back:%s); waited %u frames (longest %u), %u to let the other catch up; "
+    LinkSay("step %u: %u settled; %u steps guessed, %u times back (steps back:%s); waited %u frames (longest %u), %u to let the other catch up; "
             "%u messages of %u bytes, %u lost, %u received; %u DIFFERENT%c",
             l.step, l.settled, l.guessed, l.backs, depths.c_str(), l.waits, l.longestWait, l.slowed, l.sent,
             static_cast<uint32_t>(l.sentBytes / std::max(l.sent, 1u)), l.lost, l.got, l.desyncs, 10);
@@ -489,15 +528,15 @@ void LinkReport(const RaceLink& l) {
         std::snprintf(text, sizeof(text), "%.1f, %.1f at 90%%, %.1f at 99%%, most %.1f", at(0.5f), at(0.9f), at(0.99f), at(1));
         return std::string(text);
     };
-    RT_LOGF("race-link", "going back moved their karts by (median) %s; turned them by %s degrees (%u times)%c", parts(l.jumps).c_str(), parts(l.turns).c_str(),
+    LinkSay("going back moved their karts by (median) %s; turned them by %s degrees (%u times)%c", parts(l.jumps).c_str(), parts(l.turns).c_str(),
             static_cast<uint32_t>(l.jumps.size()), 10);
-    RT_LOGF("race-link", "jumps left on the screen: %u of more than 10, %u of more than 30, %u of more than 100%c", l.seen[0], l.seen[1], l.seen[2], 10);
+    LinkSay("jumps left on the screen: %u of more than 10, %u of more than 30, %u of more than 100%c", l.seen[0], l.seen[1], l.seen[2], 10);
 }
 
 // The other game has gone in the middle of the race: from this step on it is this game's alone, and the CPU drives the
 // others to the end. What was guessed for them stays.
 void LinkAlone(RaceLink& l, CpuContext* ctx, const char* why) {
-    RT_LOGF("race-link", "race %u, step %u: %s; the CPU drives its players from here%c", l.race, l.step, why, 10);
+    LinkSay("race %u, step %u: %s; the CPU drives its players from here%c", l.race, l.step, why, 10);
     l.ease = {};
     l.over = l.alone = l.apart = true;
     l.aloneAt = RollClock::now();
@@ -588,7 +627,7 @@ bool LinkHolds(CpuContext* ctx) {
         if (l.autoSteps) { // (each game's own)
             l.pace.Start(l.ping);
             l.delay = l.pace.Now().delay, l.guess = l.pace.Now().guess;
-            RT_LOGF("race-link", "%.0f ms one way (the slowest %.0f): %u steps of delay, %u of guessing%c", l.ping.OneWay(), l.ping.OneWay(0.95f), l.delay, l.guess, 10);
+            LinkSay("%.0f ms one way (the slowest %.0f): %u steps of delay, %u of guessing%c", l.ping.OneWay(), l.ping.OneWay(0.95f), l.delay, l.guess, 10);
         }
     }
     l.lastStage = stage;
@@ -625,7 +664,7 @@ bool LinkHolds(CpuContext* ctx) {
         const bool changed = l.pace.Next(l.ping, same);
         l.delay = l.pace.Now().delay, l.guess = l.pace.Now().guess;
         if (changed) {
-            RT_LOGF("race-link", "step %u: %.0f ms one way (the slowest %.0f): now %u steps of delay, %u of guessing%c", l.step, l.ping.OneWay(), l.ping.OneWay(0.95f), l.delay, l.guess, 10);
+            LinkSay("step %u: %.0f ms one way (the slowest %.0f): now %u steps of delay, %u of guessing%c", l.step, l.ping.OneWay(), l.ping.OneWay(0.95f), l.delay, l.guess, 10);
         }
     }
     if (l.inputs.size() <= l.step + l.delay) {
@@ -654,7 +693,7 @@ bool LinkHolds(CpuContext* ctx) {
         ++l.waits;
         l.longestWait = std::max(l.longestWait, ++l.waitNow);
         if (l.waitNow % 300 == 0) {
-            RT_LOGF("race-link", "step %u: waiting for the other game for %u frames%c", l.step, l.waitNow, 10);
+            LinkSay("step %u: waiting for the other game for %u frames%c", l.step, l.waitNow, 10);
         }
     }
     return true;
@@ -705,7 +744,7 @@ void LinkPart(RaceLink& l, uint32_t step) {
         }
         out << '\n';
     }
-    RT_LOGF("race-link", "what our race was made of: %s%c", RuntimeConfigFile::PathToUtf8(file.filename()).c_str(), 10);
+    LinkSay("what our race was made of: %s%c", RuntimeConfigFile::PathToUtf8(file.filename()).c_str(), 10);
 }
 // Once both have said their parts of it. (The games may first notice at different steps: the earlier one counts for both.)
 void LinkParted(RaceLink& l) {
@@ -727,7 +766,7 @@ void LinkParted(RaceLink& l) {
     }
     if (l.parts.coins != l.theirParts.coins) what += " which coins the screens show,";
     if (l.parts.stats != l.theirParts.stats) what += " the statistics,";
-    RT_LOGF("race-link", "the races part at step %u by:%s%c", l.parts.step, what.empty() ? " nothing looked at" : what.c_str(), 10);
+    LinkSay("the races part at step %u by:%s%c", l.parts.step, what.empty() ? " nothing looked at" : what.c_str(), 10);
 }
 
 // Which coin groups the first 4 screens show, as the coin manager's update in this step read it (it decides which may move).
@@ -856,7 +895,7 @@ void LinkStep(CpuContext* ctx, Step&& step) {
     for (; s_compared < std::min(l.settled, l.theirSettled); ++s_compared) {
         const uint32_t theirs = l.theirHashes[s_compared];
         if (theirs != 0 && theirs != l.hashes[s_compared] && ++l.desyncs <= 5) {
-            RT_LOGF("race-link", "DIFFERENT RACES at step %u: %08X here, %08X there%c", s_compared, l.hashes[s_compared], theirs, 10);
+            LinkSay("DIFFERENT RACES at step %u: %08X here, %08X there%c", s_compared, l.hashes[s_compared], theirs, 10);
             if (l.desyncs == 1) LinkPart(l, s_compared);
         }
     }
@@ -870,7 +909,7 @@ void LinkStep(CpuContext* ctx, Step&& step) {
             std::fflush(l.trace);
         }
         CheckDisposeList("after the race");
-        RT_LOGF("race-link", "the race is over at step %u%c", l.settled - 1, 10);
+        LinkSay("the race is over at step %u%c", l.settled - 1, 10);
         LinkReport(l);
         GuestFlat::StopTrackingWrites();
         l.tracking = false;

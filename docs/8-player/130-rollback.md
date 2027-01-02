@@ -384,6 +384,7 @@ only starts a kart's AI at the start of a race.
 | Quit from the race (game 1) | the same; game 1 is back in its menus |
 | Frozen for 20 s mid-race (game 2) | both race on without each other, meet again, and start the cup over together |
 | Closed in the menus after a race (game 1, game 2) | goes on alone |
+| Killed mid-race and started again 15 s later (`-Leave return`, game 1, game 2; Jan 2) | CPUs finish for the six; the two meet before the next race, its start is the same in both; the cup starts over |
 
 Seen on the way: with CPUs in all of a cup's top three places, the ceremony's trophy looks for an effect that isn't there. The
 game logs it and goes on (backlog 4o39; not the link's).
@@ -641,5 +642,23 @@ themselves are left out: words 68 to 80 of a group just switched on hold leftove
 
 The nightly checks run one linked race and one linked battle (`LINKRACE`, `LINKBATTLE` in `Overnight-Check.ps1`) on another course and
 arena every night, so each course comes by in 32 nights.
+
+`MKW_TEST_DRIVE=<seed>,<players>,rough` (`-Rough`) has every driver throw the stick over, let go, hop, brake or lift several times a
+second, as no CPU would. Jan 2, three courses and two arenas, 33 ms of lag, 3% lost:
+
+| | Calm drivers, 3 courses | Swerving, 3 courses and 2 arenas |
+| --- | --- | --- |
+| The same at every step | 3 of 3 | 5 of 5, and 2 run again |
+| Times back in 4,200 steps | 570 to 750 | 980 to 1,180 |
+| A correction moved their karts by, at 90% | 2 to 8 | 8 to 18 |
+| The same at 99% | 31 to 46 | 31 to 51 |
+| Jumps of more than 10 left on the screen, both games together | 4 | 1 |
+
+(Single waits of 20 to 61 frames in those five were this PC deleting folders at the time; 3 at most in the two run again.)
+
+A race that parts is run once more by `Test-LinkCourses.ps1` with the same seeds (`seeds=` in `MKW_RACE_LINK`) and `-Deep`, and
+`Compare-LinkTrace.py` names what differed first.
+
+Each session's `online-report.txt`, beside the console log, has everything the link said with the time: no addresses, no names.
 
 **Not tested:** two PCs; real drivers; the whole of a cup on each.
