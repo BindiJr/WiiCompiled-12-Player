@@ -196,6 +196,7 @@ template <uint32_t Address>
 void DrawShadowsWithScreenRemapped(CpuContext* ctx, void (*next)(CpuContext*)) {
     // ShadowModelsMgr::Draw walks its list at +0x14, Draw2 the one at +0x2C.
     constexpr uint32_t kFadeList = Address == 0x805B8F40u ? 0x2Cu : 0x14u;
+    g_easeShadows = ctx->gpr[3];
     const uint32_t registry = MKW_GADDR(809C1830);
     const uint32_t node = g_state.active ? Memory::Read32(registry + 0x18) : 0;
     const mkw::GameScreen screen = node != 0 ? mkw::RendererNode(node).Screen() : mkw::GameScreen();
@@ -287,6 +288,7 @@ void DrawShadowsWithScreenRemapped(CpuContext* ctx, void (*next)(CpuContext*)) {
     ctx->gpr[3] = scratch;
     ctx->gpr[4] = scratch + 0x10u;
     MKW_GUEST_FUNC(8006A760)(ctx); // nw4r::g3d::Camera::GetCameraMtx
+    LinkEaseApply(true);
     for (const Saved& sv : saved) {
         if (Memory::Read16(sv.obj + 8) & 1u) {
             continue; // not drawn here
@@ -315,6 +317,7 @@ void DrawShadowsWithScreenRemapped(CpuContext* ctx, void (*next)(CpuContext*)) {
         InvokeIndirectCpu(proc, ctx);
         Memory::Write32(scnObj + kScnObjProcFlags, scnFlags);
     }
+    LinkEaseUndo();
     float cam[3] = {};
     bool fade = false;
     if (ShadowFadeOn()) {

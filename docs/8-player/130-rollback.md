@@ -17,6 +17,7 @@ again before the next picture. Sections 2 to 6 are about that part; section 8 jo
 | Each game shows only its own players | **yes**, 1 to 8 a side, 12 in all (section 8) |
 | The games agree on the race themselves | **yes**, whole cups (section 8) |
 | All twelve vote for the course, in both games | **yes** (section 8) |
+| The same on every course and arena | **yes**, all 32 courses and 10 arenas in both battles (section 12) |
 | One game quits or drops out | **yes**, the other one goes on (section 8) |
 | Connecting over the internet | **built for two PCs on one private network** (Tailscale and the like), tried on one PC only (section 8) |
 
@@ -575,3 +576,67 @@ about 70% (a libp2p study) to over 90% (Tailscale's and iroh's own figures).
 Then `PrivateAddress` no longer protects the port: only an address the meeting point named may be heard, and both prove the room's secret.
 
 After 3 minutes without an answer Nintendo's pages give up (10,800 frames, `SELECTStageMgr::AfterControlUpdate`).
+
+## 11. How it feels: the delay in the race, and karts that ease over (Jan 1, 2027)
+
+**The button delay follows the line during the race** (`Pace`, `race_link_line.h`). Until now it was set as the race began and
+stayed. Up by one step after a second in which the line wants more, down by one after ten in which it wants less, and never down
+in the middle of a press. Each game changes its own: an input says which step it is for, so the other needn't know. At most 3 steps
+(50 ms) up to about 117 ms one way, as before; from there a fourth and a fifth (83 ms).
+
+**How far going back moves the others' karts** was measured (`LinkJumps`, in every linked race's log). Luigi Circuit, 11
+scripted drivers, 2% of messages lost, 2,400 steps; the kart's speed is about 80 a step:
+
+| One way | Delay | Half of the corrections under | 90% | 99%, game 1 and 2 |
+| --- | --- | --- | --- | --- |
+| 60 ms | 3 | 0.0 | 0.1 | 7.7 and 14.2 |
+| 150 ms | 3 | 0.0 | 2.1 | 28.5 and 34.1 |
+| 150 ms | 5 | 0.0 | 1.0 | 19.5 and 26.1 |
+
+So most can't be seen, and about one in a hundred is a twitch. People steer more suddenly than the scripted drivers do.
+
+**Those ease over** (`race_link_ease.h`). A kart that is put right stays where it was seen and goes over to its true place by a
+fifth of what is left each step, about ten steps in all. More than 400 (put back on the course) or 60 degrees (a spin) is shown
+at once. Drawing only: while a screen's view of the models is worked out, the matrices of that kart's models (body, wheels,
+driver, shadows) are moved and put straight back (`link_ease.part.h`), because driver animation and hands belong to the race (doc 65).
+Only the other game's karts: one's own camera follows the true place.
+
+`-Ease test` draws the other game's karts 150 above the road: body, wheels and driver go up together, the shadow stays on the road. Name tags,
+held items and effects don't move along.
+
+| With both, real speed, Jan 1 | Steps compared | Times back | Result |
+| --- | --- | --- | --- |
+| 6 and 5, 75 to 90 ms one way, 2% lost | 2,548 | 562 and 540, 2 to 5 steps | the same; every correction eased, none shown at once (the largest was 47) |
+| Coin Runners, 5 and 5, 20 ms, then 150 ms for 15 s, 2% lost | 1,928 | 138 and 75 | the same; the delay went up with the line |
+| 6 and 5, 15 ms, then 150 ms for 15 s, 1% lost (before the easing was built) | 2,550 | 252 and 251 | the same; 5 steps of delay 5 s later, back down from 26 s on |
+
+Moving the matrices took 8 us a screen. **Not tested:** how it feels to play (nobody has), real connections, real drivers' steering.
+
+## 12. Every course and arena (Jan 1, 2027)
+
+`Launcher/Test-LinkCourses.ps1` runs two linked games on each course or arena in turn: three people a side and six CPUs, three times the
+speed, 2 steps of delay, a line with lag, jitter and 3% lost. About a minute each. New seeds every time.
+
+| | Before | After the fixes below |
+| --- | --- | --- |
+| 32 courses, 4,500 to 4,680 steps each, back 400 to 970 times | 32 the same | 4 run again, the same |
+| Balloon Battle, 10 arenas | the races the same; the statistics differed in 4, then in 7 | 10 the same |
+| Coin Runners, 10 arenas | the races parted in 3, then in 3 again | 10 the same; 7 more runs the same |
+
+(Before: two rounds. After: about 4,200 steps each, back 220 to 810 times, a whole rollback 3.1 to 3.9 ms at the median and 10.7 at the longest.)
+
+- **Coin Runners draws from the wrong generator.** The race has two: Raceinfo +4, which the racing uses and the checksum holds, and +8,
+  for looks. Effects draw from +8. `CoinMgr::Update` (USA 0x80874C3C) picks
+  the coin group that moves, and its new place, from +8 too. So the two games had the coins some steps apart or in other places,
+  and the CPUs went after them. For a linked game's call the generator now stands at a number made of the +4 one and the race's clock.
+  About 59 functions read +8; the coins are the only ones found that change a race.
+- **View areas by turns.** `ClipInfoMgr::Update` looks up an object's view area for an eighth of the objects a frame, by a frame
+  counter that isn't the race's (USA 0x809BF0C4). What a screen hides decides which coins may move. Linked games use the race's clock.
+  This was fixed first and wasn't enough: 3 of 10 still parted.
+- **A battle hit's statistics kept a leftover register** (r6) as its number. Nothing read it. It is 0 now. This one is for every race.
+
+`-Deep` puts the cameras, the coin manager and the statistics in the trace, so the first difference says where to look. The coin objects
+themselves are left out: words 68 to 80 of a group just switched on hold leftovers until it is set up (looked like a parting in
+2 of 10; everything else was the same at every step).
+
+**Not tested:** two PCs; real drivers; the whole of a cup on each.

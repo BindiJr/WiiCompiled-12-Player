@@ -1,3 +1,4 @@
+#include "race_link_ease.h"
 #include "race_link_line.h"
 
 #include <cstdio>
@@ -30,7 +31,8 @@ int main() {
     Check(StepsFor(Ping{}).delay == 3 && StepsFor(Ping{}).guess == 7, "nothing known yet");
     Check(At(4).delay == 1, "home: 1 step");
     Check(At(60).delay == 2, "30 ms one way: 2 steps");
-    Check(At(90).delay == 3 && At(400).delay == 3, "never more than 3");
+    Check(At(90).delay == 3 && At(230).delay == 3, "up to 115 ms one way: 3");
+    Check(At(260).delay == 4 && At(300).delay == 5 && At(900).delay == 5, "farther: 4, and never more than 5");
     uint32_t last = 0;
     for (float ms = 1; ms < 320; ms += 1) { // (up to 160 ms one way nothing ever has to wait)
         const Steps s = At(ms);
@@ -44,6 +46,55 @@ int main() {
     Check(!p.Known(), "nonsense doesn't count");
     p.Add(20);
     Check(p.Known() && p.OneWay() == 10.0f, "one way is half");
+
+    Ping way;
+    Pace pace;
+    const auto frames = [&](int count, float ms, bool same = true) { // (a note every 8)
+        int changes = 0;
+        for (int i = 0; i < count; ++i) {
+            if (i % 8 == 0) way.Add(ms);
+            changes += pace.Next(way, same) ? 1 : 0;
+        }
+        return changes;
+    };
+    frames(600, 30);
+    pace.Start(way);
+    Check(pace.Now().delay == 1 && frames(3000, 30) == 0, "a steady line: nothing changes");
+    Check(frames(16, 400) == 0 && frames(1200, 30) == 0, "two slow messages change nothing");
+    Check(frames(360, 120) == 2 && pace.Now().delay == 3, "it gets worse: two steps more within six seconds");
+    Check(frames(600, 30) == 0 && frames(1000, 30, false) == 0, "better: not at once, and not in the middle of a press");
+    Check(frames(1, 30) == 1 && frames(1200, 30) == 1 && pace.Now().delay == 1, "then one at a time");
+    frames(600, 400);
+    Check(pace.Now().delay == 5 && pace.Now().guess == 9, "far: 5 steps, guessing covers the rest");
+
+    using race_link_ease::Ease;
+    using race_link_ease::Place;
+    const auto at = [](float x, float y, float z, float turn) {
+        const float s = std::sin(turn), c = std::cos(turn);
+        return Place{c, 0, s, x, 0, 1, 0, y, -s, 0, c, z};
+    };
+    const auto near = [](const Place& a, const Place& b, float by) {
+        for (size_t i = 0; i < 12; ++i) {
+            if (std::fabs(a[i] - b[i]) > (i % 4 == 3 ? by : 0.001f)) return false;
+        }
+        return true;
+    };
+    Ease ease;
+    const Place before = at(5000, 100, -8000, 0.3f), after = at(5030, 90, -8020, 0.5f), then = at(5040, 90, -7990, 0.45f);
+    Check(!ease.On() && ease.Shown(before) == before, "nothing to ease: as it is");
+    ease.Correct(before, after);
+    Check(ease.On() && near(ease.Shown(after), before, 0.05f), "put right: it stays where it was seen");
+    ease.Fade();
+    const Place half = ease.Shown(after);
+    Check(half[3] > 5003 && half[3] < 5010, "then a fifth of the way a step");
+    ease.Correct(after, then);
+    Check(near(ease.Shown(then), half, 0.05f), "put right again on the way: no jump either");
+    for (int i = 0; i < 40; ++i) ease.Fade();
+    Check(!ease.On(), "and it gets there");
+    ease.Correct(before, at(9000, 100, -8000, 0.3f));
+    Check(!ease.On(), "put back on the course: at once");
+    ease.Correct(before, at(5000, 100, -8000, 2.5f));
+    Check(!ease.On(), "a spin: at once");
 
     const auto line = [](float there, float slowest = 0, int lose = 0) {
         Ping ping;

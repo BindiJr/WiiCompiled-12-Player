@@ -559,6 +559,11 @@ void ViewCheckAfterCalcView(CpuContext* ctx) {
 }
 } // namespace
 
+namespace {
+void LinkEaseApply(bool all); // link_ease.part.h
+void LinkEaseUndo();
+} // namespace
+
 // nw4r::g3d::ScnRoot::CalcView (above): the stale-view check runs right after it. The test switch
 // switches CALC_VIEW off for its driver model during this screen's CalcView and the check.
 extern "C" void ScnRoot_CalcView_8006fa50(CpuContext* ctx) {
@@ -573,10 +578,12 @@ extern "C" void ScnRoot_CalcView_8006fa50(CpuContext* ctx) {
             Memory::Write32(testScn + kScnObjFlags, testFlags | kScnObjCalcViewOff);
         }
     }
+    LinkEaseApply(false);
     MKW_GUEST_NEXT(8006FA50)(ctx);
     if (check) {
         ViewCheckAfterCalcView(ctx);
     }
+    LinkEaseUndo();
     if (testScn != 0) {
         // Back as it was, keeping any other step the game changed in between.
         const uint32_t now = Memory::Read32(testScn + kScnObjFlags);
