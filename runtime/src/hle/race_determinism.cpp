@@ -46,7 +46,9 @@ void EightViewSetDriverRandom(uint64_t state); // eight_view/race_input.part.h
 #include <filesystem>
 #include <fstream>
 #include <cstdlib>
+#include <cstdarg>
 #include <cstring>
+#include <ctime>
 #include <random>
 #include <string>
 #include <tuple>
@@ -977,10 +979,18 @@ bool RaceLinkAgree(RaceLinkOffer& ours, RaceLinkOffer& theirs) {
         std::random_device random;
         l.offer.size = sizeof(LinkOffer);
         l.offer.seed1 = random(), l.offer.seed2 = random(), l.offer.count = random() & 0xFFFFFu;
+        if (l.seeds[0] != 0) {
+            l.offer.seed1 = l.seeds[0], l.offer.seed2 = l.seeds[1], l.offer.count = l.seeds[2];
+            l.seeds = {};
+        }
         LinkOwnFiles(l, *files);
         l.offer.offer = ours;
+        if (static bool s_said = false; !s_said) {
+            s_said = true;
+            LinkSay("this game: %s%c", l.offer.game.data(), 10);
+        }
         l.meeting.Offer();
-        RT_LOGF("race-link", "race %u: our players are ready; asking the other game%c", l.meeting.Plan(), 10);
+        LinkSay("race %u: our players are ready; asking the other game%c", l.meeting.Plan(), 10);
     }
     if (l.meeting.Heard()) {
         LinkCompare(l, l.theirOffer);
@@ -991,13 +1001,13 @@ bool RaceLinkAgree(RaceLinkOffer& ours, RaceLinkOffer& theirs) {
     l.tooMany = l.meeting.Heard() && here + there > kRaceLinkAll;
     if (l.tooMany || (l.meeting.Heard() && (there == 0 || there > kRaceLinkSeats))) {
         if (l.offerWait % 600 == 1) {
-            RT_LOGF("race-link", "race %u: %u players here and %u there, it takes %u%c", l.meeting.Plan(), here, there, kRaceLinkAll, 10);
+            LinkSay("race %u: %u players here and %u there, it takes %u%c", l.meeting.Plan(), here, there, kRaceLinkAll, 10);
         }
         return false;
     }
     if (!l.meeting.Starts()) {
         if (l.offerWait % 600 == 0) {
-            RT_LOGF("race-link", "race %u: the other game isn't ready yet%c", l.meeting.Plan(), 10);
+            LinkSay("race %u: the other game isn't ready yet%c", l.meeting.Plan(), 10);
         }
         return false;
     }
@@ -1018,7 +1028,7 @@ bool RaceLinkAgree(RaceLinkOffer& ours, RaceLinkOffer& theirs) {
     theirs.rules.course = theirs.rules.course < kLinkCourses ? theirs.rules.course : 8u;
     theirs.rules.courses %= 3, theirs.rules.twist %= 6, theirs.rules.twistRule %= 7, theirs.rules.races %= 16;
     theirs.rules.cup = std::min(theirs.rules.cup, 9999u), theirs.rules.cupRace = std::min(theirs.rules.cupRace, 99u);
-    RT_LOGF("race-link", "race %u: agreed (%u and %u players, seeds %08X %08X, counter %u)%c", l.meeting.Plan(), l.first, l.humans - l.first, s_agreed.seed1, s_agreed.seed2, s_agreed.count, 10);
+    LinkSay("race %u: agreed (%u and %u players, seeds %08X %08X, counter %u)%c", l.meeting.Plan(), l.first, l.humans - l.first, s_agreed.seed1, s_agreed.seed2, s_agreed.count, 10);
     l.last = l.offer;
     l.last.word = l.meeting.Start();
     l.lastNeeded = true;
@@ -1028,7 +1038,7 @@ bool RaceLinkAgree(RaceLinkOffer& ours, RaceLinkOffer& theirs) {
 void RaceLinkTakeBack() {
     RaceLink& l = Link();
     l.meeting.TakeBack();
-    RT_LOGF("race-link", "race %u: taken back; the other game must know first%c", l.meeting.Plan(), 10);
+    LinkSay("race %u: taken back; the other game must know first%c", l.meeting.Plan(), 10);
 }
 bool RaceLinkTakenBack() {
     RaceLink& l = Link();
@@ -1036,7 +1046,7 @@ bool RaceLinkTakenBack() {
     if (!l.refused && !gone && !l.absent && !l.meeting.TakenBack()) {
         return false;
     }
-    RT_LOGF("race-link", "race %u: it is off%s%c", l.meeting.Plan(), l.refused ? " (no race with that game)" : gone ? " (the other game isn't there)" : "", 10);
+    LinkSay("race %u: it is off%s%c", l.meeting.Plan(), l.refused ? " (no race with that game)" : gone ? " (the other game isn't there)" : "", 10);
     l.offerWait = 0;
     return true;
 }
@@ -1078,7 +1088,7 @@ bool RaceLinkPagesOff() {
 // "left the race" for good; should the other game have started it already, the CPU drives our six there.)
 void RaceLinkLeavePages() {
     RaceLink& l = Link();
-    RT_LOGF("race-link", "race %u: off before its start (%s)%c", l.race, RaceLinkPagesOff() ? "the other game" : "this game", 10);
+    LinkSay("race %u: off before its start (%s)%c", l.race, RaceLinkPagesOff() ? "the other game" : "this game", 10);
     l.leftRace = l.race + 1;
     l.lastNeeded = false;
     l.meeting.Forget();
@@ -1141,7 +1151,7 @@ void RaceLinkKeepTalking(bool racing) {
     if (l.absent && there) {
         l.absent = l.gone = false;
         l.hereAt = RollClock::now();
-        RT_LOGF("race-link", "the other game is back%c", 10);
+        LinkSay("the other game is back%c", 10);
     } else if (!l.absent && !there && l.theirSession != 0) {
         l.absent = l.apart = true;
         l.absentAt = RollClock::now();
@@ -1151,7 +1161,7 @@ void RaceLinkKeepTalking(bool racing) {
         l.meeting.Forget();
         l.refused = l.otherFiles = l.otherMods = false;
         race_link_socket::Forget();
-        RT_LOGF("race-link", "the other game has gone; this one goes on alone%c", 10);
+        LinkSay("the other game has gone; this one goes on alone%c", 10);
     }
 }
 // This game is being closed: the other one needn't wait to find out (a crash it finds out by itself).
@@ -1174,7 +1184,7 @@ void RaceLinkLeaveRace() {
     if (!l.on || !l.agree || !l.together || l.over) {
         return;
     }
-    RT_LOGF("race-link", "race %u, step %u: our players quit the race%c", l.race, l.step, 10);
+    LinkSay("race %u, step %u: our players quit the race%c", l.race, l.step, 10);
     l.over = l.alone = l.apart = true;
     l.leftRace = l.race + 1;
     l.lastNeeded = false;
@@ -1236,7 +1246,7 @@ void RaceLinkClose() {
     s_seatsHere = 0xFFF;
     Probe().steps = 0; // (race_rollback.part.h)
     Probe().fast = false;
-    RT_LOGF("race-link", "off%c", 10);
+    LinkSay("off%c", 10);
 }
 bool RaceLinkOpen(uint32_t side, const char* host) {
     if (!RaceLinkPossible()) {
@@ -1258,7 +1268,7 @@ bool RaceLinkOpen(uint32_t side, const char* host) {
         host = "127.0.0.1"; // (a test's call never leaves this PC)
     }
     l.on = race_link_socket::Open(side == 0 ? kLinkPort : kLinkPort + 1, kLinkPort, side != 0 ? host : test != nullptr ? "anyhere" : "any");
-    RT_LOGF("race-link", "%s, from the menus: %s%c", l.on ? "on" : "CANNOT OPEN THE PORT, or not a home or private network's address", side == 0 ? "waiting to be called" : "calling", 10);
+    LinkSay("%s, from the menus: %s%c", l.on ? "on" : "CANNOT OPEN THE PORT, or not a home or private network's address", side == 0 ? "waiting to be called" : "calling", 10);
     if (!l.on) {
         return false;
     }

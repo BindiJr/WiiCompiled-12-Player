@@ -67,7 +67,8 @@ function Invoke-Checks([string[]]$Names, [int]$AtOnce) {
     return @($rows | ForEach-Object { $_ })
 }
 # Two linked games (doc 130), not in Pre-Playtest-Check's table: one race and one battle a night, on another course and arena
-# each night, so every course comes by in 32 nights. Both games must be the same at every step. About a minute each.
+# each night, so every course comes by in 32 nights, with other numbers of people, every second night drivers who swerve, every third a line
+# that goes bad for a while. A race that parts says what differed first. Both games must be the same at every step. About a minute each.
 $linked = @('LINKRACE', 'LINKBATTLE')
 function Invoke-Linked([string]$Name) {
     $day = $started.DayOfYear
@@ -75,11 +76,14 @@ function Invoke-Linked([string]$Name) {
     $tile = if ($mode) { [Math]::Floor($day / 2) % 10 } else { $day % 32 }
     $dir = Join-Path $OutDir 'linked'
     $began = Get-Date
-    $said = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Test-LinkCourses.ps1') -ExeDir $ExeDir -OutDir $dir -Mode $mode -Tiles $tile)
+    $a = @('-ExeDir', $ExeDir, '-OutDir', $dir, '-Mode', $mode, '-Tiles', $tile, '-Split', @('3,3', '5,1', '2,6', '6,4', '1,2')[$day % 5])
+    if ($day % 2) { $a += '-Rough' }
+    if ($day % 3 -eq 0) { $a += '-Later', '600:150' }
+    $said = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Test-LinkCourses.ps1') @a)
     $ok = $LASTEXITCODE -eq 0
     $line = "$($said | Where-Object { $_ -match '^mode ' } | Select-Object -First 1)"
     "$(if ($ok) { 'PASS' } else { 'FAIL' })  $Name  $line" | Out-Host
-    return [pscustomobject]@{ Case = $Name; Ok = $ok; Why = @(if (-not $ok) { if ($line) { $line } else { 'no result' } }); Log = (Join-Path $dir ('m{0}-{1:d2}' -f $mode, [int]$tile)); Seconds = [int]((Get-Date) - $began).TotalSeconds }
+    return [pscustomobject]@{ Case = $Name; Ok = $ok; Why = @(if (-not $ok) { if ($line) { $said | Where-Object { $_ -match '^(mode |  )' } } else { 'no result' } }); Log = (Join-Path $dir ('m{0}-{1:d2}' -f $mode, [int]$tile)); Seconds = [int]((Get-Date) - $began).TotalSeconds }
 }
 $alone = Get-Flagged 'alone'; $reference = Get-Flagged 'referenceOnly'
 $tok = $null; $err = $null

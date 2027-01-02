@@ -147,9 +147,9 @@ otherwise assigned by hand from where the switch is read. "Read at" is the first
 | `MKW_WIPE_TWELVE_FIX` | kill |  | `runtime/src/hle/eight_view/wipe.part.h` (0 = screens 9-12 update their wipe from players 1-8's HUD ids again) |
 | `MKW_TWELVE_BATTLE` | kill | yes | `runtime/src/hle/eight_view/screens.part.h` (`TwelveBattleCapped`). Since Dec 11, 2026 a 9-12 player battle has 12 screens; `=0` puts the 8-screen cap back (players 9-12 sit out). Before that it was a test switch and `=1` meant 12 screens |
 | `MKW_RACE_SEEDS` | test |  | `runtime/src/hle/race_determinism.cpp` (`<hex>,<hex>`: every race's two seeds) |
-| `MKW_ROLLBACK_LINK` | test |  | `runtime/src/hle/race_link.part.h` (`side=<0 or 1>,port=,peer=[,own=1][,agree=1][,back=1][,host=<address or any>][,delay=<steps or auto>][,guess=][,lag=][,jitter=][,loss=][,slow=0][,later=<step>:<ms>][,deep=1][,ease=0 or test][,trace=<file>]`: two games on this PC play one race; doc 130 section 8) |
+| `MKW_ROLLBACK_LINK` | test |  | `runtime/src/hle/race_link.part.h` (`side=<0 or 1>,port=,peer=[,own=1][,agree=1][,back=1][,host=<address or any>][,delay=<steps or auto>][,guess=][,lag=][,jitter=][,loss=][,slow=0][,later=<step>:<ms>][,deep=1][,seeds=<hex>:<hex>:<hex>][,ease=0 or test][,trace=<file>]`: two games on this PC play one race; doc 130 section 8) |
 | `MKW_ROLLBACK_TEST` | test |  | `runtime/src/hle/race_rollback.part.h` (`<steps>[,<every>][,stay][,fast][,same][,late][,nocam][,oldsound][,links][,watch]`, or `<steps>,<every>,audit=<file>`: go back and rerun inside a race; doc 130) |
-| `MKW_TEST_DRIVE` | test |  | `runtime/src/hle/race_test_drive.cpp` (`<seed>[,<players>]`: scripted pads that really race; doc 130) |
+| `MKW_TEST_DRIVE` | test |  | `runtime/src/hle/race_test_drive.cpp` (`<seed>[,<players>[,rough]]`: scripted pads that really race, rough: with sudden swerves; doc 130) |
 | `MKW_RESULTS_EXPORT` | kill |  | `runtime/src/hle/results_export.cpp` (0 = no Results folder files after each race; doc 94) |
 | `MKW_PAD_WIRELESS_FRIENDLY` | opt-in |  | `runtime/src/hle/input/pad_health.cpp` |
 | `MKW_RACE_RECONNECT_COUNT` | kill |  | `runtime/src/hle/eight_view/race_reconnect.part.h` (0 = no 3-2-1 after a lost controller is back in a race, and players 5-12's window closes without their A) |
